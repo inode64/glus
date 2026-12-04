@@ -1,0 +1,14 @@
+# Settings of "glus lostfiles" for this system, read from /etc/portage/lostfiles.yml
+# within the scanned tree. Options on the command line override the init system and
+# add to the exclusions. See docs/lostfiles.md.
+
+# The init system that boots this system: auto (detected), openrc or systemd.
+init: auto
+
+# Paths that are expected here although no package records them, one pattern per
+# item, as -e takes them: an absolute path where *, ? and [...] match within a name,
+# ** matches any number of directories and a trailing / matches directories only.
+# Quote a pattern that holds " #" or ": ", which YAML reads as a comment or a key.
+exclude:
+#  - /srv/backup/
+#  - /var/lib/myapp/**/*.tmp

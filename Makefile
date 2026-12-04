@@ -182,7 +182,9 @@ install:
 	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(gentoodir)'
 	$(INSTALL_PROGRAM) ./glus.sh '$(DESTDIR)$(sbindir)'/glus.sh
 	$(INSTALL_DATA) ./glus.conf '$(DESTDIR)$(gentoodir)'/glus.conf
+	$(INSTALL_DATA) ./lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
 
 uninstall:
 	rm -f '$(DESTDIR)$(sbindir)'/glus.sh
 	rm -f '$(DESTDIR)$(gentoodir)'/glus.conf
+	rm -f '$(DESTDIR)$(gentoodir)'/lostfiles.yml

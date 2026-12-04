@@ -1,0 +1,132 @@
+package lostfiles
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+)
+
+// DefaultMountInfo is the mount table of the running process.
+const DefaultMountInfo = "/proc/self/mountinfo"
+
+const (
+	// mountPointField and the separator position follow proc_pid_mountinfo(5).
+	mountPointField = 4
+	minMountFields  = 6
+	octalEscapeLen  = 4
+	octalBase       = 8
+)
+
+// ErrMountInfo reports a malformed mount table.
+var ErrMountInfo = errors.New("malformed mountinfo line")
+
+// Mount is a mounted file system.
+type Mount struct {
+	// Point is where the file system is mounted on the running system.
+	Point  string
+	FSType string
+	Source string
+}
+
+// ParseMountInfo reads a mount table in the format of /proc/self/mountinfo.
+func ParseMountInfo(r io.Reader) ([]Mount, error) {
+	var mounts []Mount
+
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" {
+			continue
+		}
+
+		mount, err := parseMountLine(line)
+		if err != nil {
+			return nil, err
+		}
+
+		mounts = append(mounts, mount)
+	}
+
+	err := scanner.Err()
+	if err != nil {
+		return nil, fmt.Errorf("read mountinfo: %w", err)
+	}
+
+	return mounts, nil
+}
+
+func parseMountLine(line string) (Mount, error) {
+	fields := strings.Fields(line)
+	if len(fields) < minMountFields {
+		return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
+	}
+
+	// Optional fields end at a lone "-"; the file system type and source follow it.
+	for position := minMountFields; position < len(fields)-2; position++ {
+		if fields[position] != "-" {
+			continue
+		}
+
+		point, err := unescapeMount(fields[mountPointField])
+		if err != nil {
+			return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
+		}
+
+		source, err := unescapeMount(fields[position+2])
+		if err != nil {
+			return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
+		}
+
+		return Mount{Point: point, FSType: fields[position+1], Source: source}, nil
+	}
+
+	return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
+}
+
+// unescapeMount decodes the octal escapes the kernel writes for space, tab, newline and backslash.
+func unescapeMount(field string) (string, error) {
+	if !strings.Contains(field, `\`) {
+		return field, nil
+	}
+
+	decoded := make([]byte, 0, len(field))
+
+	for position := 0; position < len(field); position++ {
+		if field[position] != '\\' {
+			decoded = append(decoded, field[position])
+
+			continue
+		}
+
+		if position+octalEscapeLen > len(field) {
+			return "", ErrMountInfo
+		}
+
+		code, err := strconv.ParseUint(field[position+1:position+octalEscapeLen], octalBase, 8)
+		if err != nil {
+			return "", ErrMountInfo
+		}
+
+		decoded = append(decoded, byte(code))
+
+		position += octalEscapeLen - 1
+	}
+
+	return string(decoded), nil
+}
+
+// localFS reports whether fsType is a file system on a local block device: the only kind a scan may enter
+// below its roots, and only when asked to. Network, automounted, FUSE, overlay and memory file systems may hang,
+// trigger mounts or hold files that no package database describes.
+func localFS(fsType string) bool {
+	switch fsType {
+	case "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs", "reiserfs", "bcachefs", "zfs", "nilfs2",
+		"vfat", "exfat", "ntfs3":
+		return true
+	default:
+		return false
+	}
+}

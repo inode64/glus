@@ -1,0 +1,378 @@
+package lostfilescmd
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/lostfiles/lostfilestest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	stray         = "/usr/bin/stray"
+	journal       = "/var/log/journal/system.journal"
+	initFlag      = "--init"
+	listRulesFlag = "--list-rules"
+	outsideList   = "outside the exclude list"
+)
+
+func TestParseSettings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		text     string
+		init     string
+		excludes []string
+		lines    []int
+	}{
+		{name: "empty", text: "", init: "", excludes: nil, lines: nil},
+		{name: "comments only", text: "# nothing\n\n  # set\n", init: "", excludes: nil, lines: nil},
+		{name: "shipped", text: shippedSettings(t), init: autoInit, excludes: nil, lines: nil},
+		{
+			name: "both",
+			text: "---\ninit: openrc  # this host\nexclude:\n  - /srv/backup/\n\n  # old\n  - /var/lib/a/**/*.tmp\n",
+			init: openrcInit, excludes: []string{"/srv/backup/", "/var/lib/a/**/*.tmp"}, lines: []int{4, 7},
+		},
+		{
+			name: "quoted and indentless",
+			text: "init: 'systemd'\nexclude:\n- '/opt/it''s'\n- \"/opt/a\\\\b\" # c\n- /opt/x#y\n",
+			init: systemdInit, excludes: []string{"/opt/it's", `/opt/a\b`, "/opt/x#y"}, lines: []int{3, 4, 5},
+		},
+		{name: "nulls", text: "init: ~\nexclude: null\n", init: "", excludes: nil, lines: nil},
+		{name: "capital nulls", text: "init: NULL\nexclude: Null # none\n", init: "", excludes: nil, lines: nil},
+		{name: "empty list", text: "init:\nexclude: []  # none\n", init: "", excludes: nil, lines: nil},
+	}
+
+	for _, test := range tests {
+		got, err := parseSettings(test.text)
+		if err != nil {
+			t.Errorf("%s: %v", test.name, err)
+
+			continue
+		}
+
+		texts, lines := make([]string, 0, len(got.excludes)), make([]int, 0, len(got.excludes))
+		for _, pattern := range got.excludes {
+			texts, lines = append(texts, pattern.Text), append(lines, pattern.Line)
+		}
+
+		if got.init != test.init || !slices.Equal(texts, test.excludes) || !slices.Equal(lines, test.lines) {
+			t.Errorf("%s: init %q, excludes %q at %v; want %q, %q at %v", test.name, got.init, texts, lines,
+				test.init, test.excludes, test.lines)
+		}
+	}
+}
+
+func TestParseSettingsRejects(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"init: runit\n":                     ":1: invalid settings: init takes auto, openrc or systemd",
+		"init: openrc\ninit: systemd\n":     ":2: invalid settings: init is set twice",
+		"exlude:\n":                         `unknown key "exlude"`,
+		"exclude: /srv\n":                   "one per line",
+		"exclude: [/srv]\n":                 "one per line",
+		"- /srv\n":                          outsideList,
+		"init: auto\n  - /srv\n":            outsideList,
+		"exclude:\n  - relative\n":          `:2: invalid settings: invalid rule: "relative" is not absolute`,
+		"exclude:\n  -\n":                   `"" is not absolute`,
+		"exclude:\n  - *.bak\n":             `quote "*.bak"`,
+		"exclude:\n  - /a: b\n":             `quote "/a: b"`,
+		"exclude:\n  - '/a\n":               "lacks its closing quote",
+		"exclude:\n  - \"/a\\tb\"\n":        "use single quotes",
+		"exclude:\n  - '/a'b\n":             `"b" follows a quoted value`,
+		"init: auto\n\t- /a\n":              "a tab; use spaces",
+		"init:\tauto\n":                     "a tab; use spaces",
+		"exclude: ~\n  - /a\n":              outsideList,
+		"exclude:\n  - /a\n    - /b\n":      ":3: invalid settings: the items of the exclude list do not line up",
+		"exclude:\n  - /a\n- /b\n":          "do not line up",
+		"exclude:\n  nested: 1\n":           "only list items may be indented",
+		"init\n":                            `"init" is not a "key: value" line`,
+		"init:auto\n":                       `"init:auto" is not a "key: value" line`,
+		"exclude:\n  - /a\n---\n":           `"---" is not a "key: value" line`,
+		"init: openrc\nexclude:\n  - rel\n": ":3:",
+	} {
+		_, err := parseSettings(text)
+		if !errors.Is(err, errSettings) || !strings.Contains(err.Error(), settingsFile+":") ||
+			!strings.Contains(err.Error(), want) {
+			t.Errorf("parseSettings(%q) = %v; want an error with %q", text, err, want)
+		}
+	}
+
+	// Every malformed line is reported, not only the first.
+	_, err := parseSettings("init: runit\nexclude:\n  - relative\n")
+	if err == nil || !strings.Contains(err.Error(), ":1:") || !strings.Contains(err.Error(), ":3:") {
+		t.Errorf("two bad lines: %v", err)
+	}
+}
+
+func TestSettingsFileOfTheTree(t *testing.T) {
+	t.Parallel()
+
+	dir, mountinfo := lostfilestest.Tree(t)
+	vdbtest.File(t, dir, journal, "")
+	vdbtest.File(t, dir, settingsFile, "init: systemd\nexclude:\n  - "+stray+"\n")
+
+	tests := []struct {
+		want   string
+		args   []string
+		status int
+	}{
+		// The file's init system applies; --init overrides it.
+		{want: "verdict: not reported\n", args: []string{explainFlag, journal}, status: cli.ExitOK},
+		{
+			want: "verdict: lost\n", args: []string{initFlag, openrcInit, explainFlag, journal},
+			status: cli.ExitFound,
+		},
+		{
+			want:   "rule: " + settingsFile + ":3: " + stray + " at",
+			args:   []string{explainFlag, stray},
+			status: cli.ExitOK,
+		},
+		{
+			want: "active   [*] " + settingsFile + ":3: " + stray + "\n", args: []string{listRulesFlag},
+			status: cli.ExitOK,
+		},
+		{want: "123 rule files are valid\n", args: []string{"--check-rules"}, status: cli.ExitOK},
+	}
+
+	for _, test := range tests {
+		var stdout, stderr bytes.Buffer
+
+		status := run(t.Context(), append([]string{rootFlag, dir}, test.args...), &stdout, &stderr, mountinfo)
+		if status != test.status || !strings.Contains(stdout.String(), test.want) {
+			t.Errorf("%q: %d\n%s%s\nwant %d with %q", test.args, status, stdout.String(), stderr.String(),
+				test.status, test.want)
+		}
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	run(t.Context(), []string{rootFlag, dir, "/usr/bin"}, &stdout, &stderr, mountinfo)
+
+	if strings.Contains(stdout.String(), stray) {
+		t.Errorf("a scan lists %s, which the settings exclude:\n%s", stray, stdout.String())
+	}
+}
+
+func TestBrokenSettingsStopTheScan(t *testing.T) {
+	t.Parallel()
+
+	dir, mountinfo := lostfilestest.Tree(t)
+	vdbtest.File(t, dir, settingsFile, "init: runit\n")
+
+	for _, args := range [][]string{{rootFlag, dir}, {rootFlag, dir, "--check-rules"}} {
+		var stdout, stderr bytes.Buffer
+
+		status := run(t.Context(), args, &stdout, &stderr, mountinfo)
+		if status != cli.ExitUsage || !strings.Contains(stderr.String(), settingsFile+":1: invalid settings") {
+			t.Errorf("%q: %d\n%s", args, status, stderr.String())
+		}
+	}
+
+	err := os.Chmod(filepath.Join(dir, settingsFile), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = root.ReadFile(settingsFile)
+	if err == nil {
+		t.Skip("running as root: the settings stay readable")
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), []string{rootFlag, dir}, &stdout, &stderr, mountinfo)
+	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "settings: read "+settingsFile) {
+		t.Errorf("unreadable settings: %d\n%s", status, stderr.String())
+	}
+}
+
+func FuzzParseSettings(f *testing.F) {
+	for _, seed := range []string{
+		"init: auto\nexclude:\n  - /a/\n", "exclude: []\n", "- '/x''y'\n", "init: \"o\\\"\"\n", "exclude:\n-\n",
+		"---\ninit: systemd # x\n", "exclude:\n  - /a #b\n  - \"/c\" # d\n",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, text string) {
+		got, err := parseSettings(text)
+		if err != nil {
+			if !errors.Is(err, errSettings) {
+				t.Fatalf("parseSettings(%q): %v does not wrap errSettings", text, err)
+			}
+
+			return
+		}
+
+		// An accepted file names a known init system, and each exclusion comes from a list item of its line.
+		lines := strings.Split(text, "\n")
+		if got.init != "" && !isInitSystem(got.init) {
+			t.Fatalf("parseSettings(%q): init %q", text, got.init)
+		}
+
+		for _, pattern := range got.excludes {
+			if pattern.Line < 1 || pattern.Line > len(lines) ||
+				!strings.HasPrefix(strings.TrimLeft(lines[pattern.Line-1], " "), "-") {
+				t.Fatalf("parseSettings(%q): %q at line %d", text, pattern.Text, pattern.Line)
+			}
+		}
+	})
+}
+
+// shippedSettings is the file that "make install" puts in /etc/portage.
+func shippedSettings(t *testing.T) string {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join("..", "..", "lostfiles.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func TestWithExclusion(t *testing.T) {
+	t.Parallel()
+
+	shipped := shippedSettings(t)
+	head, examples, _ := strings.Cut(shipped, "exclude:\n")
+
+	tests := []struct{ text, want string }{
+		{text: "", want: "exclude:\n  - /n\n"},
+		{text: "init: openrc", want: "init: openrc\nexclude:\n  - /n\n"},
+		{text: shipped, want: head + "exclude:\n  - /n\n" + examples},
+		{
+			text: "exclude:\n  - /a\n  # old\n  - /b  # c\n\n# end\ninit: auto\n",
+			want: "exclude:\n  - /a\n  # old\n  - /b  # c\n  - /n\n\n# end\ninit: auto\n",
+		},
+		{text: "exclude:\n- /a\ninit: auto\n", want: "exclude:\n- /a\n- /n\ninit: auto\n"},
+		{text: "exclude: []  # none\ninit: auto\n", want: "exclude:\n  - /n\ninit: auto\n"},
+		{text: "exclude: ~\n", want: "exclude:\n  - /n\n"},
+		{text: "exclude:\n  - /a", want: "exclude:\n  - /a\n  - /n\n"},
+		{text: "init: auto\r\nexclude:\r\n  - /a\r\n", want: "init: auto\r\nexclude:\r\n  - /a\r\n  - /n\r\n"},
+	}
+
+	for _, test := range tests {
+		if got := withExclusion(test.text, "/n"); got != test.want {
+			t.Errorf("withExclusion(%q) =\n%q\nwant\n%q", test.text, got, test.want)
+		}
+	}
+}
+
+func TestAddExclusion(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := lostfilestest.Tree(t)
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Dir(t, dir, "/etc/portage")
+
+	for _, pattern := range []string{"/srv/a/", "/srv/it's #1", `/srv/\*`} {
+		added, addErr := addExclusion(root, pattern)
+		if !added || addErr != nil {
+			t.Fatalf("addExclusion(%q) = %t, %v", pattern, added, addErr)
+		}
+	}
+
+	content, err := root.ReadFile(settingsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "exclude:\n  - /srv/a/\n  - '/srv/it''s #1'\n  - /srv/\\*\n"
+	if string(content) != want {
+		t.Fatalf("settings\n%s\nwant\n%s", content, want)
+	}
+
+	// Already listed: nothing changes.
+	added, err := addExclusion(root, "/srv/a/")
+	if added || err != nil {
+		t.Errorf("addExclusion(listed) = %t, %v; want false", added, err)
+	}
+
+	for _, pattern := range []string{"/srv/tab\there", "/srv/line\nbreak", "relative", "/srv/\xffname"} {
+		_, err = addExclusion(root, pattern)
+		if !errors.Is(err, errSettings) {
+			t.Errorf("addExclusion(%q) = %v; want an error", pattern, err)
+		}
+	}
+
+	after, err := root.ReadFile(settingsFile)
+	if err != nil || string(after) != want {
+		t.Errorf("refused exclusions changed the settings: %q, %v", after, err)
+	}
+}
+
+func TestAddExclusionKeepsTheFile(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := lostfilestest.Tree(t)
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A link to the real file, with its own mode: the link stays, the file gets the item and keeps its mode.
+	target := "/etc/glus/lostfiles.yml"
+	vdbtest.File(t, dir, target, "init: openrc\n")
+	vdbtest.Link(t, dir, settingsFile, target)
+
+	err = os.Chmod(filepath.Join(dir, target), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	added, err := addExclusion(root, "/srv/x")
+	if !added || err != nil {
+		t.Fatalf("addExclusion() = %t, %v", added, err)
+	}
+
+	info, err := os.Lstat(filepath.Join(dir, settingsFile))
+	if err != nil || info.Mode().Type() != fs.ModeSymlink {
+		t.Errorf("the link was replaced: %v, %v", info, err)
+	}
+
+	info, err = os.Stat(filepath.Join(dir, target))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("mode of the settings %v, %v; want 0600", info, err)
+	}
+
+	content, err := root.ReadFile(target)
+	if err != nil || string(content) != "init: openrc\nexclude:\n  - /srv/x\n" {
+		t.Errorf("settings %q, %v", content, err)
+	}
+
+	// A broken file is left alone.
+	vdbtest.File(t, dir, target, "init: runit\n")
+
+	_, err = addExclusion(root, "/srv/y")
+	if !errors.Is(err, errSettings) {
+		t.Errorf("addExclusion() on a broken file = %v; want an error", err)
+	}
+
+	entries, err := os.ReadDir(filepath.Join(dir, "etc", "glus"))
+	if err != nil || len(entries) != 1 {
+		t.Errorf("files next to the settings: %v, %v; want no temporary file left", entries, err)
+	}
+}

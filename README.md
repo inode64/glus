@@ -5,7 +5,11 @@ Gentoo Linux Utility Suite
 Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
 that other projects can use to read a Gentoo system:
 
-* `glus.sh`, the maintenance run described below.
+* `glus.sh`, the maintenance run described below;
+* `glus lostfiles`, which lists the files that no installed package records:
+  leftovers of removed packages, files copied by hand and other clutter, and
+  with `-i` lets you browse them, delete them or exclude them. See
+  [docs/lostfiles.md](docs/lostfiles.md).
 
 | Package | What it reads |
 | --- | --- |
@@ -14,6 +18,8 @@ that other projects can use to read a Gentoo system:
 | `github.com/inode64/glus/portage/vdb` | The installed-package database and which package records a path |
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
+| `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
+| `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
 
 The maintenance script keeps Portage and
 selected package sets up to date, rebuilds packages affected by toolchain,
@@ -456,10 +462,11 @@ glus.sh --qcheck
 
 ## Development
 
-`glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus`
-only answers `--version` and `--help`: maintenance runs still use `glus.sh`,
-which is what `make install` installs, with `/etc/portage/glus.conf`. Build
-the command with `make build`; it lands in `bin/glus`.
+`glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus` runs
+`glus lostfiles`: maintenance runs still use `glus.sh`, which is what
+`make install` installs, with `/etc/portage/glus.conf` and the default
+settings of `glus lostfiles`, `/etc/portage/lostfiles.yml`. Build the command
+with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 

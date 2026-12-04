@@ -1,0 +1,67 @@
+package lostfiles_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/lostfiles"
+)
+
+func TestParseMountInfo(t *testing.T) {
+	t.Parallel()
+
+	table := "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n" +
+		"\n" +
+		`40 22 0:50 / /mnt/with\040space\134x rw master:2 propagate_from:1 - nfs4 srv:/a\040b rw` + "\n" +
+		"41 22 0:51 / /auto rw - autofs systemd-1 rw,fd=1\n"
+
+	mounts, err := lostfiles.ParseMountInfo(strings.NewReader(table))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []lostfiles.Mount{
+		{Point: "/", FSType: "ext4", Source: "/dev/sda1"},
+		{Point: `/mnt/with space\x`, FSType: "nfs4", Source: "srv:/a b"},
+		{Point: "/auto", FSType: "autofs", Source: "systemd-1"},
+	}
+	if len(mounts) != len(want) {
+		t.Fatalf("ParseMountInfo() = %+v", mounts)
+	}
+
+	for position, mount := range mounts {
+		if mount != want[position] {
+			t.Fatalf("mount %d = %+v; want %+v", position, mount, want[position])
+		}
+	}
+}
+
+func TestParseMountInfoRejectsMalformedLines(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{"1 2 3", "1 2 0:1 / /x rw shared:1 ext4 /dev/sda1 rw", `1 2 0:1 / /x\04 rw - ext4 a b`} {
+		_, err := lostfiles.ParseMountInfo(strings.NewReader(line + "\n"))
+		if !errors.Is(err, lostfiles.ErrMountInfo) {
+			t.Fatalf("ParseMountInfo(%q) error = %v; want ErrMountInfo", line, err)
+		}
+	}
+}
+
+func FuzzParseMountInfo(f *testing.F) {
+	f.Add("22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n")
+	f.Add(`40 22 0:50 / /mnt/a\040b rw - nfs4 srv:/x rw` + "\n")
+
+	f.Fuzz(func(t *testing.T, table string) {
+		mounts, err := lostfiles.ParseMountInfo(strings.NewReader(table))
+		if err != nil {
+			return
+		}
+
+		for _, mount := range mounts {
+			if mount.FSType == "" || strings.ContainsAny(mount.FSType, " \t\n") {
+				t.Fatalf("mount %+v from %q has no file system type", mount, table)
+			}
+		}
+	})
+}

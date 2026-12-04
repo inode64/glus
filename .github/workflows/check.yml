@@ -73,6 +73,14 @@ jobs:
             target: FuzzParseContentsLine
           - package: ./portage/vdb
             target: FuzzReadContents
+          - package: ./lostfiles/rules
+            target: FuzzParse
+          - package: ./lostfiles/rules
+            target: FuzzMatchesLikePathMatch
+          - package: ./lostfiles
+            target: FuzzParseMountInfo
+          - package: ./internal/lostfilescmd
+            target: FuzzParseSettings
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}

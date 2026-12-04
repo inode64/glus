@@ -1,0 +1,117 @@
+package tui_test
+
+import (
+	"context"
+	"io/fs"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/tui"
+	"github.com/inode64/glus/internal/tui/tuitest"
+)
+
+func TestDecodeKeys(t *testing.T) {
+	t.Parallel()
+
+	got := tui.DecodeKeys(
+		[]byte("j\x1b[A\x1b[B\x1b[5~\x1b[6~\x1bOH\x1b[4~\x1b[3~\x1b[1;5Cxé\x03\x0c\r\t\x1b[Z\x1b[D\x1bOC\x1b"),
+	)
+	want := []string{
+		"j", tui.KeyUp, tui.KeyDown, tui.KeyPageUp, tui.KeyPageDown, tui.KeyHome, tui.KeyEnd, tui.KeyDelete,
+		tui.KeyEscape, "x", "é", tui.KeyInterrupt, tui.KeyRedraw, tui.KeyEnter, tui.KeyTab, tui.KeyBacktab,
+		tui.KeyLeft, tui.KeyRight, tui.KeyEscape,
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("DecodeKeys() = %q; want %q", got, want)
+	}
+}
+
+func TestLsMode(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		want string
+		mode fs.FileMode
+	}{
+		{mode: 0o644, want: "-rw-r--r--"},
+		{mode: fs.ModeDir | fs.ModeSticky | 0o777, want: "drwxrwxrwt"},
+		{mode: fs.ModeDir | fs.ModeSticky | 0o776, want: "drwxrwxrwT"},
+		{mode: fs.ModeSymlink | 0o777, want: "lrwxrwxrwx"},
+		{mode: fs.ModeSetuid | 0o755, want: "-rwsr-xr-x"},
+		{mode: fs.ModeSetgid | 0o645, want: "-rw-r-Sr-x"},
+		{mode: fs.ModeNamedPipe | 0o600, want: "prw-------"},
+		{mode: fs.ModeSocket | 0o755, want: "srwxr-xr-x"},
+		{mode: fs.ModeDevice | fs.ModeCharDevice | 0o620, want: "crw--w----"},
+		{mode: fs.ModeDevice | 0o660, want: "brw-rw----"},
+	} {
+		got := tui.LsMode(test.mode)
+		if got != test.want {
+			t.Errorf("LsMode(%v) = %q; want %q", test.mode, got, test.want)
+		}
+	}
+}
+
+func TestFit(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		text  string
+		want  string
+		width int
+	}{
+		{text: "short", width: 10, want: "short"},
+		{text: "exact", width: 5, want: "exact"},
+		{text: "más largo", width: 5, want: "más …"},
+		{text: "any", width: 0, want: ""},
+	} {
+		got := tui.Fit(test.text, test.width)
+		if got != test.want {
+			t.Errorf("Fit(%q, %d) = %q; want %q", test.text, test.width, got, test.want)
+		}
+	}
+}
+
+// counter closes on "q" and counts the other keys.
+type counter struct {
+	keys []string
+}
+
+func (c *counter) View(rows, columns int) []string {
+	return []string{strings.Join(c.keys, ","), strings.Repeat("x", columns), strings.Repeat("y", rows)}
+}
+
+func (c *counter) Handle(_ context.Context, key string, _ int, _ func()) bool {
+	if key == "q" {
+		return true
+	}
+
+	c.keys = append(c.keys, key)
+
+	return false
+}
+
+func TestRunDrawsAfterEachKeyUntilOneCloses(t *testing.T) {
+	t.Parallel()
+
+	term := tuitest.New(3, 4, "ab", "\x1b[A", "q", "never")
+	list := &counter{keys: nil}
+
+	err := tui.Run(t.Context(), list, term)
+	if err != nil || !slices.Equal(list.keys, []string{"a", "b", tui.KeyUp}) {
+		t.Fatalf("Run() = %v, keys %q", err, list.keys)
+	}
+
+	if !strings.HasSuffix(term.Screen.String(), "\x1b[Ha,b,up\x1b[K\r\nxxxx\x1b[K\r\nyyy\x1b[K\x1b[J") {
+		t.Errorf("screen %q", term.Screen.String())
+	}
+
+	// The end of the keys closes the list too.
+	list = &counter{keys: nil}
+
+	err = tui.Run(t.Context(), list, tuitest.New(3, 4, "z"))
+	if err != nil || !slices.Equal(list.keys, []string{"z"}) {
+		t.Errorf("Run() = %v, keys %q", err, list.keys)
+	}
+}

@@ -36,7 +36,7 @@ func TestRunAnswersVersionAndHelp(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			status := run([]string{test.arg}, &stdout, &stderr)
+			status := run(t.Context(), []string{test.arg}, &stdout, &stderr)
 			if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), test.prefix) || stderr.Len() != 0 {
 				t.Fatalf("run(%q) = %d, stdout %q, stderr %q", test.arg, status, stdout.String(), stderr.String())
 			}
@@ -50,7 +50,7 @@ func TestRunRejectsMaintenanceArguments(t *testing.T) {
 	for _, args := range [][]string{nil, {"--world"}, {versionFlag, helpFlag}} {
 		var stdout, stderr bytes.Buffer
 
-		status := run(args, &stdout, &stderr)
+		status := run(t.Context(), args, &stdout, &stderr)
 		if status != cli.ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "glus.sh") {
 			t.Fatalf("run(%q) = %d, stdout %q, stderr %q", args, status, stdout.String(), stderr.String())
 		}
@@ -62,7 +62,20 @@ func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
 
 	var stderr bytes.Buffer
 
-	if status := run([]string{versionFlag}, failingWriter{}, &stderr); status != cli.ExitIncomplete {
+	if status := run(t.Context(), []string{versionFlag}, failingWriter{}, &stderr); status != cli.ExitIncomplete {
 		t.Fatalf("run(--version) with a closed stdout = %d; want %d", status, cli.ExitIncomplete)
+	}
+}
+
+func TestRunDispatchesCommands(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{"lostfiles"} {
+		var stdout, stderr bytes.Buffer
+
+		status := run(t.Context(), []string{command, "--help"}, &stdout, &stderr)
+		if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), "usage: glus "+command) {
+			t.Fatalf("run(%s --help) = %d, stdout %q, stderr %q", command, status, stdout.String(), stderr.String())
+		}
 	}
 }

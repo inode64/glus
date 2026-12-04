@@ -3,6 +3,9 @@ package cli
 
 import (
 	"io"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 // Exit statuses. 2 matches glus.sh, which reserves it for invocation errors.
@@ -23,4 +26,48 @@ func Write(out io.Writer, text string, status int) int {
 	}
 
 	return status
+}
+
+// Quote returns name unchanged when a terminal shows it as is, and otherwise in the $'…' form of bash, which
+// spells control characters and bytes that are not UTF-8 as escapes.
+func Quote(name string) string {
+	if utf8.ValidString(name) && !strings.ContainsFunc(name, isControl) {
+		return name
+	}
+
+	quoted := []byte("$'")
+
+	for position := 0; position < len(name); {
+		char, size := utf8.DecodeRuneInString(name[position:])
+
+		switch {
+		case char == utf8.RuneError && size <= 1:
+			quoted = append(quoted, `\x`...)
+			quoted = append(quoted, hexByte(name[position])...)
+		case char == '\'' || char == '\\':
+			quoted = append(quoted, '\\', name[position])
+		case isControl(char):
+			quoted = append(quoted, `\x`...)
+			quoted = append(quoted, hexByte(name[position])...)
+		default:
+			quoted = append(quoted, name[position:position+size]...)
+		}
+
+		position += size
+	}
+
+	return string(append(quoted, '\''))
+}
+
+func isControl(char rune) bool {
+	return char < ' ' || char == 0x7f
+}
+
+func hexByte(value byte) string {
+	text := strconv.FormatUint(uint64(value), 16)
+	if len(text) == 1 {
+		return "0" + text
+	}
+
+	return text
 }

@@ -1,0 +1,551 @@
+package lostfiles_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/lostfiles/lostfilestest"
+	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	strayPath     = "/usr/bin/stray"
+	hostNamespace = "mnt:[1]"
+)
+
+type fixture struct {
+	root      *fsroot.Root
+	mountinfo string
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+
+	dir, mountinfo := lostfilestest.Tree(t)
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return fixture{root: root, mountinfo: mountinfo}
+}
+
+func (f fixture) config(t *testing.T) lostfiles.Config {
+	t.Helper()
+
+	file, err := rules.Parse("test.conf", strings.NewReader(lostfilestest.Rules))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return lostfiles.Config{
+		Root: f.root, Rules: []*rules.File{file}, Init: "", MountInfo: f.mountinfo, Strict: false, NoStateDirs: false,
+		NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
+		ReportPruned: false, Force: false, InUse: false,
+	}
+}
+
+type recorder struct {
+	lost    []string
+	pruned  []string
+	skipped []string
+	events  []lostfiles.Event
+}
+
+func (r *recorder) sink(event lostfiles.Event) error {
+	r.events = append(r.events, event)
+
+	switch event.Kind {
+	case lostfiles.EventLost:
+		line := event.Type.String() + " " + event.Path
+		if len(event.Hints) > 0 {
+			line += " [" + strings.Join(event.Hints, " ") + "]"
+		}
+
+		r.lost = append(r.lost, line)
+	case lostfiles.EventPruned:
+		r.pruned = append(r.pruned, event.Path+": "+event.Reason)
+	case lostfiles.EventSkippedMount:
+		r.skipped = append(r.skipped, event.Path+" "+event.Reason)
+	case lostfiles.EventError:
+		r.lost = append(r.lost, "error "+event.Path+": "+event.Err.Error())
+	}
+
+	return nil
+}
+
+func scan(t *testing.T, cfg lostfiles.Config, paths ...string) (*recorder, lostfiles.Summary) {
+	t.Helper()
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var events recorder
+
+	summary, err := scanner.Scan(t.Context(), paths, events.sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &events, summary
+}
+
+func TestScanReportsLostPaths(t *testing.T) {
+	t.Parallel()
+
+	events, summary := scan(t, newFixture(t).config(t))
+
+	if !slices.Equal(events.lost, lostfilestest.Lost) {
+		t.Fatalf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(lostfilestest.Lost, "\n"))
+	}
+
+	wantSkipped := []string{"/usr/portage nfs4", "/var/auto autofs"}
+	if !slices.Equal(events.skipped, wantSkipped) || len(events.pruned) != 0 {
+		t.Fatalf("skipped = %q, pruned = %q", events.skipped, events.pruned)
+	}
+
+	if summary.Lost[lostfiles.TypeFile] != 3 || summary.Lost[lostfiles.TypeDir] != 4 || summary.Skipped != 2 ||
+		summary.Errors != 0 || len(summary.Incomplete) != 0 || summary.Bytes != 3+5 {
+		t.Fatalf("summary = %+v", summary)
+	}
+}
+
+func TestStrictScanReportsEverythingUnrecorded(t *testing.T) {
+	t.Parallel()
+
+	cfg := newFixture(t).config(t)
+	cfg.Strict = true
+
+	events, _ := scan(t, cfg, "/usr/bin", "/usr/lib", "/var/lib", "/var/spool")
+
+	want := []string{
+		"broken /usr/bin/dangling",
+		"symlink /usr/bin/eselected",
+		"file /usr/bin/stray",
+		"file /usr/bin/\xffname",
+		"dir /usr/lib/modules",
+		"file /var/lib/foo/state.db",
+		"file /var/spool/foo/queued",
+	}
+	if !slices.Equal(events.lost, want) {
+		t.Fatalf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestScanExplainsWhatItPrunes(t *testing.T) {
+	t.Parallel()
+
+	cfg := newFixture(t).config(t)
+	cfg.ReportPruned = true
+	cfg.DirSizes = true
+
+	events, _ := scan(t, cfg, "/etc", "/usr/bin", "/usr/lib", "/usr/src", "/var/lib", "/var/spool")
+
+	want := []string{
+		"/etc/group: rule test.conf:2: /etc/group",
+		"/etc/passwd: rule test.conf:1: /etc/passwd",
+		"/usr/bin/eselected: link to /usr/bin/bash",
+		"/usr/lib/modules/6.6.1-gentoo: modules of installed kernel 6.6.1-gentoo",
+		"/usr/src/linux-6.6.1-gentoo: build tree of installed kernel 6.6.1-gentoo",
+		"/var/lib/foo: state directory of app-misc/foo-1",
+		"/var/spool/foo: state directory of app-misc/foo-1",
+	}
+	if !slices.Equal(events.pruned, want) {
+		t.Fatalf("pruned:\n%s\nwant:\n%s", strings.Join(events.pruned, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, event := range events.events {
+		if event.Path != "/usr/src/linux-6.6.2-gentoo" {
+			continue
+		}
+
+		if event.Dir == nil || event.Dir.Bytes != 5 || event.Dir.Entries != 2 {
+			t.Fatalf("build outputs summary = %+v", event.Dir)
+		}
+	}
+}
+
+func TestSystemdStateCountsOnlyUnderSystemd(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		init string
+		want []string
+	}{
+		{init: "systemd", want: nil},
+		{init: "openrc", want: []string{"dir /var/lib/systemd/coredump", "file /var/lib/systemd/random-seed"}},
+	}
+	for _, test := range tests {
+		tree := newFixture(t)
+		dir := tree.root.Dir()
+
+		vdbtest.Install(t, dir, "sys-apps/systemd-261", "0", "dir /var/lib/systemd",
+			"obj /var/lib/systemd/.keep_sys-apps_systemd-0 0 1")
+		vdbtest.File(t, dir, "/var/lib/systemd/.keep_sys-apps_systemd-0", "")
+		vdbtest.File(t, dir, "/var/lib/systemd/random-seed", "")
+		vdbtest.File(t, dir, "/var/lib/systemd/coredump/core.1", "")
+
+		cfg := tree.config(t)
+		cfg.Init = test.init
+
+		scanner, err := lostfiles.New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if scanner.Info().Init != test.init {
+			t.Fatalf("Info().Init = %q; want %q", scanner.Info().Init, test.init)
+		}
+
+		events, _ := scan(t, cfg, "/var/lib")
+		if !slices.Equal(events.lost, test.want) {
+			t.Fatalf("init %s, lost:\n%s\nwant:\n%s", test.init, strings.Join(events.lost, "\n"),
+				strings.Join(test.want, "\n"))
+		}
+	}
+}
+
+// tmpfilesFixture adds packages with tmpfiles.d files to the fixture tree, and what their entries create.
+func tmpfilesFixture(t *testing.T) fixture {
+	t.Helper()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Install(t, dir, "app-misc/bar-1", "0", "dir /usr/lib/tmpfiles.d", "obj /usr/lib/tmpfiles.d/bar.conf 0 1",
+		"obj /usr/lib/tmpfiles.d/masked.conf 0 1")
+	// Two packages record /var/lib/shared, so neither holds its data alone.
+	vdbtest.Install(t, dir, "app-misc/baz-1", "0", "dir /var/lib/shared")
+	vdbtest.Install(t, dir, "app-misc/qux-1", "0", "dir /var/lib/shared", "obj /usr/lib/tmpfiles.d/qux.conf 0 1")
+	vdbtest.Install(t, dir, "sys-apps/systemd-261", "0", "obj /usr/lib/tmpfiles.d/systemd.conf 0 1")
+
+	files := map[string]string{
+		"/usr/lib/tmpfiles.d/bar.conf": "# bar\nd /var/lib/bar 0750 - - -\nd- /var/lib/shared\nf+ /var/log/bar.log\n" +
+			"L /etc/bar.link - - - - /usr/bin/bash\nd %S/spec\nd /var/lib/%m\nz /var/lib/changed\nd /opt/bar/data\n" +
+			"d /var/lib/both\n",
+		// Entries of two packages create /var/lib/both.
+		"/usr/lib/tmpfiles.d/qux.conf":     "d /var/lib/both\n",
+		"/usr/lib/tmpfiles.d/masked.conf":  "d /var/lib/masked\n",
+		"/usr/lib/tmpfiles.d/orphan.conf":  "d /var/lib/orphan\n",
+		"/usr/lib/tmpfiles.d/systemd.conf": "f /var/log/sd.log\n",
+		"/dev/null":                        "",
+	}
+	for _, name := range []string{
+		"/var/lib/bar/state", "/var/lib/both/data", "/var/lib/shared/data", "/var/lib/spec/data", "/var/lib/masked/data",
+		"/var/lib/orphan/data", "/var/lib/changed/data", "/var/log/bar.log", "/var/log/other.log", "/var/log/sd.log",
+		"/opt/bar/data/file",
+	} {
+		files[name] = ""
+	}
+
+	for name, content := range files {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	vdbtest.Link(t, dir, "/etc/bar.link", "/usr/bin/bash")
+	vdbtest.Link(t, dir, "/etc/tmpfiles.d/masked.conf", "/dev/null")
+
+	return tree
+}
+
+func TestTmpfilesEntriesOfPackagesAreExpected(t *testing.T) {
+	t.Parallel()
+
+	fixture := tmpfilesFixture(t)
+	cfg := fixture.config(t)
+	cfg.Init = "openrc"
+	cfg.ReportPruned = true
+
+	events, _ := scan(t, cfg, "/etc", "/opt", "/var/lib", "/var/log")
+
+	want := []string{
+		"special /etc/fifo",
+		"dir /etc/tmpfiles.d",
+		"file /opt/bar/data/file",
+		"file /var/lib/both/data",
+		"dir /var/lib/changed",
+		"dir /var/lib/masked",
+		"dir /var/lib/orphan",
+		"file /var/lib/shared/data",
+		"file /var/log/other.log",
+		"file /var/log/sd.log",
+	}
+	if !slices.Equal(events.lost, want) {
+		t.Fatalf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, pruned := range []string{
+		"/var/lib/bar: tmpfiles.d /usr/lib/tmpfiles.d/bar.conf:2 of app-misc/bar-1",
+		"/var/lib/spec: tmpfiles.d /usr/lib/tmpfiles.d/bar.conf:6 of app-misc/bar-1",
+	} {
+		if !slices.Contains(events.pruned, pruned) {
+			t.Fatalf("pruned does not hold %q:\n%s", pruned, strings.Join(events.pruned, "\n"))
+		}
+	}
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]string{
+		"/var/log/bar.log": "tmpfiles.d /usr/lib/tmpfiles.d/bar.conf:4 of app-misc/bar-1",
+		"/opt/bar":         "parent of /opt/bar/data, tmpfiles.d /usr/lib/tmpfiles.d/bar.conf:9 of app-misc/bar-1",
+		"/var/log/sd.log":  "",
+	} {
+		explanation, err := scanner.Explain(t.Context(), name)
+		if err != nil || explanation.Expected != want {
+			t.Fatalf("Explain(%q).Expected = %q, %v; want %q", name, explanation.Expected, err, want)
+		}
+	}
+
+	cfg.NoTmpfiles = true
+
+	events, _ = scan(t, cfg, "/opt", "/var/lib")
+	for _, lost := range []string{"dir /opt/bar", "dir /var/lib/bar", "dir /var/lib/spec"} {
+		if !slices.Contains(events.lost, lost) {
+			t.Fatalf("with NoTmpfiles, lost does not hold %q:\n%s", lost, strings.Join(events.lost, "\n"))
+		}
+	}
+}
+
+func TestExpandReportsTheContentsOfLostDirectories(t *testing.T) {
+	t.Parallel()
+
+	cfg := newFixture(t).config(t)
+	cfg.Expand = true
+
+	events, _ := scan(t, cfg, "/usr/share")
+
+	want := []string{
+		"file /usr/share/foo/._cfg0000_a b.txt [config_protect_pending]",
+		"dir /usr/share/foo/leftover",
+		"file /usr/share/foo/leftover/one",
+		"dir /usr/share/foo/leftover/sub",
+		"file /usr/share/foo/leftover/sub/two",
+	}
+	if !slices.Equal(events.lost, want) {
+		t.Fatalf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestScanRefusesToRunDuringAMerge(t *testing.T) {
+	t.Parallel()
+
+	fixture := newFixture(t)
+	vdbtest.Dir(t, fixture.root.Dir(), "/var/db/pkg/app-misc/-MERGING-bar-1")
+
+	scanner, err := lostfiles.New(t.Context(), fixture.config(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var events recorder
+
+	_, err = scanner.Scan(t.Context(), nil, events.sink)
+	if !errors.Is(err, lostfiles.ErrBusy) || !strings.Contains(err.Error(), "-MERGING-bar-1") {
+		t.Fatalf("Scan() error = %v; want ErrBusy", err)
+	}
+
+	cfg := fixture.config(t)
+	cfg.Force = true
+
+	_, summary := scan(t, cfg, "/etc")
+	if len(summary.Incomplete) != 0 {
+		t.Fatalf("forced scan incomplete: %q", summary.Incomplete)
+	}
+}
+
+func TestScanNoticesADatabaseChange(t *testing.T) {
+	t.Parallel()
+
+	fixture := newFixture(t)
+
+	scanner, err := lostfiles.New(t.Context(), fixture.config(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	installed := false
+
+	summary, err := scanner.Scan(t.Context(), []string{"/etc"}, func(lostfiles.Event) error {
+		if !installed {
+			vdbtest.Install(t, fixture.root.Dir(), "app-misc/new-1", "0", "dir /opt")
+
+			installed = true
+		}
+
+		return nil
+	})
+	if err != nil || len(summary.Incomplete) != 1 || !strings.Contains(summary.Incomplete[0], "changed") {
+		t.Fatalf("Scan() = %+v, %v; want an incomplete scan", summary, err)
+	}
+}
+
+func TestScanStops(t *testing.T) {
+	t.Parallel()
+
+	fixture := newFixture(t)
+
+	scanner, err := lostfiles.New(t.Context(), fixture.config(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stop := errors.New("stop") //nolint:err113 // A one-off error identifies the sink's failure.
+
+	_, err = scanner.Scan(t.Context(), nil, func(lostfiles.Event) error { return stop })
+	if !errors.Is(err, stop) {
+		t.Fatalf("Scan() error = %v; want the sink error", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = scanner.Scan(ctx, nil, func(lostfiles.Event) error { return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Scan() error = %v; want context.Canceled", err)
+	}
+}
+
+func TestExplain(t *testing.T) {
+	t.Parallel()
+
+	fixture := newFixture(t)
+
+	scanner, err := lostfiles.New(t.Context(), fixture.config(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct{ name, want string }{
+		{name: "/bin/bash", want: "/usr/bin/bash owners=app-shells/bash-5.2_p37"},
+		{name: "/etc/group", want: "/etc/group rule=/etc/group"},
+		{name: "/var/lib/foo/state.db", want: "/var/lib/foo/state.db pruned=/var/lib/foo"},
+		{name: "/usr/portage/profiles", want: "/usr/portage/profiles mount=/usr/portage nfs4"},
+		{name: strayPath, want: strayPath},
+		{name: "/var/cache", want: "/var/cache rule=dir /var/cache"},
+		{name: "/usr/lib/modules/5.0.0-old/x", want: "/usr/lib/modules/5.0.0-old/x missing"},
+	}
+	for _, test := range tests {
+		explanation, err := scanner.Explain(t.Context(), test.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := describe(explanation); got != test.want {
+			t.Fatalf("Explain(%q) = %q; want %q", test.name, got, test.want)
+		}
+	}
+
+	info := scanner.Info()
+	if !info.MergedUsr || !info.MountsKnown || info.Init != "" || info.Stats.Packages != 5 || info.RulesDigest == "" {
+		t.Fatalf("Info() = %+v", info)
+	}
+
+	if len(scanner.Rules().Rules()) != 5 {
+		t.Fatalf("Rules() = %+v", scanner.Rules().Rules())
+	}
+}
+
+func describe(explanation lostfiles.Explanation) string {
+	parts := []string{explanation.Path}
+
+	for _, owner := range explanation.Owners {
+		parts = append(parts, "owners="+owner.Package.CPV.String())
+	}
+
+	if explanation.Covered {
+		prefix := ""
+		if explanation.Rule.Known {
+			prefix = "dir "
+		}
+
+		parts = append(parts, "rule="+prefix+explanation.Rule.Pattern)
+	}
+
+	if explanation.Pruned != "" {
+		parts = append(parts, "pruned="+explanation.PrunedAt)
+	}
+
+	if explanation.Mount != "" {
+		parts = append(parts, "mount="+explanation.Mount+" "+explanation.MountType)
+	}
+
+	if !explanation.Exists {
+		parts = append(parts, "missing")
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func TestInUseTellsWhoHoldsLostPaths(t *testing.T) {
+	t.Parallel()
+
+	fixture := newFixture(t)
+	dir := fixture.root.Dir()
+
+	// Process 100 runs bash, holds a lost file open and works in a lost directory; 200 runs in a container and 300
+	// is a kernel thread.
+	for name, target := range map[string]string{
+		"/proc/self/ns/mnt": hostNamespace,
+		"/proc/100/ns/mnt":  hostNamespace,
+		"/proc/100/exe":     "/usr/bin/bash (deleted)",
+		"/proc/100/cwd":     "/usr/share/foo/leftover/sub",
+		"/proc/100/fd/3":    strayPath,
+		"/proc/100/fd/4":    "socket:[42]",
+		"/proc/200/ns/mnt":  "mnt:[2]",
+		"/proc/200/exe":     "/usr/bin/bash",
+		"/proc/200/fd/3":    "/var/cache/old/x",
+		"/proc/300/ns/mnt":  hostNamespace,
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	vdbtest.File(t, dir, "/proc/100/comm", "daemon\n")
+	vdbtest.File(t, dir, "/proc/100/cmdline", "bash\x00-c\x00/usr/bin/bash\x00secret\x00")
+	vdbtest.File(t, dir, "/proc/100/maps", "7f00-7f01 r-xp 00000000 08:01 12   /usr/share/foo/leftover/lib (deleted)\n")
+
+	cfg := fixture.config(t)
+	cfg.InUse = true
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	held := map[string]string{}
+
+	_, err = scanner.Scan(t.Context(), nil, func(event lostfiles.Event) error {
+		if len(event.OpenBy) > 0 {
+			holder := event.OpenBy[0]
+			held[event.Path] = fmt.Sprintf("%d %s %s %s %v %v", holder.PID, holder.Comm, holder.Exe, holder.Script,
+				holder.Packages, event.Hints)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "100 daemon /usr/bin/bash (deleted) /usr/bin/bash [app-shells/bash-5.2_p37] [in_use]"
+	if len(held) != 2 || held[strayPath] != want || held["/usr/share/foo/leftover"] != want {
+		t.Fatalf("held = %q; want stray and leftover held by %q", held, want)
+	}
+
+	explanation, err := scanner.Explain(t.Context(), strayPath)
+	if err != nil || len(explanation.OpenBy) != 1 || explanation.OpenBy[0].PID != 100 {
+		t.Fatalf("Explain() = %+v, %v", explanation.OpenBy, err)
+	}
+}

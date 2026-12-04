@@ -1,0 +1,160 @@
+package lostfilescmd
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// explain prints why a scan reports name or not, and exits with ExitFound when it would.
+func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *bufio.Writer, stderr io.Writer) int {
+	explanation, err := scanner.Explain(ctx, name)
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	lines := []string{"path: " + cli.Quote(explanation.Path)}
+	if !explanation.Exists {
+		lines = append(lines, "exists: no")
+	}
+
+	for _, owner := range explanation.Owners {
+		lines = append(lines, "recorded by: "+owner.Package.CPV.String()+" ("+claim(owner)+")")
+	}
+
+	if explanation.Covered {
+		lines = append(lines, "rule: "+explanation.Rule.String()+" at "+cli.Quote(explanation.RuleAt))
+	}
+
+	if explanation.Pruned != "" {
+		lines = append(lines, "covered: "+explanation.Pruned+" at "+cli.Quote(explanation.PrunedAt))
+	}
+
+	if explanation.Expected != "" {
+		lines = append(lines, "expected: "+explanation.Expected)
+	}
+
+	if explanation.Mount != "" {
+		lines = append(lines, "not scanned: "+explanation.MountType+" mount at "+cli.Quote(explanation.Mount))
+	}
+
+	for _, holder := range explanation.OpenBy {
+		lines = append(lines, "open by: "+describeProcess(holder))
+	}
+
+	verdict, status := "verdict: not reported", cli.ExitOK
+	if explanation.Lost() {
+		verdict, status = "verdict: lost", cli.ExitFound
+	}
+
+	return cli.Write(out, strings.Join(append(lines, verdict), "\n")+"\n", status)
+}
+
+func describeProcess(holder lostfiles.Process) string {
+	text := strconv.Itoa(holder.PID) + " " + holder.Comm + " (" + cli.Quote(holder.Exe)
+	if holder.Script != "" {
+		text += " " + cli.Quote(holder.Script)
+	}
+
+	text += ")"
+	if len(holder.Packages) > 0 {
+		text += " of " + strings.Join(holder.Packages, ", ")
+	}
+
+	return text
+}
+
+func claim(owner vdb.Ownership) string {
+	entry := owner.Entry.Type.String() + " " + cli.Quote(owner.Entry.Path)
+
+	switch {
+	case owner.Flags&vdb.FlagParent != 0:
+		return "directory above " + entry
+	case owner.Flags&vdb.FlagTarget != 0:
+		return "target of " + entry + " -> " + cli.Quote(owner.Entry.Target)
+	default:
+		return entry
+	}
+}
+
+func listRules(set *rules.Set, out *bufio.Writer) int {
+	for _, rule := range set.Rules() {
+		state := "inactive"
+		if rule.Active {
+			state = "active"
+		}
+
+		_, err := fmt.Fprintf(out, "%-8s [%s] %s\n", state, rule.Condition, rule)
+		if err != nil {
+			return cli.ExitIncomplete
+		}
+	}
+
+	return cli.ExitOK
+}
+
+// rulesTest prints the rule that covers each path of a list, and exits with ExitFound when one does: a list of
+// paths that must stay visible passes when no rule covers any of them.
+func rulesTest(set *rules.Set, list string, out *bufio.Writer, stderr io.Writer) int {
+	paths, err := readLines(list)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	status := cli.ExitOK
+
+	for _, name := range paths {
+		rule, matchedAt, covered := set.Explain(name, strings.HasSuffix(name, "/"))
+
+		line := "visible  " + cli.Quote(name)
+
+		switch {
+		case covered && !rule.Known:
+			line = "covered  " + cli.Quote(name) + "  # " + rule.String() + " at " + cli.Quote(matchedAt)
+			status = cli.ExitFound
+		case covered:
+			// A "dir" line: the directory itself is not reported, and what it holds still is.
+			line = "expected " + cli.Quote(name) + "  # " + rule.String()
+		}
+
+		_, err = out.WriteString(line + "\n")
+		if err != nil {
+			return cli.ExitIncomplete
+		}
+	}
+
+	return status
+}
+
+// readLines reads the non-empty lines of a file that are not comments.
+func readLines(name string) ([]string, error) {
+	content, err := os.ReadFile(name) //nolint:gosec // The operator names this list on the command line.
+	if err != nil {
+		return nil, fmt.Errorf("read list: %w", err)
+	}
+
+	var lines []string
+
+	for line := range strings.SplitSeq(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
+		}
+	}
+
+	return lines, nil
+}
+
+func contains(list []string) func(string) bool {
+	return func(value string) bool { return slices.Contains(list, value) }
+}

@@ -1,0 +1,259 @@
+package rules
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// pendingPrefix and pendingDigits describe "._cfg0000_name", the name Portage gives a protected update.
+const (
+	pendingPrefix = "._cfg"
+	pendingDigits = 4
+)
+
+// Rule is a pattern with its origin, as listed by Set.Rules.
+type Rule struct {
+	Pattern   string
+	File      string
+	Condition string
+	Line      int
+	// Active tells whether the condition of the rule holds on the system the set was compiled for.
+	Active bool
+	// Known marks a "dir" rule: the directories it matches count as recorded instead of being covered.
+	Known bool
+}
+
+// Set is a group of rule files compiled for one system. It is safe for concurrent use.
+type Set struct {
+	rules    []Rule
+	patterns []Pattern
+	start    []state
+}
+
+// Cursor is the position of a walk in a Set: the rules that can still match below a directory.
+type Cursor struct {
+	set    *Set
+	states []state
+}
+
+// state is a pattern of the set and the number of its components already matched.
+type state struct {
+	rule int32
+	part int32
+}
+
+// Compile evaluates the conditions of files on env and resolves their leading directories with env.RealDir.
+// Rules keep the order of files, and of lines within a file.
+func Compile(files []*File, env Env) *Set {
+	set := &Set{rules: nil, patterns: nil, start: nil}
+
+	for _, file := range files {
+		for _, section := range file.Sections {
+			active := section.Condition.Holds(env)
+
+			for _, pattern := range section.Patterns {
+				set.rules = append(set.rules, Rule{
+					Pattern:   pattern.Text,
+					File:      file.Name,
+					Condition: section.Condition.String(),
+					Line:      pattern.Line,
+					Active:    active,
+					Known:     pattern.Known,
+				})
+				set.patterns = append(set.patterns, pattern.resolved(env.RealDir))
+
+				if active {
+					number := int32(len(set.rules) - 1) //nolint:gosec // Rule counts are far below 2^31.
+					set.start, _ = set.advance(set.start, state{rule: number, part: 0}, true)
+				}
+			}
+		}
+	}
+
+	return set
+}
+
+// Digest identifies the content of files, so two scans can tell whether they used the same rules.
+func Digest(files []*File) string {
+	var text []byte
+
+	for _, file := range files {
+		text = append(text, "file "+file.Name+"\n"...)
+
+		for _, section := range file.Sections {
+			text = append(text, "["+section.Condition.String()+"]\n"...)
+
+			for _, pattern := range section.Patterns {
+				if pattern.Known {
+					text = append(text, knownPrefix...)
+				}
+
+				text = append(text, pattern.Text+"\n"...)
+			}
+		}
+	}
+
+	sum := sha256.Sum256(text)
+
+	return hex.EncodeToString(sum[:])
+}
+
+// Rules lists every rule, active or not, in order.
+func (s *Set) Rules() []Rule {
+	return s.rules
+}
+
+// Root is the cursor at "/".
+func (s *Set) Root() Cursor {
+	return Cursor{set: s, states: s.start}
+}
+
+// Explain tells which active rule covers the absolute path name, and the path it matches: name itself or a
+// directory above it. Failing that, it tells the "dir" rule that makes name a known directory. isDir tells
+// whether name is a directory; the directories above it are.
+func (s *Set) Explain(name string, isDir bool) (Rule, string, bool) {
+	cursor := s.Root()
+	current := "/"
+	names := strings.Split(strings.Trim(path.Clean("/"+name), "/"), "/")
+
+	for position, child := range names {
+		if child == "" {
+			break
+		}
+
+		current = path.Join(current, child)
+		last := position == len(names)-1
+
+		var (
+			rule    Rule
+			matched bool
+		)
+
+		cursor, rule, matched = cursor.Child(child, isDir || !last)
+		if matched && (!rule.Known || last) {
+			return rule, current, true
+		}
+	}
+
+	return Rule{}, "", false
+}
+
+// PendingUpdate reports whether name is that of a protected configuration update that Portage has not merged:
+// "._cfg0000_NAME".
+func PendingUpdate(name string) bool {
+	digits, found := strings.CutPrefix(name, pendingPrefix)
+	if !found || len(digits) <= pendingDigits || digits[pendingDigits] != '_' {
+		return false
+	}
+
+	_, err := strconv.ParseUint(digits[:pendingDigits], 10, 16)
+
+	return err == nil
+}
+
+// Empty reports whether no rule can match below the cursor.
+func (c Cursor) Empty() bool {
+	return len(c.states) == 0
+}
+
+// Child moves the cursor to the entry name of its directory. When an active rule matches the entry, it returns
+// the first such rule, preferring one that covers the entry and everything below it to a "dir" rule.
+func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
+	// etc-update or dispatch-conf has to merge a pending update, so no rule hides one.
+	if !isDir && PendingUpdate(name) {
+		return Cursor{set: c.set, states: nil}, Rule{}, false
+	}
+
+	var (
+		next       []state
+		first      = -1
+		firstKnown = -1
+	)
+
+	for _, current := range c.states {
+		part := c.set.patterns[current.rule].parts[current.part]
+
+		var accepted bool
+
+		switch {
+		case part.double:
+			// "**" consumes the name and stays, so it can consume the next one too.
+			next, accepted = c.set.advance(next, current, isDir)
+		case part.matches(name):
+			next, accepted = c.set.advance(next, state{rule: current.rule, part: current.part + 1}, isDir)
+		}
+
+		if accepted {
+			first, firstKnown = earliest(c.set.patterns[current.rule].Known, int(current.rule), first, firstKnown)
+		}
+	}
+
+	if first < 0 {
+		first = firstKnown
+	}
+
+	if len(next) > 1 {
+		slices.SortFunc(next, func(a, b state) int {
+			return cmp.Or(cmp.Compare(a.rule, b.rule), cmp.Compare(a.part, b.part))
+		})
+		next = slices.Compact(next)
+	}
+
+	child := Cursor{set: c.set, states: next}
+	if first < 0 {
+		return child, Rule{}, false
+	}
+
+	return child, c.set.rules[first], true
+}
+
+// earliest records the rule number in the first or the firstKnown position, whichever its kind takes, when it
+// comes before the one recorded there.
+func earliest(known bool, rule, first, firstKnown int) (int, int) {
+	if known {
+		if firstKnown < 0 || rule < firstKnown {
+			firstKnown = rule
+		}
+
+		return first, firstKnown
+	}
+
+	if first < 0 || rule < first {
+		first = rule
+	}
+
+	return first, firstKnown
+}
+
+// advance adds from to states with the states that "**" components reach without consuming a name, and reports
+// whether one of them has matched the whole pattern.
+func (s *Set) advance(states []state, from state, isDir bool) ([]state, bool) {
+	pattern := &s.patterns[from.rule]
+
+	for int(from.part) < len(pattern.parts) {
+		states = append(states, from)
+
+		if !pattern.parts[from.part].double {
+			return states, false
+		}
+
+		from.part++
+	}
+
+	return states, isDir || !pattern.DirOnly
+}
+
+// String is the rule as "file:line: pattern", with "dir " before the pattern of a "dir" rule.
+func (r Rule) String() string {
+	prefix := ""
+	if r.Known {
+		prefix = knownPrefix
+	}
+
+	return r.File + ":" + strconv.Itoa(r.Line) + ": " + prefix + r.Pattern
+}

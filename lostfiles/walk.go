@@ -1,0 +1,412 @@
+package lostfiles
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/inode64/glus/lostfiles/rules"
+)
+
+// scan is the state of one Scan call.
+type scan struct {
+	sink         Sink
+	summary      *Summary
+	open         *openFiles
+	reportPruned bool
+}
+
+// Scan reports the lost paths below paths, DefaultPaths when empty. It returns an error when it could not run
+// or stopped early: a merge in progress without Config.Force, a canceled context or an error from sink. A scan
+// that ran to the end but could not read everything lists the reasons in Summary.Incomplete.
+func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary, error) {
+	summary := Summary{
+		Lost: make(map[Type]int), Incomplete: nil, Bytes: 0, Visited: 0, Pruned: 0, Skipped: 0, Errors: 0,
+	}
+
+	if !s.cfg.Force {
+		busy, err := s.db.Busy(ctx)
+		if err != nil {
+			return summary, err
+		}
+
+		if len(busy) > 0 {
+			return summary, fmt.Errorf("%w: %s", ErrBusy, strings.Join(busy, ", "))
+		}
+	}
+
+	if len(paths) == 0 {
+		paths = DefaultPaths()
+	}
+
+	run := &scan{sink: sink, summary: &summary, open: s.open, reportPruned: s.cfg.ReportPruned}
+
+	for _, root := range s.roots(paths) {
+		err := s.scanRoot(ctx, run, root)
+		if err != nil {
+			summary.Incomplete = append(summary.Incomplete, "interrupted")
+
+			return summary, err
+		}
+	}
+
+	if summary.Errors > 0 {
+		summary.Incomplete = append(summary.Incomplete, fmt.Sprintf("%d paths could not be read", summary.Errors))
+	}
+
+	fingerprint, err := s.db.Fingerprint()
+	if err != nil || fingerprint != s.fingerprint {
+		summary.Incomplete = append(summary.Incomplete, "the package database changed during the scan")
+	}
+
+	return summary, nil
+}
+
+// roots resolves paths within the tree and drops the missing ones and those inside another, so a merged-usr
+// system scans /usr/bin once.
+func (s *Scanner) roots(paths []string) []string {
+	resolved := make([]string, 0, len(paths))
+
+	for _, name := range paths {
+		root, err := s.cfg.Root.Realpath(name)
+		if err == nil {
+			resolved = append(resolved, root)
+		}
+	}
+
+	slices.Sort(resolved)
+	resolved = slices.Compact(resolved)
+
+	kept := resolved[:0]
+	for _, root := range resolved {
+		if len(kept) == 0 || !within(root, kept[len(kept)-1]) {
+			kept = append(kept, root)
+		}
+	}
+
+	return kept
+}
+
+func within(name, dir string) bool {
+	return dir == "/" || name == dir || strings.HasPrefix(name, dir+"/")
+}
+
+func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {
+	// A root on a file system that a scan never enters is skipped, however it was named.
+	for dir := root; ; dir = path.Dir(dir) {
+		fsType, mounted := s.mounts[dir]
+		if mounted && !localFS(fsType) {
+			return run.skip(root, fsType)
+		}
+
+		if dir == "/" {
+			break
+		}
+	}
+
+	cursor := s.set.Root()
+
+	for name := range strings.SplitSeq(strings.Trim(root, "/"), "/") {
+		if name == "" {
+			break
+		}
+
+		var (
+			rule    rules.Rule
+			matched bool
+		)
+
+		cursor, rule, matched = cursor.Child(name, true)
+		if matched && !rule.Known {
+			return run.prune(root, "rule "+rule.String())
+		}
+	}
+
+	return s.walkDir(ctx, run, root, cursor)
+}
+
+func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rules.Cursor) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("scan %s: %w", dir, err)
+	}
+
+	entries, err := s.cfg.Root.ReadDir(dir)
+	if err != nil {
+		return run.fail(dir, err)
+	}
+
+	for _, entry := range entries {
+		err = s.visit(ctx, run, path.Join(dir, entry.Name()), entry, cursor)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// visit decides about one directory entry. Mount points are checked before anything touches the entry: an
+// automount point mounts on access and a dead network mount blocks.
+func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
+	run.summary.Visited++
+
+	if fsType, mounted := s.mounts[name]; mounted && !s.enters(fsType) {
+		return run.skip(name, fsType)
+	}
+
+	isDir := entry.IsDir()
+
+	child, rule, matched := cursor.Child(entry.Name(), isDir)
+	if matched && !rule.Known {
+		return run.prune(name, "rule "+rule.String())
+	}
+
+	if reason, pruned := s.pruned[name]; pruned && isDir {
+		return run.prune(name, reason)
+	}
+
+	_, owned := s.index.Lookup(name)
+	_, known := s.known[name]
+	owned = owned || known || matched
+
+	switch {
+	case !owned:
+		return s.lost(ctx, run, name, entry, child)
+	case !isDir:
+		return nil
+	case s.isUnusedSource(name):
+		return s.lostBuild(ctx, run, name, entry)
+	default:
+		return s.descend(ctx, run, name, entry, child)
+	}
+}
+
+func (s *Scanner) isUnusedSource(dir string) bool {
+	_, unused := s.unusedSources[dir]
+
+	return unused
+}
+
+// lostBuild reports the build outputs inside a kernel source tree that no installed kernel uses as one path.
+func (s *Scanner) lostBuild(ctx context.Context, run *scan, tree string, entry fs.DirEntry) error {
+	summary := s.summarizeBuild(ctx, tree)
+	if summary.Entries == 0 {
+		return nil
+	}
+
+	info, err := entry.Info()
+	if err != nil {
+		return run.fail(tree, err)
+	}
+
+	return run.lost(Event{
+		Info:   info,
+		Err:    nil,
+		Dir:    summary,
+		Path:   tree,
+		Target: "",
+		Reason: "",
+		Hints:  []string{HintKernelBuild},
+		OpenBy: nil,
+		Kind:   EventLost,
+		Type:   TypeDir,
+	})
+}
+
+// descend enters a directory, unless the mount table is unknown and the directory is on another device.
+func (s *Scanner) descend(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
+	if !s.info.MountsKnown && !s.cfg.CrossMounts {
+		parent, parentErr := s.cfg.Root.Lstat(path.Dir(name))
+		info, err := entry.Info()
+
+		if parentErr == nil && err == nil && device(info) != device(parent) {
+			return run.skip(name, "unknown")
+		}
+	}
+
+	return s.walkDir(ctx, run, name, cursor)
+}
+
+func (s *Scanner) lost(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
+	info, err := entry.Info()
+	if err != nil {
+		return run.fail(name, err)
+	}
+
+	event := Event{
+		Info: info, Err: nil, Dir: nil, Path: name, Target: "", Reason: "", Hints: s.hints(name, info), OpenBy: nil,
+		Kind: EventLost, Type: TypeFile,
+	}
+
+	switch mode := info.Mode(); {
+	case mode.IsDir():
+		event.Type = TypeDir
+		if s.cfg.Expand {
+			err = run.lost(event)
+			if err != nil {
+				return err
+			}
+
+			return s.descend(ctx, run, name, entry, cursor)
+		}
+
+		if s.cfg.DirSizes {
+			event.Dir = s.summarize(ctx, name)
+		}
+	case mode&fs.ModeSymlink != 0:
+		return s.lostLink(run, event)
+	case !mode.IsRegular():
+		event.Type = TypeSpecial
+	}
+
+	return run.lost(event)
+}
+
+// lostLink reports a link that no package records: a broken one always, one to a recorded path only when
+// strict, since eselect and similar tools make such links.
+func (s *Scanner) lostLink(run *scan, event Event) error {
+	target, err := s.cfg.Root.Readlink(event.Path)
+	if err != nil {
+		return run.fail(event.Path, err)
+	}
+
+	event.Target = target
+	event.Type = TypeSymlink
+
+	resolved, err := s.cfg.Root.Realpath(event.Path)
+
+	switch {
+	case err != nil:
+		event.Type = TypeBroken
+	case !s.cfg.Strict:
+		if _, owned := s.index.Lookup(resolved); owned {
+			return run.prune(event.Path, "link to "+resolved)
+		}
+	}
+
+	return run.lost(event)
+}
+
+// summarize counts what a lost directory holds, without entering mounts.
+func (s *Scanner) summarize(ctx context.Context, dir string) *DirSummary {
+	summary := &DirSummary{Newest: time.Time{}, Bytes: 0, Entries: 0, Partial: false}
+	pending := []string{dir}
+
+	for len(pending) > 0 && ctx.Err() == nil {
+		current := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+
+		entries, err := s.cfg.Root.ReadDir(current)
+		if err != nil {
+			summary.Partial = true
+
+			continue
+		}
+
+		for _, entry := range entries {
+			name := path.Join(current, entry.Name())
+			if _, mounted := s.mounts[name]; mounted {
+				summary.Partial = true
+
+				continue
+			}
+
+			info, err := entry.Info()
+			if err != nil {
+				summary.Partial = true
+
+				continue
+			}
+
+			summary.add(info)
+
+			if info.IsDir() {
+				pending = append(pending, name)
+			}
+		}
+	}
+
+	return summary
+}
+
+func (d *DirSummary) add(info fs.FileInfo) {
+	d.Entries++
+
+	if info.Mode().IsRegular() {
+		d.Bytes += info.Size()
+	}
+
+	if info.ModTime().After(d.Newest) {
+		d.Newest = info.ModTime()
+	}
+}
+
+func (r *scan) lost(event Event) error {
+	r.summary.Lost[event.Type]++
+
+	event.OpenBy = r.open.held(event.Path, event.Type == TypeDir)
+	if len(event.OpenBy) > 0 {
+		event.Hints = append(event.Hints, HintInUse)
+	}
+
+	switch {
+	case event.Dir != nil:
+		r.summary.Bytes += event.Dir.Bytes
+	case event.Type == TypeFile:
+		r.summary.Bytes += event.Info.Size()
+	}
+
+	return r.sink(event)
+}
+
+func (r *scan) prune(name, reason string) error {
+	r.summary.Pruned++
+
+	return r.emit(Event{
+		Info: nil, Err: nil, Dir: nil, Path: name, Target: "", Reason: reason, Hints: nil, OpenBy: nil,
+		Kind: EventPruned, Type: 0,
+	})
+}
+
+func (r *scan) skip(name, fsType string) error {
+	r.summary.Skipped++
+
+	return r.sink(Event{
+		Info: nil, Err: nil, Dir: nil, Path: name, Target: "", Reason: fsType, Hints: nil, OpenBy: nil,
+		Kind: EventSkippedMount, Type: 0,
+	})
+}
+
+// fail reports a path that could not be read; the scan goes on.
+func (r *scan) fail(name string, err error) error {
+	r.summary.Errors++
+
+	return r.sink(Event{
+		Info: nil, Err: err, Dir: nil, Path: name, Target: "", Reason: "", Hints: nil, OpenBy: nil,
+		Kind: EventError, Type: 0,
+	})
+}
+
+// emit passes pruned events on only when they were asked for.
+func (r *scan) emit(event Event) error {
+	if event.Kind == EventPruned && !r.reportPruned {
+		return nil
+	}
+
+	return r.sink(event)
+}
+
+func device(info fs.FileInfo) uint64 {
+	stat, isStat := info.Sys().(*syscall.Stat_t)
+	if !isStat {
+		return 0
+	}
+
+	return stat.Dev
+}

@@ -2,11 +2,15 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/lostfilescmd"
 )
 
 const (
@@ -16,16 +20,29 @@ const (
 
 const usage = `glus, the Gentoo Linux Utility Suite
 
-usage: glus ` + versionFlag + ` | ` + helpFlag + `
+usage: glus COMMAND [options]
+       glus ` + versionFlag + ` | ` + helpFlag + `
+
+Commands:
+  lostfiles   list the files that no installed package records
 
 Maintenance runs are still performed by glus.sh while they are ported to Go.
 `
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	// Interrupting a command ends it cleanly: scans report what they saw and exit as incomplete.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+
+	stop()
+	os.Exit(status)
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "lostfiles" {
+		return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
+	}
+
 	if len(args) == 1 {
 		switch args[0] {
 		case "-v", versionFlag:

@@ -1,0 +1,324 @@
+# glus lostfiles
+
+`glus lostfiles` lists the files of a Gentoo system that no installed package
+records and no rule expects: leftovers of removed packages, files copied by
+hand, configuration backups and other clutter. A scan only reads: besides the
+package database and the configuration it needs, such as `/etc/passwd` and the
+`tmpfiles.d` files, it never opens a regular file. Nothing is deleted but from
+the [interactive list](#interactive-list), one path at a time, after a
+confirmation.
+
+```sh
+glus lostfiles                     # one path per line
+glus lostfiles --long --human      # with type, mode, size and date
+glus lostfiles --json > scan.jsonl # for scripts
+glus lostfiles -i                  # browse, delete and exclude
+glus lostfiles --explain /usr/bin/foo
+```
+
+By default it scans `/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var`. On a
+merged-usr system `/bin`, `/lib` and `/lib64` are links into `/usr`, which is
+scanned once.
+
+## What a scan reports
+
+A scan walks the directories that packages record. For each entry:
+
+1. A rule that covers it hides it and everything below it.
+2. A state directory, keep directory, kernel tree or directory that a
+   `tmpfiles.d` entry creates for a program's data hides what it holds (see
+   [Policies](#policies)).
+3. A path that a package records, as a file, a link, a link target or a
+   directory above such a path, or that a `tmpfiles.d` entry creates, is not
+   reported; such a directory is entered.
+4. Anything else is lost:
+   * `file`: a regular file;
+   * `dir`: a directory, reported alone unless `--expand` is given;
+   * `symlink`: a link to something that exists. A link to a recorded path is
+     not reported unless `--strict` is given, since `eselect` and similar tools
+     make such links;
+   * `broken`: a link whose target does not exist;
+   * `special`: a FIFO, socket or device node.
+
+Paths are matched with every directory resolved within the scanned tree, so on
+a merged-usr system `/bin/foo` is checked as `/usr/bin/foo`.
+
+### Mounts
+
+The mount table is read before any entry is touched: opening an automount
+point mounts it, and a dead network mount blocks. A scan never enters network,
+automounted, FUSE, overlay or memory file systems, and enters mounts of local
+disk file systems below the scanned paths only with `--cross-mounts`. Skipped
+mounts are reported. A scanned path that is itself a local mount, such as a
+separate `/var`, is scanned.
+
+### Merges in progress
+
+Files that a running `emerge` is merging are on disk but not yet recorded, so a
+scan refuses to start while a merge is in progress (`--force` overrides it), and
+reports an incomplete scan when the package database changes during the scan.
+
+### Init system
+
+Rules with `init:` conditions and the state directories of systemd depend on
+the init system that boots the scanned tree. `--init auto`, the default, takes
+systemd when `/sbin/init` runs it, else OpenRC when it is installed, else
+systemd when it is installed; `--init openrc` or `--init systemd` sets it when
+the detection is wrong, and so does `init:` in the
+[settings file](#settings-file), such as on a systemd host that boots without the
+`/sbin/init` link and still has OpenRC installed. The files systemd and its
+services write while they run, such as those in `/var/lib/systemd` and
+`/var/log/journal`, are expected only under systemd: under OpenRC they are
+reported, even with `sys-apps/systemd` installed.
+
+### Settings file
+
+`/etc/portage/lostfiles.yml` within the scanned tree holds the settings of
+that system, so that its scans need no options. `make install` puts the
+default one, [`lostfiles.yml`](../lostfiles.yml), in place; without the file
+the defaults of the options apply.
+
+```yaml
+# The init system: auto (detected), openrc or systemd. --init overrides it.
+init: openrc
+
+# Patterns of paths that are expected here, as -e takes them.
+exclude:
+  - /srv/backup/
+  - /var/lib/myapp/**/*.tmp
+  - '/srv/old #1/'  # quoted: " #" would start a comment
+```
+
+* `init` takes `auto`, `openrc` or `systemd`; `--init` overrides it.
+* `exclude` lists patterns with the syntax of [rules](#format), one per line
+  after a dash, all with the same indentation; `-e` adds more. `--explain` and
+  `--list-rules` name them as `/etc/portage/lostfiles.yml:LINE`.
+* The file is read as YAML, but only this subset: the two keys, values on one
+  line, plain or quoted (`'…'`, or `"…"` with the escapes `\\`, `\"` and
+  `\/`), comments after a space, and no tabs. Anything else, an unknown or
+  repeated key included, stops the command with exit status 2 and names the
+  line, rather than applying a value that another YAML reader would read
+  differently.
+
+## Policies
+
+These hide paths that are expected but that no rule could describe in general.
+`--strict` turns them all off.
+
+* **State directories** (`--no-statedirs` turns them off): a directory below
+  `/var/cache`, `/var/db`, `/var/dcc`, `/var/lib`, `/var/log` or `/var/spool`
+  that exactly one package other than `sys-apps/baselayout` records holds that
+  program's data, so its contents are not reported. Those of `sys-apps/systemd`
+  count only when systemd is the init system (see [Init system](#init-system)).
+* **Keep directories** (`--no-keepdirs`): the same for a directory below those
+  prefixes where the package installed its own `.keep_<category>_<name>-<slot>`
+  file.
+* **Kernels** (`--no-kernels`): the modules in `/lib/modules/<release>` of the
+  running kernel and of every kernel with an image in `/boot`, and the source
+  trees they were built from, are not reported. A kernel source tree that a
+  package records but no installed kernel uses is reported as one `dir` line
+  with the hint `kernel_build_outputs`, summarizing its build outputs instead
+  of listing thousands of object files.
+* **tmpfiles.d** (`--no-tmpfiles`): what the `tmpfiles.d` entries of installed
+  packages create (types `d`, `D`, `v`, `q`, `Q`, `f`, `F`, `L`, `p`, `c`, `b`
+  and `C`), and the directories above it, count as recorded. The files read are
+  those that `systemd-tmpfiles` reads for the names that packages record in
+  `/usr/lib/tmpfiles.d`: a file of the same name in `/etc/tmpfiles.d` or
+  `/usr/local/lib/tmpfiles.d` replaces the package's, and a link to `/dev/null`
+  masks it. A file that no package records, such as a leftover of a removed
+  one, is not read. A directory that the entries create below the state
+  prefixes holds the program's data, so its contents are not reported either,
+  unless entries of another package create it too or another package records
+  it, as with `/var/lib/misc`. Only the specifiers of system directories
+  (`%S`, `%C`, `%L`, `%t`, `%T`, `%V`, `%E`, `%%`) are expanded; entries with
+  others, such as `%m`, or with quoted paths are skipped. The files of
+  `sys-apps/systemd` count only when systemd is the init system.
+
+## Rules
+
+Rules come from these places, in this order:
+
+1. the rule files shipped with glus, in
+   [`lostfiles/rules/defaults`](../lostfiles/rules/defaults);
+2. the drop-in directory `/etc/glus/lostfiles.d` within the scanned tree
+   (`--config-dir` changes it): its `*.conf` files, in subdirectories too, named
+   by their path within it. Shipped files and drop-ins load together in name
+   order, and a drop-in replaces the shipped file of the same path, such as
+   `net-print/cups.conf`: an empty one turns it off. `--no-default-rules` leaves the shipped files out;
+3. files given with `-E FILE` (or `--excludeconfig FILE`), in order;
+4. single patterns given with `-e PATTERN`;
+5. the `exclude` list of the [settings file](#settings-file).
+
+`--list-rules` lists them all and tells which apply to the system;
+`--check-rules` checks their syntax.
+
+### Format
+
+```text
+# A comment takes a whole line.
+/etc/ld.so.cache                          applies on every system
+[sys-process/cronie | sys-process/fcron]  applies when one of these packages is installed
+/var/spool/cron/
+[!sys-apps/systemd]                       applies when the package is not installed
+[init:openrc]                             applies under this init system
+[*]                                       applies on every system again
+/var/log/messages*
+/usr/lib*/python3.*/**/__pycache__/
+dir /var/cache                            a directory expected like a recorded one
+```
+
+* A header applies to the lines below it until the next header. It holds when
+  any of its alternatives does: an installed package (`category/name`), a
+  package that is not installed (`!category/name`) or the init system
+  (`init:openrc`, `init:systemd`, or `!init:…`). `[*]` always holds.
+* A pattern is an absolute path. Each component is matched with Go's
+  [`path.Match`](https://pkg.go.dev/path#Match): `*`, `?`, `[…]` and `\` escapes
+  within one name, where `*` also matches names that start with a dot. A `**`
+  component matches any number of components, none included.
+* A pattern that ends in `/` matches directories only.
+* A pattern that matches a directory covers everything below it.
+* A `dir` line matches directories only, and makes them count as recorded: the
+  directory is not reported, and what it holds is still checked. It suits
+  directories such as `/var/cache` that the system creates without recording
+  them.
+* Leading directories without wildcards are resolved within the scanned tree
+  when the rules are compiled, so `/lib/modules` also works on a merged-usr
+  system. Directories with wildcards are not: write `/usr/lib*/…` rather than
+  `/lib*/…` for paths that live under `/usr` on a merged-usr system.
+* Rules only ever hide paths, so their order only changes which one an
+  explanation names.
+* No pattern hides a pending configuration update (`._cfg0000_name`): it is
+  reported until `etc-update` or `dispatch-conf` merges it. A rule that covers
+  its directory still does.
+
+### Testing rules
+
+`--rules-test FILE` tells which rule covers each path listed in FILE, one per
+line, and exits with status 1 when one does (a directory is written with a
+trailing `/`, and one that a `dir` line expects is listed as `expected`): give it the paths that must stay
+visible, such as garbage found on other hosts, to check that a new rule hides
+none of them. With `--installed LIST` (one `category/name` per line) and
+`--init NAME`, conditions are evaluated for another system, without reading
+this one's package database; there `--init auto` leaves the init system
+unknown, so only `!init:…` conditions hold.
+
+## Output
+
+* Plain: one path per line, directories with a trailing `/`. A name with
+  control characters or bytes that are not UTF-8 is written in bash's `$'…'`
+  form. Notes about skipped mounts, unreadable paths and incomplete scans go to
+  standard error.
+* `-0`: each path, unquoted and without a trailing `/`, followed by a NUL byte.
+* `-l`, `--long`, `--verbose`: type, mode, size, date, path, link target, the
+  number of entries of a summarized directory and hints. `--human` prints sizes
+  as `4.0K`, and `--age` prints ages such as `3d` instead of dates.
+* `--json`: [JSON Lines](https://jsonlines.org/), described below.
+* `-i`, `--interactive`: the [interactive list](#interactive-list).
+* `--dir-sizes` summarizes what each lost directory holds.
+* `--report-pruned` also reports what rules and policies hide.
+* `--summary` prints counts and the duration on standard error.
+
+### Interactive list
+
+`-i`, `--interactive` scans, then lists the lost paths on the terminal, one per
+line as `ls -l` shows them: permissions, owner and group (named by the scanned
+tree's `/etc/passwd` and `/etc/group`), size (of everything a lost directory
+holds), date of the last change, its age as `--age` prints it (`5m`, `3h`,
+`12d`, `3mo`, `2y`) and path. It draws on `/dev/tty`, so it needs a terminal,
+and writes nothing to standard output.
+
+A line of column names heads the list, with an arrow on the column it is sorted
+by: at first the path, in the order a walk of the tree gives (a directory's
+entries before the names that extend its own). Paths that tie in another order
+keep the order by path, and the cursor stays on its path when the order changes.
+
+| Key | Action |
+| --- | --- |
+| `↑` `↓` `k` `j` | Move one line. |
+| `PgUp` `PgDn` | Move one page. |
+| `Home` `End` `g` `G` | Go to the first or the last path. |
+| `n` | Sort by path; again, in reverse. |
+| `s` | Sort by size, the largest first; again, the smallest first. |
+| `t` | Sort by date, the newest first; again, the oldest first. |
+| `o` | Sort by owner and group; again, in reverse. |
+| `d`, `Delete` | Delete the path, a directory with everything below it, after a `y`. |
+| `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
+| `X` | Exclude the directory that holds the path, after a `y`. |
+| `q`, `Esc`, `Ctrl-C` | Leave the list. |
+
+An exclusion adds the path as a pattern that matches it alone, its wildcard
+characters escaped and with a trailing `/` for a directory, and keeps the rest
+of the settings file as it is. A name that YAML cannot hold, with bytes that
+are not UTF-8 or with control characters, belongs in a
+[rule file](#rules) instead.
+
+A deletion deletes nothing unless all of these hold when the `y` comes:
+
+* no package merge is in progress, and the package database is the one the
+  scan read;
+* the path is the file the scan saw, not another one put in its place;
+* the path is still lost, as `--explain` tells;
+* below a directory, nothing is recorded, expected by a rule, a state directory
+  or a `tmpfiles.d` entry, a mount point or on another file system: a scan
+  reports a lost directory without looking inside, so a rule that expects a file
+  in it keeps the whole directory.
+
+The deletion never follows a symbolic link and stays within the directory that
+holds the path. When it is refused, the status line tells why. Leaving the list
+prints what was deleted and excluded on standard error; the exit status counts
+the lost paths still listed.
+
+### JSON Lines
+
+Every line is an object with a `type`:
+
+* `header`: `version`, `root`, `hostname` (scans of `/` only), `init`,
+  `rules_digest`, `packages`, `merged_usr`, `installed` (the `category/name`
+  of every installed package), `time`;
+* `lost`: `kind` (`file`, `dir`, `symlink`, `broken`, `special`), `path`,
+  `mode`, `mtime`, `uid`, `gid`, `size` (files), `target` (links), `hints`,
+  with `--dir-sizes`, `dir`: `entries`, `bytes`, `newest`, `partial`, and with
+  `--in-use`, `open_by`: `pid`, `comm`, `exe`, `script`, `packages`;
+* `pruned`: `path`, `reason` (with `--report-pruned`);
+* `skipped_mount`: `path`, `fstype`;
+* `error`: `path`, `error`;
+* `heartbeat`: `time` (with `--heartbeat DURATION`);
+* `summary`: `lost` (count per kind), `bytes`, `visited`, `pruned`, `skipped`,
+  `errors`, `incomplete` (reasons), `duration_ms`.
+
+JSON strings hold UTF-8 only: a `path` or `target` that is not valid UTF-8 is
+written with replacement characters and comes with `path_base64` or
+`target_base64`, the base64 of its exact bytes.
+
+Hints:
+
+* `config_protect_pending`: a `._cfg0000_` update that `etc-update` or
+  `dispatch-conf` has not merged yet;
+* `orphan_keepfile`: a `.keep_` file that no installed package records;
+* `unknown_owner`: a user or group that `/etc/passwd` or `/etc/group` of the
+  tree does not define;
+* `kernel_build_outputs`: see [Policies](#policies);
+* `in_use` (with `--in-use`): a running process holds the path, or something
+  below the directory, open.
+
+`--in-use` reads `/proc` of the running system, so it goes with `--root /` and
+needs root to see every process. For each lost path it names up to five
+programs that hold it open: as a descriptor, a working directory or a mapped
+file, in the mount namespace of the scan (containers see other files under the
+same paths). A program is its executable, and the script it runs when an
+argument names a file that a package records, with the packages that record
+them. No other argument is reported, since it might hold a password. A lost
+path in use is rarely garbage: it tells which program a rule belongs to.
+
+`--heartbeat` writes a heartbeat line at the given interval. When the line
+cannot be written, as when the SSH connection that reads the output is gone,
+the scan stops.
+
+## Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Nothing lost. With `--explain`, the path is not reported. |
+| 1 | Lost paths found. With `--explain`, the path would be reported. With `--rules-test`, a rule hides a path. |
+| 2 | Usage or rule errors. |
+| 3 | Incomplete scan: unreadable paths, a merge in progress, a changed database, an interruption, a failed write. |

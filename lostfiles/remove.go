@@ -1,0 +1,246 @@
+package lostfiles
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"strings"
+
+	"github.com/inode64/glus/lostfiles/rules"
+)
+
+var (
+	// ErrChanged reports a path or a package database that changed since the scan: a removal would act on what
+	// the scan did not judge.
+	ErrChanged = errors.New("changed since the scan")
+	// ErrNotLost reports a path that is not lost, or a directory that holds one.
+	ErrNotLost = errors.New("not lost")
+)
+
+// Lost tells whether a scan reports the path.
+func (e Explanation) Lost() bool {
+	// A rule covers the path itself when it is a "dir" one, which makes the directory count as recorded.
+	return e.Exists && len(e.Owners) == 0 && e.Pruned == "" && e.Expected == "" && e.Mount == "" && !e.Covered
+}
+
+// Remove deletes name, a lost path that a scan reported with info: a file, a link, a special file, or a directory
+// with everything below it. It deletes nothing unless every check holds:
+//
+//   - no merge is in progress (ErrBusy), and the package database is the one New read (ErrChanged);
+//   - name is still the file the scan saw, not another one put in its place (ErrChanged);
+//   - name is still lost, as Explain tells (ErrNotLost);
+//   - below a directory, nothing is recorded, expected by a rule, a state directory or tmpfiles.d, a mount point
+//     or on another file system (ErrNotLost): the scan reports a directory without looking inside.
+//
+// It never follows a symbolic link, and it deletes only within the directory that holds name.
+func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) error {
+	// Without what the scan saw, nothing tells that the path is the one it judged.
+	if info == nil {
+		return fmt.Errorf("%s: %w: no file information from the scan", name, ErrChanged)
+	}
+
+	err := s.stillLost(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	parent, err := os.OpenRoot(s.cfg.Root.Host(path.Dir(name)))
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", name, err)
+	}
+
+	err = s.removeIn(ctx, parent, name, info)
+
+	return errors.Join(err, closeRoot(parent, name))
+}
+
+// stillLost checks the package database and that name is still lost.
+func (s *Scanner) stillLost(ctx context.Context, name string) error {
+	err := s.unchanged(ctx)
+	if err != nil {
+		return err
+	}
+
+	if name == "/" || path.Clean(name) != name || !path.IsAbs(name) {
+		return fmt.Errorf("%w: %q is not a path below /", ErrNotLost, name)
+	}
+
+	explanation, err := s.Explain(ctx, name)
+
+	switch {
+	case err != nil:
+		return err
+	case !explanation.Exists || explanation.Path != name:
+		return fmt.Errorf("%s: %w", name, ErrChanged)
+	case !explanation.Lost():
+		return fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
+	default:
+		return nil
+	}
+}
+
+// removeIn removes name from parent, the directory that holds it.
+func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, info fs.FileInfo) error {
+	base := path.Base(name)
+
+	// The directory opened above may be another one if a link replaced a directory on the way; then the entry
+	// in it is not the file the scan saw.
+	current, err := parent.Lstat(base)
+	if err != nil || !os.SameFile(current, info) || current.Mode().Type() != info.Mode().Type() {
+		return fmt.Errorf("%s: %w", name, ErrChanged)
+	}
+
+	if current.IsDir() {
+		err = s.checkBelow(ctx, parent, name, current)
+		if err != nil {
+			return err
+		}
+
+		err = parent.RemoveAll(base)
+	} else {
+		err = parent.Remove(base)
+	}
+
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", name, err)
+	}
+
+	return nil
+}
+
+func closeRoot(root *os.Root, name string) error {
+	err := root.Close()
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// unchanged checks that the package database is still the one the scanner read, with no merge in progress.
+func (s *Scanner) unchanged(ctx context.Context) error {
+	busy, err := s.db.Busy(ctx)
+	if err != nil {
+		return err
+	}
+
+	if len(busy) > 0 {
+		return fmt.Errorf("%w: %s", ErrBusy, strings.Join(busy, ", "))
+	}
+
+	fingerprint, err := s.db.Fingerprint()
+	if err != nil {
+		return err
+	}
+
+	if fingerprint != s.fingerprint {
+		return fmt.Errorf("the package database %w; scan again", ErrChanged)
+	}
+
+	return nil
+}
+
+// checkBelow checks that everything below the lost directory dir, with info, is lost too.
+func (s *Scanner) checkBelow(ctx context.Context, parent *os.Root, dir string, info fs.FileInfo) error {
+	if _, mounted := s.mounts[dir]; mounted {
+		return fmt.Errorf("%s: %w: it is a mount point", dir, ErrNotLost)
+	}
+
+	tree, err := parent.OpenRoot(path.Base(dir))
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+
+	top, err := tree.Lstat(".")
+	if err != nil || !os.SameFile(top, info) {
+		return errors.Join(fmt.Errorf("%s: %w", dir, ErrChanged), closeRoot(tree, dir))
+	}
+
+	cursor := s.set.Root()
+	for component := range strings.SplitSeq(strings.Trim(dir, "/"), "/") {
+		cursor, _, _ = cursor.Child(component, true)
+	}
+
+	err = s.checkDir(ctx, tree.FS(), ".", dir, cursor, device(info))
+
+	return errors.Join(err, closeRoot(tree, dir))
+}
+
+// checkDir checks the entries of the directory rel of a lost directory, at name within the tree.
+func (s *Scanner) checkDir(ctx context.Context, tree fs.FS, rel, name string, cursor rules.Cursor, dev uint64) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("check %s: %w", name, err)
+	}
+
+	entries, err := fs.ReadDir(tree, rel)
+	if err != nil {
+		return fmt.Errorf("check %s: %w", name, err)
+	}
+
+	for _, entry := range entries {
+		child := path.Join(name, entry.Name())
+
+		info, err := entry.Info()
+		if err != nil {
+			return fmt.Errorf("check %s: %w", child, err)
+		}
+
+		next, reason := s.childReason(cursor, child, info, dev)
+		if reason != "" {
+			return fmt.Errorf("%s: %w: %s below it %s", path.Dir(child), ErrNotLost, child, reason)
+		}
+
+		if info.IsDir() {
+			err = s.checkDir(ctx, tree, path.Join(rel, entry.Name()), child, next, dev)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// childReason tells why a scan would not take child, below a lost directory, as lost, or is empty when it would.
+func (s *Scanner) childReason(cursor rules.Cursor, child string, info fs.FileInfo, dev uint64) (rules.Cursor, string) {
+	next, rule, matched := cursor.Child(path.Base(child), info.IsDir())
+	_, mounted := s.mounts[child]
+	_, owned := s.index.Lookup(child)
+	expected, known := s.known[child]
+	pruned, isPruned := s.pruned[child]
+
+	switch {
+	case mounted || device(info) != dev:
+		return next, "is on another file system"
+	case matched:
+		return next, "is expected by rule " + rule.String()
+	case owned:
+		return next, "is recorded by a package"
+	case known:
+		return next, "is expected: " + expected
+	case isPruned && info.IsDir():
+		return next, "is covered: " + pruned
+	default:
+		return next, ""
+	}
+}
+
+// why tells what makes a scan not report the path of a non-lost explanation.
+func (e Explanation) why() string {
+	switch {
+	case len(e.Owners) > 0:
+		return "recorded by " + e.Owners[0].Package.CPV.String()
+	case e.Covered:
+		return "rule " + e.Rule.String()
+	case e.Pruned != "":
+		return e.Pruned + " at " + e.PrunedAt
+	case e.Expected != "":
+		return e.Expected
+	default:
+		return e.MountType + " mount at " + e.Mount
+	}
+}

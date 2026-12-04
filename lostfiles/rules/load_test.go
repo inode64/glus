@@ -1,0 +1,196 @@
+package rules_test
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	baseFile = "00-base.conf"
+	appFile  = "app-misc/foo.conf"
+)
+
+func shipped() fstest.MapFS {
+	return fstest.MapFS{
+		baseFile:            mapFile("/etc/base\n"),
+		"10-other.conf":     mapFile("/etc/other\n"),
+		"20-off.conf":       mapFile("/etc/off\n"),
+		"README":            mapFile("not rules\n"),
+		appFile:             mapFile("[app-misc/foo]\n/var/lib/foo/\n"),
+		"app-misc/bar.conf": mapFile("[app-misc/bar]\n/var/lib/bar/\n"),
+	}
+}
+
+func mapFile(content string) *fstest.MapFile {
+	return &fstest.MapFile{Data: []byte(content), Mode: 0, ModTime: time.Time{}, Sys: nil}
+}
+
+func treeRoot(t *testing.T, dropIns map[string]string) *fsroot.Root {
+	t.Helper()
+
+	dir := t.TempDir()
+	for name, content := range dropIns {
+		vdbtest.File(t, dir, rules.DefaultConfigDir+"/"+name, content)
+	}
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func patterns(files []*rules.File) string {
+	var list []string
+
+	for _, file := range files {
+		for _, section := range file.Sections {
+			for _, pattern := range section.Patterns {
+				list = append(list, file.Name+":"+pattern.Text)
+			}
+		}
+	}
+
+	return strings.Join(list, " ")
+}
+
+func TestLoadMergesDropInsWithShippedFiles(t *testing.T) {
+	t.Parallel()
+
+	root := treeRoot(t, map[string]string{
+		"10-other.conf":           "/etc/replaced\n",
+		"20-off.conf":             "",
+		"15-local.conf":           "/srv/local\n",
+		".hidden.conf":            "/hidden\n",
+		".hidden/app.conf":        "/hidden\n",
+		"notes.txt":               "/notes\n",
+		appFile:                   "[app-misc/foo]\n/var/lib/foo/local\n",
+		"local/www-apps/web.conf": "/srv/web\n",
+	})
+
+	extra := filepath.Join(t.TempDir(), "extra.conf")
+
+	err := os.WriteFile(extra, []byte("/etc/extra\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := rules.Load(root, rules.LoadOptions{
+		Defaults:   shipped(),
+		ConfigDir:  "",
+		Files:      []string{extra},
+		Patterns:   []string{"/etc/pattern"},
+		NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "00-base.conf:/etc/base 10-other.conf:/etc/replaced 15-local.conf:/srv/local " +
+		"app-misc/bar.conf:/var/lib/bar/ app-misc/foo.conf:/var/lib/foo/local local/www-apps/web.conf:/srv/web " +
+		extra + ":/etc/extra command line:/etc/pattern"
+	if got := patterns(files); got != want {
+		t.Fatalf("Load() = %s\nwant %s", got, want)
+	}
+
+	files, err = rules.Load(root, rules.LoadOptions{
+		Defaults: shipped(), ConfigDir: "/nowhere", Files: nil, Patterns: nil, NoDefaults: true,
+	})
+	if err != nil || len(files) != 0 {
+		t.Fatalf("Load(no defaults, missing drop-in directory) = %s, %v", patterns(files), err)
+	}
+}
+
+func TestLoadReportsBadFiles(t *testing.T) {
+	t.Parallel()
+
+	root := treeRoot(t, map[string]string{"50-bad.conf": "relative\n"})
+
+	_, err := rules.Load(root, rules.LoadOptions{
+		Defaults:   shipped(),
+		ConfigDir:  "",
+		Files:      []string{"/nonexistent/rules.conf"},
+		Patterns:   []string{"also relative"},
+		NoDefaults: false,
+	})
+
+	for _, want := range []string{"50-bad.conf:1:", "/nonexistent/rules.conf", "command line #1"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Load() error = %v; want it to mention %q", err, want)
+		}
+	}
+
+	if !errors.Is(err, rules.ErrSyntax) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Load() error = %v; want ErrSyntax and ErrNotExist", err)
+	}
+}
+
+func TestShippedRulesParse(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(files) == 0 || files[0].Name != baseFile {
+		t.Fatalf("shipped rules = %s", patterns(files))
+	}
+
+	set := rules.Compile(files, rules.Env{Installed: nil, RealDir: nil, Init: ""})
+
+	rule, _, found := set.Explain("/etc/passwd", false)
+	if !found || rule.File != baseFile {
+		t.Fatalf("Explain(/etc/passwd) = %+v, %v", rule, found)
+	}
+}
+
+// TestShippedPackageFilesNameTheirPackage keeps the rules of a package in the file named after it, and only applying
+// where it is installed.
+func TestShippedPackageFilesNameTheirPackage(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		pkg, isPackage := strings.CutSuffix(file.Name, ".conf")
+		if !strings.Contains(pkg, "/") || !isPackage {
+			continue
+		}
+
+		for _, section := range file.Sections {
+			if len(section.Patterns) > 0 && !namesPackage(section.Condition, pkg) {
+				t.Errorf("%s: a section at line %d does not name %s among its conditions", file.Name,
+					section.Patterns[0].Line, pkg)
+			}
+		}
+	}
+}
+
+func namesPackage(condition rules.Condition, pkg string) bool {
+	for _, term := range condition.Terms {
+		if term.Package == pkg && !term.Negated {
+			return true
+		}
+	}
+
+	return false
+}
