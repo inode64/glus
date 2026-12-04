@@ -435,6 +435,9 @@ func TestListExcludes(t *testing.T) {
 		}
 	}
 
+	// A root wider than the screen does not hide the count.
+	list.root = strings.Repeat("/root", columns)
+
 	if list.excluded != 3 || !strings.Contains(list.View(rows, columns)[0], "excluded 3") {
 		t.Errorf("excluded count %d", list.excluded)
 	}

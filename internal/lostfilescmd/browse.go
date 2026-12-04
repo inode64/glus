@@ -150,10 +150,13 @@ func (b *browser) View(rows, columns int) []string {
 		total += bytesOf(entry.event)
 	}
 
-	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s  root %s", len(b.items), human(total), b.root)
+	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), human(total))
 	if b.removed > 0 || b.excluded > 0 {
 		header += fmt.Sprintf("  deleted %d (%s)  excluded %d", b.removed, human(b.freed), b.excluded)
 	}
+
+	// The root goes last: a long one is what the width of the terminal cuts, not the counts.
+	header += "  root " + b.root
 
 	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain, tui.Fit(b.columnNames(), columns)}
 
