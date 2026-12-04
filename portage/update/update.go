@@ -1,0 +1,533 @@
+// Package update tells which installed packages emerge would update, as emerge --update --pretend would, from the
+// ebuild repositories and the configuration, without running emerge or any ebuild. It chooses versions as emerge
+// does, by visibility and slot, but does not resolve the dependencies of the new versions.
+package update
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// Status is what emerge would do with a package slot.
+type Status uint8
+
+// Statuses, with the letters emerge prints for them.
+const (
+	// StatusCurrent: the installed version is the one emerge would choose.
+	StatusCurrent Status = iota + 1
+	// StatusUpdate (U): a newer version is visible in the slot.
+	StatusUpdate
+	// StatusDowngrade (UD): the installed version is masked and an older one is visible.
+	StatusDowngrade
+	// StatusNewSlot (NS): the best visible version is in a slot that is not installed.
+	StatusNewSlot
+	// StatusNew (N): a target that is not installed.
+	StatusNew
+	// StatusUnavailable: no visible version could replace or install it.
+	StatusUnavailable
+)
+
+// Set labels of a result.
+const (
+	LabelWorld  = "world"
+	LabelSystem = "system"
+)
+
+// depKeys are the dependency variables an installed package records, all of which emerge --deep follows with
+// --with-bdeps=y, as glus.sh runs it.
+var depKeys = []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"} //nolint:gochecknoglobals // Fixed.
+
+// ErrNoMatch reports a target that matches no installed package and no ebuild.
+var ErrNoMatch = errors.New("no package matches")
+
+// Hidden is a version newer than the chosen one that emerge would not install, and why.
+type Hidden struct {
+	Masks  []config.Mask
+	Ebuild repo.Ebuild
+}
+
+// Result is what emerge would do with one slot of a package.
+type Result struct {
+	CP   string
+	Slot string
+	// Installed is the installed version, nil for StatusNew and StatusNewSlot.
+	Installed *vdb.Package
+	// Best is the version emerge would choose, nil when none is visible.
+	Best *repo.Ebuild
+	// InstalledMasks tell why the installed version is masked.
+	InstalledMasks []config.Mask
+	// Hidden are the newer versions of the slot that are masked.
+	Hidden []Hidden
+	// Labels name the sets, world and system, that hold the package.
+	Labels []string
+	Status Status
+	// Deep is set for a package that only the dependencies of the targets reach.
+	Deep bool
+	// NoEbuild is set when no repository has an ebuild of the slot any more.
+	NoEbuild bool
+}
+
+// Checker compares installed packages with the repositories.
+type Checker struct {
+	cfg       *config.Config
+	db        *vdb.DB
+	byCP      map[string][]vdb.Package
+	ebuilds   map[string][]candidate
+	installed []vdb.Package
+	// Problems are the reasons an answer may be wrong, such as ebuilds without metadata.
+	Problems []string
+	// Warnings are what the answers lack without being wrong, such as the world labels when the world file
+	// cannot be read.
+	Warnings []string
+	world    []atom.Dep
+	system   []atom.Dep
+}
+
+// candidate is an ebuild with what masks it.
+type candidate struct {
+	masks  []config.Mask
+	ebuild repo.Ebuild
+}
+
+// target is an installed package or an atom to check.
+type target struct {
+	dep       *atom.Dep
+	installed *vdb.Package
+	deep      bool
+}
+
+// New reads the installed packages and the configuration of the system mounted at root.
+func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return nil, err
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		return nil, err
+	}
+
+	installed, err := database.Packages(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	checker := &Checker{
+		cfg: cfg, db: database, byCP: map[string][]vdb.Package{}, ebuilds: map[string][]candidate{},
+		installed: installed, Problems: nil, Warnings: nil, world: nil, system: nil,
+	}
+
+	for _, pkg := range installed {
+		checker.byCP[pkg.CPV.CP()] = append(checker.byCP[pkg.CPV.CP()], pkg)
+	}
+
+	checker.system, err = cfg.Set(config.SetSystem)
+	if err != nil {
+		return nil, err
+	}
+
+	checker.world, err = cfg.Set(config.SetSelected)
+	if err != nil {
+		checker.Warnings = append(checker.Warnings, "no world labels: "+err.Error())
+	}
+
+	return checker, nil
+}
+
+// Config is the configuration the checker reads.
+func (c *Checker) Config() *config.Config {
+	return c.cfg
+}
+
+// Check tells what emerge would do with the targets: atoms, such as "dev-lang/python:3.13", and sets, such as
+// "@world". Without targets it checks every installed package. With deep it also checks the installed packages
+// that the dependencies of the targets reach, as emerge --deep does.
+func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result, error) {
+	targets, err := c.targets(args)
+	if err != nil {
+		return nil, err
+	}
+
+	if deep {
+		targets = c.addDependencies(targets)
+	}
+
+	results := []Result{}
+	done := map[string]bool{}
+
+	for _, item := range targets {
+		err = ctx.Err()
+		if err != nil {
+			return nil, fmt.Errorf("check: %w", err)
+		}
+
+		for _, result := range c.checkTarget(item) {
+			key := result.CP + ":" + result.Slot + ":" + result.Status.String()
+			if !done[key] {
+				done[key] = true
+
+				results = append(results, c.label(result))
+			}
+		}
+	}
+
+	slices.SortFunc(results, func(a, b Result) int {
+		return cmp.Or(strings.Compare(a.CP, b.CP), strings.Compare(a.Slot, b.Slot))
+	})
+
+	return results, nil
+}
+
+func (c *Checker) targets(args []string) ([]target, error) {
+	if len(args) == 0 {
+		targets := make([]target, 0, len(c.installed))
+		for position := range c.installed {
+			targets = append(targets, target{dep: nil, installed: &c.installed[position], deep: false})
+		}
+
+		return targets, nil
+	}
+
+	var targets []target
+
+	for _, arg := range args {
+		deps, err := c.resolveArg(arg)
+		if err != nil {
+			return nil, err
+		}
+
+		for position := range deps {
+			targets = append(targets, target{dep: &deps[position], installed: nil, deep: false})
+		}
+	}
+
+	return targets, nil
+}
+
+// resolveArg turns an argument into atoms: a set, an atom, or a package name whose category the installed
+// packages or the repositories tell.
+func (c *Checker) resolveArg(arg string) ([]atom.Dep, error) {
+	if name, isSet := strings.CutPrefix(arg, "@"); isSet {
+		deps, err := c.cfg.Set(name)
+		if err != nil {
+			return nil, fmt.Errorf("@%s: %w", name, err)
+		}
+
+		return deps, nil
+	}
+
+	if !strings.Contains(arg, "/") {
+		full, err := c.qualify(arg)
+		if err != nil {
+			return nil, err
+		}
+
+		arg = full
+	}
+
+	dep, err := atom.ParseDep(arg, atom.DepOptions{Wildcards: false, Blockers: false})
+	if err != nil {
+		return nil, fmt.Errorf("argument: %w", err)
+	}
+
+	return []atom.Dep{dep}, nil
+}
+
+// qualify adds the category to a package name, as emerge does, from the installed packages.
+func (c *Checker) qualify(arg string) (string, error) {
+	prefix, name := "", arg
+
+	for _, operator := range []string{">=", "<=", "=", "~", ">", "<"} {
+		if rest, found := strings.CutPrefix(arg, operator); found {
+			prefix, name = operator, rest
+
+			break
+		}
+	}
+
+	var categories []string
+
+	for cp := range c.byCP {
+		category, pkgName, _ := strings.Cut(cp, "/")
+		if strings.HasPrefix(name, pkgName) &&
+			(len(name) == len(pkgName) || strings.ContainsAny(name[len(pkgName):len(pkgName)+1], "-:[")) {
+			categories = append(categories, category+"/"+pkgName)
+		}
+	}
+
+	slices.Sort(categories)
+	categories = slices.Compact(categories)
+
+	switch len(categories) {
+	case 1:
+		category, _, _ := strings.Cut(categories[0], "/")
+
+		return prefix + category + "/" + name, nil
+	case 0:
+		return "", fmt.Errorf("%w %q among the installed packages: give its category", ErrNoMatch, arg)
+	default:
+		return "", fmt.Errorf("%w: %q is ambiguous: %s", ErrNoMatch, arg, strings.Join(categories, ", "))
+	}
+}
+
+// checkTarget checks the installed slots that a target matches, and for an atom without a slot the newest slot.
+func (c *Checker) checkTarget(item target) []Result {
+	if item.installed != nil {
+		results := []Result{c.checkSlot(*item.installed, nil, item.deep)}
+		if !item.deep {
+			results = append(results, c.newSlot(item.installed.CPV.CP(), nil)...)
+		}
+
+		return results
+	}
+
+	dep := *item.dep
+
+	var results []Result
+
+	for _, pkg := range c.byCP[dep.CP()] {
+		if dep.Matches(installedMatch(pkg)) {
+			results = append(results, c.checkSlot(pkg, &dep, item.deep))
+		}
+	}
+
+	if len(results) == 0 {
+		return []Result{c.notInstalled(dep)}
+	}
+
+	if dep.Slot == "" {
+		results = append(results, c.newSlot(dep.CP(), &dep)...)
+	}
+
+	return results
+}
+
+func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
+	result := newResult(pkg.CPV.CP(), pkg.Slot.Main)
+	result.Installed, result.Deep = &pkg, deep
+	result.InstalledMasks = c.installedMasks(pkg)
+
+	slot := c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool { return ebuild.Slot.Main == pkg.Slot.Main })
+	inSlot := slices.DeleteFunc(slices.Clone(slot), func(item candidate) bool {
+		return dep != nil && !dep.Matches(item.ebuild.Match())
+	})
+	best := bestVisible(inSlot)
+	result.NoEbuild = len(slot) == 0
+
+	switch {
+	case best == nil && len(result.InstalledMasks) > 0:
+		result.Status = StatusUnavailable
+	case best == nil:
+		result.Status = StatusCurrent
+	case best.CPV.Compare(pkg.CPV) > 0:
+		result.Status, result.Best = StatusUpdate, best
+	case best.CPV.Compare(pkg.CPV) < 0 && len(result.InstalledMasks) > 0:
+		result.Status, result.Best = StatusDowngrade, best
+	default:
+		result.Status, result.Best = StatusCurrent, best
+	}
+
+	result.Hidden = hiddenAbove(inSlot, pkg.CPV, best)
+
+	return result
+}
+
+// newSlot reports the best visible version of a package when it is in a slot that is not installed and newer
+// than every installed version, as emerge --update installs it for an atom without a slot.
+func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
+	installed := c.byCP[name]
+
+	best := bestVisible(c.candidates(name, func(ebuild repo.Ebuild) bool {
+		return dep == nil || dep.Matches(ebuild.Match())
+	}))
+	if best == nil {
+		return nil
+	}
+
+	for _, pkg := range installed {
+		// An installed version newer than every visible one stays, unless it is masked itself.
+		if pkg.Slot.Main == best.Slot.Main || (pkg.CPV.Compare(best.CPV) >= 0 && len(c.installedMasks(pkg)) == 0) {
+			return nil
+		}
+	}
+
+	result := newResult(name, best.Slot.Main)
+	result.Status, result.Best = StatusNewSlot, best
+
+	return []Result{result}
+}
+
+// installedMasks tell why emerge would replace an installed version.
+func (c *Checker) installedMasks(pkg vdb.Package) []config.Mask {
+	return c.cfg.InstalledMasks(installedMatch(pkg), c.db.Var(pkg, "EAPI"), c.db.Var(pkg, "LICENSE"),
+		strings.Fields(c.db.Var(pkg, "USE")))
+}
+
+func (c *Checker) notInstalled(dep atom.Dep) Result {
+	all := c.candidates(dep.CP(), func(ebuild repo.Ebuild) bool { return dep.Matches(ebuild.Match()) })
+	best := bestVisible(all)
+
+	result := newResult(dep.CP(), "")
+	result.Status, result.NoEbuild = StatusUnavailable, len(all) == 0
+
+	if best != nil {
+		result.Status, result.Best, result.Slot = StatusNew, best, best.Slot.Main
+	} else {
+		result.Hidden = hiddenAbove(all, atom.CPV{Category: "", Name: "", Version: "0", Revision: ""}, nil)
+	}
+
+	return result
+}
+
+func newResult(cp, slot string) Result {
+	return Result{
+		Installed: nil, Best: nil, InstalledMasks: nil, Hidden: nil, Labels: nil, CP: cp, Slot: slot,
+		Status: StatusCurrent, Deep: false, NoEbuild: false,
+	}
+}
+
+// candidates are the ebuilds of a package that keep returns true for, with their masks; the metadata of a package
+// is read once.
+func (c *Checker) candidates(name string, keep func(repo.Ebuild) bool) []candidate {
+	all, read := c.ebuilds[name]
+	if !read {
+		ebuilds, errs := c.cfg.Repos().Ebuilds(name)
+		for _, err := range errs {
+			c.Problems = append(c.Problems, err.Error())
+		}
+
+		for _, ebuild := range ebuilds {
+			if ebuild.Stale {
+				c.Problems = append(c.Problems, ebuild.CPV.String()+"::"+ebuild.Repo.Name+
+					": the metadata cache is older than the ebuild")
+			}
+
+			all = append(all, candidate{masks: c.cfg.EbuildMasks(ebuild), ebuild: ebuild})
+		}
+
+		c.ebuilds[name] = all
+	}
+
+	var kept []candidate
+
+	for _, item := range all {
+		if keep(item.ebuild) {
+			kept = append(kept, item)
+		}
+	}
+
+	return kept
+}
+
+// bestVisible is the visible ebuild emerge would choose: the highest version, from the repository with the
+// highest priority between equal ones.
+func bestVisible(candidates []candidate) *repo.Ebuild {
+	var best *repo.Ebuild
+
+	for position := range candidates {
+		item := &candidates[position]
+		if len(item.masks) > 0 {
+			continue
+		}
+
+		if best == nil || better(item.ebuild, *best) {
+			best = &item.ebuild
+		}
+	}
+
+	return best
+}
+
+// better reports whether a is a higher version than b. Ebuilds come from the repository with the highest
+// priority first, so between equal versions the first one stays the best, as in Portage.
+func better(a, b repo.Ebuild) bool {
+	return a.CPV.Compare(b.CPV) > 0
+}
+
+// hiddenAbove are the masked versions newer than both the installed and the chosen one, newest first.
+func hiddenAbove(candidates []candidate, installed atom.CPV, best *repo.Ebuild) []Hidden {
+	floor := installed
+	if best != nil && best.CPV.Compare(floor) > 0 {
+		floor = best.CPV
+	}
+
+	var hidden []Hidden
+
+	for _, item := range candidates {
+		if len(item.masks) > 0 && item.ebuild.CPV.Compare(floor) > 0 {
+			hidden = append(hidden, Hidden{Masks: item.masks, Ebuild: item.ebuild})
+		}
+	}
+
+	slices.SortFunc(hidden, func(a, b Hidden) int { return b.Ebuild.CPV.Compare(a.Ebuild.CPV) })
+
+	return hidden
+}
+
+func installedMatch(pkg vdb.Package) atom.Match {
+	return atom.Match{CPV: pkg.CPV, Slot: pkg.Slot, Repo: pkg.Repo}
+}
+
+// label names the sets of the targets that hold a result's package.
+func (c *Checker) label(result Result) Result {
+	match := atom.Match{
+		CPV:  atom.CPV{Category: "", Name: "", Version: "", Revision: ""},
+		Slot: atom.Slot{Main: result.Slot, Sub: ""}, Repo: "",
+	}
+
+	switch {
+	case result.Installed != nil:
+		match = installedMatch(*result.Installed)
+	case result.Best != nil:
+		match = result.Best.Match()
+	default:
+		return result
+	}
+
+	for _, set := range []struct {
+		name string
+		deps []atom.Dep
+	}{{name: LabelWorld, deps: c.world}, {name: LabelSystem, deps: c.system}} {
+		if slices.ContainsFunc(set.deps, func(dep atom.Dep) bool { return dep.Matches(match) }) {
+			result.Labels = append(result.Labels, set.name)
+		}
+	}
+
+	return result
+}
+
+// String is the letter emerge prints for a status, or a word for those it has none for.
+func (s Status) String() string {
+	switch s {
+	case StatusCurrent:
+		return "current"
+	case StatusUpdate:
+		return "U"
+	case StatusDowngrade:
+		return "UD"
+	case StatusNewSlot:
+		return "NS"
+	case StatusNew:
+		return "N"
+	case StatusUnavailable:
+		return "unavailable"
+	default:
+		return fmt.Sprintf("status(%d)", s)
+	}
+}
+
+// Pending reports whether emerge would install something for the status.
+func (s Status) Pending() bool {
+	return s == StatusUpdate || s == StatusDowngrade || s == StatusNewSlot || s == StatusNew
+}

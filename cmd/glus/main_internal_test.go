@@ -70,7 +70,7 @@ func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
 func TestRunDispatchesCommands(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{"lostfiles"} {
+	for _, command := range []string{"emerge", "lostfiles"} {
 		var stdout, stderr bytes.Buffer
 
 		status := run(t.Context(), []string{command, "--help"}, &stdout, &stderr)

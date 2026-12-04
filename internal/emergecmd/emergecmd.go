@@ -1,0 +1,235 @@
+// Package emergecmd implements "glus emerge".
+package emergecmd
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/update"
+)
+
+const usage = `usage: glus emerge [options] [ATOM|@SET...]
+
+Tells which packages emerge --update would install, as emerge --pretend --update shows them, from the
+repositories and the configuration, without running emerge. Each installed slot of a package is checked on its
+own, and so is a newer slot that is not installed. Without arguments every installed package is checked.
+Nothing is installed.
+
+Arguments:
+  ATOM                   a package, such as dev-lang/python, dev-lang/python:3.13, >=dev-lang/php-8.4 or
+                         python when one installed package has that name
+  @SET                   @world, @selected, @system, @profile, @selected-packages, @selected-sets or a set of
+                         /etc/portage/sets
+
+Options:
+  --root DIR             check the system mounted at DIR instead of /
+  -D, --deep             also check the installed packages that the dependencies of the targets reach
+  -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
+  --json                 write JSON Lines: header, one record per slot, summary
+  --check                print nothing and answer with the exit status: 0 when there is something to install,
+                         as in "glus emerge --check @world && emerge --update @world"
+
+Statuses: U update, UD downgrade of a masked version, NS new slot, N not installed, = current (with -v),
+! no visible version.
+
+Exit status: 0 nothing to install, 1 updates found, 2 usage or configuration errors, 3 incomplete check.
+With --check: 0 updates found, 1 nothing to install, 2 and 3 as above.
+`
+
+// With --check the exit status is the answer, so that shell conditions read it: success means there is something
+// to install.
+const (
+	checkPending = cli.ExitOK
+	checkNothing = 1
+)
+
+var errUsage = errors.New("invalid usage")
+
+type options struct {
+	root    string
+	targets []string
+	deep    bool
+	verbose bool
+	json    bool
+	check   bool
+}
+
+// Run runs "glus emerge" with args, the arguments after the command name, and returns the exit status.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	opts, err := parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return cli.Write(stdout, usage, cli.ExitOK)
+	}
+
+	if err != nil {
+		return cli.Write(stderr, "glus emerge: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+	}
+
+	out := bufio.NewWriter(stdout)
+	status := check(ctx, opts, out, stderr)
+
+	err = out.Flush()
+	if err != nil && status != cli.ExitUsage {
+		return cli.ExitIncomplete
+	}
+
+	return status
+}
+
+func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer) int {
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	checker, err := update.New(ctx, root)
+	if err != nil {
+		return fail(stderr, err, failure(err))
+	}
+
+	results, err := checker.Check(ctx, opts.targets, opts.deep)
+	if err != nil {
+		return fail(stderr, err, failure(err))
+	}
+
+	if opts.check {
+		return answer(checker, results, stderr)
+	}
+
+	printer := output{out: out, opts: opts}
+
+	err = printer.write(checker, results)
+	if err != nil || !warn(stderr, slices.Concat(checker.Config().Warnings, checker.Warnings)) {
+		return cli.ExitIncomplete
+	}
+
+	return status(checker, results, stderr)
+}
+
+// answer is the exit status of --check. It writes only what may make the answer wrong: the configuration's
+// warnings and the problems, not the missing world labels, which it does not print.
+func answer(checker *update.Checker, results []update.Result, stderr io.Writer) int {
+	if !warn(stderr, checker.Config().Warnings) {
+		return cli.ExitIncomplete
+	}
+
+	switch code := status(checker, results, stderr); code {
+	case cli.ExitFound:
+		return checkPending
+	case cli.ExitOK:
+		return checkNothing
+	default:
+		return code
+	}
+}
+
+// warn writes warnings and reports whether it could.
+func warn(stderr io.Writer, warnings []string) bool {
+	for _, warning := range warnings {
+		if cli.Write(stderr, "glus emerge: warning: "+warning+"\n", cli.ExitOK) != cli.ExitOK {
+			return false
+		}
+	}
+
+	return true
+}
+
+// status is the exit status: incomplete when some ebuilds could not be judged, else whether there is anything
+// to install.
+func status(checker *update.Checker, results []update.Result, stderr io.Writer) int {
+	for _, problem := range checker.Problems {
+		if cli.Write(stderr, "glus emerge: "+problem+"\n", cli.ExitOK) != cli.ExitOK {
+			return cli.ExitIncomplete
+		}
+	}
+
+	if len(checker.Problems) > 0 {
+		return cli.ExitIncomplete
+	}
+
+	for _, result := range results {
+		if result.Status.Pending() {
+			return cli.ExitFound
+		}
+	}
+
+	return cli.ExitOK
+}
+
+func parse(args []string) (*options, error) {
+	opts := options{root: "/", targets: nil, deep: false, verbose: false, json: false, check: false}
+
+	flags := flag.NewFlagSet("glus emerge", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.Usage = func() {}
+
+	flags.StringVar(&opts.root, "root", "/", "")
+	flags.BoolVar(&opts.json, "json", false, "")
+	flags.BoolVar(&opts.check, "check", false, "")
+
+	for _, name := range []string{"D", "deep"} {
+		flags.BoolVar(&opts.deep, name, false, "")
+	}
+
+	for _, name := range []string{"v", "verbose"} {
+		flags.BoolVar(&opts.verbose, name, false, "")
+	}
+
+	// Targets may come between options; everything after "--" is a target.
+	before, after := args, []string(nil)
+
+	for position, arg := range args {
+		if arg == "--" {
+			before, after = args[:position], args[position+1:]
+
+			break
+		}
+	}
+
+	for {
+		err := flags.Parse(before)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		}
+
+		if flags.NArg() == 0 {
+			break
+		}
+
+		opts.targets = append(opts.targets, flags.Arg(0))
+		before = flags.Args()[1:]
+	}
+
+	opts.targets = append(opts.targets, after...)
+
+	switch {
+	case opts.json && opts.verbose:
+		return nil, fmt.Errorf("%w: --json already lists every slot and mask; leave out --verbose", errUsage)
+	case opts.check && (opts.json || opts.verbose):
+		return nil, fmt.Errorf("%w: --check prints nothing; leave out --json and --verbose", errUsage)
+	}
+
+	return &opts, nil
+}
+
+// failure is the exit status of an error: an interrupted check is incomplete, any other error is the
+// configuration's or the arguments'.
+func failure(err error) int {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return cli.ExitIncomplete
+	}
+
+	return cli.ExitUsage
+}
+
+func fail(stderr io.Writer, err error, code int) int {
+	return cli.Write(stderr, "glus emerge: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", code)
+}

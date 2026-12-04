@@ -9,7 +9,10 @@ that other projects can use to read a Gentoo system:
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
-  [docs/lostfiles.md](docs/lostfiles.md).
+  [docs/lostfiles.md](docs/lostfiles.md);
+* `glus emerge`, which tells which packages `emerge --update` would install,
+  every slot of each one included, from the repositories and the configuration
+  without running `emerge`. See [docs/emerge.md](docs/emerge.md).
 
 | Package | What it reads |
 | --- | --- |
@@ -18,6 +21,7 @@ that other projects can use to read a Gentoo system:
 | `github.com/inode64/glus/portage/vdb` | The installed-package database and which package records a path |
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
+| `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
 | `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
 | `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
 
@@ -463,8 +467,8 @@ glus.sh --qcheck
 ## Development
 
 `glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus` runs
-`glus lostfiles`: maintenance runs still use `glus.sh`, which is what
-`make install` installs, with `/etc/portage/glus.conf` and the default
+`glus lostfiles` and `glus emerge`: maintenance runs still use `glus.sh`, which
+is what `make install` installs, with `/etc/portage/glus.conf` and the default
 settings of `glus lostfiles`, `/etc/portage/lostfiles.yml`. Build the command
 with `make build`; it lands in `bin/glus`.
 

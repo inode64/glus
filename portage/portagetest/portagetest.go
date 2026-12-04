@@ -100,6 +100,23 @@ func (t *Tree) Ebuild(repoName, cpv string, vars map[string]string) {
 	t.File(path.Join(location, "metadata", "md5-cache", parsed.Category, parsed.PF()), keyValues(entry))
 }
 
+// Installed records cpv as installed from the main repository, with its SLOT and other vars of the installed
+// package database, such as RDEPEND, USE or repository.
+func (t *Tree) Installed(cpv, slot string, vars map[string]string) {
+	t.tb.Helper()
+
+	vdbtest.Install(t.tb, t.Dir, cpv, slot)
+
+	parsed, err := atom.ParseCPV(cpv)
+	if err != nil {
+		t.tb.Fatal(err)
+	}
+
+	for name, value := range vars {
+		t.File(path.Join(vdb.DatabaseDir, parsed.Category, parsed.PF(), name), value+"\n")
+	}
+}
+
 // SetProfile points make.profile at dir, a directory of the tree.
 func (t *Tree) SetProfile(dir string) {
 	t.tb.Helper()

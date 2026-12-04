@@ -1,0 +1,147 @@
+# glus emerge
+
+`glus emerge` tells which packages `emerge --update` would install, as
+`emerge --pretend --update` lists them, without running `emerge`, Python or
+any ebuild. It reads the installed-package database, the repositories and
+their metadata caches, and the configuration under `/etc/portage`, and applies
+Portage's rules to choose a version for each slot. Nothing is installed or
+changed.
+
+```sh
+glus emerge                         # every installed package, every slot
+glus emerge @world                  # the packages of @world
+glus emerge -D @world               # and the installed packages they depend on
+glus emerge dev-lang/python         # every installed slot, and a newer one
+glus emerge -v dev-lang/python:3.13 # with the masked newer versions and why
+glus emerge --json > updates.jsonl  # for scripts
+glus emerge --check @world && emerge --ask --update --deep @world
+```
+
+```text
+[U ] dev-lang/php:8.4 8.4.28 -> 8.4.29::gentoo @world
+[NS] sys-kernel/gentoo-sources:7.3.7 7.3.7::gentoo @world
+Total: 2 packages (1 upgrade, 1 in new slot)
+```
+
+## Targets
+
+Without arguments every installed package is checked. Otherwise each argument
+is:
+
+* an atom, such as `dev-lang/python`, `dev-lang/python:3.13`,
+  `>=dev-lang/php-8.4` or `dev-lang/php::gentoo`;
+* a package name without its category, such as `python`, when exactly one
+  installed package has that name;
+* a set: `@world` (`@profile`, `@selected` and `@system`), `@selected` (the
+  world file and `world_sets`), `@selected-packages`, `@selected-sets`,
+  `@system` (the profile's `packages` entries marked `*`), `@profile`, or a set
+  of `/etc/portage/sets`.
+
+`-D`, `--deep` also checks the installed packages that the targets depend on,
+recursively, as `emerge --deep --with-bdeps=y` does. The dependencies are those
+each package recorded when it was installed (`DEPEND`, `RDEPEND`, `PDEPEND`,
+`BDEPEND`, `IDEPEND`), evaluated with its USE flags; of a `|| ( )` group, the
+first member that installed packages satisfy is followed.
+
+## How a version is chosen
+
+Each installed slot of a target is checked on its own:
+
+1. The ebuilds of the package in every repository are read from the metadata
+   cache: the repository's `metadata/md5-cache`, or Portage's own cache in
+   `/var/cache/edb/dep` (`PORTAGE_DEPCACHEDIR`), when the entry's `_md5_`
+   matches the ebuild.
+2. An ebuild is visible when none of these masks it, as in Portage:
+   * `package.mask`: the `profiles/package.mask` of its repository and of the
+     repository's masters, the profile's, and `/etc/portage/package.mask`,
+     unless `package.unmask` cancels it;
+   * keywords: `ACCEPT_KEYWORDS` of `make.globals`, the profile and
+     `make.conf`, with the profile's and `/etc/portage`'s
+     `package.accept_keywords`; `**`, `*` and `~*` work as in Portage;
+   * licenses: `ACCEPT_LICENSE` with license groups and `package.license`;
+   * an EAPI that Portage does not support.
+3. The best visible version of the slot is the highest; between equal
+   versions, the repository with the highest priority wins.
+
+The result of each slot is one of:
+
+| Status | Meaning |
+| --- | --- |
+| `U` | A newer version of the slot is visible. |
+| `UD` | The installed version is masked, and an older one is visible. |
+| `NS` | A slot newer than every installed one is visible; an atom without a slot installs it. |
+| `N` | A target that is not installed. |
+| `=` | Current: the installed version is the best (listed with `-v`). |
+| `!` | No visible version: a masked installed version without replacement, or a target without one. |
+
+`@world` and `@system` after a line tell which of those sets hold the package.
+Installed packages are judged as Portage judges them: their keywords do not
+mask them, but `package.mask`, licenses and an unsupported EAPI do.
+
+### What it does not do
+
+`glus emerge` chooses versions, not a full dependency graph:
+
+* it does not read the dependencies of the new versions, so it neither lists
+  the new packages they would pull in nor detects blockers, slot conflicts or
+  dependencies that forbid an update (`emerge` would skip that update);
+* the USE flags of an ebuild that is not installed are unknown: a license that
+  depends on a USE flag counts as not required;
+* binary packages (`--usepkg`, `PKGDIR`) are not considered;
+* `ACCEPT_KEYWORDS` and `ACCEPT_LICENSE` of the environment are ignored, and so
+  are the `package.keywords` files of profiles;
+* the cache entries of eclasses are not checked: an entry whose `_md5_` matches
+  the ebuild is trusted.
+
+## Output
+
+* Plain: one line per slot to install, then a `Total:` line as `emerge`
+  prints it. Lines below a result tell why the installed version is masked,
+  and, for `!` and with `-v`, which newer versions are masked and why.
+  Warnings, such as invalid lines of `/etc/portage` that Portage would also
+  skip, and problems go to standard error.
+* `-v`, `--verbose`: also the current slots, and the masked newer versions of
+  each slot.
+* `--json`: [JSON Lines](https://jsonlines.org/), described below.
+* `--check`: nothing; the exit status is the answer, success when there is
+  something to install, so that `if` and `&&` read it (see
+  [Exit status](#exit-status)). Only the warnings and problems that may make
+  the answer wrong go to standard error: not the missing `@world` labels.
+
+### JSON Lines
+
+Every line is an object with a `type`:
+
+* `header`: `version`, `root`, `arch`, `profile` (the profile directories, from
+  the most general), `accept_keywords`;
+* `package`: `status` (`U`, `UD`, `NS`, `N`, `current`, `unavailable`),
+  `package`, `slot`, `installed` and `installed_repo`, `best` and `best_repo`,
+  `sets` (`world`, `system`), `installed_masks`, `masked` (newer masked
+  versions: `version`, `repo`, `masks`), `deep` (reached only through
+  dependencies), `no_ebuild` (no repository has an ebuild of the slot);
+* `summary`: `summary` (`updates`, `downgrades`, `new_slots`, `new`, `current`,
+  `unavailable`), `problems`, `warnings`.
+
+Every checked slot has a `package` line, current ones too.
+
+## Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Nothing to install. |
+| 1 | Updates, downgrades, new slots or new packages found. |
+| 2 | Usage or configuration errors: an unknown target or set, a profile or `make.conf` that cannot be read. |
+| 3 | Incomplete check: ebuilds without current metadata, a broken dependency, an interruption. |
+
+With `--check`, 0 and 1 swap places, so that success means there is
+something to install: 0 updates, downgrades, new slots or new packages found,
+1 nothing to install; 2 and 3 are as above. Any status but 0 is false for the
+shell, an error included.
+
+An ebuild without a current metadata cache entry is reported on standard
+error; `egencache` or `emerge --regen` writes the entries. A broken dependency
+is a dependency string of an installed package that cannot be parsed.
+
+The world file is readable by root only on most systems. Run as another user,
+`glus emerge` warns that the `@world` labels are missing, and `@world` and
+`@selected` as targets fail.

@@ -1,0 +1,347 @@
+package update_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/update"
+)
+
+const (
+	overlay        = "overlay"
+	stable         = "amd64"
+	testingKeyword = "~amd64"
+	keywordsVar    = "KEYWORDS"
+	slotted        = "slotted"
+	slotOneCurrent = "current dev-lang/slotted:1 1.1 -> 1.1::gentoo"
+	slotTwoUpdate  = "U dev-lang/slotted:2 2.0 -> 2.1::gentoo @world"
+)
+
+// system is a tree with one package for each status emerge --update can give.
+func system(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, "/var/db/repos/overlay", portagetest.Main)
+
+	ebuild := func(repoName, cpv, slot, keywords string) {
+		tree.Ebuild(repoName, cpv, map[string]string{"SLOT": slot, keywordsVar: keywords})
+	}
+
+	// U, with a newer masked version.
+	tree.Installed("app-misc/updated-1", "0", nil)
+	ebuild(portagetest.Main, "app-misc/updated-1", "0", stable)
+	ebuild(portagetest.Main, "app-misc/updated-2", "0", stable)
+	ebuild(portagetest.Main, "app-misc/updated-3", "0", testingKeyword)
+
+	// UD: the installed version is masked and an older one is visible.
+	tree.Installed("app-misc/downgraded-2", "0", nil)
+	ebuild(portagetest.Main, "app-misc/downgraded-1", "0", stable)
+	ebuild(portagetest.Main, "app-misc/downgraded-2", "0", stable)
+	tree.File("/etc/portage/package.mask/test", "=app-misc/downgraded-2\n=app-misc/gone-1\napp-misc/masked:5\n")
+
+	// Two slots: 1 is current, 2 is updated, and 3 is a new slot.
+	tree.Installed("dev-lang/slotted-1.1", "1", nil)
+	tree.Installed("dev-lang/slotted-2.0", "2", nil)
+	ebuild(portagetest.Main, "dev-lang/slotted-1.1", "1", stable)
+	ebuild(portagetest.Main, "dev-lang/slotted-2.1", "2", stable)
+	ebuild(portagetest.Main, "dev-lang/slotted-3.0", "3", stable)
+
+	// Current, in a slot whose ebuild left the repositories, and installed but masked without replacement.
+	tree.Installed("app-misc/current-1", "0", nil)
+	ebuild(portagetest.Main, "app-misc/current-1", "0", stable)
+	tree.Installed("app-misc/orphan-1", "0", nil)
+	tree.Installed("app-misc/gone-1", "0", nil)
+	ebuild(portagetest.Main, "app-misc/gone-1", "0", stable)
+
+	// Between equal versions the overlay wins.
+	tree.Installed("app-misc/both-1", "0", nil)
+	ebuild(portagetest.Main, "app-misc/both-1", "0", stable)
+	ebuild(portagetest.Main, "app-misc/both-1-r1", "0", stable)
+	ebuild(overlay, "app-misc/both-1-r1", "0", stable)
+
+	// A newer installed slot whose ebuild is gone keeps an older slot out; a masked one does not.
+	tree.Installed("app-misc/legacy-5", "5", nil)
+	ebuild(portagetest.Main, "app-misc/legacy-4", "4", stable)
+	tree.Installed("app-misc/masked-5", "5", nil)
+	ebuild(portagetest.Main, "app-misc/masked-4", "4", stable)
+
+	// Not installed.
+	ebuild(portagetest.Main, "app-misc/new-1", "0", stable)
+	ebuild(portagetest.Main, "app-misc/hidden-1", "0", testingKeyword)
+
+	tree.File("/var/lib/portage/world", "app-misc/updated\ndev-lang/slotted:2\n")
+	tree.File("/var/db/repos/gentoo/profiles/base/packages", "*app-misc/current\n")
+
+	return tree
+}
+
+func check(t *testing.T, tree *portagetest.Tree, deep bool, args ...string) (*update.Checker, []update.Result) {
+	t.Helper()
+
+	checker, err := update.New(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := checker.Check(t.Context(), args, deep)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return checker, results
+}
+
+// describe words a result as "status cp:slot installed -> best::repo @labels".
+func describe(result update.Result) string {
+	words := []string{result.Status.String(), result.CP + ":" + result.Slot}
+
+	if result.Installed != nil {
+		words = append(words, result.Installed.CPV.VR())
+	}
+
+	if result.Best != nil {
+		words = append(words, "->", result.Best.CPV.VR()+"::"+result.Best.Repo.Name)
+	}
+
+	for _, label := range result.Labels {
+		words = append(words, "@"+label)
+	}
+
+	return strings.Join(words, " ")
+}
+
+func describeAll(results []update.Result) []string {
+	described := make([]string, 0, len(results))
+	for _, result := range results {
+		described = append(described, describe(result))
+	}
+
+	return described
+}
+
+func TestCheckEveryInstalledPackage(t *testing.T) {
+	t.Parallel()
+
+	checker, results := check(t, system(t), false)
+	want := []string{
+		"U app-misc/both:0 1 -> 1-r1::overlay",
+		"current app-misc/current:0 1 -> 1::gentoo @system",
+		"UD app-misc/downgraded:0 2 -> 1::gentoo",
+		"unavailable app-misc/gone:0 1",
+		"current app-misc/legacy:5 5",
+		"NS app-misc/masked:4 -> 4::gentoo",
+		"unavailable app-misc/masked:5 5",
+		"current app-misc/orphan:0 1",
+		"U app-misc/updated:0 1 -> 2::gentoo @world",
+		slotOneCurrent,
+		slotTwoUpdate,
+		"NS dev-lang/slotted:3 -> 3.0::gentoo",
+	}
+
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	if len(checker.Problems) > 0 || len(checker.Warnings) > 0 {
+		t.Errorf("problems %v, warnings %v; want none", checker.Problems, checker.Warnings)
+	}
+
+	byCP := map[string]update.Result{}
+	for _, result := range results {
+		byCP[result.CP+":"+result.Slot] = result
+	}
+
+	if hidden := byCP["app-misc/updated:0"].Hidden; len(hidden) != 1 || hidden[0].Ebuild.CPV.VR() != "3" ||
+		hidden[0].Masks[0].Kind != config.MaskKeywords {
+		t.Errorf("hidden versions of updated %+v; want 3 masked by keyword", hidden)
+	}
+
+	if !byCP["app-misc/orphan:0"].NoEbuild || byCP["app-misc/current:0"].NoEbuild {
+		t.Error("NoEbuild marks the wrong slots")
+	}
+
+	if masks := byCP["app-misc/gone:0"].InstalledMasks; len(masks) != 1 || masks[0].Kind != config.MaskPackage {
+		t.Errorf("installed masks of gone %v; want its package.mask entry", masks)
+	}
+}
+
+func TestCheckTargets(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tests := []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{slotted}, want: []string{
+			slotOneCurrent, slotTwoUpdate,
+			"NS dev-lang/slotted:3 -> 3.0::gentoo",
+		}},
+		{args: []string{"dev-lang/slotted:2"}, want: []string{slotTwoUpdate}},
+		{args: []string{"<dev-lang/slotted-2.1"}, want: []string{
+			slotOneCurrent, "current dev-lang/slotted:2 2.0 @world",
+		}},
+		{args: []string{"app-misc/new", "app-misc/hidden"}, want: []string{
+			"unavailable app-misc/hidden:", "N app-misc/new:0 -> 1::gentoo",
+		}},
+		{args: []string{"@world"}, want: []string{
+			"current app-misc/current:0 1 -> 1::gentoo @system", "U app-misc/updated:0 1 -> 2::gentoo @world",
+			slotTwoUpdate,
+		}},
+	}
+
+	for _, test := range tests {
+		_, results := check(t, tree, false, test.args...)
+		if got := describeAll(results); !slices.Equal(got, test.want) {
+			t.Errorf("%v:\n%s\nwant\n%s", test.args, strings.Join(got, "\n"), strings.Join(test.want, "\n"))
+		}
+	}
+}
+
+func TestCheckRejectsUnknownTargets(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.Installed("dev-util/slotted-1", "0", nil)
+
+	checker, err := update.New(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{{"unknown"}, {slotted}, {"@unknown"}, {"dev-lang/"}} {
+		_, err = checker.Check(t.Context(), args, false)
+		if err == nil {
+			t.Errorf("Check(%v) succeeded; want an error", args)
+		}
+	}
+
+	_, err = checker.Check(t.Context(), []string{slotted}, false)
+	if !errors.Is(err, update.ErrNoMatch) {
+		t.Errorf("ambiguous name: %v; want ErrNoMatch", err)
+	}
+}
+
+func TestCheckDeep(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	ebuild := func(cpv string) {
+		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: stable})
+	}
+
+	tree.Installed("app-misc/top-1", "0", map[string]string{
+		"RDEPEND": "app-misc/lib || ( app-misc/alt-none app-misc/alt-a app-misc/alt-b ) !app-misc/blocked",
+		"BDEPEND": "dev-util/tool",
+		"DEPEND":  "x? ( app-misc/off ) !y? ( app-misc/lib )", "PDEPEND": "app-misc/broken )", "USE": "y",
+	})
+	tree.Installed("app-misc/lib-1", "0", map[string]string{"RDEPEND": ">=app-misc/leaf-1"})
+	tree.Installed("app-misc/leaf-1", "0", nil)
+	tree.Installed("app-misc/alt-a-1", "0", nil)
+	tree.Installed("app-misc/alt-b-1", "0", nil)
+	tree.Installed("app-misc/blocked-1", "0", nil)
+	tree.Installed("app-misc/off-1", "0", nil)
+	tree.Installed("dev-util/tool-1", "0", nil)
+
+	for _, cpv := range []string{
+		"app-misc/top-1", "app-misc/lib-1", "app-misc/leaf-2", "app-misc/alt-a-2", "app-misc/alt-b-2",
+		"app-misc/blocked-2", "app-misc/off-2", "dev-util/tool-1",
+	} {
+		ebuild(cpv)
+	}
+
+	checker, results := check(t, tree, true, "app-misc/top")
+
+	reached := make([]string, 0, len(results))
+	for _, result := range results {
+		reached = append(reached, describe(result))
+
+		if result.Deep == (result.CP == "app-misc/top") {
+			t.Errorf("%s: Deep = %v", result.CP, result.Deep)
+		}
+	}
+
+	want := []string{
+		"U app-misc/alt-a:0 1 -> 2::gentoo", "U app-misc/leaf:0 1 -> 2::gentoo",
+		"current app-misc/lib:0 1 -> 1::gentoo", "current app-misc/top:0 1 -> 1::gentoo",
+		"current dev-util/tool:0 1 -> 1::gentoo",
+	}
+
+	if !slices.Equal(reached, want) {
+		t.Errorf("deep results\n%s\nwant\n%s", strings.Join(reached, "\n"), strings.Join(want, "\n"))
+	}
+
+	if len(checker.Problems) != 1 || !strings.Contains(checker.Problems[0], "PDEPEND") {
+		t.Errorf("problems %v; want the broken PDEPEND", checker.Problems)
+	}
+}
+
+func TestCheckReportsMetadataProblems(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Installed("app-misc/foo-1", "0", nil)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", nil)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-2", map[string]string{
+		keywordsVar: stable, "_md5_": portagetest.StaleDigest,
+	})
+
+	checker, results := check(t, tree, false)
+	if got := describeAll(results); !slices.Equal(got, []string{"U app-misc/foo:0 1 -> 2::gentoo"}) {
+		t.Errorf("results %v; want the update from the stale entry", got)
+	}
+
+	if len(checker.Problems) != 2 {
+		t.Errorf("problems %v; want the missing and the stale entry", checker.Problems)
+	}
+}
+
+func TestWorldWarning(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/var/lib/portage/world", "")
+
+	err := os.Chmod(filepath.Join(tree.Dir, "var", "lib", "portage", "world"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checker, err := update.New(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tree.Root().ReadFile("/var/lib/portage/world")
+	if err == nil {
+		t.Skip("running as root: the world file stays readable")
+	}
+
+	if len(checker.Warnings) != 1 {
+		t.Errorf("warnings %v; want one for the unreadable world file", checker.Warnings)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	t.Parallel()
+
+	for status, pending := range map[update.Status]bool{
+		update.StatusCurrent: false, update.StatusUpdate: true, update.StatusDowngrade: true,
+		update.StatusNewSlot: true, update.StatusNew: true, update.StatusUnavailable: false,
+	} {
+		if status.Pending() != pending {
+			t.Errorf("%v.Pending() = %v", status, !pending)
+		}
+	}
+
+	if got := update.Status(0).String(); got != "status(0)" {
+		t.Errorf("Status(0) = %q", got)
+	}
+}

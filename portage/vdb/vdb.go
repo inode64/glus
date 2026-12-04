@@ -28,6 +28,8 @@ const (
 	mergingPrefix  = "-MERGING-"
 	// maxMetadataSize bounds the small metadata files read whole, such as SLOT.
 	maxMetadataSize = 4096
+	// maxVarSize bounds the other metadata files, such as RDEPEND, which can list hundreds of atoms.
+	maxVarSize = 1 << 20
 )
 
 // ErrNoDatabase reports a tree without an installed-package database.
@@ -144,6 +146,12 @@ func (db *DB) Contents(pkg Package, visit func(Entry) error) (int, error) {
 	}
 
 	return skipped, nil
+}
+
+// Var reads a metadata file that Portage keeps for an installed package, such as RDEPEND, LICENSE or USE: its
+// content without surrounding space, or empty when it is missing or unreadable.
+func (db *DB) Var(pkg Package, name string) string {
+	return db.readMetadata(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), name), maxVarSize)
 }
 
 // eachPackageDir calls visit for every directory inside every category directory.

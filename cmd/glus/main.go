@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
 )
 
@@ -24,6 +25,7 @@ usage: glus COMMAND [options]
        glus ` + versionFlag + ` | ` + helpFlag + `
 
 Commands:
+  emerge      tell which packages emerge --update would update, without running emerge
   lostfiles   list the files that no installed package records
 
 Maintenance runs are still performed by glus.sh while they are ported to Go.
@@ -39,8 +41,13 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "lostfiles" {
-		return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "emerge":
+			return emergecmd.Run(ctx, args[1:], stdout, stderr)
+		case "lostfiles":
+			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
+		}
 	}
 
 	if len(args) == 1 {
