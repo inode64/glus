@@ -158,8 +158,87 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
     Report bugs to: <https://github.com/inode64/glus/issues>
 `
 
-// help is the help with the values that the options have now.
+// about is what a command besides update does: its usage line and its description.
+func about(command string) (string, string) {
+	switch command {
+	case syncCommand:
+		return "glus sync [--plan] [OPTION]...",
+			"Sync Portage as glus update does: between the sync hooks, with its lock,\n" +
+				"  mounts, logs and notifications, and only where GLUS_SYNC lets it."
+	case cleanCommand:
+		return "glus clean [--pretend|--plan] [OPTION]...",
+			"Remove the packages that nothing needs, then the source archives, and the\n" +
+				"  binary packages where the host uses them, as glus update --clean does."
+	default:
+		return "glus maintain [--pretend|--plan] [OPTION]...",
+			"Check the system and rebuild what Perl and library updates broke, as the end\n" +
+				"  of glus update does, without updating packages."
+	}
+}
+
+// help is the help of the command with the values that the options have now. Besides update, a command describes
+// its options with the paragraphs of helpText that name them.
 func (s *settings) help(confFile string) string {
+	if s.command == updateCommand {
+		return s.fill(helpText, confFile)
+	}
+
+	usage, description := about(s.command)
+	hooks := s.hooks()
+
+	parts := []string{
+		s.fill("  Gentoo Linux Utility Suite: "+s.command+"\n\n  Usage: "+usage+"\n  "+description+"\n\n  OPTIONS:\n"+
+			strings.Join(s.optionsHelp(), "\n\n")+"\n\n\n", confFile),
+	}
+
+	if len(hooks) > 0 {
+		parts = append(parts, "    Hooks:\n")
+		for _, hook := range hooks {
+			parts = append(parts, "      "+hook+": \""+s.vars[hook]+"\"\n")
+		}
+
+		parts = append(parts, "\n")
+	}
+
+	parts = append(parts, "    Configuration file: "+confFile+"\n",
+		"    Report bugs to: <https://github.com/inode64/glus/issues>\n")
+
+	return strings.Join(parts, "")
+}
+
+// optionsHelp are the paragraphs of helpText that describe an option that the command takes, in their order, with
+// those of the version and the help.
+func (s *settings) optionsHelp() []string {
+	options := s.options()
+
+	var paragraphs []string
+
+	for chunk := range strings.SplitSeq(helpText, "\n\n") {
+		lines := strings.Split(chunk, "\n")
+		// The first option of a section shares its chunk with the section's heading.
+		for len(lines) > 0 && (strings.TrimSpace(lines[0]) == "" || strings.HasSuffix(lines[0], ":")) {
+			lines = lines[1:]
+		}
+
+		if len(lines) == 0 {
+			continue
+		}
+
+		for word := range strings.FieldsSeq(lines[0]) {
+			name := strings.Replace(strings.TrimSuffix(word, ","), "[no-]", "", 1)
+			if _, found := options[name]; found || name == "-v" || name == "-h" {
+				paragraphs = append(paragraphs, strings.Join(lines, "\n"))
+
+				break
+			}
+		}
+	}
+
+	return paragraphs
+}
+
+// fill replaces the words in braces of a help text with the values that the options have now.
+func (s *settings) fill(text, confFile string) string {
 	return strings.NewReplacer(
 		"{sync}", s.sync, "{mount}", s.mount, "{exclude}", s.exclude, "{pretend}", s.pretend, "{check}", s.check,
 		"{qcheck}", s.qcheck, "{clean}", s.clean, "{fetch}", s.fetch, "{binary}", s.binary,
@@ -170,5 +249,5 @@ func (s *settings) help(confFile string) string {
 		"{fetchAttempts}", s.fetchAttempts, "{fetchDelay}", s.fetchDelay, "{cancelGrace}", s.cancelGrace,
 		"{beforeSync}", s.vars[beforeSync], "{afterSync}", s.vars[afterSync],
 		"{beforeCompile}", s.vars[beforeCompile], "{afterCompile}", s.vars[afterCompile], "{confFile}", confFile,
-	).Replace(helpText)
+	).Replace(text)
 }

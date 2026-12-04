@@ -48,6 +48,8 @@ const (
 	etcUpdateFn      = "etc-update"
 	summaryTx        = "summary.txt"
 	autoOnly         = "autoonly"
+	ecleanFn         = "eclean"
+	worldFlag        = "--world"
 )
 
 // fakeDir holds fakeScript, for the tests of this process.
@@ -62,7 +64,7 @@ func fakeProgram() string {
 // fakeNames are the programs that every test fakes.
 func fakeNames() []string {
 	return []string{
-		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, "qcheck", "eclean", etcUpdateFn,
+		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, "qcheck", ecleanFn, etcUpdateFn,
 		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", "mailx",
 	}
 }
@@ -102,12 +104,14 @@ func setupFailed(err error) int {
 	return 1
 }
 
-// fixture is a system of fakes for one test: its own PATH, glus.conf, logs and Slack.
+// fixture is a system of fakes for one test: its own PATH, glus.conf, logs and Slack. Its runs are those of
+// command, update unless the test sets another.
 type fixture struct {
-	sys   *system
-	slack *slackServer
-	dir   string
-	env   []string
+	sys     *system
+	slack   *slackServer
+	dir     string
+	command string
+	env     []string
 }
 
 func newFixture(t *testing.T, conf string) *fixture {
@@ -126,7 +130,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 			profile: filepath.Join(dir, "profile"), cryptHeader: filepath.Join(dir, "crypt.h"),
 			systemd: filepath.Join(dir, "no-systemd"), lockDir: filepath.Join(dir, "no-lock-dir"),
 		},
-		slack: slack, dir: dir,
+		slack: slack, dir: dir, command: updateCommand,
 		env: []string{
 			"PATH=" + bin, "FAKES=" + dir, "HOME=" + dir, "ETCDIR=" + filepath.Join(dir, "etc"),
 			"GLUS_LOG_DIR=" + filepath.Join(dir, "logs"), "GLUS_LOCK_FILE=" + filepath.Join(dir, "lock"),
@@ -232,7 +236,7 @@ func (f *fixture) runWith(t *testing.T, signals chan os.Signal, args ...string) 
 
 	var stdout, stderr bytes.Buffer
 
-	status := run(t.Context(), args, f.env, &stdout, &stderr, signals, f.sys)
+	status := run(t.Context(), f.command, args, f.env, &stdout, &stderr, signals, f.sys)
 
 	return outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}
 }

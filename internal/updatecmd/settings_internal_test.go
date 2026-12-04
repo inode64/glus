@@ -36,7 +36,7 @@ func TestParseReadsOptionsAsGlusShDoes(t *testing.T) {
 		{func(s *settings) string { return s.mount }, auto, []string{noMountFlag, "--mount"}},
 		{func(s *settings) string { return s.binary }, no, []string{"-b", "only", "--no-binary"}},
 		{func(s *settings) string { return s.slackWebhook }, "", []string{"--slack-webhook", webhook, "--no-slack"}},
-		{func(s *settings) string { return s.world }, no, []string{"--", "--world", "--bogus"}},
+		{func(s *settings) string { return s.world }, no, []string{"--", worldFlag, "--bogus"}},
 		{func(s *settings) string { return s.debug + s.quiet }, yes + no, []string{"-q", "--plan"}},
 		{func(s *settings) string { return s.packages }, "e/f", []string{packagesOnlyFlag, "a/b c/d", "-p", "e/f"}},
 	} {

@@ -88,7 +88,7 @@ func TestSetsAreUpdatedWhenChosen(t *testing.T) {
 		{"-u app-test/pkg @security @golang-rebuild @modules-rebuild ", "@live", []string{"-p", "app-test/pkg", "-gm"}},
 		{"@live-rebuild ", "Update sets", []string{noSec, "--live"}},
 		{"-u portage ", "Update sets", []string{noSec}},
-		{"-uDN world --complete-graph=y --with-bdeps=y ", securitySet, []string{"--world"}},
+		{"-uDN world --complete-graph=y --with-bdeps=y ", securitySet, []string{worldFlag}},
 		{"-ueDN world --complete-graph=y --with-bdeps=y ", "@live-rebuild", []string{"--full", "-l"}},
 	} {
 		fix := newFixture(t, "")
@@ -270,7 +270,7 @@ func TestTargetedRunRunsTheSelectedPackagesAlone(t *testing.T) {
 			t.Errorf("commands %q", commands)
 		}
 
-		if calls := fix.calls(t, "emaint", "binutils-config", perlFn, "eclean"); len(calls) > 0 {
+		if calls := fix.calls(t, "emaint", "binutils-config", perlFn, ecleanFn); len(calls) > 0 {
 			t.Errorf("calls %q", calls)
 		}
 	}
@@ -419,7 +419,10 @@ func TestGlusConfCannotRunCode(t *testing.T) {
 	}
 }
 
-const cleanDistfiles = "eclean -C -d distfiles"
+const (
+	cleanDistfiles = "eclean -C -d distfiles"
+	cleanPackages  = "eclean -C -d packages"
+)
 
 func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 	t.Parallel()
@@ -430,12 +433,12 @@ func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 		binary     bool
 	}{
 		{
-			mode: "", binary: false, lack: []string{"eclean -C -d packages"},
+			mode: "", binary: false, lack: []string{cleanPackages},
 			want: []string{" --depclean", cleanDistfiles},
 		},
 		{
 			mode: "", binary: true, lack: nil,
-			want: []string{" --depclean", "eclean -C -d packages", cleanDistfiles},
+			want: []string{" --depclean", cleanPackages, cleanDistfiles},
 		},
 		{
 			mode: pretendFlag, binary: false, lack: []string{cleanDistfiles},
@@ -456,7 +459,7 @@ func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 
 		assertStatus(t, fix.run(t, args...), 0)
 
-		calls := strings.Join(fix.calls(t, emergeFn, "eclean"), "\n")
+		calls := strings.Join(fix.calls(t, emergeFn, ecleanFn), "\n")
 		assertContains(t, calls, test.want...)
 		assertLacks(t, calls, test.lack...)
 	}

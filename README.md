@@ -8,6 +8,10 @@ that other projects can use to read a Gentoo system:
 * `glus update`, the maintenance run described below, which replaces
   `glus.sh`: the same options, `glus.conf` and steps. See
   [docs/update.md](docs/update.md);
+* `glus sync`, `glus clean` and `glus maintain`, which run parts of
+  `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
+  of Portage, the removal of unused packages and archives, and the rebuilds and
+  checks that end a run. See [docs/update.md](docs/update.md#parts-of-the-run);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
@@ -475,8 +479,8 @@ glus.sh --qcheck
 ## Development
 
 `glus.sh` has been ported to Go as `glus update`. The `glus` command in
-`cmd/glus` runs `glus update`, `glus lostfiles`, `glus emerge` and
-`glus etc-update`. `make install` still installs `glus.sh`, with
+`cmd/glus` runs `glus update` and its parts, `glus sync`, `glus clean` and
+`glus maintain`, and `glus lostfiles`, `glus emerge` and `glus etc-update`. `make install` still installs `glus.sh`, with
 `/etc/portage/glus.conf` and the default settings of `glus lostfiles`,
 `/etc/portage/lostfiles.yml`, while hosts move to `glus update` as
 [docs/update.md](docs/update.md#moving-from-glussh) describes. Build the

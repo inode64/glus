@@ -1,5 +1,6 @@
 // Package updatecmd implements "glus update", the maintenance run: it syncs Portage, updates Portage and the
-// chosen sets, rebuilds what toolchain, Perl and library changes break, and cleans up, as glus.sh did.
+// chosen sets, rebuilds what toolchain, Perl and library changes break, and cleans up, as glus.sh did. "glus sync",
+// "glus clean" and "glus maintain" run parts of it, with its lock, mounts, hooks, logs and notifications.
 package updatecmd
 
 import (
@@ -28,30 +29,39 @@ const (
 	colorYellow = "\x1b[1;33m"
 )
 
+// The commands that run as glus update runs.
+const (
+	updateCommand   = "update"
+	syncCommand     = "sync"
+	cleanCommand    = "clean"
+	maintainCommand = "maintain"
+)
+
 var errShellInConf = errors.New("runs shell commands, which glus.conf cannot do")
 
-// Run runs "glus update" with args, the arguments after the command name, and returns the exit status. SIGINT,
-// SIGTERM and SIGHUP cancel the run: the command that runs is stopped, and the run still unmounts, records and
-// reports what it did.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// Run runs the command "glus update", "glus sync", "glus clean" or "glus maintain" with args, the arguments after
+// its name, and returns the exit status. SIGINT, SIGTERM and SIGHUP cancel the run: the command that runs is
+// stopped, and the run still unmounts, records and reports what it did.
+func Run(ctx context.Context, command string, args []string, stdout, stderr io.Writer) int {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 	defer signal.Stop(signals)
 
-	return run(ctx, args, os.Environ(), stdout, stderr, signals, defaultSystem())
+	return run(ctx, command, args, os.Environ(), stdout, stderr, signals, defaultSystem())
 }
 
 // run is Run with the environment, the signals and the system as arguments, for tests.
-func run(ctx context.Context, args, env []string, stdout, stderr io.Writer, signals <-chan os.Signal,
-	sys *system,
+func run(ctx context.Context, command string, args, env []string, stdout, stderr io.Writer,
+	signals <-chan os.Signal, sys *system,
 ) int {
-	set, env, status := configure(args, env, stdout, stderr)
+	set, env, status := configure(command, args, env, stdout, stderr)
 	if set == nil {
 		return status
 	}
 
 	job := newJob(set, sys, newRunner(stdout, stderr, env), stdout)
+	defer job.unlock()
 
 	if set.dryRun || set.debug == yes {
 		// A plan changes nothing: it keeps no logs and sends nothing.
@@ -79,10 +89,10 @@ func run(ctx context.Context, args, env []string, stdout, stderr io.Writer, sign
 	return job.finalize(context.WithoutCancel(ctx), status)
 }
 
-// configure reads glus.conf, the environment and args into validated settings, and returns them with the
-// environment of the run's commands. Without settings, the run is over with the status returned: help, the
+// configure reads glus.conf, the environment and args into validated settings for command, and returns them with
+// the environment of the run's commands. Without settings, the run is over with the status returned: help, the
 // version or a mistake.
-func configure(args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
+func configure(command string, args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
 	// Children read their messages in English, and glus.sh's quoting is that of the C locale.
 	env = setenv(env, "LC_ALL", "C")
 
@@ -101,6 +111,7 @@ func configure(args, env []string, stdout, stderr io.Writer) (*settings, []strin
 	}
 
 	set := newSettings(vars)
+	set.restrict(command)
 
 	err = set.parse(args)
 	if err != nil {
@@ -189,6 +200,20 @@ func (j *job) work() int {
 	return j.execute()
 }
 
+// unlock releases the lock once the run is over, as the end of glus.sh's process did.
+func (j *job) unlock() {
+	if j.lock == nil {
+		return
+	}
+
+	err := j.lock.Close()
+	if err != nil {
+		j.run.warn("Unable to release the lock: " + err.Error())
+	}
+
+	j.lock = nil
+}
+
 // supervise runs work, and stops it on a signal. It returns the exit status: 128 plus the signal for one.
 func (j *job) supervise(signals <-chan os.Signal, work func() int) int {
 	done := make(chan int, 1)
@@ -244,7 +269,8 @@ func parseFailure(err error, set *settings, confFile string, stdout, stderr io.W
 	case errors.Is(err, errVersion):
 		return cli.Write(stdout, buildinfo.Line()+"\n", cli.ExitOK)
 	default:
-		return cli.Write(stderr, err.Error()+"\nTry 'glus update --help' for more information\n", cli.ExitUsage)
+		return cli.Write(stderr, err.Error()+"\nTry 'glus "+set.command+" --help' for more information\n",
+			cli.ExitUsage)
 	}
 }
 

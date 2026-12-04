@@ -71,7 +71,7 @@ func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
 func TestRunDispatchesCommands(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{"emerge", "etc-update", "lostfiles", "update"} {
+	for _, command := range []string{"clean", "emerge", "etc-update", "lostfiles", "maintain", "sync", "update"} {
 		var stdout, stderr bytes.Buffer
 
 		// The help of update keeps the layout of glus.sh's.

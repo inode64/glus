@@ -56,6 +56,41 @@ except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
 * The unmounts at the end of a run that a signal stopped are logged as
   `command-standalone-*.log`, because they belong to no step.
 
+## Parts of the run
+
+`glus sync`, `glus clean` and `glus maintain` run some of the steps of
+`glus update`, with what makes a run: `glus.conf`, the lock, the mounts of the
+shared trees, the logs and the summary, the notifications and the handling of
+signals. Each takes the options of `glus update` that apply to it and refuses
+the others; its `--help` lists them.
+
+```sh
+glus sync                   # sync Portage where GLUS_SYNC lets it
+glus sync -S                # sync even where GLUS_SYNC=false or the tree is shared
+glus clean --pretend        # what depclean and eclean would remove
+glus maintain --qcheck      # rebuild what updates broke, and check the packages
+glus maintain --plan
+```
+
+* `glus sync` runs `GLUS_BEFORE_SYNC`, `emaint -a sync` and `GLUS_AFTER_SYNC`.
+  `GLUS_SYNC` decides as in an update: `false` skips the sync, and `auto` skips
+  it when the gentoo repository is on a network file system; `-S` syncs anyway.
+* `glus clean` runs `emerge --depclean`, then `eclean distfiles`, and
+  `eclean packages` when the host uses binary packages (`--binary`), as
+  `glus update --clean` does. It builds nothing and runs no hook.
+* `glus maintain` runs the end of an update without updating packages:
+  `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
+  `@preserved-rebuild`, `perl-cleaner`, `revdep-rebuild` (with `--check`),
+  `qcheck` (with `--qcheck`), `GLUS_AFTER_COMPILE`, `emaint world` and the check
+  of systemd. It removes nothing, whatever `GLUS_CLEAN` says.
+
+Each command checks only the hooks that it runs. Its run directories are named
+after it, `sync-…`, `clean-…` and `maintain-…`, beside the `run-…` of the
+updates, and each command rotates its own: a sync every hour does not remove the
+logs of the weekly update. The summary and the subject of the email name the
+command, as in `GLUS sync on host: success (exit 0)`; those of `glus update`
+keep the words of `glus.sh`.
+
 ## Moving from glus.sh
 
 `glus update` reads the `glus.conf` that `glus.sh` reads and writes its logs in

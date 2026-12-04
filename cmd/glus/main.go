@@ -27,9 +27,12 @@ usage: glus COMMAND [options]
        glus ` + versionFlag + ` | ` + helpFlag + `
 
 Commands:
+  clean       remove the packages that nothing needs and the archives no package uses
   emerge      tell which packages emerge --update would update, without running emerge
   etc-update  review and merge the configuration updates that Portage sets aside
   lostfiles   list the files that no installed package records
+  maintain    check the system and rebuild what updates broke, without updating packages
+  sync        update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update      the maintenance run: sync Portage, update the system and check it
 `
 
@@ -51,8 +54,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return etcupdatecmd.Run(ctx, args[1:], stdout, stderr)
 		case "lostfiles":
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
-		case "update":
-			return updatecmd.Run(ctx, args[1:], stdout, stderr)
+		case "update", "sync", "clean", "maintain":
+			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
 		}
 	}
 

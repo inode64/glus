@@ -75,10 +75,28 @@ type job struct {
 	active        int
 }
 
-// buildPlan lists the steps of the run, as glus.sh's build_plan does.
+// buildPlan lists the steps of the run, as glus.sh's build_plan does; the commands besides update run some of
+// them.
 func (j *job) buildPlan() {
 	set := j.set
 	j.plan = nil
+
+	switch set.command {
+	case syncCommand:
+		j.planSync()
+
+		return
+	case cleanCommand:
+		j.addDepclean()
+		j.addArchiveCleaning()
+
+		return
+	case maintainCommand:
+		j.planBeforeCompile()
+		j.planMaintenance()
+
+		return
+	}
 
 	if set.packagesOnly {
 		j.add("Update selected packages: "+set.packages, func() int {
@@ -89,13 +107,7 @@ func (j *job) buildPlan() {
 	}
 
 	j.planSync()
-
-	if set.pretend != yes && set.fetch != yes {
-		j.addHook("Before compile hook", beforeCompile)
-		j.add("Portage build directories", j.cleanPortageDir)
-		j.add("Merge Portage configuration", j.etcUpdatePortage)
-	}
-
+	j.planBeforeCompile()
 	j.add("Update portage", func() int { return j.compile("-u", "portage") })
 	j.add("Check crypt headers", j.ensureCrypt)
 
@@ -107,6 +119,15 @@ func (j *job) buildPlan() {
 
 	if set.fetch != yes {
 		j.planMaintenance()
+	}
+}
+
+// planBeforeCompile prepares the builds: the hook, and the configuration that Portage reads.
+func (j *job) planBeforeCompile() {
+	if j.set.pretend != yes && j.set.fetch != yes {
+		j.addHook("Before compile hook", beforeCompile)
+		j.add("Portage build directories", j.cleanPortageDir)
+		j.add("Merge Portage configuration", j.etcUpdatePortage)
 	}
 }
 
@@ -163,7 +184,7 @@ func (j *job) planMaintenance() {
 	set := j.set
 
 	if set.clean == yes {
-		j.add("Remove unused packages", func() int { return j.emergeAction("--depclean") })
+		j.addDepclean()
 	}
 
 	j.add("Rebuild preserved packages", func() int { return j.emergeAction("@preserved-rebuild") })
@@ -190,14 +211,24 @@ func (j *job) planMaintenance() {
 	})
 
 	if set.clean == yes {
-		if len(j.binaryArgs) > 0 {
-			j.add("Clean binary archives", func() int { return j.eclean("packages") })
-		}
-
-		j.add("Clean source archives", func() int { return j.eclean("distfiles") })
+		j.addArchiveCleaning()
 	}
 
 	j.add("Check systemd version", j.changeVersions)
+}
+
+func (j *job) addDepclean() {
+	j.add("Remove unused packages", func() int { return j.emergeAction("--depclean") })
+}
+
+// addArchiveCleaning removes the archives that no installed version needs: the binary packages only where the
+// run uses them, since a host that builds them keeps them for others.
+func (j *job) addArchiveCleaning() {
+	if len(j.binaryArgs) > 0 {
+		j.add("Clean binary archives", func() int { return j.eclean("packages") })
+	}
+
+	j.add("Clean source archives", func() int { return j.eclean("distfiles") })
 }
 
 func (j *job) add(title string, run func() int) {

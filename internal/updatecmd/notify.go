@@ -65,7 +65,7 @@ func (j *job) mail(summaryFile string, status int) bool {
 	}
 
 	code := j.run.exec([]string{
-		"mailx", "-s", "GLUS result on " + hostName() + ": exit " + strconv.Itoa(status), j.set.email,
+		"mailx", "-s", j.set.title() + " result on " + hostName() + ": exit " + strconv.Itoa(status), j.set.email,
 	}, summaryText, j.run.out, j.run.errOut)
 
 	return summaryText.Close() == nil && code == 0

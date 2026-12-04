@@ -23,6 +23,15 @@ const (
 	afterCompile  = "GLUS_AFTER_COMPILE"
 )
 
+// Groups of options, by the commands besides update that take them; update takes every option.
+const (
+	updateOnly  = iota
+	runGroup    // every command: where it mounts, logs and reports
+	syncGroup   // glus sync: whether it syncs
+	emergeGroup // glus clean and glus maintain: how emerge runs
+	checkGroup  // glus maintain: the checks
+)
+
 var (
 	errHelp    = errors.New("help requested")
 	errVersion = errors.New("version requested")
@@ -47,7 +56,9 @@ func (e usageError) Error() string {
 // are filled in by validate.
 type settings struct {
 	// vars are the variables of the environment and of glus.conf.
-	vars                                           map[string]string
+	vars map[string]string
+	// command is the command that runs: update, or one that runs a part of it.
+	command                                        string
 	sync, mount, fetch, exclude, pretend, check    string
 	qcheck, clean, binary, golang, modules, live   string
 	packages, security, color, email, quiet, debug string
@@ -76,7 +87,8 @@ func newSettings(vars map[string]string) *settings {
 	}
 
 	return &settings{
-		vars: vars, sync: get("GLUS_SYNC", auto), mount: get("GLUS_MOUNT", auto), fetch: get("GLUS_FETCH", no),
+		vars: vars, command: updateCommand, sync: get("GLUS_SYNC", auto), mount: get("GLUS_MOUNT", auto),
+		fetch:   get("GLUS_FETCH", no),
 		exclude: get("GLUS_EXCLUDE", ""), pretend: get("GLUS_PRETEND", no), check: get("GLUS_CHECK", yes),
 		qcheck: get("GLUS_QCHECK", no), clean: get("GLUS_CLEAN", no), binary: get("GLUS_BINARY", no),
 		golang: get("GLUS_GO", no), modules: get("GLUS_MODULES", no), live: get("GLUS_LIVE", no),
@@ -89,6 +101,49 @@ func newSettings(vars map[string]string) *settings {
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
 		packagesOnly: false, dryRun: false,
 	}
+}
+
+// restrict makes the settings those of command. glus maintain checks and rebuilds whatever glus.conf sets for
+// update: it neither only downloads nor removes packages, which glus clean does.
+func (s *settings) restrict(command string) {
+	s.command = command
+
+	if command == maintainCommand {
+		s.fetch, s.clean = no, no
+	}
+}
+
+// hooks are the hooks of glus.conf that the command runs.
+func (s *settings) hooks() []string {
+	switch s.command {
+	case syncCommand:
+		return []string{beforeSync, afterSync}
+	case cleanCommand:
+		return nil
+	case maintainCommand:
+		return []string{beforeCompile, afterCompile}
+	default:
+		return []string{beforeSync, afterSync, beforeCompile, afterCompile}
+	}
+}
+
+// title names the command in the summary and the email subject: GLUS alone is the update, as in glus.sh's.
+func (s *settings) title() string {
+	if s.command == updateCommand {
+		return "GLUS"
+	}
+
+	return "GLUS " + s.command
+}
+
+// logPrefix starts the names of the command's log directories. Each command keeps its own rotation, so that
+// frequent syncs do not remove the logs of the updates.
+func (s *settings) logPrefix() string {
+	if s.command == updateCommand {
+		return "run-"
+	}
+
+	return s.command + "-"
 }
 
 // parse reads the command line as glus.sh's opt_parse: "--name=value", grouped short switches and "-xWORD"; the
@@ -166,50 +221,101 @@ func splitOption(arg string) ([]string, error) {
 	}
 }
 
-// options are the command-line options by name.
+// options are the command-line options of the command by name.
 func (s *settings) options() map[string]option {
 	options := map[string]option{}
 
-	add := func(word bool, set func(string), names ...string) {
+	add := func(word bool, group int, set func(string), names ...string) {
+		if !s.takes(group) {
+			return
+		}
+
 		for _, name := range names {
 			options[name] = option{set: set, word: word}
 		}
 	}
 
-	for target, names := range map[*string][]string{
-		&s.sync: {"-S", "--sync", "--no-sync"}, &s.pretend: {"-P", "--pretend", "--no-pretend"},
-		&s.check: {"-c", "--check", "--no-check"}, &s.qcheck: {"--qcheck", "--no-qcheck"},
-		&s.clean: {"-C", "--clean", "--no-clean"}, &s.golang: {"-g", "--go", "--no-go"},
-		&s.modules: {"-m", "--modules", "--no-modules"}, &s.live: {"-l", "--live", "--no-live"},
-		&s.security: {"-s", "--security", "--no-security"}, &s.system: {"--system", "--no-system"},
-		&s.world: {"--world"}, &s.full: {"--full"}, &s.fetch: {"-f", "--fetch", "--no-fetch"},
-		&s.debug: {"--debug", "--no-debug"}, &s.quiet: {"-q", "--quiet", "--no-quiet"},
-	} {
-		add(false, func(value string) { *target = value }, names...)
+	for _, named := range s.switches() {
+		add(false, named.group, func(value string) { *named.target = value }, named.names...)
 	}
 
-	for target, names := range map[*string][]string{
-		&s.exclude: {"-e", "--exclude"}, &s.packages: {"-p", "--packages"}, &s.binary: {"-b", "--binary"},
-		&s.color: {"--color"}, &s.email: {"--email", "-email"}, &s.slackWebhook: {"--slack-webhook"},
-		&s.notify: {"--notify"}, &s.logDir: {"--log-dir"}, &s.logRotations: {"--log-rotations"},
-		&s.logRetention: {"--log-retention-days"}, &s.fetchAttempts: {"--fetch-attempts"},
-		&s.fetchDelay: {"--fetch-delay"}, &s.cancelGrace: {"--cancel-grace"},
-	} {
-		add(true, func(value string) { *target = value }, names...)
+	for _, named := range s.words() {
+		add(true, named.group, func(value string) { *named.target = value }, named.names...)
 	}
 
-	add(true, func(value string) { s.packages, s.packagesOnly = value, true }, "--packages-only")
-	add(false, func(value string) {
+	add(true, updateOnly, func(value string) { s.packages, s.packagesOnly = value, true }, "--packages-only")
+	add(false, runGroup, func(value string) {
 		s.mount = no
 		if value == yes {
 			s.mount = auto
 		}
 	}, "--mount", "--no-mount")
-	add(false, func(string) { s.enableDryRun() }, "--dry-run", "--plan")
-	add(false, func(string) { s.binary = no }, "--no-binary")
-	add(false, func(string) { s.slackWebhook = "" }, "--no-slack")
+	add(false, runGroup, func(string) { s.enableDryRun() }, "--dry-run", "--plan")
+	add(false, emergeGroup, func(string) { s.binary = no }, "--no-binary")
+	add(false, runGroup, func(string) { s.slackWebhook = "" }, "--no-slack")
 
 	return options
+}
+
+// namedSetting is a setting with the names of its options, and the group of commands that take them.
+type namedSetting struct {
+	target *string
+	names  []string
+	group  int
+}
+
+// switches are the settings that options switch on and off.
+func (s *settings) switches() []namedSetting {
+	return []namedSetting{
+		{&s.sync, []string{"-S", "--sync", "--no-sync"}, syncGroup},
+		{&s.pretend, []string{"-P", "--pretend", "--no-pretend"}, emergeGroup},
+		{&s.check, []string{"-c", "--check", "--no-check"}, checkGroup},
+		{&s.qcheck, []string{"--qcheck", "--no-qcheck"}, checkGroup},
+		{&s.clean, []string{"-C", "--clean", "--no-clean"}, updateOnly},
+		{&s.golang, []string{"-g", "--go", "--no-go"}, updateOnly},
+		{&s.modules, []string{"-m", "--modules", "--no-modules"}, updateOnly},
+		{&s.live, []string{"-l", "--live", "--no-live"}, updateOnly},
+		{&s.security, []string{"-s", "--security", "--no-security"}, updateOnly},
+		{&s.system, []string{"--system", "--no-system"}, updateOnly},
+		{&s.world, []string{"--world"}, updateOnly},
+		{&s.full, []string{"--full"}, updateOnly},
+		{&s.fetch, []string{"-f", "--fetch", "--no-fetch"}, updateOnly},
+		{&s.debug, []string{"--debug", "--no-debug"}, runGroup},
+		{&s.quiet, []string{"-q", "--quiet", "--no-quiet"}, runGroup},
+	}
+}
+
+// words are the settings that options give a word.
+func (s *settings) words() []namedSetting {
+	return []namedSetting{
+		{&s.exclude, []string{"-e", "--exclude"}, emergeGroup},
+		{&s.packages, []string{"-p", "--packages"}, updateOnly},
+		{&s.binary, []string{"-b", "--binary"}, emergeGroup},
+		{&s.color, []string{"--color"}, runGroup},
+		{&s.email, []string{"--email", "-email"}, runGroup},
+		{&s.slackWebhook, []string{"--slack-webhook"}, runGroup},
+		{&s.notify, []string{"--notify"}, runGroup},
+		{&s.logDir, []string{"--log-dir"}, runGroup},
+		{&s.logRotations, []string{"--log-rotations"}, runGroup},
+		{&s.logRetention, []string{"--log-retention-days"}, runGroup},
+		{&s.fetchAttempts, []string{"--fetch-attempts"}, updateOnly},
+		{&s.fetchDelay, []string{"--fetch-delay"}, updateOnly},
+		{&s.cancelGrace, []string{"--cancel-grace"}, runGroup},
+	}
+}
+
+// takes tells whether the command takes the options of group.
+func (s *settings) takes(group int) bool {
+	switch s.command {
+	case syncCommand:
+		return group == runGroup || group == syncGroup
+	case cleanCommand:
+		return group == runGroup || group == emergeGroup
+	case maintainCommand:
+		return group == runGroup || group == emergeGroup || group == checkGroup
+	default:
+		return true
+	}
 }
 
 // enableDryRun plans the run: commands are shown and not run, and nothing is quiet.
@@ -269,7 +375,7 @@ func (s *settings) validate(found func(string) bool) []string {
 		check("Invalid Slack incoming webhook URL (value hidden)")
 	}
 
-	for _, hook := range []string{beforeSync, afterSync, beforeCompile, afterCompile} {
+	for _, hook := range s.hooks() {
 		check(validHook(hook, s.vars[hook], found))
 	}
 

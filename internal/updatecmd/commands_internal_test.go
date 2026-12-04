@@ -1,0 +1,250 @@
+package updatecmd
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+const (
+	hookFn = "hook"
+	// hooked sets every hook of glus.conf to the fake program hook, with the hook's place as its argument.
+	hooked = `GLUS_BEFORE_SYNC="hook before-sync"
+GLUS_AFTER_SYNC="hook after-sync"
+GLUS_BEFORE_COMPILE="hook before-compile"
+GLUS_AFTER_COMPILE="hook after-compile"
+`
+	syncCall = "emaint -a sync"
+)
+
+// commandFixture is a fixture whose runs are those of command, with the fake program hook.
+func commandFixture(t *testing.T, command, conf string) *fixture {
+	t.Helper()
+
+	fix := newFixture(t, conf)
+	fix.command = command
+	fix.fake(t, hookFn)
+
+	return fix
+}
+
+// allCalls are the calls of the programs that the steps of the commands run, in order.
+func allCalls(t *testing.T, fix *fixture) string {
+	t.Helper()
+
+	return strings.Join(
+		fix.calls(t, "emaint", emergeFn, ecleanFn, hookFn, etcUpdateFn, perlFn, revdepFn, "qcheck"), "\n",
+	)
+}
+
+// runDirs are the log directories of the fixture's runs whose names start with prefix, oldest first.
+func runDirs(t *testing.T, fix *fixture, prefix string) []string {
+	t.Helper()
+
+	dirs, err := filepath.Glob(filepath.Join(fix.dir, "logs", prefix+"2*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	slices.SortFunc(dirs, func(one, other string) int {
+		first, errFirst := os.Stat(one)
+		second, errSecond := os.Stat(other)
+
+		if errFirst != nil || errSecond != nil {
+			t.Fatal(errFirst, errSecond)
+		}
+
+		return first.ModTime().Compare(second.ModTime())
+	})
+
+	return dirs
+}
+
+func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		command    string
+		args       []string
+		want, lack []string
+	}{
+		{
+			command: syncCommand, args: nil,
+			want: []string{"hook before-sync\n" + syncCall + "\nhook after-sync"},
+			lack: []string{"hook before-compile", emergeFn, ecleanFn, revdepFn},
+		},
+		{
+			command: cleanCommand, args: nil,
+			want: []string{"emerge --color n --depclean\n" + cleanDistfiles},
+			lack: []string{hookFn, "@preserved-rebuild", syncCall, cleanPackages},
+		},
+		{
+			command: maintainCommand, args: []string{"--qcheck"},
+			want: []string{
+				"hook before-compile\netc-update --automode -5 /etc/portage\nemerge --color n @preserved-rebuild\n" +
+					perlFn + " --all\n" + revdepFn + " -i -v -- -v --fail-clean y --color n\nqcheck -B -P -v\n" +
+					"hook after-compile\nemaint --fix world",
+			},
+			// glus.conf's GLUS_CLEAN is update's: glus maintain removes nothing.
+			lack: []string{"hook before-sync", syncCall, "--depclean", ecleanFn, "-u portage", "emaint --fix merges"},
+		},
+	} {
+		fix := commandFixture(t, test.command, hooked+"GLUS_CLEAN=true\n")
+
+		assertStatus(t, fix.run(t, append([]string{colorOff, quietFlag}, test.args...)...), 0)
+
+		calls := allCalls(t, fix)
+		assertContains(t, calls, test.want...)
+		assertLacks(t, calls, test.lack...)
+	}
+}
+
+func TestCleanRemovesBinaryPackagesOnlyWhereTheHostUsesThem(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, cleanCommand, "")
+	withPackages(t, fix, true)
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag, pretendFlag, "--binary", auto), 0)
+	assertContains(t, allCalls(t, fix),
+		"emerge --color n -k -p --depclean\neclean -C -d -p packages\neclean -C -d -p distfiles")
+}
+
+func TestSyncFollowsGlusSync(t *testing.T) {
+	t.Parallel()
+
+	// A host that does not sync its tree skips the sync, unless -S asks for it.
+	fix := commandFixture(t, syncCommand, "GLUS_SYNC=false\n")
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+	assertLacks(t, allCalls(t, fix), syncCall)
+
+	dirs := runDirs(t, fix, "sync-")
+	if len(dirs) != 1 {
+		t.Fatalf("want one run of glus sync, got %v", dirs)
+	}
+
+	assertContains(t, fix.read(t, filepath.Join(strings.TrimPrefix(dirs[0], fix.dir+"/"), summaryTx)),
+		"skipped: Sync portage (Disabled or pretend mode)")
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag, "-S"), 0)
+	assertContains(t, allCalls(t, fix), syncCall)
+}
+
+func TestCommandsRefuseTheOptionsThatDoNotApply(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ command, option string }{
+		{syncCommand, worldFlag},
+		{syncCommand, pretendFlag},
+		{cleanCommand, "--system"},
+		{cleanCommand, "--qcheck"},
+		{maintainCommand, "--clean"},
+		{maintainCommand, "--fetch"},
+		{maintainCommand, "-S"},
+	} {
+		fix := commandFixture(t, test.command, "")
+
+		got := fix.run(t, test.option)
+		assertStatus(t, got, cli.ExitUsage)
+		assertContains(t, got.stderr, "Illegal option "+test.option, "Try 'glus "+test.command+" --help'")
+
+		if fix.exists("calls") {
+			t.Errorf("glus %s %s ran: %s", test.command, test.option, fix.read(t, "calls"))
+		}
+	}
+}
+
+func TestCommandsCheckOnlyTheHooksTheyRun(t *testing.T) {
+	t.Parallel()
+
+	broken := "GLUS_BEFORE_SYNC=no-such-sync\nGLUS_AFTER_COMPILE=no-such-compile\n"
+
+	for _, test := range []struct {
+		command, want, lack string
+		status              int
+	}{
+		{syncCommand, "Invalid GLUS_BEFORE_SYNC", "GLUS_AFTER_COMPILE", cli.ExitUsage},
+		{maintainCommand, "Invalid GLUS_AFTER_COMPILE", "GLUS_BEFORE_SYNC", cli.ExitUsage},
+		{cleanCommand, "", "Invalid", 0},
+	} {
+		fix := commandFixture(t, test.command, broken)
+
+		got := fix.run(t, colorOff, quietFlag)
+		assertStatus(t, got, test.status)
+		assertContains(t, got.stderr, test.want)
+		assertLacks(t, got.stderr, test.lack)
+	}
+}
+
+func TestEachCommandKeepsItsOwnLogsAndNamesItself(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand,
+		"GLUS_LOG_ROTATIONS=1\nGLUS_EMAIL=admin@example.com\nGLUS_NOTIFY=always\n")
+	fix.behave(t, "mailx", `cat >/dev/null`)
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+
+	// The syncs rotate among themselves: the run of update stays.
+	fix.command = syncCommand
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+	for prefix, title := range map[string]string{"run-": "GLUS on ", "sync-": "GLUS sync on "} {
+		dirs := runDirs(t, fix, prefix)
+		if len(dirs) != 1 {
+			t.Fatalf("want one run named %s*, got %v", prefix, dirs)
+		}
+
+		text := fix.read(t, filepath.Join(strings.TrimPrefix(dirs[0], fix.dir+"/"), summaryTx))
+		if !strings.HasPrefix(text, title) {
+			t.Errorf("summary of %s* does not start with %q:\n%s", prefix, title, text)
+		}
+	}
+
+	mails := fix.calls(t, "mailx")
+	if len(mails) != 3 {
+		t.Fatalf("want three mails, got %v", mails)
+	}
+
+	assertContains(t, mails[0], "mailx -s GLUS result on ")
+	assertContains(t, mails[2], "mailx -s GLUS sync result on ")
+}
+
+func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{syncCommand, cleanCommand, maintainCommand} {
+		set := newSettings(map[string]string{beforeSync: "/before", afterCompile: "/after"})
+		set.restrict(command)
+
+		help := set.help("/etc/portage/glus.conf")
+		assertContains(t, help, "Usage: glus "+command+" ", "     -h, --help\n",
+			"    Configuration file: /etc/portage/glus.conf\n")
+		assertLacks(t, help, worldFlag, "--packages-only", "--fetch-attempts")
+
+		if word := regexp.MustCompile(`[^$]\{\w+\}`).FindString(help); word != "" {
+			t.Errorf("the help of glus %s keeps %s:\n%s", command, word, help)
+		}
+
+		for name := range set.options() {
+			negated := strings.Replace(name, "--no-", "--[no-]", 1)
+			if !strings.Contains(help, name) && !strings.Contains(help, negated) &&
+				!strings.Contains(help, strings.Replace(name, "--", "--[no-]", 1)) {
+				t.Errorf("the help of glus %s does not describe %s:\n%s", command, name, help)
+			}
+		}
+
+		for _, hook := range []string{beforeSync, afterSync, beforeCompile, afterCompile} {
+			if slices.Contains(set.hooks(), hook) != strings.Contains(help, hook+":") {
+				t.Errorf("the help of glus %s and its hooks disagree on %s:\n%s", command, hook, help)
+			}
+		}
+	}
+}

@@ -74,7 +74,7 @@ func (j *job) createLogs() int {
 		return refused
 	}
 
-	logs, err := os.MkdirTemp(dir, "run-"+time.Now().UTC().Format("20060102T150405Z")+"-*")
+	logs, err := os.MkdirTemp(dir, j.set.logPrefix()+time.Now().UTC().Format("20060102T150405Z")+"-*")
 	if err != nil {
 		j.run.error("Unable to create the persistent run log directory")
 
@@ -163,7 +163,7 @@ func (j *job) summary(state string, status int) string {
 	failed := len(j.records) - counts[stepCompleted] - counts[stepSkipped]
 
 	lines := []string{
-		fmt.Sprintf("GLUS on %s: %s (exit %d)", hostName(), state, status),
+		fmt.Sprintf("%s on %s: %s (exit %d)", j.set.title(), hostName(), state, status),
 		fmt.Sprintf("Duration: %ds", int(time.Since(j.started).Seconds())),
 		fmt.Sprintf("Completed: %d; failed/interrupted: %d; skipped: %d", counts[stepCompleted], failed,
 			counts[stepSkipped]),
@@ -190,8 +190,8 @@ func (j *job) summary(state string, status int) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// pruneLogs removes old runs: those older than the retention, then all but the newest of the rotation, the
-// current run included. A run that did not finish, or that glus did not mark, is never removed.
+// pruneLogs removes old runs of the command: those older than the retention, then all but the newest of the
+// rotation, the current run included. A run that did not finish, or that glus did not mark, is never removed.
 func (j *job) pruneLogs() {
 	if j.set.retention > 0 {
 		for _, run := range j.finishedRuns() {
@@ -232,7 +232,7 @@ func (j *job) finishedRuns() []logRun {
 
 	for _, entry := range entries {
 		name := filepath.Join(j.set.logDir, entry.Name())
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "run-") || name == j.run.logs ||
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), j.set.logPrefix()) || name == j.run.logs ||
 			!isRegular(filepath.Join(name, marker)) || !isRegular(filepath.Join(name, summary)) {
 			continue
 		}
