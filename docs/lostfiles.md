@@ -29,8 +29,9 @@ A scan walks the directories that packages record. For each entry:
    `tmpfiles.d` entry creates for a program's data hides what it holds (see
    [Policies](#policies)).
 3. A path that a package records, as a file, a link, a link target or a
-   directory above such a path, or that a `tmpfiles.d` entry creates, is not
-   reported; such a directory is entered.
+   directory above such a path, that a `tmpfiles.d` entry creates or, with
+   `--accept-open`, that a service holds open, is not reported; such a
+   directory is entered.
 4. Anything else is lost:
    * `file`: a regular file;
    * `dir`: a directory, reported alone unless `--expand` is given;
@@ -133,6 +134,25 @@ These hide paths that are expected but that no rule could describe in general.
   (`%S`, `%C`, `%L`, `%t`, `%T`, `%V`, `%E`, `%%`) are expanded; entries with
   others, such as `%m`, or with quoted paths are skipped. The files of
   `sys-apps/systemd` count only when systemd is the init system.
+* **Open files** (`--accept-open`, off by default): the files that services
+  of installed packages hold open, and the directories above them, count as
+  recorded. Like `--in-use`, it reads `/proc` of the running system, so it
+  goes with `--root /` and needs root to see every process. A service is a
+  process in the mount namespace of the scan whose program exactly one
+  package records, run without a controlling terminal: an editor or a `tail`
+  started from a shell would otherwise vouch for the lost file it shows. An
+  interpreter (a package of `app-shells`, `dev-java` or `dev-lang`, or
+  `net-libs/nodejs`) is the service of the package that records the script
+  it runs, of none when an argument names a file that no package records, as
+  a script copied by hand, and else of its own package. What counts is what
+  the service may write: the descriptors it opened for writing and the files
+  it maps shared and writable. What it only reads may be another program's,
+  as the logs that a log shipper reads; neither its working directory nor
+  the code it maps, such as a library or a plugin, counts either. `--explain` names the service, as in
+  `held open by app-misc/foo-1 (food, pid 812)`; a file that a package
+  records keeps that reason, and the scan itself vouches for nothing. A scan
+  sees only the files open at that moment: what a service opens now and then
+  is still reported.
 
 ## Rules
 

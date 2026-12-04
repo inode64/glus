@@ -326,6 +326,7 @@ func TestUsageErrors(t *testing.T) {
 		{"--installed", "x"},
 		{"--init", "runit"},
 		{"--in-use", rootFlag, "/mnt/gentoo"},
+		{"--accept-open", rootFlag, "/mnt/gentoo"},
 		{"--no-such-flag"},
 	} {
 		var stdout, stderr bytes.Buffer

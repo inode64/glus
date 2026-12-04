@@ -32,8 +32,9 @@ func (e Explanation) Lost() bool {
 //   - no merge is in progress (ErrBusy), and the package database is the one New read (ErrChanged);
 //   - name is still the file the scan saw, not another one put in its place (ErrChanged);
 //   - name is still lost, as Explain tells (ErrNotLost);
-//   - below a directory, nothing is recorded, expected by a rule, a state directory or tmpfiles.d, a mount point
-//     or on another file system (ErrNotLost): the scan reports a directory without looking inside.
+//   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
+//     holds it open, a mount point or on another file system (ErrNotLost): the scan reports a directory without
+//     looking inside.
 //
 // It never follows a symbolic link, and it deletes only within the directory that holds name.
 func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) error {

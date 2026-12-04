@@ -58,7 +58,7 @@ func TestRemoveDeletesLostPaths(t *testing.T) {
 	tree := newFixture(t)
 	scanner, seen := lostInfo(t, tree.config(t))
 
-	for _, name := range []string{strayPath, leftover, "/usr/bin/dangling", "/etc/fifo"} {
+	for _, name := range []string{strayPath, leftover, "/usr/bin/dangling", fifoPath} {
 		err := scanner.Remove(t.Context(), name, seen[name])
 		if err != nil || exists(t, tree.root, name) {
 			t.Errorf("Remove(%s) = %v; want it gone", name, err)
@@ -201,7 +201,7 @@ func TestRemoveRefusesChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = scanner.Remove(t.Context(), "/etc/fifo", seen["/etc/fifo"])
+	err = scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
 	if !errors.Is(err, lostfiles.ErrChanged) {
 		t.Errorf("Remove(gone) = %v; want ErrChanged", err)
 	}

@@ -41,6 +41,8 @@ Policy:
   --no-keepdirs          report what directories kept with a .keep_ file hold
   --no-kernels           report the modules and build trees of the kernels the system can boot
   --no-tmpfiles          report what the tmpfiles.d entries of installed packages create
+  --accept-open          take the files that services of installed packages hold open for writing as
+                         recorded, like tmpfiles.d entries (needs root and --root /)
   --cross-mounts         enter mounts of local disk file systems below the scanned paths
   --expand               list what lost directories hold instead of the directories alone
   --force                scan while a package merge is in progress
@@ -109,6 +111,7 @@ type options struct {
 	expand       bool
 	force        bool
 	inUse        bool
+	acceptOpen   bool
 	long         bool
 	human        bool
 	age          bool
@@ -260,6 +263,7 @@ func defineFlags(flags *flag.FlagSet, opts *options) {
 	flags.BoolVar(&opts.expand, "expand", false, "")
 	flags.BoolVar(&opts.force, "force", false, "")
 	flags.BoolVar(&opts.inUse, "in-use", false, "")
+	flags.BoolVar(&opts.acceptOpen, "accept-open", false, "")
 
 	for _, name := range []string{"l", "long", "verbose"} {
 		flags.BoolVar(&opts.long, name, false, "")
@@ -290,6 +294,7 @@ func defineFlags(flags *flag.FlagSet, opts *options) {
 func validate(opts *options) error {
 	formats := count(opts.long, opts.json, opts.null, opts.interactive)
 	tools := count(opts.explain != "", opts.listRules, opts.checkRules, opts.rulesTest != "")
+	processes := processOption(opts)
 
 	switch {
 	case formats > 1:
@@ -304,11 +309,24 @@ func validate(opts *options) error {
 		return fmt.Errorf("%w: --init takes auto, openrc or systemd", errUsage)
 	case opts.installed != "" && opts.rulesTest == "":
 		return fmt.Errorf("%w: --installed goes with --rules-test", errUsage)
-	case opts.inUse && fsroot.Clean(opts.root) != "/":
-		return fmt.Errorf("%w: --in-use reads the processes of the running system, so it needs --root /", errUsage)
+	case processes != "" && fsroot.Clean(opts.root) != "/":
+		return fmt.Errorf("%w: %s reads the processes of the running system, so it needs --root /", errUsage,
+			processes)
 	}
 
 	return nil
+}
+
+// processOption names an option given that reads the processes of the running system, or is empty.
+func processOption(opts *options) string {
+	switch {
+	case opts.inUse:
+		return "--in-use"
+	case opts.acceptOpen:
+		return "--accept-open"
+	default:
+		return ""
+	}
 }
 
 func isInitSystem(name string) bool {
@@ -410,6 +428,7 @@ func config(root *fsroot.Root, files []*rules.File, opts *options) lostfiles.Con
 		ReportPruned: opts.reportPruned,
 		Force:        opts.force,
 		InUse:        opts.inUse,
+		AcceptOpen:   opts.acceptOpen,
 	}
 }
 

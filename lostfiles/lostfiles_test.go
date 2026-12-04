@@ -17,7 +17,16 @@ import (
 
 const (
 	strayPath     = "/usr/bin/stray"
+	fifoPath      = "/etc/fifo"
 	hostNamespace = "mnt:[1]"
+	daemonPath    = "/usr/sbin/daemond"
+	// copiedPath is a lost file that processes which vouch for nothing hold open.
+	copiedPath = "/usr/share/foo/leftover/sub/two"
+	// serviceStat and sessionStat are /proc/PID/stat after the name of the program: tty_nr is the fifth field.
+	serviceStat = "S 1 1 1 0 -1"
+	sessionStat = "S 1 1 1 34816 -1"
+	// readOnlyFD is the only descriptor of the services' /proc not open for writing, as its /proc/PID/fdinfo tells.
+	readOnlyFD = "/proc/100/fd/6"
 )
 
 type fixture struct {
@@ -49,7 +58,7 @@ func (f fixture) config(t *testing.T) lostfiles.Config {
 	return lostfiles.Config{
 		Root: f.root, Rules: []*rules.File{file}, Init: "", MountInfo: f.mountinfo, Strict: false, NoStateDirs: false,
 		NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
-		ReportPruned: false, Force: false, InUse: false,
+		ReportPruned: false, Force: false, InUse: false, AcceptOpen: false,
 	}
 }
 
@@ -252,7 +261,7 @@ func tmpfilesFixture(t *testing.T) fixture {
 		vdbtest.File(t, dir, name, content)
 	}
 
-	vdbtest.Link(t, dir, "/etc/bar.link", "/usr/bin/bash")
+	vdbtest.Link(t, dir, "/etc/bar.link", bashPath)
 	vdbtest.Link(t, dir, "/etc/tmpfiles.d/masked.conf", "/dev/null")
 
 	return tree
@@ -505,7 +514,7 @@ func TestInUseTellsWhoHoldsLostPaths(t *testing.T) {
 		"/proc/100/fd/3":    strayPath,
 		"/proc/100/fd/4":    "socket:[42]",
 		"/proc/200/ns/mnt":  "mnt:[2]",
-		"/proc/200/exe":     "/usr/bin/bash",
+		"/proc/200/exe":     bashPath,
 		"/proc/200/fd/3":    "/var/cache/old/x",
 		"/proc/300/ns/mnt":  hostNamespace,
 	} {
@@ -547,5 +556,139 @@ func TestInUseTellsWhoHoldsLostPaths(t *testing.T) {
 	explanation, err := scanner.Explain(t.Context(), strayPath)
 	if err != nil || len(explanation.OpenBy) != 1 || explanation.OpenBy[0].PID != 100 {
 		t.Fatalf("Explain() = %+v, %v", explanation.OpenBy, err)
+	}
+}
+
+// services builds /proc for the tests of AcceptOpen and returns a configuration that turns it on.
+//
+// 100 is a service of app-misc/daemon: it writes a lost file, a file in a lost directory, a data file and a
+// recorded one, and it reads, runs code and works in paths that stay lost. 200 is a shell running a script copied
+// by hand, 300 the daemon run from a terminal, 400 a shell running a script of app-misc/foo, 500 a service in a
+// container, 600 the scan itself and 700 a service that no package installed.
+func services(t *testing.T) lostfiles.Config {
+	t.Helper()
+
+	fixture := newFixture(t)
+	dir := fixture.root.Dir()
+
+	vdbtest.Install(t, dir, "app-misc/daemon-1", "0", "obj "+daemonPath+" 0 1")
+	vdbtest.Link(t, dir, "/proc/self", "600")
+
+	for name, target := range serviceLinks() {
+		vdbtest.Link(t, dir, name, target)
+
+		if strings.Contains(name, "/fd/") {
+			// O_LARGEFILE with O_RDONLY, or with O_WRONLY and O_APPEND.
+			flags := map[bool]string{true: "0100000", false: "0102001"}[name == readOnlyFD]
+			vdbtest.File(t, dir, strings.Replace(name, "/fd/", "/fdinfo/", 1), "pos:\t0\nflags:\t"+flags+"\n")
+		}
+	}
+
+	for name, content := range map[string]string{
+		"/proc/100/comm":    "daemond\n",
+		"/proc/100/stat":    "100 (daemond (main)) " + serviceStat,
+		"/proc/100/cmdline": "daemond\x00--state\x00/var/cache/old/data\x00",
+		"/proc/100/maps": "7f00-7f01 rw-s 00000000 08:01 12   /var/cache/old/data\n" +
+			"7f01-7f02 r--p 00000000 08:01 13   /usr/bin/\xffname\n" +
+			"7f02-7f03 r-xp 00001000 08:01 13   /usr/bin/\xffname\n" +
+			"7f03-7f04 r--s 00000000 08:01 14   " + copiedPath + "\n",
+		"/proc/200/stat":    "200 (bash) " + serviceStat,
+		"/proc/200/cmdline": "bash\x00" + copiedPath + "\x00",
+		"/proc/300/stat":    "300 (daemond) " + sessionStat,
+		"/proc/400/comm":    "sh\n",
+		"/proc/400/stat":    "400 (sh) " + serviceStat,
+		"/proc/400/cmdline": "sh\x00/usr/share/foo/a b.txt\x00",
+		"/proc/500/stat":    "500 (daemond) " + serviceStat,
+		"/proc/600/stat":    "600 (glus) " + serviceStat,
+		"/proc/700/stat":    "700 (toold) " + serviceStat,
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	cfg := fixture.config(t)
+	cfg.AcceptOpen = true
+
+	return cfg
+}
+
+// serviceLinks are the links of the /proc that services builds.
+func serviceLinks() map[string]string {
+	return map[string]string{
+		"/proc/100/ns/mnt": hostNamespace,
+		"/proc/100/exe":    daemonPath,
+		"/proc/100/cwd":    "/usr/lib/modules/5.0.0-old",
+		"/proc/100/fd/3":   strayPath,
+		"/proc/100/fd/4":   "/usr/share/foo/leftover/one",
+		"/proc/100/fd/5":   bashPath,
+		readOnlyFD:         "/usr/lib/modules/5.0.0-old/y.ko",
+		"/proc/200/ns/mnt": hostNamespace,
+		"/proc/200/exe":    bashPath,
+		"/proc/200/fd/3":   copiedPath,
+		"/proc/300/ns/mnt": hostNamespace,
+		"/proc/300/exe":    daemonPath,
+		"/proc/300/fd/3":   "/usr/share/foo/._cfg0000_a b.txt",
+		"/proc/400/ns/mnt": hostNamespace,
+		"/proc/400/exe":    bashPath,
+		"/proc/400/fd/1":   fifoPath,
+		"/proc/500/ns/mnt": "mnt:[2]",
+		"/proc/500/exe":    daemonPath,
+		"/proc/500/fd/3":   "/usr/lib/modules/5.0.0-old/y.ko",
+		"/proc/600/ns/mnt": hostNamespace,
+		"/proc/600/exe":    daemonPath,
+		"/proc/600/fd/1":   copiedPath,
+		"/proc/700/ns/mnt": hostNamespace,
+		"/proc/700/exe":    "/usr/local/sbin/toold",
+		"/proc/700/fd/3":   copiedPath,
+	}
+}
+
+func TestAcceptOpenTakesWhatServicesHoldAsRecorded(t *testing.T) {
+	t.Parallel()
+
+	events, _ := scan(t, services(t))
+
+	want := []string{
+		"broken /usr/bin/dangling",
+		"file /usr/bin/\xffname",
+		"dir /usr/lib/modules/5.0.0-old",
+		"file /usr/share/foo/._cfg0000_a b.txt [config_protect_pending]",
+		"dir /usr/share/foo/leftover/sub",
+		"dir /usr/src/linux-6.6.2-gentoo [kernel_build_outputs]",
+	}
+	if !slices.Equal(events.lost, want) {
+		t.Fatalf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestAcceptOpenExplainsWhichServiceHoldsAPath(t *testing.T) {
+	t.Parallel()
+
+	scanner, err := lostfiles.New(t.Context(), services(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]string{
+		strayPath: "held open by app-misc/daemon-1 (daemond, pid 100)",
+		fifoPath:  "held open by app-misc/foo-1 (sh, pid 400)",
+		bashPath:  "",
+		leftover:  "parent of /usr/share/foo/leftover/one, held open by app-misc/daemon-1 (daemond, pid 100)",
+	} {
+		explanation, err := scanner.Explain(t.Context(), name)
+		if err != nil || explanation.Expected != want || len(explanation.OpenBy) != 0 {
+			t.Errorf("Explain(%s) = %q, %v, %v; want %q", name, explanation.Expected, explanation.OpenBy, err, want)
+		}
+	}
+}
+
+func TestStrictTurnsAcceptOpenOff(t *testing.T) {
+	t.Parallel()
+
+	cfg := services(t)
+	cfg.Strict = true
+
+	events, _ := scan(t, cfg, "/usr/bin")
+	if !slices.Contains(events.lost, "file "+strayPath) {
+		t.Fatalf("lost = %q; want %s", events.lost, strayPath)
 	}
 }

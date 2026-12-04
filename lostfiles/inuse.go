@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -24,6 +26,8 @@ const (
 	smallLimit    = 64 << 10
 	// mapsLimit bounds /proc/PID/maps, which a large program fills with thousands of mappings.
 	mapsLimit = 16 << 20
+	// ttyField is the position of tty_nr among the fields of /proc/PID/stat after the name of the program.
+	ttyField = 4
 )
 
 // Process is a running program that holds a lost path, or a path below a lost directory, open.
@@ -42,16 +46,29 @@ type Process struct {
 
 // openFiles are the paths that processes hold open, sorted, with the processes that hold each.
 type openFiles struct {
+	holders map[string][]int
+	// accepted are the files that services of installed packages hold, with the service that vouches for each.
+	accepted  map[string]string
 	paths     []string
-	holders   map[string][]int
 	processes []Process
+}
+
+// held is what a process holds open, outside the kernel's own file systems.
+type held struct {
+	cwd         string
+	descriptors []string
+	// data are the files it maps without running them, code those it maps to run, such as libraries.
+	data, code []string
+	// written are the files it may write: descriptors open for writing and files mapped shared and writable.
+	written []string
 }
 
 // readOpenFiles lists what the processes of <root>/proc hold open: descriptors, working directories and mapped
 // files. Processes in another mount namespace, such as containers, see other files under the same paths and are
-// left out, as are those that end or cannot be read meanwhile.
-func readOpenFiles(root *fsroot.Root, index *vdb.Index) *openFiles {
-	open := &openFiles{paths: nil, holders: map[string][]int{}, processes: nil}
+// left out, as are those that end or cannot be read meanwhile. With accept it also collects the files that
+// services of installed packages hold, as servicePackage tells them.
+func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept bool) *openFiles {
+	open := &openFiles{holders: map[string][]int{}, accepted: map[string]string{}, paths: nil, processes: nil}
 
 	namespace, err := root.Readlink(procDir + "/self/ns/mnt")
 	if err != nil {
@@ -63,34 +80,14 @@ func readOpenFiles(root *fsroot.Root, index *vdb.Index) *openFiles {
 		return open
 	}
 
+	// The scan itself vouches for nothing, such as the file its output goes to.
+	self, err := root.Readlink(procDir + "/self")
+	if err != nil {
+		self = ""
+	}
+
 	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil {
-			continue
-		}
-
-		dir := path.Join(procDir, entry.Name())
-
-		own, err := root.Readlink(dir + "/ns/mnt")
-		if err != nil || own != namespace {
-			continue
-		}
-
-		// Kernel threads have no executable.
-		exe, err := root.Readlink(dir + "/exe")
-		if err != nil {
-			continue
-		}
-
-		held := heldPaths(root, dir)
-		if len(held) == 0 {
-			continue
-		}
-
-		process := Process{Exe: exe, Script: script(root, dir, index), Comm: comm(root, dir), Packages: nil, PID: pid}
-		// A program replaced by an update runs on as "PATH (deleted)"; PATH now holds its new version.
-		process.Packages = owners(index, strings.TrimSuffix(exe, deletedSuffix), process.Script)
-		open.add(process, held)
+		open.read(root, index, entry.Name(), namespace, accept && entry.Name() != self)
 	}
 
 	for name := range open.holders {
@@ -102,6 +99,50 @@ func readOpenFiles(root *fsroot.Root, index *vdb.Index) *openFiles {
 	return open
 }
 
+// read adds what the process of the /proc entry name holds open, when it runs in namespace, and with accept
+// takes what it holds as a service of a package as that package's.
+func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace string, accept bool) {
+	pid, err := strconv.Atoi(name)
+	if err != nil {
+		return
+	}
+
+	dir := path.Join(procDir, name)
+
+	mounts, err := root.Readlink(dir + "/ns/mnt")
+	if err != nil || mounts != namespace {
+		return
+	}
+
+	// Kernel threads have no executable.
+	exe, err := root.Readlink(dir + "/exe")
+	if err != nil {
+		return
+	}
+
+	files := readHeld(root, dir)
+
+	all := files.all()
+	if len(all) == 0 {
+		return
+	}
+
+	args := arguments(root, dir)
+	process := Process{Exe: exe, Script: script(root, args, index), Comm: comm(root, dir), Packages: nil, PID: pid}
+	// A program replaced by an update runs on as "PATH (deleted)"; PATH now holds its new version.
+	process.Packages = owners(index, strings.TrimSuffix(exe, deletedSuffix), process.Script)
+	o.add(process, all)
+
+	if !accept {
+		return
+	}
+
+	pkg := servicePackage(root, dir, index, process, args)
+	if pkg != "" {
+		o.accept(process, pkg, files.own())
+	}
+}
+
 func (o *openFiles) add(process Process, held []string) {
 	number := len(o.processes)
 	o.processes = append(o.processes, process)
@@ -109,6 +150,17 @@ func (o *openFiles) add(process Process, held []string) {
 	for _, name := range held {
 		if holders := o.holders[name]; len(holders) < maxHolders && !slices.Contains(holders, number) {
 			o.holders[name] = append(holders, number)
+		}
+	}
+}
+
+// accept takes the files a service of pkg holds as its own, unless another one already vouches for them.
+func (o *openFiles) accept(process Process, pkg string, files []string) {
+	reason := "held open by " + pkg + " (" + process.Comm + ", pid " + strconv.Itoa(process.PID) + ")"
+
+	for _, name := range files {
+		if _, accepted := o.accepted[name]; !accepted {
+			o.accepted[name] = reason
 		}
 	}
 }
@@ -152,38 +204,104 @@ func (o *openFiles) held(name string, isDir bool) []Process {
 	return processes
 }
 
-// heldPaths are the absolute paths that the process at dir holds open, outside the kernel's own file systems.
-func heldPaths(root *fsroot.Root, dir string) []string {
-	var held []string
-
-	keep := func(name string) {
-		if strings.HasPrefix(name, "/") && !strings.HasSuffix(name, deletedSuffix) && !kernelPath(name) {
-			held = append(held, path.Clean(name))
-		}
-	}
+// readHeld reads what the process at dir holds open: its working directory, descriptors and mapped files.
+func readHeld(root *fsroot.Root, dir string) held {
+	files := held{cwd: "", descriptors: nil, data: nil, code: nil, written: nil}
 
 	cwd, err := root.Readlink(dir + "/cwd")
-	if err == nil {
-		keep(cwd)
+	if err == nil && keptPath(cwd) {
+		files.cwd = path.Clean(cwd)
 	}
 
-	descriptors, err := root.ReadDir(dir + "/fd")
-	if err == nil {
-		for _, descriptor := range descriptors {
-			target, err := root.Readlink(path.Join(dir, "fd", descriptor.Name()))
-			if err == nil {
-				keep(target)
+	files.descriptors, files.written = openDescriptors(root, dir)
+
+	for _, mapping := range mappedFiles(root, dir) {
+		switch {
+		case !keptPath(mapping.name):
+		case mapping.code:
+			files.code = append(files.code, path.Clean(mapping.name))
+		default:
+			files.data = append(files.data, path.Clean(mapping.name))
+			if mapping.written {
+				files.written = append(files.written, path.Clean(mapping.name))
 			}
 		}
 	}
 
-	for _, mapped := range mappedFiles(root, dir) {
-		keep(mapped)
+	return files
+}
+
+// openDescriptors are the paths that the process at dir holds open by descriptor, and those of them it may write.
+func openDescriptors(root *fsroot.Root, dir string) ([]string, []string) {
+	descriptors, err := root.ReadDir(dir + "/fd")
+	if err != nil {
+		return nil, nil
 	}
 
-	slices.Sort(held)
+	var held, written []string
 
-	return slices.Compact(held)
+	for _, descriptor := range descriptors {
+		target, err := root.Readlink(path.Join(dir, "fd", descriptor.Name()))
+		if err != nil || !keptPath(target) {
+			continue
+		}
+
+		held = append(held, path.Clean(target))
+		if writable(root, dir, descriptor.Name()) {
+			written = append(written, path.Clean(target))
+		}
+	}
+
+	return held, written
+}
+
+// all are the paths the process holds, sorted, each once.
+func (h held) all() []string {
+	all := slices.Concat(h.descriptors, h.data, h.code)
+	if h.cwd != "" {
+		all = append(all, h.cwd)
+	}
+
+	slices.Sort(all)
+
+	return slices.Compact(all)
+}
+
+// own are the files that a service holds as its own, sorted, each once: those it may write. What it only reads may
+// be another program's, as the logs that a log shipper reads, its working directory is only where it runs, and the
+// code it maps, such as a library or a plugin, may be a copy made by hand that it loads.
+func (h held) own() []string {
+	code := slices.Sorted(slices.Values(h.code))
+	own := slices.DeleteFunc(slices.Clone(h.written), func(name string) bool {
+		_, found := slices.BinarySearch(code, name)
+
+		return found
+	})
+
+	slices.Sort(own)
+
+	return slices.Compact(own)
+}
+
+// writable tells whether the process at dir opened descriptor for writing, as the access mode of the flags in its
+// /proc/PID/fdinfo tells. One whose flags cannot be read counts as read only.
+func writable(root *fsroot.Root, dir, descriptor string) bool {
+	for line := range strings.Lines(string(readSmall(root, path.Join(dir, "fdinfo", descriptor), smallLimit))) {
+		value, found := strings.CutPrefix(line, "flags:")
+		if found {
+			flags, err := strconv.ParseUint(strings.TrimSpace(value), 8, 32)
+
+			return err == nil && flags&syscall.O_ACCMODE != syscall.O_RDONLY
+		}
+	}
+
+	return false
+}
+
+// keptPath tells whether a path a process holds is worth keeping: absolute, still there and outside the kernel's
+// own file systems.
+func keptPath(name string) bool {
+	return strings.HasPrefix(name, "/") && !strings.HasSuffix(name, deletedSuffix) && !kernelPath(name)
 }
 
 func kernelPath(name string) bool {
@@ -196,16 +314,34 @@ func kernelPath(name string) bool {
 	return false
 }
 
+// mapping is a file of /proc/PID/maps; code tells whether it is mapped to run, written whether it is mapped shared
+// and writable, so that what the process writes there reaches the file.
+type mapping struct {
+	name          string
+	code, written bool
+}
+
 // mappedFiles are the files of /proc/PID/maps. The path is the rest of a line from its first "/": the fields
-// before it hold none.
-func mappedFiles(root *fsroot.Root, dir string) []string {
-	var mapped []string
+// before it hold none. The second field holds the permissions, with an "x" for code.
+func mappedFiles(root *fsroot.Root, dir string) []mapping {
+	var mapped []mapping
 
 	for line := range strings.Lines(string(readSmall(root, dir+"/maps", mapsLimit))) {
 		start := strings.IndexByte(line, '/')
-		if start >= 0 {
-			mapped = append(mapped, strings.TrimSuffix(line[start:], "\n"))
+		if start < 0 {
+			continue
 		}
+
+		var permissions string
+		if fields := strings.Fields(line[:start]); len(fields) > 1 {
+			permissions = fields[1]
+		}
+
+		mapped = append(mapped, mapping{
+			name:    strings.TrimSuffix(line[start:], "\n"),
+			code:    strings.Contains(permissions, "x"),
+			written: strings.Contains(permissions, "w") && strings.HasSuffix(permissions, "s"),
+		})
 	}
 
 	return mapped
@@ -217,12 +353,18 @@ func comm(root *fsroot.Root, dir string) string {
 	return strings.TrimSpace(string(content))
 }
 
-// script is the first of the arguments after the program name that is a file a package records. Only such
-// paths are kept, so no other argument, which might be a password, is ever reported.
-func script(root *fsroot.Root, dir string, index *vdb.Index) string {
+// arguments are the first arguments after the program name of the process at dir, those that may name the script
+// an interpreter runs.
+func arguments(root *fsroot.Root, dir string) []string {
 	args := strings.Split(string(readSmall(root, dir+"/cmdline", smallLimit)), "\x00")
 
-	for _, arg := range args[1:min(len(args), maxScriptArgs+1)] {
+	return args[1:min(len(args), maxScriptArgs+1)]
+}
+
+// script is the first of args that is a file a package records. Only such paths are kept, so no other argument,
+// which might be a password, is ever reported.
+func script(root *fsroot.Root, args []string, index *vdb.Index) string {
+	for _, arg := range args {
 		if !strings.HasPrefix(arg, "/") {
 			continue
 		}
@@ -233,6 +375,94 @@ func script(root *fsroot.Root, dir string, index *vdb.Index) string {
 	}
 
 	return ""
+}
+
+// servicePackage names the installed package whose program the process at dir runs as a service, or is empty.
+// The program is one that a package records, run without a controlling terminal: a command from a shell has one,
+// and an editor or a pager would otherwise vouch for the lost file it shows. An interpreter is the program of the
+// script it runs when a package records it, of its own package when no argument names a path that no package
+// records, and of none when it runs code copied by hand.
+func servicePackage(root *fsroot.Root, dir string, index *vdb.Index, process Process, args []string) string {
+	program, recorded := ownerOf(index, strings.TrimSuffix(process.Exe, deletedSuffix))
+	if !recorded || hasTerminal(root, dir) {
+		return ""
+	}
+
+	if !interpreter(program) {
+		return program.String()
+	}
+
+	runs, recorded := ownerOf(index, process.Script)
+
+	switch {
+	case recorded:
+		return runs.String()
+	case namesUnrecorded(root, index, args):
+		return ""
+	default:
+		return program.String()
+	}
+}
+
+// interpreter tells whether the programs of pkg run code that their arguments name: languages, shells and Java.
+func interpreter(pkg atom.CPV) bool {
+	switch pkg.Category {
+	case "app-shells", "dev-java", "dev-lang":
+		return true
+	default:
+		return pkg.CP() == "net-libs/nodejs"
+	}
+}
+
+// hasTerminal tells whether the process at dir has a controlling terminal. One whose status cannot be read counts
+// as having one, so that it vouches for nothing.
+func hasTerminal(root *fsroot.Root, dir string) bool {
+	stat := string(readSmall(root, dir+"/stat", smallLimit))
+
+	// The name of the program, in parentheses, may hold spaces and parentheses of its own.
+	_, after, found := strings.CutLast(stat, ")")
+	if !found {
+		return true
+	}
+
+	fields := strings.Fields(after)
+
+	return len(fields) <= ttyField || fields[ttyField] != "0"
+}
+
+// namesUnrecorded tells whether one of args names a path that exists and that no package records.
+func namesUnrecorded(root *fsroot.Root, index *vdb.Index, args []string) bool {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "/") {
+			continue
+		}
+
+		name := vdb.Canonical(root, arg)
+		if _, owned := index.Lookup(name); owned {
+			continue
+		}
+
+		_, err := root.Lstat(name)
+		if err == nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ownerOf is the package that alone records name.
+func ownerOf(index *vdb.Index, name string) (atom.CPV, bool) {
+	if name == "" {
+		return atom.CPV{}, false
+	}
+
+	owner, owned := index.Lookup(name)
+	if !owned || owner.Package < 0 {
+		return atom.CPV{}, false
+	}
+
+	return index.Packages()[owner.Package].CPV, true
 }
 
 // readSmall reads at most limit bytes of name. A file that cannot be read, or only in part, loses a name or a

@@ -110,6 +110,10 @@ type Config struct {
 	// InUse reads <Root>/proc to tell which lost paths running processes hold open. It describes the running
 	// system only when Root is "/".
 	InUse bool
+	// AcceptOpen takes the files that services of installed packages hold open for writing as recorded, and the
+	// directories above them: programs that a package records, run without a terminal, and not an interpreter
+	// running code copied by hand. It reads <Root>/proc, like InUse, and Strict turns it off.
+	AcceptOpen bool
 }
 
 // Event is something a scan reports.
@@ -260,8 +264,14 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
 	scanner.notePrunedDirs()
 
-	if cfg.InUse {
-		scanner.open = readOpenFiles(cfg.Root, index)
+	accept := cfg.AcceptOpen && !cfg.Strict
+	if cfg.InUse || accept {
+		open := readOpenFiles(cfg.Root, index, accept)
+		if cfg.InUse {
+			scanner.open = open
+		}
+
+		scanner.noteAccepted(open.accepted)
 	}
 
 	return scanner, nil
@@ -401,6 +411,24 @@ func (s *Scanner) notePruned(facts []vdb.DirFact, reason string) {
 		}
 
 		s.notePrunedDir(fact.Path, reason+owner.String())
+	}
+}
+
+// noteAccepted takes the files that services hold open as recorded, in path order, so that the directories above
+// them always name the same file. Those that packages record need no other reason.
+func (s *Scanner) noteAccepted(accepted map[string]string) {
+	names := make([]string, 0, len(accepted))
+
+	for name := range accepted {
+		if _, owned := s.index.Lookup(name); !owned {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	for _, name := range names {
+		s.noteExpected(name, accepted[name])
 	}
 }
 
