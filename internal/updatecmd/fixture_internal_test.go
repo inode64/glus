@@ -1,0 +1,372 @@
+package updatecmd
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeScript is every fake program of the tests: it records its call and runs what the test wrote for its name.
+// Tests write those behaviors, which the fake only reads, and never an executable: a file written while another
+// test forks may not run (ETXTBSY). TestMain writes the one executable before any test starts.
+const fakeScript = `#!/bin/bash
+name=${0##*/}
+printf '%s\n' "$name${*:+ $*}" >>"$FAKES/calls"
+if [ -f "$FAKES/$name.sh" ]; then
+	. "$FAKES/$name.sh"
+fi
+exit 0
+`
+
+const (
+	webhook          = "https://hooks.slack.com/services/T0/B0/TESTSECRET"
+	secret           = "TESTSECRET"
+	quietFlag        = "--quiet"
+	colorOff         = "--color=false"
+	noSync           = "--no-sync"
+	noSec            = "--no-security"
+	planFlag         = "--plan"
+	pretendFlag      = "--pretend"
+	packagesOnlyFlag = "--packages-only"
+	noMountFlag      = "--no-mount"
+	emergeFn         = "emerge"
+	mountFn          = "mount"
+	umountFn         = "umount"
+	bashFn           = "bash"
+	revdepFn         = "revdep-rebuild"
+	envUpdateFn      = "env-update"
+	perlFn           = "perl-cleaner"
+	etcUpdateFn      = "etc-update"
+	summaryTx        = "summary.txt"
+	autoOnly         = "autoonly"
+)
+
+// fakeDir holds fakeScript, for the tests of this process.
+func fakeDir() string {
+	return filepath.Join(os.TempDir(), "glus-update-test-"+strconv.Itoa(os.Getpid()))
+}
+
+func fakeProgram() string {
+	return filepath.Join(fakeDir(), "fake")
+}
+
+// fakeNames are the programs that every test fakes.
+func fakeNames() []string {
+	return []string{
+		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, "qcheck", "eclean", etcUpdateFn,
+		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", "mailx",
+	}
+}
+
+func TestMain(m *testing.M) {
+	os.Exit(testMain(m))
+}
+
+func testMain(m *testing.M) int {
+	err := os.Mkdir(fakeDir(), 0o700)
+	if err != nil {
+		return setupFailed(err)
+	}
+
+	defer func() {
+		removeErr := os.RemoveAll(fakeDir())
+		if removeErr != nil {
+			setupFailed(removeErr)
+		}
+	}()
+
+	err = os.WriteFile(fakeProgram(), []byte(fakeScript), 0o700) //nolint:gosec // The fake must run.
+	if err != nil {
+		return setupFailed(err)
+	}
+
+	return m.Run()
+}
+
+// setupFailed reports a failure to prepare or clean up the tests, and returns the status of the test binary.
+func setupFailed(err error) int {
+	_, printErr := fmt.Fprintln(os.Stderr, err)
+	if printErr != nil {
+		return 1
+	}
+
+	return 1
+}
+
+// fixture is a system of fakes for one test: its own PATH, glus.conf, logs and Slack.
+type fixture struct {
+	sys   *system
+	slack *slackServer
+	dir   string
+	env   []string
+}
+
+func newFixture(t *testing.T, conf string) *fixture {
+	t.Helper()
+
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	slack := &slackServer{mu: sync.Mutex{}, bodies: nil, reply: slackReply, status: http.StatusOK}
+	client := new(http.Client)
+	client.Transport = slack
+	fix := &fixture{
+		sys: &system{
+			client: client, pythonExec: filepath.Join(dir, "python-exec"), etcUpdate: filepath.Join(bin, etcUpdateFn),
+			perlCleaner: filepath.Join(bin, perlFn), binutilsConfig: filepath.Join(bin, "binutils-config"),
+			gccConfig: filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
+			profile: filepath.Join(dir, "profile"), cryptHeader: filepath.Join(dir, "crypt.h"),
+			systemd: filepath.Join(dir, "no-systemd"), lockDir: filepath.Join(dir, "no-lock-dir"),
+		},
+		slack: slack, dir: dir,
+		env: []string{
+			"PATH=" + bin, "FAKES=" + dir, "HOME=" + dir, "ETCDIR=" + filepath.Join(dir, "etc"),
+			"GLUS_LOG_DIR=" + filepath.Join(dir, "logs"), "GLUS_LOCK_FILE=" + filepath.Join(dir, "lock"),
+			"GLUS_FETCH_DELAY=0", "GLUS_CANCEL_GRACE=1",
+		},
+	}
+
+	fix.write(t, "etc/portage/glus.conf", conf)
+	fix.write(t, "crypt.h", "")
+	fix.write(t, "profile", "export GLUS_TEST_PROFILE=loaded\n")
+	fix.write(t, "mounted", "")
+	fix.link(t, "python-exec/python3.13/emerge", fakeProgram())
+
+	// The runs need a shell and env, and the fakes cat and sleep.
+	for _, name := range []string{bashFn, envProgram, "cat", "sleep"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		fix.link(t, "bin/"+name, path)
+	}
+
+	for _, name := range fakeNames() {
+		fix.fake(t, name)
+	}
+
+	fix.behave(t, emergeFn, `printf 'Fake emerge: %s\n' "$*"; exit "${MOCK_EXIT:-0}"`)
+	fix.behave(t, "emaint", `printf 'Fake emaint: %s\n' "$*"`)
+	fix.behave(t, "portageq", `case "$1 $2" in
+get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
+'envvar EMERGE_DEFAULT_OPTS') printf -- '--defaults\n' ;;
+*) exit 1 ;;
+esac`)
+	fix.behave(t, "mountpoint", `while read -r target; do [ "$target" != "$3" ] || exit 0; done <"$FAKES/mounted"
+exit 1`)
+	fix.behave(t, mountFn, `printf '%s\n' "$1" >>"$FAKES/mounted"`)
+
+	return fix
+}
+
+// fake adds a fake program to the PATH of the run, beside those of every test.
+func (f *fixture) fake(t *testing.T, name string) {
+	t.Helper()
+	f.link(t, "bin/"+name, fakeProgram())
+}
+
+// behave sets what the fake program name does, as bash code that runs with its arguments. The fake exits with 0
+// unless the code exits.
+func (f *fixture) behave(t *testing.T, name, code string) {
+	t.Helper()
+	f.write(t, name+".sh", code+"\n")
+}
+
+func (f *fixture) setenv(name, value string) {
+	f.env = setenv(f.env, name, value)
+}
+
+func (f *fixture) write(t *testing.T, name, content string) {
+	t.Helper()
+
+	path := filepath.Join(f.dir, name)
+
+	err := os.MkdirAll(filepath.Dir(path), 0o700)
+	if err == nil {
+		err = os.WriteFile(path, []byte(content), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) link(t *testing.T, name, target string) {
+	t.Helper()
+
+	path := filepath.Join(f.dir, name)
+
+	err := os.MkdirAll(filepath.Dir(path), 0o700)
+	if err == nil {
+		err = os.Symlink(target, path)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// outcome is how a run ended and what it wrote.
+type outcome struct {
+	stdout, stderr string
+	status         int
+}
+
+func (f *fixture) run(t *testing.T, args ...string) outcome {
+	t.Helper()
+
+	return f.runWith(t, nil, args...)
+}
+
+func (f *fixture) runWith(t *testing.T, signals chan os.Signal, args ...string) outcome {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), args, f.env, &stdout, &stderr, signals, f.sys)
+
+	return outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+// calls are the calls of the fake programs named, in order, as "name arguments".
+func (f *fixture) calls(t *testing.T, names ...string) []string {
+	t.Helper()
+
+	var found []string
+
+	for line := range strings.Lines(f.read(t, "calls")) {
+		call := strings.TrimSuffix(line, "\n")
+		if name, _, _ := strings.Cut(call, " "); slices.Contains(names, name) {
+			found = append(found, call)
+		}
+	}
+
+	return found
+}
+
+// read is the content of a file of the fixture, empty when it does not exist.
+func (f *fixture) read(t *testing.T, name string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join(f.dir, name)) //nolint:gosec // A file of the test's directory.
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func (f *fixture) exists(name string) bool {
+	_, err := os.Lstat(filepath.Join(f.dir, name))
+
+	return err == nil
+}
+
+// runDir is the log directory of the only run.
+func (f *fixture) runDir(t *testing.T) string {
+	t.Helper()
+
+	runs, err := filepath.Glob(filepath.Join(f.dir, "logs", "run-2*"))
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("want one run, got %v (%v)", runs, err)
+	}
+
+	return strings.TrimPrefix(runs[0], f.dir+"/")
+}
+
+// runFile is the content of a file of the only run's logs.
+func (f *fixture) runFile(t *testing.T, name string) string {
+	t.Helper()
+
+	return f.read(t, filepath.Join(f.runDir(t), name))
+}
+
+// runFiles are the files of the only run's logs that match pattern.
+func (f *fixture) runFiles(t *testing.T, pattern string) []string {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join(f.dir, f.runDir(t), pattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
+}
+
+// slackServer answers the webhook in place of Slack and keeps what it got.
+type slackServer struct {
+	reply  string
+	bodies []string
+	mu     sync.Mutex
+	status int
+}
+
+func (s *slackServer) RoundTrip(request *http.Request) (*http.Response, error) {
+	body, err := io.ReadAll(request.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read the request: %w", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.bodies = append(s.bodies, request.URL.String()+"\n"+string(body))
+
+	response := new(http.Response)
+	response.StatusCode, response.Body, response.Request = s.status, io.NopCloser(strings.NewReader(s.reply)), request
+
+	return response, nil
+}
+
+func (s *slackServer) received() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.bodies)
+}
+
+func assertContains(t *testing.T, text string, parts ...string) {
+	t.Helper()
+
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("missing %q in:\n%s", part, text)
+		}
+	}
+}
+
+func assertLacks(t *testing.T, text string, parts ...string) {
+	t.Helper()
+
+	for _, part := range parts {
+		if strings.Contains(text, part) {
+			t.Errorf("unexpected %q in:\n%s", part, text)
+		}
+	}
+}
+
+func assertStatus(t *testing.T, got outcome, want int) {
+	t.Helper()
+
+	if got.status != want {
+		t.Fatalf("status %d, want %d\nstdout:\n%s\nstderr:\n%s", got.status, want, got.stdout, got.stderr)
+	}
+}
+
+// counted is count when condition holds, else 0: what a test expects to have happened.
+func counted(condition bool, count int) int {
+	if condition {
+		return count
+	}
+
+	return 0
+}

@@ -1,0 +1,274 @@
+// Package updatecmd implements "glus update", the maintenance run: it syncs Portage, updates Portage and the
+// chosen sets, rebuilds what toolchain, Perl and library changes break, and cleans up, as glus.sh did.
+package updatecmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/buildinfo"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/config"
+)
+
+// Colors of the messages, as bold ANSI colors.
+const (
+	colorReset  = "\x1b[0m"
+	colorRed    = "\x1b[1;31m"
+	colorGreen  = "\x1b[1;32m"
+	colorYellow = "\x1b[1;33m"
+)
+
+var errShellInConf = errors.New("runs shell commands, which glus.conf cannot do")
+
+// Run runs "glus update" with args, the arguments after the command name, and returns the exit status. SIGINT,
+// SIGTERM and SIGHUP cancel the run: the command that runs is stopped, and the run still unmounts, records and
+// reports what it did.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+
+	defer signal.Stop(signals)
+
+	return run(ctx, args, os.Environ(), stdout, stderr, signals, defaultSystem())
+}
+
+// run is Run with the environment, the signals and the system as arguments, for tests.
+func run(ctx context.Context, args, env []string, stdout, stderr io.Writer, signals <-chan os.Signal,
+	sys *system,
+) int {
+	set, env, status := configure(args, env, stdout, stderr)
+	if set == nil {
+		return status
+	}
+
+	job := newJob(set, sys, newRunner(stdout, stderr, env), stdout)
+
+	if set.dryRun || set.debug == yes {
+		// A plan changes nothing: it keeps no logs and sends nothing.
+		status = job.supervise(signals, func() int {
+			prepared := job.prepare()
+			if prepared != 0 {
+				return prepared
+			}
+
+			return job.execute()
+		})
+		job.releaseMounts()
+
+		return status
+	}
+
+	status = job.initialize()
+	if status != 0 {
+		return status
+	}
+
+	status = job.supervise(signals, job.work)
+
+	// The end of the run is reported after a signal too.
+	return job.finalize(context.WithoutCancel(ctx), status)
+}
+
+// configure reads glus.conf, the environment and args into validated settings, and returns them with the
+// environment of the run's commands. Without settings, the run is over with the status returned: help, the
+// version or a mistake.
+func configure(args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
+	// Children read their messages in English, and glus.sh's quoting is that of the C locale.
+	env = setenv(env, "LC_ALL", "C")
+
+	vars := variables(env)
+	confFile := filepath.Join(valueOr(vars, "ETCDIR", "/etc"), "portage", "glus.conf")
+
+	conf, err := readConf(confFile, vars)
+	if err != nil {
+		return nil, nil, cli.Write(stderr, "[ERROR] "+err.Error()+"\n", cli.ExitUsage)
+	}
+
+	// glus.conf is read as glus.sh sourced it with "set -a": its variables reach the commands of the run.
+	for name, value := range conf {
+		vars[name] = value
+		env = setenv(env, name, value)
+	}
+
+	set := newSettings(vars)
+
+	err = set.parse(args)
+	if err != nil {
+		return nil, nil, parseFailure(err, set, confFile, stdout, stderr)
+	}
+
+	if set.dryRun {
+		set.enableDryRun()
+	}
+
+	search := getenv(env, "PATH")
+
+	problems := set.validate(func(name string) bool { return commandExists(name, search) })
+	if len(problems) > 0 {
+		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.Join(problems, "\n[ERROR] ")+"\n", cli.ExitUsage)
+	}
+
+	// The webhook is a secret: neither the builds nor the hooks get it.
+	return set, unsetenv(env, "GLUS_SLACK_WEBHOOK"), cli.ExitOK
+}
+
+// newJob sets up a run from validated settings.
+func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
+	job := &job{
+		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil,
+		syncWord: set.sync, skipped: "", syncSkip: "", systemd: "", plan: nil, records: nil, colorArgs: nil,
+		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
+		packageArgs: fields(set.packages), mounts: nil, mounted: nil, unmountFailed: nil, active: -1,
+	}
+
+	_, noColor := set.vars["NO_COLOR"]
+	if set.color == yes || set.color == auto && !noColor && isTerminal(stdout) {
+		runner.colors = palette{reset: colorReset, red: colorRed, green: colorGreen, yellow: colorYellow}
+	} else {
+		job.colorArgs = []string{"--color", "n"}
+		// emaint sync, the helpers of Gentoo and the build tools do not get emerge's option.
+		runner.env = setenv(setenv(runner.env, "NOCOLOR", yes), "NO_COLOR", "1")
+	}
+
+	runner.quiet, runner.debug, runner.dryRun = set.quiet == yes, set.debug == yes, set.dryRun
+	runner.pretend = set.pretend == yes
+
+	if set.dryRun {
+		runner.info("Dry-run: planned commands will not be executed")
+	}
+
+	if runner.pretend {
+		job.pretendArgs, job.emaintArgs = []string{"-p"}, []string{"--check"}
+	}
+
+	// Each exclusion stays one argument: perl-cleaner and revdep-rebuild split their emerge options, and an atom
+	// on its own would become a target.
+	for _, atom := range fields(set.exclude) {
+		job.excludeArgs = append(job.excludeArgs, "--exclude="+atom)
+	}
+
+	job.emergeOpts = fields(set.vars["EMERGE_OPTS"])
+	job.findMounts()
+
+	return job
+}
+
+// prepare mounts the shared trees, which the automatic modes need, resolves them and plans the run.
+func (j *job) prepare() int {
+	status := j.mountPortage()
+	if status != 0 {
+		return status
+	}
+
+	j.resolveBinary()
+	j.resolveSync()
+	j.buildPlan()
+
+	return 0
+}
+
+// work is the run proper, once its logs are ready: it notes the version of systemd, which the run may update.
+func (j *job) work() int {
+	status := j.prepare()
+	if status != 0 {
+		return status
+	}
+
+	j.systemd = j.systemdVersion()
+
+	return j.execute()
+}
+
+// supervise runs work, and stops it on a signal. It returns the exit status: 128 plus the signal for one.
+func (j *job) supervise(signals <-chan os.Signal, work func() int) int {
+	done := make(chan int, 1)
+
+	go func() { done <- work() }()
+
+	select {
+	case status := <-done:
+		return status
+	case received := <-signals:
+		j.run.stop(time.Duration(j.set.grace) * time.Second)
+		<-done
+		j.run.resume()
+
+		number, isSignal := received.(syscall.Signal)
+		if !isSignal {
+			return terminateStatus
+		}
+
+		return signalBase + int(number)
+	}
+}
+
+// readConf reads glus.conf, when it is a file, without running it: assignments, "export" and "source".
+func readConf(name string, vars map[string]string) (map[string]string, error) {
+	if !isRegular(name) {
+		return nil, nil //nolint:nilnil // No glus.conf sets nothing.
+	}
+
+	root, err := fsroot.New("/")
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
+	values, err := config.ReadVars(root, name, vars)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
+	for variable, value := range values {
+		if strings.Contains(value, "$(") || strings.Contains(value, "`") {
+			return nil, fmt.Errorf("%s: %s %w", name, variable, errShellInConf)
+		}
+	}
+
+	return values, nil
+}
+
+func parseFailure(err error, set *settings, confFile string, stdout, stderr io.Writer) int {
+	switch {
+	case errors.Is(err, errHelp):
+		return cli.Write(stdout, set.help(confFile), cli.ExitOK)
+	case errors.Is(err, errVersion):
+		return cli.Write(stdout, buildinfo.Line()+"\n", cli.ExitOK)
+	default:
+		return cli.Write(stderr, err.Error()+"\nTry 'glus update --help' for more information\n", cli.ExitUsage)
+	}
+}
+
+// commandExists tells whether a hook names a program that runs: a path that is executable, or a name in PATH.
+func commandExists(name, search string) bool {
+	if strings.Contains(name, "/") {
+		return accessible(name, executable)
+	}
+
+	_, err := lookPath(name, search)
+
+	return err == nil
+}
+
+// fields splits a list as the shell's "read -a" does, on blanks and newlines.
+func fields(list string) []string {
+	return strings.FieldsFunc(list, func(char rune) bool { return char == ' ' || char == '\t' || char == '\n' })
+}
+
+func valueOr(vars map[string]string, name, fallback string) string {
+	value, found := vars[name]
+	if !found {
+		return fallback
+	}
+
+	return value
+}

@@ -32,6 +32,13 @@ type varParser struct {
 	depth  int
 }
 
+// ReadVars reads the shell-like assignments of a file as Portage reads make.conf, without running anything:
+// VAR=value, quotes, $VAR and ${VAR}, "export" and "source". References to variables that the file does not set
+// expand to the values of expand. A missing file sets nothing; any other statement is an ErrSyntax.
+func ReadVars(root *fsroot.Root, name string, expand map[string]string) (map[string]string, error) {
+	return readVars(root, name, expand)
+}
+
 // readVars reads a variable file, or every file of a directory in name order. A missing file sets nothing.
 func readVars(root *fsroot.Root, name string, expand map[string]string) (map[string]string, error) {
 	parser := &varParser{root: root, expand: expand, values: map[string]string{}, depth: 0}

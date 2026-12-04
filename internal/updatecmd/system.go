@@ -1,0 +1,148 @@
+package updatecmd
+
+import (
+	"cmp"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+const (
+	// executable is X_OK of access(2).
+	executable = 1
+	// writable is W_OK of access(2).
+	writable = 2
+	// Slack gets as long as curl had in glus.sh.
+	slackConnect = 10 * time.Second
+	slackTotal   = 20 * time.Second
+)
+
+var errNotFound = errors.New("command not found")
+
+// system names the programs and files that a run uses by absolute path, as glus.sh does; tests point them at
+// fakes. Other programs are looked up in the PATH of the run.
+type system struct {
+	client         *http.Client
+	pythonExec     string
+	etcUpdate      string
+	perlCleaner    string
+	binutilsConfig string
+	gccConfig      string
+	envUpdate      string
+	profile        string
+	cryptHeader    string
+	systemd        string
+	lockDir        string
+}
+
+func defaultSystem() *system {
+	dialer := new(net.Dialer)
+	dialer.Timeout = slackConnect
+
+	// curl, which glus.sh posted with, also took the proxy from the environment.
+	transport := new(http.Transport)
+	transport.Proxy, transport.DialContext = http.ProxyFromEnvironment, dialer.DialContext
+
+	client := new(http.Client)
+	client.Transport, client.Timeout = transport, slackTotal
+	// A redirect could repeat the message somewhere else: glus.sh's curl did not follow them either.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	return &system{
+		client:         client,
+		pythonExec:     "/usr/lib/python-exec",
+		etcUpdate:      "/usr/sbin/etc-update",
+		perlCleaner:    "/usr/sbin/perl-cleaner",
+		binutilsConfig: "/usr/bin/binutils-config",
+		gccConfig:      "/usr/bin/gcc-config",
+		envUpdate:      "/usr/sbin/env-update",
+		profile:        "/etc/profile",
+		cryptHeader:    "/usr/include/crypt.h",
+		systemd:        "/run/systemd/system",
+		lockDir:        "/run/lock",
+	}
+}
+
+// lookPath finds a program as the shell does with search as PATH. A name with a slash is taken as it is.
+func lookPath(name, search string) (string, error) {
+	if strings.Contains(name, "/") {
+		return name, nil
+	}
+
+	for _, dir := range filepath.SplitList(search) {
+		candidate := filepath.Join(cmp.Or(dir, "."), name)
+
+		if isRegular(candidate) && accessible(candidate, executable) {
+			return candidate, nil
+		}
+	}
+
+	return "", errNotFound
+}
+
+// getenv is the value of name in env.
+func getenv(env []string, name string) string {
+	for _, entry := range env {
+		if key, value, _ := strings.Cut(entry, "="); key == name {
+			return value
+		}
+	}
+
+	return ""
+}
+
+// setenv sets name in env, in place of an earlier value.
+func setenv(env []string, name, value string) []string {
+	return append(unsetenv(env, name), name+"="+value)
+}
+
+func unsetenv(env []string, name string) []string {
+	kept := make([]string, 0, len(env))
+
+	for _, entry := range env {
+		if key, _, _ := strings.Cut(entry, "="); key != name {
+			kept = append(kept, entry)
+		}
+	}
+
+	return kept
+}
+
+// variables are the variables of env by name.
+func variables(env []string) map[string]string {
+	values := make(map[string]string, len(env))
+
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		values[key] = value
+	}
+
+	return values
+}
+
+// accessible tells whether access(2) grants mode on name, as the shell's -x and -w tests do.
+func accessible(name string, mode uint32) bool {
+	return syscall.Access(name, mode) == nil
+}
+
+// isTerminal tells whether writer is a terminal, as the shell's -t test does.
+func isTerminal(writer io.Writer) bool {
+	file, isFile := writer.(*os.File)
+	if !isFile {
+		return false
+	}
+
+	var state syscall.Termios
+
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TCGETS,
+		uintptr(unsafe.Pointer(&state))) //nolint:gosec // ioctl takes the structure's address.
+
+	return errno == 0
+}

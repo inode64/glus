@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Gentoo Linux update system
+# Gentoo Linux Utility Suite: the maintenance run
 #
 # Version:    1.0.0
 # Author:     Francisco Javier Félix Belmonte <ffelix@inode64.com>
@@ -288,7 +288,7 @@ enable_dry_run() {
 show_help() {
 	printf '%s\n' "$(
 		sed -e 's/%NL/\n/g' <<-EOF
-			  Gentoo Linux update system%NL
+			  Gentoo Linux Utility Suite: maintenance run%NL
 			  Usage: glus [--full|--world|--dry-run|--plan] [OPTION]...
 			  Keep your gentoo linux up to date, update security problems daily
 			  and check that it is correct.%NL

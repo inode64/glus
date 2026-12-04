@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
+	"github.com/inode64/glus/internal/updatecmd"
 )
 
 const (
@@ -29,8 +30,7 @@ Commands:
   emerge      tell which packages emerge --update would update, without running emerge
   etc-update  review and merge the configuration updates that Portage sets aside
   lostfiles   list the files that no installed package records
-
-Maintenance runs are still performed by glus.sh while they are ported to Go.
+  update      the maintenance run: sync Portage, update the system and check it
 `
 
 func main() {
@@ -51,6 +51,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return etcupdatecmd.Run(ctx, args[1:], stdout, stderr)
 		case "lostfiles":
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
+		case "update":
+			return updatecmd.Run(ctx, args[1:], stdout, stderr)
 		}
 	}
 

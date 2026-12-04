@@ -1,0 +1,263 @@
+package updatecmd
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const (
+	portageTree = "/usr/portage"
+	packages    = "/usr/portage/packages"
+	sermoctlFn  = "sermoctl"
+	nfs         = "nfs"
+)
+
+// tree is a client whose fstab lists the Portage tree and its packages as shares that are not mounted, as noauto
+// NFS mounts are.
+type tree struct {
+	fsType                string
+	mounted               []string
+	mountExit, umountExit int
+	sermo                 bool
+	refcount              int
+}
+
+func sharedTree(t *testing.T, conf string, share tree) *fixture {
+	t.Helper()
+
+	fix := newFixture(t, conf)
+	fix.write(t, "mounted", strings.Join(append(share.mounted, ""), "\n"))
+	fix.behave(t, "findmnt", fmt.Sprintf(`case "$*" in
+*'--output TARGET'*) printf '%%s\n' %s /home %s %s ;;
+*--mountpoint* | *--target*) printf '%%s\n' %s ;;
+esac`, packages, portageTree, packages, share.fsType))
+	fix.behave(t, "portageq", `printf '/usr/portage\n'`)
+	fix.behave(t, mountFn, fmt.Sprintf(`printf '%%s\n' "$1" >>"$FAKES/mounted"; exit %d`, share.mountExit))
+	fix.behave(t, umountFn, fmt.Sprintf("exit %d", share.umountExit))
+
+	if share.sermo {
+		fix.fake(t, sermoctlFn)
+		fix.behave(t, sermoctlFn, fmt.Sprintf(`case "$1 $2" in
+'mount status') printf 'name: x\npath: %%s\nmounted: true\nrefcount: %d\nstate: active\n' "$3" ;;
+'mount '*) printf '%%s\n' "$2" >>"$FAKES/mounted"; exit %d ;;
+'umount '*) exit %d ;;
+esac`, share.refcount, share.mountExit, share.umountExit))
+	}
+
+	return fix
+}
+
+// nfsTree is a tree shared over NFS, not mounted, whose mounts work.
+func nfsTree() tree {
+	return tree{fsType: nfs, mounted: nil, mountExit: 0, umountExit: 0, sermo: false, refcount: 0}
+}
+
+// sermoTree is nfsTree managed by Sermo: the paths in mounted are mounted already, held by refcount users.
+func sermoTree(mounted []string, refcount int) tree {
+	share := nfsTree()
+	share.sermo, share.mounted, share.refcount = true, mounted, refcount
+
+	return share
+}
+
+// mounts are the calls that mounted or unmounted.
+func mounts(t *testing.T, fix *fixture) []string {
+	t.Helper()
+
+	return slices.DeleteFunc(fix.calls(t, mountFn, umountFn, sermoctlFn), func(call string) bool {
+		return strings.HasPrefix(call, "sermoctl mount status ")
+	})
+}
+
+func TestAPlanMountsSkipsTheSyncAndUnmountsTheOtherWayRound(t *testing.T) {
+	t.Parallel()
+
+	fix := sharedTree(t, "", nfsTree())
+	got := fix.run(t, planFlag, colorOff, noSec)
+	assertStatus(t, got, 0)
+
+	commands := planned(got.stdout, planCommand)
+	if len(commands) < 4 ||
+		!slices.Equal(commands[:2], []string{"mount /usr/portage ", "mount /usr/portage/packages "}) ||
+		!slices.Equal(commands[len(commands)-2:], []string{"umount /usr/portage/packages ", "umount /usr/portage "}) {
+		t.Fatalf("commands %q", commands)
+	}
+
+	assertContains(t, got.stdout, "Skipped: /usr/portage is shared over nfs; its server syncs it")
+	assertLacks(t, got.stdout, "emaint -a sync")
+
+	if calls := mounts(t, fix); len(calls) > 0 {
+		t.Fatalf("a plan mounted: %q", calls)
+	}
+}
+
+func TestARunUnmountsOnlyWhatItMounted(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []int{0, 2} {
+		share := nfsTree()
+		share.mounted = []string{portageTree}
+		fix := sharedTree(t, "", share)
+		fix.setenv("MOCK_EXIT", strconv.Itoa(status))
+
+		got := fix.run(t, noSec, colorOff, quietFlag)
+		assertStatus(t, got, status)
+
+		if calls := mounts(t, fix); !slices.Equal(calls, []string{"mount " + packages, "umount " + packages}) {
+			t.Errorf("calls %q", calls)
+		}
+
+		assertContains(t, fix.runFile(t, summaryTx), "Sync portage (/usr/portage is shared over nfs")
+		assertLacks(t, strings.Join(fix.calls(t, "emaint"), "\n"), "-a sync")
+	}
+}
+
+func TestAMountLeftBehindFailsTheRun(t *testing.T) {
+	t.Parallel()
+
+	share := nfsTree()
+	share.umountExit = 32
+	fix := sharedTree(t, "", share)
+	got := fix.run(t, noSec, colorOff, quietFlag)
+
+	assertStatus(t, got, 1)
+	assertContains(
+		t,
+		fix.runFile(t, summaryTx),
+		"failed (exit 1)",
+		"\nStill mounted: /usr/portage/packages /usr/portage\n",
+	)
+}
+
+func TestAFailedMountStopsTheRun(t *testing.T) {
+	t.Parallel()
+
+	share := nfsTree()
+	share.mountExit = 32
+	fix := sharedTree(t, "", share)
+	got := fix.run(t, noSec, colorOff, quietFlag)
+
+	assertStatus(t, got, 1)
+	assertContains(t, got.stderr, "Unable to mount /usr/portage")
+	assertContains(t, fix.runFile(t, summaryTx), "failed (exit 1)")
+
+	if calls := fix.calls(t, emergeFn); len(calls) > 0 {
+		t.Errorf("emerge ran: %q", calls)
+	}
+
+	// The mount that failed is not the run's: it is not unmounted.
+	if calls := mounts(t, fix); !slices.Equal(calls, []string{"mount " + portageTree}) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+func TestTheSyncFollowsWhereTheTreeIs(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		option, conf, fsType string
+		synced               bool
+	}{
+		{noSec, "", nfs, false},
+		{noSec, "", "virtiofs", false},
+		{noSec, "", "ext4", true},
+		{"--sync", "", nfs, true},
+		{noSec, "GLUS_SYNC=true", nfs, true},
+		{noSync, "", "ext4", false},
+	} {
+		share := nfsTree()
+		share.fsType = test.fsType
+		fix := sharedTree(t, test.conf, share)
+		got := fix.run(t, planFlag, colorOff, test.option)
+
+		assertStatus(t, got, 0)
+
+		if synced := strings.Contains(got.stdout, planCommand+"emaint -a sync "); synced != test.synced {
+			t.Errorf("%+v: synced %v", test, synced)
+		}
+	}
+}
+
+func TestNoMountLeavesFstabAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ option, conf string }{{noMountFlag, ""}, {noSec, "GLUS_MOUNT=false"}} {
+		fix := sharedTree(t, test.conf, nfsTree())
+		got := fix.run(t, planFlag, colorOff, test.option)
+
+		assertStatus(t, got, 0)
+		assertLacks(t, got.stdout, "mount /usr/portage")
+	}
+}
+
+func TestSermoMountsWhatIsNotMountedAndSharesWhatItHolds(t *testing.T) {
+	t.Parallel()
+
+	both := []string{
+		"sermoctl mount " + portageTree, "sermoctl mount " + packages, "sermoctl umount " + packages,
+		"sermoctl umount " + portageTree,
+	}
+
+	for _, test := range []struct {
+		want  []string
+		share tree
+	}{
+		{both, sermoTree(nil, 0)},
+		{nil, sermoTree([]string{portageTree, packages}, 0)},
+		{both, sermoTree([]string{portageTree}, 2)},
+	} {
+		fix := sharedTree(t, "", test.share)
+
+		assertStatus(t, fix.run(t, noSec, colorOff, quietFlag), 0)
+
+		if calls := mounts(t, fix); !slices.Equal(calls, test.want) {
+			t.Errorf("%+v: calls %q", test.share, calls)
+		}
+	}
+}
+
+func TestAPlanNamesSermoctl(t *testing.T) {
+	t.Parallel()
+
+	fix := sharedTree(t, "", sermoTree(nil, 0))
+	got := fix.run(t, planFlag, colorOff, noSec)
+
+	assertStatus(t, got, 0)
+	assertContains(
+		t,
+		got.stdout,
+		planCommand+"sermoctl mount /usr/portage \n",
+		planCommand+"sermoctl umount /usr/portage \n",
+	)
+
+	if calls := mounts(t, fix); len(calls) > 0 {
+		t.Fatalf("a plan mounted: %q", calls)
+	}
+}
+
+func TestBinaryPackagesNeedAnIndex(t *testing.T) {
+	t.Parallel()
+
+	for _, index := range []bool{true, false} {
+		fix := newFixture(t, "")
+		withPackages(t, fix, index)
+
+		got := fix.run(t, planFlag, colorOff, "--binary", auto)
+		assertStatus(t, got, 0)
+
+		if binary := strings.Contains(commandWith(t, got.stdout, "-u portage"), " -k "); binary != index {
+			t.Errorf("index %v: binary %v", index, binary)
+		}
+	}
+
+	fix := newFixture(t, "")
+	fix.behave(t, "portageq", "exit 1")
+
+	got := fix.run(t, planFlag, colorOff, "--binary", autoOnly)
+	assertStatus(t, got, 0)
+	assertLacks(t, got.stdout, " -K ")
+	assertContains(t, got.stderr, "Unable to locate the gentoo repository; GLUS_SYNC=auto keeps the sync")
+}

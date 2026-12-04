@@ -1,0 +1,135 @@
+package updatecmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const (
+	// slackLines is how much of the summary Slack gets: the result, the duration, the counts and the logs.
+	slackLines = 4
+	// slackReply is what Slack answers to a message it accepted.
+	slackReply = "ok"
+	// replyLimit bounds what is read of Slack's answer.
+	replyLimit = 1024
+)
+
+// slackText is a section of plain text: titles and log paths cannot become mentions or links.
+type slackText struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+type slackBlock struct {
+	Text slackText `json:"text"`
+	Type string    `json:"type"`
+}
+
+type slackMessage struct {
+	Blocks []slackBlock `json:"blocks"`
+}
+
+// notify sends the summary by email and to Slack, as GLUS_NOTIFY tells. A notification that fails does not change
+// the run's exit status.
+func (j *job) notify(ctx context.Context, status int) {
+	set := j.set
+	if j.run.dryRun || set.debug == yes || set.pretend == yes || set.notify == never ||
+		set.notify != always && status == 0 {
+		return
+	}
+
+	summaryFile := filepath.Join(j.run.logs, summary)
+
+	if set.email != "" {
+		j.notified("Email", j.mail(summaryFile, status))
+	}
+
+	if set.slackWebhook != "" {
+		j.notified("Slack", j.postSlack(ctx, summaryFile))
+	}
+}
+
+// mail sends the summary to GLUS_EMAIL with mailx.
+func (j *job) mail(summaryFile string, status int) bool {
+	summaryText, err := os.Open(summaryFile) //nolint:gosec // The summary of this run.
+	if err != nil {
+		return false
+	}
+
+	code := j.run.exec([]string{
+		"mailx", "-s", "GLUS result on " + hostName() + ": exit " + strconv.Itoa(status), j.set.email,
+	}, summaryText, j.run.out, j.run.errOut)
+
+	return summaryText.Close() == nil && code == 0
+}
+
+// postSlack sends the head of the summary to the Slack webhook, once: without retries, a message cannot arrive
+// twice. The webhook never reaches a log, an argument or the environment of a command.
+func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
+	content, err := os.ReadFile(summaryFile) //nolint:gosec // The summary of this run.
+	if err != nil {
+		return false
+	}
+
+	lines := strings.SplitAfterN(string(content), "\n", slackLines+1)
+	head := strings.TrimRight(strings.Join(lines[:min(len(lines), slackLines)], ""), "\n")
+
+	var body bytes.Buffer
+
+	encoder := json.NewEncoder(&body)
+	encoder.SetEscapeHTML(false)
+
+	err = encoder.Encode(slackMessage{Blocks: []slackBlock{{
+		Text: slackText{Type: "plain_text", Text: head}, Type: "section",
+	}}})
+	if err != nil {
+		return false
+	}
+
+	err = os.WriteFile(filepath.Join(j.run.logs, "slack.json"), bytes.TrimSuffix(body.Bytes(), []byte("\n")),
+		logMode)
+	if err != nil {
+		return false
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, j.set.slackWebhook, &body)
+	if err != nil {
+		return false
+	}
+
+	request.Header.Set("Content-Type", "application/json")
+
+	response, err := j.sys.client.Do(request)
+	if err != nil {
+		return false
+	}
+
+	reply, err := io.ReadAll(io.LimitReader(response.Body, replyLimit))
+
+	return errors.Join(err, response.Body.Close()) == nil && response.StatusCode < http.StatusBadRequest &&
+		strings.TrimRight(string(reply), "\n") == slackReply
+}
+
+// notified records in notifications.log whether a notification went, and warns when it did not.
+func (j *job) notified(channel string, sent bool) {
+	result := "sent"
+
+	if !sent {
+		result = stepFailed
+
+		j.run.warn(channel + " notification failed; update exit status is unchanged")
+	}
+
+	err := appendFile(filepath.Join(j.run.logs, "notifications.log"), channel+": "+result+"\n")
+	if err != nil {
+		j.run.error("Unable to record the notification: " + err.Error())
+	}
+}

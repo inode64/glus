@@ -83,6 +83,10 @@ jobs:
             target: FuzzParseSettings
           - package: ./etcupdate
             target: FuzzCompare
+          - package: ./internal/updatecmd
+            target: FuzzParseOptions
+          - package: ./internal/updatecmd
+            target: FuzzSplitHook
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}

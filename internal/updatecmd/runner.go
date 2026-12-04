@@ -1,0 +1,402 @@
+package updatecmd
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+const (
+	// A shell reports these statuses for a program it cannot run and one it does not find.
+	notExecutable = 126
+	notFound      = 127
+	// signalBase plus the signal number is the status of a process that a signal ended.
+	signalBase = 128
+	// refused is the status of a command that a cancelled run does not start.
+	refused = 1
+	// tailLines is how much of a failed command's output a quiet run shows.
+	tailLines = 20
+	// pollInterval is how often a cancellation looks whether the stopped processes are gone.
+	pollInterval = 100 * time.Millisecond
+	// standalone names the step of the commands that run outside the steps, as mounts.
+	standalone = "standalone"
+	logMode    = 0o600
+)
+
+var errCancelled = errors.New("the run is cancelled")
+
+// palette holds the escape sequences of the colors of the messages, empty without color.
+type palette struct {
+	reset, red, green, yellow string
+}
+
+// commandFlags change how command runs one: pretendSafe runs it in pretend mode too, discard keeps its output off
+// the terminal, in the log alone.
+type commandFlags struct {
+	pretendSafe, discard bool
+}
+
+// commandRecord is a line of commands.tsv, kept for the summary.
+type commandRecord struct {
+	label   string
+	seconds int
+	status  int
+}
+
+// runner runs the commands of a run as glus.sh's "command" does: it shows them, runs them unless the run only
+// plans or pretends, keeps their output in a log of their own and records how they ended. Each command gets a
+// process group, which stop ends with everything the command started.
+type runner struct {
+	out, errOut io.Writer
+	done        chan struct{}
+	colors      palette
+	env         []string
+	logs        string
+	step        string
+	lastLog     string
+	commands    []commandRecord
+	mu          sync.Mutex
+	active      int
+	stopped     bool
+	quiet       bool
+	debug       bool
+	dryRun      bool
+	pretend     bool
+}
+
+func newRunner(out, errOut io.Writer, env []string) *runner {
+	return &runner{
+		out: out, errOut: errOut, done: make(chan struct{}), colors: palette{reset: "", red: "", green: "", yellow: ""},
+		env: env, commands: nil, logs: "", step: "", lastLog: "", mu: sync.Mutex{}, active: 0, stopped: false,
+		quiet: false, debug: false, dryRun: false, pretend: false,
+	}
+}
+
+func (r *runner) info(text string) {
+	r.infoTo(r.out, text)
+}
+
+// infoTo writes a message where a command's output goes. The messages of a cancelled run stop, as glus.sh's
+// killed worker stopped writing; the end of the run writes again after resume.
+func (r *runner) infoTo(out io.Writer, text string) {
+	if !r.quiet && !r.isStopped() {
+		say(out, r.colors.reset+"["+r.colors.green+"INFO"+r.colors.reset+"] "+text+"\n")
+	}
+}
+
+func (r *runner) warn(text string) {
+	if r.isStopped() {
+		return
+	}
+
+	say(r.errOut, r.colors.reset+"["+r.colors.yellow+"WARN"+r.colors.reset+"] "+text+"\n")
+}
+
+func (r *runner) error(text string) {
+	if r.isStopped() {
+		return
+	}
+
+	say(r.errOut, r.colors.reset+"["+r.colors.red+"ERROR"+r.colors.reset+"] "+text+"\n")
+}
+
+// command runs args, or internal when it is set, as glus.sh's "command" does, and returns their exit status. A
+// failure is reported; in a quiet run, or with discard, with the end of its output.
+func (r *runner) command(flags commandFlags, args []string, internal func(io.Writer) int) int {
+	if r.isStopped() {
+		return refused
+	}
+
+	text := formatCommand(args)
+	if r.dryRun {
+		r.info("Plan command: " + text)
+
+		return 0
+	}
+
+	r.info(text)
+
+	switch {
+	case r.debug:
+		return 0
+	case r.pretend && !flags.pretendSafe:
+		r.info("Skipping command in pretend mode")
+
+		return 0
+	}
+
+	log, err := os.CreateTemp(r.logs, "command-"+r.stepID()+"-*.log")
+	if err != nil {
+		r.error("Unable to create a command log; command was not executed")
+
+		return refused
+	}
+
+	defer func() {
+		if log.Close() != nil {
+			r.error("Unable to save command output")
+		}
+	}()
+
+	r.lastLog = log.Name()
+	started := time.Now()
+
+	err = appendFile(log.Name()+".meta", "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
+	if err != nil {
+		return refused
+	}
+
+	status := r.capture(flags, args, internal, log)
+	if r.isStopped() {
+		// The run is being cancelled: as glus.sh's stopped worker, the command leaves its log unfinished.
+		return status
+	}
+
+	r.finish(log.Name(), args, status, int(time.Since(started).Seconds()))
+
+	if status != 0 && (r.quiet || flags.discard) {
+		r.tail(log.Name())
+	}
+
+	return status
+}
+
+// capture runs a command with its output to log, and to the terminal too unless it is discarded or the run quiet.
+func (r *runner) capture(flags commandFlags, args []string, internal func(io.Writer) int, log *os.File) int {
+	if flags.discard || r.quiet {
+		if internal != nil {
+			return internal(log)
+		}
+
+		return r.exec(args, nil, log, log)
+	}
+
+	both := io.MultiWriter(r.out, log)
+	if internal != nil {
+		return internal(both)
+	}
+
+	return r.exec(args, nil, both, both)
+}
+
+// finish records how a command ended, in its .meta file and in commands.tsv, and reports a failure.
+func (r *runner) finish(log string, args []string, status, seconds int) {
+	text := formatCommand(args)
+	label := commandLabel(args)
+	r.commands = append(r.commands, commandRecord{label: label, seconds: seconds, status: status})
+
+	err := errors.Join(
+		appendFile(log+".meta", fmt.Sprintf("Exit: %d\nDuration: %ds\n", status, seconds)),
+		appendFile(filepath.Join(r.logs, "commands.tsv"), fmt.Sprintf("%d\t%s\t%d\t%s\t%s\t%s\n", status,
+			filepath.Base(log), seconds, r.stepID(), text, label)),
+	)
+	if err != nil {
+		r.error("Unable to record the command: " + err.Error())
+	}
+
+	if status != 0 {
+		r.error(fmt.Sprintf("Command failed (exit %d): %s", status, text))
+	}
+}
+
+// exec runs args and returns their exit status as a shell reports it. Output that cannot be written fails a
+// command that succeeded, as a tee that fails does.
+func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	program, err := lookPath(args[0], getenv(r.env, "PATH"))
+	if err != nil {
+		say(stderr, "glus: "+args[0]+": command not found\n")
+
+		return notFound
+	}
+
+	group := new(syscall.SysProcAttr)
+	group.Setpgid = true
+
+	// Not exec.Command, which would look the program up in glus's own PATH; nor a context, whose cancellation
+	// kills the command alone: stop ends its whole process group.
+	cmd := &exec.Cmd{ //nolint:exhaustruct_v5 // The zero values of the other fields are exec's defaults.
+		Path: program, Args: args, Env: r.env, Stdin: stdin, Stdout: stdout, Stderr: stderr, SysProcAttr: group,
+	}
+
+	err = r.start(cmd)
+	if errors.Is(err, errCancelled) {
+		return refused
+	}
+
+	if err != nil {
+		say(stderr, "glus: "+err.Error()+"\n")
+
+		if errors.Is(err, fs.ErrNotExist) {
+			return notFound
+		}
+
+		return notExecutable
+	}
+
+	err = cmd.Wait()
+
+	r.mu.Lock()
+	r.active = 0
+	r.mu.Unlock()
+
+	status := exitStatus(cmd.ProcessState)
+	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited && status == 0 {
+		r.error("Unable to save command output")
+
+		return refused
+	}
+
+	return status
+}
+
+// start starts cmd unless the run is cancelled, and makes it the command that a cancellation stops.
+func (r *runner) start(cmd *exec.Cmd) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.stopped {
+		return errCancelled
+	}
+
+	err := cmd.Start()
+	if err != nil {
+		return fmt.Errorf("run %s: %w", cmd.Args[0], err)
+	}
+
+	r.active = cmd.Process.Pid
+
+	return nil
+}
+
+// output runs args and returns what they write, without the trailing newlines, as $(…) does; stderr gets their
+// errors.
+func (r *runner) output(args []string, stderr io.Writer) (string, int) {
+	var out bytes.Buffer
+
+	status := r.exec(args, nil, &out, stderr)
+
+	return strings.TrimRight(out.String(), "\n"), status
+}
+
+// quietly runs program with args, with their output thrown away, and tells whether they succeeded.
+func (r *runner) quietly(program string, args ...string) bool {
+	return r.exec(slices.Concat([]string{program}, args), nil, io.Discard, io.Discard) == 0
+}
+
+// stop cancels the run: no command starts any more, and the one that runs gets SIGTERM with the processes it
+// started, then SIGKILL after grace.
+func (r *runner) stop(grace time.Duration) {
+	r.mu.Lock()
+	r.stopped = true
+	group := r.active
+	r.mu.Unlock()
+	close(r.done)
+
+	if group == 0 {
+		return
+	}
+
+	signalGroup(group, syscall.SIGTERM)
+
+	for deadline := time.Now().Add(grace); time.Now().Before(deadline) && signalGroup(group, 0); {
+		time.Sleep(pollInterval)
+	}
+
+	signalGroup(group, syscall.SIGKILL)
+}
+
+// resume lets the commands of the end of a cancelled run start: unmounts and notifications.
+func (r *runner) resume() {
+	r.mu.Lock()
+	r.stopped = false
+	r.mu.Unlock()
+}
+
+func (r *runner) isStopped() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.stopped
+}
+
+// sleep waits, and reports false when the run is cancelled meanwhile.
+func (r *runner) sleep(duration time.Duration) bool {
+	timer := time.NewTimer(duration)
+	defer timer.Stop()
+
+	select {
+	case <-timer.C:
+		return true
+	case <-r.done:
+		return false
+	}
+}
+
+func (r *runner) stepID() string {
+	return cmp.Or(r.step, standalone)
+}
+
+// tail writes the last lines of a failed command's log on standard error.
+func (r *runner) tail(name string) {
+	content, err := os.ReadFile(name) //nolint:gosec // A log of this run.
+	if err != nil {
+		return
+	}
+
+	lines := strings.SplitAfter(string(content), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+
+	say(r.errOut, strings.Join(lines[max(len(lines)-tailLines, 0):], ""))
+}
+
+// exitStatus is the status a shell reports for a process that ended as state tells: 128 plus the signal that
+// ended it.
+func exitStatus(state *os.ProcessState) int {
+	if state == nil {
+		return refused
+	}
+
+	wait, isWait := state.Sys().(syscall.WaitStatus)
+	if isWait && wait.Signaled() {
+		return signalBase + int(wait.Signal())
+	}
+
+	return state.ExitCode()
+}
+
+// signalGroup sends sig to a process group and tells whether it has members.
+func signalGroup(group int, sig syscall.Signal) bool {
+	return syscall.Kill(-group, sig) == nil
+}
+
+// appendFile adds text to the end of a log file.
+func appendFile(name, text string) error {
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, logMode) //nolint:gosec // A log file.
+	if err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+
+	_, err = file.WriteString(text)
+
+	return errors.Join(err, file.Close())
+}
+
+// say writes text, as echo does: a message that cannot be written is lost.
+func say(writer io.Writer, text string) {
+	cli.Write(writer, text, cli.ExitOK)
+}

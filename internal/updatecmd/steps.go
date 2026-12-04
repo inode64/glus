@@ -1,0 +1,699 @@
+package updatecmd
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	// Portage exits with 2 for wrong arguments; with 126 and 127 the shell could not run it.
+	badArguments = 2
+	// How a step ended, in steps.tsv and the summary.
+	stepCompleted = "completed"
+	stepSkipped   = "skipped"
+	stepFailed    = "failed"
+	// Programs that several steps run.
+	emaintProgram   = "emaint"
+	portageqProgram = "portageq"
+	envProgram      = "env"
+	secondsPerHour  = 3600
+	secondsPerMin   = 60
+)
+
+// badInvocation is what emerge writes when retrying cannot help.
+var badInvocation = regexp.MustCompile(
+	`Invalid atom|is not a valid package atom|unrecognized arguments:|no such option:`,
+)
+
+// step is a step of the plan: a title and what it runs, which returns an exit status.
+type step struct {
+	run   func() int
+	title string
+}
+
+// stepRecord is a line of steps.tsv, kept for the summary.
+type stepRecord struct {
+	state   string
+	title   string
+	index   int
+	status  int
+	seconds int
+}
+
+// job is the state of a run, as glus.sh keeps it in shell variables: the settings, the arguments that its emerge
+// commands share, its plan and what it mounted.
+type job struct {
+	started       time.Time
+	activeStarted time.Time
+	run           *runner
+	set           *settings
+	sys           *system
+	lock          *os.File
+	syncWord      string
+	skipped       string
+	syncSkip      string
+	systemd       string
+	plan          []step
+	records       []stepRecord
+	colorArgs     []string
+	excludeArgs   []string
+	emergeOpts    []string
+	binaryArgs    []string
+	pretendArgs   []string
+	emaintArgs    []string
+	packageArgs   []string
+	mounts        []string
+	mounted       []string
+	unmountFailed []string
+	active        int
+}
+
+// buildPlan lists the steps of the run, as glus.sh's build_plan does.
+func (j *job) buildPlan() {
+	set := j.set
+	j.plan = nil
+
+	if set.packagesOnly {
+		j.add("Update selected packages: "+set.packages, func() int {
+			return j.compile(append([]string{"-u", "--"}, j.packageArgs...)...)
+		})
+
+		return
+	}
+
+	j.planSync()
+
+	if set.pretend != yes && set.fetch != yes {
+		j.addHook("Before compile hook", beforeCompile)
+		j.add("Portage build directories", j.cleanPortageDir)
+		j.add("Merge Portage configuration", j.etcUpdatePortage)
+	}
+
+	j.add("Update portage", func() int { return j.compile("-u", "portage") })
+	j.add("Check crypt headers", j.ensureCrypt)
+
+	if set.system == yes {
+		j.add("Update system", j.updateSystem)
+	}
+
+	j.planSets()
+
+	if set.fetch != yes {
+		j.planMaintenance()
+	}
+}
+
+func (j *job) planSync() {
+	switch {
+	case j.syncWord == yes && j.set.pretend != yes:
+		j.addHook("Before sync hook", beforeSync)
+		j.add("Sync portage", j.syncPortage)
+		j.addHook("After sync hook", afterSync)
+	case j.syncSkip != "" && j.set.pretend != yes:
+		j.add("Sync portage", func() int { return j.skip(j.syncSkip) })
+	default:
+		j.add("Sync portage", func() int { return j.skip("Disabled or pretend mode") })
+	}
+}
+
+func (j *job) planSets() {
+	set := j.set
+
+	switch {
+	case set.world == yes:
+		j.add("Update world", func() int { return j.compile("-uDN", "world", "--complete-graph=y", "--with-bdeps=y") })
+	case set.full == yes:
+		j.add("Rebuild world", func() int {
+			return j.compile("-ueDN", "world", "--complete-graph=y", "--with-bdeps=y")
+		})
+	default:
+		if set.live == yes {
+			j.add("Update live packages", func() int { return j.compile("@live-rebuild") })
+		}
+
+		sets := slices.Clone(j.packageArgs)
+		if set.security == yes {
+			sets = append(sets, "@security")
+		}
+
+		if set.golang == yes {
+			sets = append(sets, "@golang-rebuild")
+		}
+
+		if set.modules == yes {
+			sets = append(sets, "@modules-rebuild")
+		}
+
+		if len(sets) > 0 {
+			j.add("Update sets", func() int { return j.compile(append([]string{"-u"}, sets...)...) })
+		} else {
+			j.add("Optional package sets", func() int { return j.skip("No package sets selected") })
+		}
+	}
+}
+
+func (j *job) planMaintenance() {
+	set := j.set
+
+	if set.clean == yes {
+		j.add("Remove unused packages", func() int { return j.emergeAction("--depclean") })
+	}
+
+	j.add("Rebuild preserved packages", func() int { return j.emergeAction("@preserved-rebuild") })
+
+	if set.pretend != yes {
+		j.add("Update Perl packages", j.rebuildPerl)
+
+		if set.check == yes {
+			j.add("Check reverse dependencies", j.rebuildDependencies)
+
+			if set.qcheck == yes {
+				j.add("Check package integrity", func() int {
+					return j.run.command(commandFlags{}, []string{"qcheck", "-B", "-P", "-v"}, nil)
+				})
+			}
+		}
+
+		j.addHook("After compile hook", afterCompile)
+	}
+
+	j.add("Maintain world metadata", func() int {
+		return j.run.command(commandFlags{pretendSafe: true, discard: false},
+			concat([]string{emaintProgram}, j.emaintArgs, []string{"world"}), nil)
+	})
+
+	if set.clean == yes {
+		if len(j.binaryArgs) > 0 {
+			j.add("Clean binary archives", func() int { return j.eclean("packages") })
+		}
+
+		j.add("Clean source archives", func() int { return j.eclean("distfiles") })
+	}
+
+	j.add("Check systemd version", j.changeVersions)
+}
+
+func (j *job) add(title string, run func() int) {
+	j.plan = append(j.plan, step{run: run, title: title})
+}
+
+// addHook adds the step of a hook that glus.conf sets.
+func (j *job) addHook(title, name string) {
+	value := j.set.vars[name]
+	if value == "" {
+		return
+	}
+
+	j.add(title, func() int {
+		args, err := splitHook(value)
+		if err != nil {
+			j.run.error("Invalid " + name + ": " + err.Error())
+
+			return refused
+		}
+
+		if len(args) == 0 {
+			return 0
+		}
+
+		return j.run.command(commandFlags{}, args, nil)
+	})
+}
+
+// execute runs the plan, as glus.sh's execute_plan does: a failed step stops it, and the rest are skipped.
+func (j *job) execute() int {
+	for index, current := range j.plan {
+		j.skipped = ""
+		j.run.step = strconv.Itoa(index)
+		started := time.Now()
+		j.active, j.activeStarted = index, started
+
+		if j.run.dryRun {
+			j.run.info("Plan step: " + current.title)
+		} else {
+			j.run.info(current.title)
+		}
+
+		status := current.run()
+		if j.run.isStopped() {
+			return status
+		}
+
+		seconds := int(time.Since(started).Seconds())
+
+		if !j.run.dryRun {
+			j.run.info(processTime(seconds))
+		}
+
+		j.recordStep(index, status, seconds, current.title)
+		j.active = -1
+
+		if status != 0 {
+			for next := index + 1; next < len(j.plan); next++ {
+				j.record(stepRecord{
+					state: stepSkipped, title: j.plan[next].title + " (previous step failed)", index: next, status: 0,
+					seconds: 0,
+				})
+			}
+
+			return status
+		}
+	}
+
+	return 0
+}
+
+func (j *job) recordStep(index, status, seconds int, title string) {
+	state := stepCompleted
+
+	switch {
+	case status != 0:
+		state = stepFailed
+	case j.skipped != "":
+		state = stepSkipped
+	}
+
+	if j.skipped != "" {
+		title += " (" + j.skipped + ")"
+	}
+
+	j.record(stepRecord{state: state, title: title, index: index, status: status, seconds: seconds})
+}
+
+// record keeps a step's result for the summary and in steps.tsv.
+func (j *job) record(result stepRecord) {
+	j.records = append(j.records, result)
+
+	if j.run.logs == "" {
+		return
+	}
+
+	err := appendFile(filepath.Join(j.run.logs, "steps.tsv"), strconv.Itoa(result.index)+"\t"+result.state+"\t"+
+		strconv.Itoa(result.status)+"\t"+strconv.Itoa(result.seconds)+"\t"+result.title+"\n")
+	if err != nil {
+		j.run.error("Unable to record the step: " + err.Error())
+	}
+}
+
+// skip marks the current step as skipped, and why.
+func (j *job) skip(reason string) int {
+	j.skipped = reason
+	j.run.info("Skipped: " + reason)
+
+	return 0
+}
+
+// cleanPortageDir leaves the build directories to Portage: a process check cannot protect against a build that
+// starts while they are removed, and Portage locks them itself.
+func (j *job) cleanPortageDir() int {
+	j.skipped = "Build directories are managed by Portage"
+	j.run.info(j.skipped)
+
+	return 0
+}
+
+// etcUpdatePortage merges the pending updates of /etc/portage, which the builders of binary packages manage.
+func (j *job) etcUpdatePortage() int {
+	if j.set.fetch == yes || j.set.pretend == yes && j.set.debug != yes {
+		return 0
+	}
+
+	return j.run.command(commandFlags{pretendSafe: false, discard: true},
+		[]string{j.sys.etcUpdate, "--automode", "-5", "/etc/portage"}, nil)
+}
+
+// compile downloads, then builds, what emerge gets args for, as glus.sh's compile does. Outside a targeted run it
+// refreshes the toolchain before and after, and repairs broken merges.
+func (j *job) compile(args ...string) int {
+	set := j.set
+	discard := commandFlags{pretendSafe: false, discard: true}
+	safe := commandFlags{pretendSafe: true, discard: false}
+
+	if !set.packagesOnly {
+		status := j.run.command(discard, []string{"update_devel"}, j.updateDevel)
+		if status != 0 {
+			return status
+		}
+	}
+
+	emerge, found := j.findEmerge()
+	if !found {
+		return refused
+	}
+
+	options := concat([]string{"--keep-going", "--fail-clean", "y"}, j.emergeArgs(), args)
+
+	if set.pretend != yes {
+		status := j.fetch(emerge, options, args)
+		if status != 0 {
+			return status
+		}
+	}
+
+	if set.fetch != no {
+		return 0
+	}
+
+	status := j.run.command(safe, concat([]string{emerge, "-v", "-1"}, options), nil)
+	if status != 0 || set.packagesOnly {
+		return status
+	}
+
+	status = j.run.command(safe, concat([]string{emaintProgram}, j.emaintArgs, []string{"--yes", "merges"}), nil)
+	if status != 0 {
+		return status
+	}
+
+	return j.run.command(discard, []string{"update_devel"}, j.updateDevel)
+}
+
+// fetch downloads what the build needs, trying again after a failure that may pass.
+func (j *job) fetch(emerge string, options, args []string) int {
+	set := j.set
+
+	for attempt := 1; ; attempt++ {
+		status := j.run.command(commandFlags{}, concat([]string{emerge, "-f", "-1"}, options), nil)
+		if status == 0 {
+			return 0
+		}
+
+		if attempt >= set.attempts || !j.retryable(status) {
+			j.run.error("Failed to fetch packages: " + formatCommand(args))
+
+			return status
+		}
+
+		j.run.warn("Fetch attempt " + strconv.Itoa(attempt) + "/" + strconv.Itoa(set.attempts) +
+			" failed; retrying in " + strconv.Itoa(set.delay) + "s")
+		j.logRetry("Fetch retry after exit " + strconv.Itoa(status) + "; delay " + strconv.Itoa(set.delay) + "s\n")
+
+		if !j.run.sleep(time.Duration(set.delay) * time.Second) {
+			return refused
+		}
+	}
+}
+
+// retryable tells whether a failed download may pass another time: Portage exits with 1 for transient download
+// errors and for several other causes, but never for wrong arguments or signals.
+func (j *job) retryable(status int) bool {
+	if status == badArguments || status == notExecutable || status == notFound || status >= signalBase {
+		return false
+	}
+
+	content, err := os.ReadFile(j.run.lastLog)
+	if err != nil {
+		return true
+	}
+
+	return !badInvocation.Match(content)
+}
+
+func (j *job) logRetry(text string) {
+	if j.run.logs == "" {
+		return
+	}
+
+	err := appendFile(filepath.Join(j.run.logs, "retries.log"), text)
+	if err != nil {
+		j.run.error("Unable to record the retry: " + err.Error())
+	}
+}
+
+// syncPortage syncs the repositories, once more after a failure: a mirror that fails the Manifest verification
+// aborts the sync, and the next one picks another.
+func (j *job) syncPortage() int {
+	sync := []string{emaintProgram, "-a", "sync"}
+
+	status := j.run.command(commandFlags{}, sync, nil)
+	if status == 0 || j.run.dryRun || j.set.debug == yes {
+		return status
+	}
+
+	if status != badArguments && status != notExecutable && status != notFound && status < signalBase {
+		j.run.warn("Sync failed; retrying once")
+		j.logRetry("Sync retry after exit " + strconv.Itoa(status) + "\n")
+
+		status = j.run.command(commandFlags{}, sync, nil)
+	}
+
+	return status
+}
+
+// updateDevel selects the newest binutils and GCC and the Python of python-exec, as glus.sh's update_devel does,
+// with its output to out. The environment follows /etc/profile after each selection, so that the builds use the
+// new toolchain.
+func (j *job) updateDevel(out io.Writer) int {
+	set := j.set
+	if set.fetch == yes || set.pretend == yes || set.debug == yes {
+		return 0
+	}
+
+	actions := []func() int{func() int { return j.runTo(out, "etc-update", "-p") }}
+
+	for _, tool := range []string{j.sys.binutilsConfig, j.sys.gccConfig} {
+		actions = append(actions,
+			func() int { return j.runTo(out, tool, "latest") },
+			func() int { return j.runTo(out, j.sys.envUpdate) },
+			func() int { return j.reloadProfile(out) },
+		)
+	}
+
+	search := getenv(j.run.env, "PATH")
+	_, err := lookPath("eselect", search)
+
+	merge := func() int { return j.runTo(out, "etc-update", "--automode", "-5", "/etc/python-exec") }
+
+	// The selector runs before and after the merge of python-exec's configuration: the new Python may only exist
+	// after it.
+	if err == nil && j.run.quietly("eselect", "modules", "has", "python") {
+		update := func() int { return j.runTo(out, "eselect", "python", "update", "--python3") }
+		actions = append(actions, update, merge, update)
+	} else {
+		actions = append(actions, func() int {
+			j.run.infoTo(out, "Skipping Python selector update: eselect python is not installed")
+
+			return 0
+		}, merge)
+	}
+
+	for _, action := range actions {
+		status := action()
+		if status != 0 {
+			return status
+		}
+	}
+
+	return 0
+}
+
+// runTo runs program with args, with their output to out.
+func (j *job) runTo(out io.Writer, program string, args ...string) int {
+	return j.run.exec(concat([]string{program}, args), nil, out, out)
+}
+
+// reloadProfile takes the environment that /etc/profile leaves, as glus.sh's ". /etc/profile" does.
+func (j *job) reloadProfile(out io.Writer) int {
+	var env bytes.Buffer
+
+	// The profile's own output goes with the command's, apart from the environment.
+	status := j.run.exec([]string{"bash", "-c", `. "$1" >&2 && env -0`, "bash", j.sys.profile}, nil, &env, out)
+	if status != 0 {
+		return status
+	}
+
+	// The shell that read the profile sets these for itself, as it likes: the run keeps its own.
+	shellOwn := func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+
+		return key == "_" || key == "SHLVL"
+	}
+	values := strings.Split(strings.TrimSuffix(env.String(), "\x00"), "\x00")
+	own := slices.DeleteFunc(slices.Clone(j.run.env), func(entry string) bool { return !shellOwn(entry) })
+	j.run.env = append(slices.DeleteFunc(values, shellOwn), own...)
+
+	return 0
+}
+
+// findEmerge finds the emerge of the newest Python that python-exec has: the plain emerge may be broken while
+// Python changes.
+func (j *job) findEmerge() (string, bool) {
+	pattern := filepath.Join(j.sys.pythonExec, "python*", "emerge")
+
+	candidates, err := filepath.Glob(pattern)
+	if err == nil {
+		slices.SortFunc(candidates, func(one, other string) int { return compareVersions(other, one) })
+
+		for _, candidate := range candidates {
+			if accessible(candidate, executable) {
+				return candidate, true
+			}
+		}
+	}
+
+	j.run.error("No executable emerge wrapper found in " + pattern)
+
+	return "", false
+}
+
+// emergeArgs are the options that every emerge of the run gets.
+func (j *job) emergeArgs() []string {
+	return concat(j.colorArgs, j.excludeArgs, j.emergeOpts, j.binaryArgs, j.pretendArgs)
+}
+
+func (j *job) emergeAction(args ...string) int {
+	emerge, found := j.findEmerge()
+	if !found {
+		return refused
+	}
+
+	return j.run.command(commandFlags{pretendSafe: true, discard: false},
+		concat([]string{emerge}, j.emergeArgs(), args), nil)
+}
+
+func (j *job) eclean(what string) int {
+	return j.run.command(commandFlags{pretendSafe: true, discard: false},
+		concat([]string{"eclean", "-C", "-d"}, j.pretendArgs, []string{what}), nil)
+}
+
+func (j *job) ensureCrypt() int {
+	_, err := os.Stat(j.sys.cryptHeader)
+	if err == nil {
+		return j.skip("crypt.h is present")
+	}
+
+	return j.compile("-1u", "sys-libs/libxcrypt")
+}
+
+// updateSystem updates the system set, and when that fails, the system set without its dependencies.
+func (j *job) updateSystem() int {
+	if j.run.dryRun || j.set.debug == yes {
+		j.run.info("Conditional fallback: retry with basic system update (-u system) if the full update fails")
+	}
+
+	if j.compile("-uDN", "system") == 0 {
+		return 0
+	}
+
+	j.run.warn("Full system update failed, trying basic system update")
+
+	return j.compile("-u", "system")
+}
+
+// rebuildPerl rebuilds the Perl modules after a Perl update with perl-cleaner, which builds from source: a run
+// that only installs binary packages skips it.
+func (j *job) rebuildPerl() int {
+	if len(j.binaryArgs) > 0 && j.binaryArgs[0] == "-K" {
+		return j.skip("Binary-only policy prevents rebuilding Perl packages from source")
+	}
+
+	defaults := getenv(j.run.env, "EMERGE_DEFAULT_OPTS")
+
+	if !j.run.dryRun && j.set.debug != yes {
+		var status int
+
+		defaults, status = j.run.output([]string{portageqProgram, "envvar", "EMERGE_DEFAULT_OPTS"}, j.run.errOut)
+		// portageq exits with 1 and writes nothing for a variable that is not set.
+		if status != 0 && (status != 1 || defaults != "") {
+			j.run.error("Unable to read Portage default options for perl-cleaner")
+
+			return status
+		}
+	}
+
+	// perl-cleaner manages its own builds from source: the run's binary policy is left out, make.conf's defaults
+	// are kept and the run's options come after them.
+	options := concat(j.colorArgs, j.excludeArgs, j.emergeOpts, j.pretendArgs)
+
+	return j.run.command(commandFlags{}, []string{
+		envProgram, "EMERGE_DEFAULT_OPTS=" + defaults + " -v --fail-clean=y " + strings.Join(options, " "),
+		j.sys.perlCleaner, "--all",
+	}, nil)
+}
+
+func (j *job) rebuildDependencies() int {
+	return j.run.command(commandFlags{},
+		concat([]string{"revdep-rebuild", "-i", "-v", "--", "-v", "--fail-clean", "y"}, j.emergeArgs()), nil)
+}
+
+// systemdVersion is what systemctl --version writes on a system that runs systemd, else nothing.
+func (j *job) systemdVersion() string {
+	if !accessible(j.sys.systemd, executable) {
+		return ""
+	}
+
+	version, _ := j.run.output([]string{"systemctl", "--version"}, j.run.errOut)
+
+	return version
+}
+
+// changeVersions re-executes systemd when the run updated it.
+func (j *job) changeVersions() int {
+	if j.set.pretend == yes || j.set.debug == yes || !accessible(j.sys.systemd, executable) {
+		return 0
+	}
+
+	if j.systemdVersion() == j.systemd {
+		return 0
+	}
+
+	j.run.info("systemd has changed, reloading")
+
+	return j.run.exec([]string{"systemctl", "daemon-reexec"}, nil, j.run.out, j.run.errOut)
+}
+
+// processTime words how long a step took.
+func processTime(seconds int) string {
+	return "Process time: " + strconv.Itoa(seconds/secondsPerHour) + "h " +
+		strconv.Itoa(seconds/secondsPerMin%secondsPerMin) + "m " + strconv.Itoa(seconds%secondsPerMin) + "s"
+}
+
+func concat(parts ...[]string) []string {
+	return slices.Concat(parts...)
+}
+
+// compareVersions orders names as sort -V does for the paths of python-exec: runs of digits by their value.
+func compareVersions(one, other string) int {
+	for one != "" && other != "" {
+		oneRun, oneRest := leadingRun(one)
+		otherRun, otherRest := leadingRun(other)
+
+		order := compareRuns(oneRun, otherRun)
+		if order != 0 {
+			return order
+		}
+
+		one, other = oneRest, otherRest
+	}
+
+	return len(one) - len(other)
+}
+
+// leadingRun splits name after its first run of digits or of other characters.
+func leadingRun(name string) (string, string) {
+	digits := name[0] >= '0' && name[0] <= '9'
+
+	end := 1
+	for end < len(name) && (name[end] >= '0' && name[end] <= '9') == digits {
+		end++
+	}
+
+	return name[:end], name[end:]
+}
+
+func compareRuns(one, other string) int {
+	oneNumber, oneErr := strconv.Atoi(one)
+	otherNumber, otherErr := strconv.Atoi(other)
+
+	if oneErr == nil && otherErr == nil {
+		return oneNumber - otherNumber
+	}
+
+	return strings.Compare(one, other)
+}

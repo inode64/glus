@@ -44,6 +44,7 @@ func TestRunAnswersVersionAndHelp(t *testing.T) {
 	}
 }
 
+// TestRunRejectsMaintenanceArguments checks that the options of a maintenance run need the update command.
 func TestRunRejectsMaintenanceArguments(t *testing.T) {
 	t.Parallel()
 
@@ -51,7 +52,7 @@ func TestRunRejectsMaintenanceArguments(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 
 		status := run(t.Context(), args, &stdout, &stderr)
-		if status != cli.ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "glus.sh") {
+		if status != cli.ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "\n  update ") {
 			t.Fatalf("run(%q) = %d, stdout %q, stderr %q", args, status, stdout.String(), stderr.String())
 		}
 	}
@@ -70,11 +71,12 @@ func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
 func TestRunDispatchesCommands(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{"emerge", "etc-update", "lostfiles"} {
+	for _, command := range []string{"emerge", "etc-update", "lostfiles", "update"} {
 		var stdout, stderr bytes.Buffer
 
+		// The help of update keeps the layout of glus.sh's.
 		status := run(t.Context(), []string{command, "--help"}, &stdout, &stderr)
-		if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), "usage: glus "+command) {
+		if status != cli.ExitOK || !strings.Contains(strings.ToLower(stdout.String()), "usage: glus "+command+" ") {
 			t.Fatalf("run(%s --help) = %d, stdout %q, stderr %q", command, status, stdout.String(), stderr.String())
 		}
 	}

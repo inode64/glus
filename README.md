@@ -5,7 +5,9 @@ Gentoo Linux Utility Suite
 Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
 that other projects can use to read a Gentoo system:
 
-* `glus.sh`, the maintenance run described below;
+* `glus update`, the maintenance run described below, which replaces
+  `glus.sh`: the same options, `glus.conf` and steps. See
+  [docs/update.md](docs/update.md);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
@@ -472,12 +474,13 @@ glus.sh --qcheck
 
 ## Development
 
-`glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus` runs
-`glus lostfiles`, `glus emerge` and `glus etc-update`: maintenance runs still
-use `glus.sh`, which is what `make install` installs, with
+`glus.sh` has been ported to Go as `glus update`. The `glus` command in
+`cmd/glus` runs `glus update`, `glus lostfiles`, `glus emerge` and
+`glus etc-update`. `make install` still installs `glus.sh`, with
 `/etc/portage/glus.conf` and the default settings of `glus lostfiles`,
-`/etc/portage/lostfiles.yml`. Build the command with `make build`; it lands in
-`bin/glus`.
+`/etc/portage/lostfiles.yml`, while hosts move to `glus update` as
+[docs/update.md](docs/update.md#moving-from-glussh) describes. Build the
+command with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 
