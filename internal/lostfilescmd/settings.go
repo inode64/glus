@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
+	"github.com/inode64/glus/internal/yamlconf"
 	"github.com/inode64/glus/lostfiles/rules"
 )
 
@@ -22,7 +23,8 @@ const (
 	excludeKey = "exclude"
 )
 
-var errSettings = errors.New("invalid settings")
+// errSettings is the error of settings that are not valid, as yamlconf reports those it cannot read.
+var errSettings = yamlconf.ErrInvalid
 
 // settings are what settingsFile gives: the command line overrides init and adds to the exclusions.
 type settings struct {
@@ -57,212 +59,76 @@ func readSettings(root *fsroot.Root) (settings, error) {
 	return parseSettings(string(content))
 }
 
-// parseSettings reads the YAML subset that settingsFile needs: a mapping of init to a scalar and of exclude to a
-// list of scalars, one item per line. Anything else is an error rather than a guess, so that a value YAML would
-// read differently is never applied. It reports every malformed line.
+// parseSettings reads settingsFile: init holds a scalar and exclude a list of patterns. Anything else is an error,
+// and so is what yamlconf does not read. It reports every problem.
 func parseSettings(text string) (settings, error) {
+	entries, err := yamlconf.Parse(settingsFile, text)
+	if err != nil {
+		return settings{}, fmt.Errorf("%w", err)
+	}
+
 	var (
-		parser   settingsParser
+		result   = settings{init: "", excludes: nil}
 		problems []error
 	)
 
-	for index, line := range strings.Split(text, "\n") {
-		err := parser.line(index+1, strings.TrimRight(strings.TrimSuffix(line, "\r"), " "))
-		if err != nil {
-			problems = append(problems, fmt.Errorf("%s:%d: %w", settingsFile, index+1, err))
-		}
+	for _, entry := range entries {
+		problems = append(problems, readSetting(&result, entry)...)
 	}
 
 	if len(problems) > 0 {
 		return settings{}, errors.Join(problems...)
 	}
 
-	return parser.result, nil
+	return result, nil
 }
 
-type settingsParser struct {
-	result settings
-	// list is the key whose items the next lines may hold, and indent the indentation of its first item.
-	list    string
-	seen    []string
-	indent  int
-	started bool
-}
-
-func (p *settingsParser) line(number int, line string) error {
-	content := strings.TrimLeft(line, " ")
-	indented := len(content) < len(line)
-
-	switch {
-	// YAML readers disagree on tabs between tokens; spaces read the same in all of them.
-	case strings.Contains(line, "\t"):
-		return fmt.Errorf("%w: a tab; use spaces", errSettings)
-	case content == "" || content[0] == '#':
-		return nil
-	case content == "---" && !p.started && !indented:
-		p.started = true
-
-		return nil
+// readSetting reads the key of entry into result, and returns its problems, each with its line.
+func readSetting(result *settings, entry yamlconf.Entry) []error {
+	problem := func(line int, err error) []error {
+		return []error{fmt.Errorf("%s:%d: %w", settingsFile, line, err)}
 	}
 
-	p.started = true
-
-	if content == "-" || strings.HasPrefix(content, "- ") {
-		return p.item(number, len(line)-len(content), content[1:])
-	}
-
-	if indented {
-		return fmt.Errorf("%w: only list items may be indented", errSettings)
-	}
-
-	return p.key(content)
-}
-
-func (p *settingsParser) key(content string) error {
-	key, rest, found := strings.Cut(content, ":")
-	if !found || (rest != "" && rest[0] != ' ') {
-		return fmt.Errorf("%w: %q is not a \"key: value\" line", errSettings, content)
-	}
-
-	if slices.Contains(p.seen, key) {
-		return fmt.Errorf("%w: %s is set twice", errSettings, key)
-	}
-
-	p.seen = append(p.seen, key)
-	p.list, p.indent = "", -1
-
-	switch key {
+	switch entry.Key {
 	case initKey:
-		value, err := scalar(rest)
-		if err != nil {
-			return err
+		if entry.Kind != yamlconf.Scalar {
+			return problem(entry.Line, fmt.Errorf("%w: init takes one value", errSettings))
 		}
 
-		if value != "" && !isInitSystem(value) {
-			return fmt.Errorf("%w: init takes %s, %s or %s, not %q", errSettings, autoInit, openrcInit, systemdInit,
-				value)
+		if entry.Value != "" && !isInitSystem(entry.Value) {
+			return problem(entry.Line, fmt.Errorf("%w: init takes %s, %s or %s, not %q", errSettings, autoInit,
+				openrcInit, systemdInit, entry.Value))
 		}
 
-		p.result.init = value
+		result.init = entry.Value
 	case excludeKey:
-		// Only an empty value opens the list: after "~" or "null", YAML reads indented lines as more text.
-		switch value := strings.TrimSpace(withoutComment(rest)); {
-		case value == "":
-			p.list = excludeKey
-		case value != "[]" && !isNull(value):
-			return fmt.Errorf("%w: list the exclude patterns below it, one per line after \"- \"", errSettings)
+		if entry.Kind == yamlconf.Section || entry.Value != "" {
+			return problem(entry.Line, fmt.Errorf(
+				"%w: list the exclude patterns below it, one per line after \"- \"", errSettings,
+			))
 		}
-	default:
-		return fmt.Errorf("%w: unknown key %q; the keys are %s and %s", errSettings, key, initKey, excludeKey)
-	}
 
-	return nil
-}
+		var problems []error
 
-func (p *settingsParser) item(number, indent int, rest string) error {
-	switch {
-	case p.list != excludeKey:
-		return fmt.Errorf("%w: a list item outside the exclude list", errSettings)
-	case p.indent >= 0 && indent != p.indent:
-		// YAML would read a more indented item as more text of the one above.
-		return fmt.Errorf("%w: the items of the exclude list do not line up", errSettings)
-	}
+		for _, item := range entry.Items {
+			pattern, err := rules.ParsePattern(item.Value)
+			if err != nil {
+				problems = append(problems, problem(item.Line, fmt.Errorf("%w: %w", errSettings, err))...)
 
-	p.indent = indent
-
-	value, err := scalar(rest)
-	if err != nil {
-		return err
-	}
-
-	pattern, err := rules.ParsePattern(value)
-	if err != nil {
-		return fmt.Errorf("%w: %w", errSettings, err)
-	}
-
-	pattern.Line = number
-	p.result.excludes = append(p.result.excludes, pattern)
-
-	return nil
-}
-
-// scalar reads a scalar that ends its line, plain or quoted, with an optional comment after it. A plain value
-// that YAML would read as something else, such as a mapping, an alias or a flow collection, is an error.
-func scalar(text string) (string, error) {
-	text = strings.TrimLeft(text, " ")
-
-	switch {
-	case text == "" || text[0] == '#':
-		return "", nil
-	case text[0] == '\'' || text[0] == '"':
-		return quoted(text)
-	}
-
-	value := strings.TrimRight(withoutComment(text), " ")
-
-	switch {
-	case value == "" || isNull(value):
-		return "", nil
-	case strings.ContainsRune("[]{}&*!|>%@`,?:-", rune(value[0])) ||
-		strings.Contains(value, ": ") || strings.HasSuffix(value, ":"):
-		return "", fmt.Errorf("%w: quote %q, which YAML reads as more than text", errSettings, value)
-	}
-
-	return value, nil
-}
-
-// quoted reads a 'single' or "double" quoted scalar on one line. Double quotes take only the escapes \\, \" and
-// \/, the ones a path needs.
-func quoted(text string) (string, error) {
-	quote := text[0]
-
-	var value []byte
-
-	for position := 1; position < len(text); position++ {
-		char := text[position]
-
-		switch {
-		case char == quote && quote == '\'' && position+1 < len(text) && text[position+1] == '\'':
-			value = append(value, '\'')
-			position++
-		case char == quote:
-			return string(value), afterQuote(text[position+1:])
-		case char == '\\' && quote == '"':
-			if position+1 == len(text) || !strings.ContainsRune(`\"/`, rune(text[position+1])) {
-				return "", fmt.Errorf("%w: %s holds an escape other than \\\\, \\\" and \\/; use single quotes",
-					errSettings, text)
+				continue
 			}
 
-			value = append(value, text[position+1])
-			position++
-		default:
-			value = append(value, char)
+			pattern.Line = item.Line
+			result.excludes = append(result.excludes, pattern)
 		}
+
+		return problems
+	default:
+		return problem(entry.Line, fmt.Errorf("%w: unknown key %q; the keys are %s and %s", errSettings, entry.Key,
+			initKey, excludeKey))
 	}
 
-	return "", fmt.Errorf("%w: %s lacks its closing quote", errSettings, text)
-}
-
-// afterQuote checks what follows a closing quote: nothing, or a comment after a space.
-func afterQuote(rest string) error {
-	comment := strings.TrimLeft(rest, " ")
-	if comment == "" || (comment[0] == '#' && len(comment) < len(rest)) {
-		return nil
-	}
-
-	return fmt.Errorf("%w: %q follows a quoted value", errSettings, rest)
-}
-
-// withoutComment cuts a comment off a plain value: in YAML a "#" starts one only after a space.
-func withoutComment(text string) string {
-	value, _, _ := strings.Cut(text, " #")
-
-	return value
-}
-
-// isNull reports whether a plain value is one that YAML reads as no value.
-func isNull(value string) bool {
-	return value == "~" || value == "null" || value == "Null" || value == "NULL"
+	return nil
 }
 
 // addExclusion adds pattern to the exclude list of settingsFile within the tree, and creates the file when it is
@@ -351,7 +217,7 @@ func withExclusion(text, item string) string {
 	}
 
 	// "exclude: []" or a null value becomes the head of a list.
-	value := strings.TrimSpace(withoutComment(strings.TrimRight(lines[key][len(excludeKey)+1:], "\r\n")))
+	value := strings.TrimSpace(yamlconf.CutComment(strings.TrimRight(lines[key][len(excludeKey)+1:], "\r\n")))
 	if value != "" {
 		lines[key] = excludeKey + ":" + newline
 	}

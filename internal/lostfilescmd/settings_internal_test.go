@@ -21,7 +21,8 @@ const (
 	journal       = "/var/log/journal/system.journal"
 	initFlag      = "--init"
 	listRulesFlag = "--list-rules"
-	outsideList   = "outside the exclude list"
+	outsideList   = "outside a list"
+	onePerLine    = "one per line"
 )
 
 func TestParseSettings(t *testing.T) {
@@ -79,8 +80,8 @@ func TestParseSettingsRejects(t *testing.T) {
 		"init: runit\n":                     ":1: invalid settings: init takes auto, openrc or systemd",
 		"init: openrc\ninit: systemd\n":     ":2: invalid settings: init is set twice",
 		"exlude:\n":                         `unknown key "exlude"`,
-		"exclude: /srv\n":                   "one per line",
-		"exclude: [/srv]\n":                 "one per line",
+		"exclude: /srv\n":                   onePerLine,
+		"exclude: [/srv]\n":                 onePerLine,
 		"- /srv\n":                          outsideList,
 		"init: auto\n  - /srv\n":            outsideList,
 		"exclude:\n  - relative\n":          `:2: invalid settings: invalid rule: "relative" is not absolute`,
@@ -93,9 +94,9 @@ func TestParseSettingsRejects(t *testing.T) {
 		"init: auto\n\t- /a\n":              "a tab; use spaces",
 		"init:\tauto\n":                     "a tab; use spaces",
 		"exclude: ~\n  - /a\n":              outsideList,
-		"exclude:\n  - /a\n    - /b\n":      ":3: invalid settings: the items of the exclude list do not line up",
+		"exclude:\n  - /a\n    - /b\n":      ":3: invalid settings: the items of exclude do not line up",
 		"exclude:\n  - /a\n- /b\n":          "do not line up",
-		"exclude:\n  nested: 1\n":           "only list items may be indented",
+		"exclude:\n  nested: 1\n":           onePerLine,
 		"init\n":                            `"init" is not a "key: value" line`,
 		"init:auto\n":                       `"init:auto" is not a "key: value" line`,
 		"exclude:\n  - /a\n---\n":           `"---" is not a "key: value" line`,
