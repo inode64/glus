@@ -42,7 +42,8 @@ Policy:
   --no-kernels           report the modules and build trees of the kernels the system can boot
   --no-tmpfiles          report what the tmpfiles.d entries of installed packages create
   --accept-open          take the files that services of installed packages hold open for writing as
-                         recorded, like tmpfiles.d entries (needs root and --root /)
+                         recorded, like tmpfiles.d entries (needs root and --root /); by default as
+                         /etc/portage/lostfiles.yml says, and --accept-open=false turns it off
   --cross-mounts         enter mounts of local disk file systems below the scanned paths
   --expand               list what lost directories hold instead of the directories alone
   --force                scan while a package merge is in progress
@@ -71,11 +72,15 @@ Tools:
   --installed FILE       with --rules-test, the installed packages (category/name per line) instead of this
                          system's; with --init auto, the init system is then unknown
 
-/etc/portage/lostfiles.yml within the tree, when it exists, sets the init system ("init: openrc") and lists more
-patterns to accept ("exclude:", then one "- PATTERN" per line); --init overrides its init system.
+/etc/portage/lostfiles.yml within the tree, when it exists, sets the init system ("init: openrc"), turns
+--accept-open on for scans of the running system ("accept_open: true") and lists more patterns to accept
+("exclude:", then one "- PATTERN" per line); --init and --accept-open override it.
 
 Exit status: 0 nothing lost, 1 lost paths found, 2 usage or rule errors, 3 incomplete scan.
 `
+
+// acceptOpenFlag is the option that the settings' accept_open stands for.
+const acceptOpenFlag = "accept-open"
 
 // The values of --init and of the settings' init.
 const (
@@ -94,35 +99,37 @@ type options struct {
 	rulesTest string
 	installed string
 	init      string
-	settings  settings
 	// console opens the terminal of --interactive.
-	console      func() (tui.Console, error)
-	patterns     []string
-	files        []string
-	paths        []string
-	heartbeat    time.Duration
-	noDefaults   bool
-	strict       bool
-	noStateDirs  bool
-	noKeepDirs   bool
-	noKernels    bool
-	noTmpfiles   bool
-	crossMounts  bool
-	expand       bool
-	force        bool
-	inUse        bool
-	acceptOpen   bool
-	long         bool
-	human        bool
-	age          bool
-	json         bool
-	interactive  bool
-	null         bool
-	dirSizes     bool
-	reportPruned bool
-	summary      bool
-	listRules    bool
-	checkRules   bool
+	console     func() (tui.Console, error)
+	patterns    []string
+	files       []string
+	paths       []string
+	settings    settings
+	heartbeat   time.Duration
+	noDefaults  bool
+	strict      bool
+	noStateDirs bool
+	noKeepDirs  bool
+	noKernels   bool
+	noTmpfiles  bool
+	crossMounts bool
+	expand      bool
+	force       bool
+	inUse       bool
+	acceptOpen  bool
+	// acceptOpenGiven tells that the command line sets acceptOpen, so that the settings do not.
+	acceptOpenGiven bool
+	long            bool
+	human           bool
+	age             bool
+	json            bool
+	interactive     bool
+	null            bool
+	dirSizes        bool
+	reportPruned    bool
+	summary         bool
+	listRules       bool
+	checkRules      bool
 }
 
 // Run runs "glus lostfiles" with args, the arguments after the command name, and returns the exit status.
@@ -244,6 +251,12 @@ func parse(args []string) (*options, error) {
 
 	opts.paths = append(opts.paths, after...)
 
+	flags.Visit(func(given *flag.Flag) {
+		if given.Name == acceptOpenFlag {
+			opts.acceptOpenGiven = true
+		}
+	})
+
 	return &opts, validate(&opts)
 }
 
@@ -263,7 +276,7 @@ func defineFlags(flags *flag.FlagSet, opts *options) {
 	flags.BoolVar(&opts.expand, "expand", false, "")
 	flags.BoolVar(&opts.force, "force", false, "")
 	flags.BoolVar(&opts.inUse, "in-use", false, "")
-	flags.BoolVar(&opts.acceptOpen, "accept-open", false, "")
+	flags.BoolVar(&opts.acceptOpen, acceptOpenFlag, false, "")
 
 	for _, name := range []string{"l", "long", "verbose"} {
 		flags.BoolVar(&opts.long, name, false, "")
@@ -331,6 +344,16 @@ func processOption(opts *options) string {
 
 func isInitSystem(name string) bool {
 	return name == autoInit || name == openrcInit || name == systemdInit
+}
+
+// acceptsOpen tells whether the scan takes what services hold open as recorded: as --accept-open says, else as the
+// settings do when it scans the running system, which they describe; another tree's system is not running here.
+func (o *options) acceptsOpen() bool {
+	if o.acceptOpenGiven {
+		return o.acceptOpen
+	}
+
+	return o.settings.acceptOpen && fsroot.Clean(o.root) == "/"
 }
 
 // initSystem is the init system that --init or else the settings name, or empty to detect it.
@@ -428,7 +451,7 @@ func config(root *fsroot.Root, files []*rules.File, opts *options) lostfiles.Con
 		ReportPruned: opts.reportPruned,
 		Force:        opts.force,
 		InUse:        opts.inUse,
-		AcceptOpen:   opts.acceptOpen,
+		AcceptOpen:   opts.acceptsOpen(),
 	}
 }
 

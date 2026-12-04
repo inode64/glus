@@ -85,6 +85,9 @@ the defaults of the options apply.
 # The init system: auto (detected), openrc or systemd. --init overrides it.
 init: openrc
 
+# Take what services hold open as recorded, as --accept-open does.
+accept_open: true
+
 # Patterns of paths that are expected here, as -e takes them.
 exclude:
   - /srv/backup/
@@ -93,10 +96,15 @@ exclude:
 ```
 
 * `init` takes `auto`, `openrc` or `systemd`; `--init` overrides it.
+* `accept_open` takes `true` or `false` (the default): `true` turns
+  [`--accept-open`](#policies) on for the scans of the running system, those
+  with `--root /`. The settings of a tree mounted elsewhere describe a system
+  that is not running there, so they do not turn it on. `--accept-open=false`
+  turns it off for one scan, and `--strict` too.
 * `exclude` lists patterns with the syntax of [rules](#format), one per line
   after a dash, all with the same indentation; `-e` adds more. `--explain` and
   `--list-rules` name them as `/etc/portage/lostfiles.yml:LINE`.
-* The file is read as YAML, but only this subset: the two keys, values on one
+* The file is read as YAML, but only this subset: these keys, values on one
   line, plain or quoted (`'…'`, or `"…"` with the escapes `\\`, `\"` and
   `\/`), comments after a space, and no tabs. Anything else, an unknown or
   repeated key included, stops the command with exit status 2 and names the
@@ -136,7 +144,8 @@ These hide paths that are expected but that no rule could describe in general.
   (`%S`, `%C`, `%L`, `%t`, `%T`, `%V`, `%E`, `%%`) are expanded; entries with
   others, such as `%m`, or with quoted paths are skipped. The files of
   `sys-apps/systemd` count only when systemd is the init system.
-* **Open files** (`--accept-open`, off by default): the files that services
+* **Open files** (`--accept-open` or `accept_open: true` in the
+  [settings file](#settings-file), off by default): the files that services
   of installed packages hold open, and the directories above them, count as
   recorded. Like `--in-use`, it reads `/proc` of the running system, so it
   goes with `--root /` and needs root to see every process. A service is a

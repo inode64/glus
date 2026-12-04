@@ -18,6 +18,8 @@ import (
 const (
 	rootFlag    = "--root"
 	explainFlag = "--explain"
+	// otherTree is a system mounted elsewhere, whose processes are not those of the running system.
+	otherTree = "/mnt/gentoo"
 )
 
 type result struct {
@@ -325,8 +327,8 @@ func TestUsageErrors(t *testing.T) {
 		{"--heartbeat", "1s"},
 		{"--installed", "x"},
 		{"--init", "runit"},
-		{"--in-use", rootFlag, "/mnt/gentoo"},
-		{"--accept-open", rootFlag, "/mnt/gentoo"},
+		{"--in-use", rootFlag, otherTree},
+		{"--accept-open", rootFlag, otherTree},
 		{"--no-such-flag"},
 	} {
 		var stdout, stderr bytes.Buffer

@@ -19,19 +19,23 @@ import (
 const settingsFile = "/etc/portage/lostfiles.yml"
 
 const (
-	initKey    = "init"
-	excludeKey = "exclude"
+	initKey       = "init"
+	acceptOpenKey = "accept_open"
+	excludeKey    = "exclude"
 )
 
 // errSettings is the error of settings that are not valid, as yamlconf reports those it cannot read.
 var errSettings = yamlconf.ErrInvalid
 
-// settings are what settingsFile gives: the command line overrides init and adds to the exclusions.
+// settings are what settingsFile gives: the command line overrides init and acceptOpen, and adds to the
+// exclusions.
 type settings struct {
 	// init is auto, openrc, systemd, or empty when the file does not say.
 	init string
 	// excludes are the patterns that the file's exclude list holds, each with its line.
 	excludes []rules.Pattern
+	// acceptOpen turns --accept-open on.
+	acceptOpen bool
 }
 
 // rules are the exclusions as a rule file, or nil when there are none.
@@ -49,7 +53,7 @@ func (s settings) rules() *rules.File {
 func readSettings(root *fsroot.Root) (settings, error) {
 	content, err := root.ReadFile(settingsFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings{init: "", excludes: nil}, nil
+		return settings{init: "", excludes: nil, acceptOpen: false}, nil
 	}
 
 	if err != nil {
@@ -68,7 +72,7 @@ func parseSettings(text string) (settings, error) {
 	}
 
 	var (
-		result   = settings{init: "", excludes: nil}
+		result   = settings{init: "", excludes: nil, acceptOpen: false}
 		problems []error
 	)
 
@@ -101,6 +105,13 @@ func readSetting(result *settings, entry yamlconf.Entry) []error {
 		}
 
 		result.init = entry.Value
+	case acceptOpenKey:
+		// Only the words that every YAML reader takes for a boolean, so that no reader takes another value for one.
+		if entry.Kind != yamlconf.Scalar || !slices.Contains([]string{"", "true", "false"}, entry.Value) {
+			return problem(entry.Line, fmt.Errorf("%w: %s takes true or false", errSettings, acceptOpenKey))
+		}
+
+		result.acceptOpen = entry.Value == "true"
 	case excludeKey:
 		if entry.Kind == yamlconf.Section || entry.Value != "" {
 			return problem(entry.Line, fmt.Errorf(
@@ -108,27 +119,33 @@ func readSetting(result *settings, entry yamlconf.Entry) []error {
 			))
 		}
 
-		var problems []error
-
-		for _, item := range entry.Items {
-			pattern, err := rules.ParsePattern(item.Value)
-			if err != nil {
-				problems = append(problems, problem(item.Line, fmt.Errorf("%w: %w", errSettings, err))...)
-
-				continue
-			}
-
-			pattern.Line = item.Line
-			result.excludes = append(result.excludes, pattern)
-		}
-
-		return problems
+		return readExcludes(result, entry.Items, problem)
 	default:
-		return problem(entry.Line, fmt.Errorf("%w: unknown key %q; the keys are %s and %s", errSettings, entry.Key,
-			initKey, excludeKey))
+		return problem(entry.Line, fmt.Errorf("%w: unknown key %q; the keys are %s, %s and %s", errSettings,
+			entry.Key, initKey, acceptOpenKey, excludeKey))
 	}
 
 	return nil
+}
+
+// readExcludes adds the patterns of the exclude list to result, and returns the problems of the items that are not
+// patterns.
+func readExcludes(result *settings, items []yamlconf.Item, problem func(int, error) []error) []error {
+	var problems []error
+
+	for _, item := range items {
+		pattern, err := rules.ParsePattern(item.Value)
+		if err != nil {
+			problems = append(problems, problem(item.Line, fmt.Errorf("%w: %w", errSettings, err))...)
+
+			continue
+		}
+
+		pattern.Line = item.Line
+		result.excludes = append(result.excludes, pattern)
+	}
+
+	return problems
 }
 
 // addExclusion adds pattern to the exclude list of settingsFile within the tree, and creates the file when it is
@@ -170,7 +187,8 @@ func addExclusion(root *fsroot.Root, pattern string) (bool, error) {
 
 	// Written only when it reads back as the same settings with one more exclusion.
 	updated, err := parseSettings(text)
-	if err != nil || updated.init != current.init || len(updated.excludes) != len(current.excludes)+1 ||
+	if err != nil || updated.init != current.init || updated.acceptOpen != current.acceptOpen ||
+		len(updated.excludes) != len(current.excludes)+1 ||
 		!slices.ContainsFunc(updated.excludes, func(p rules.Pattern) bool { return p.Text == pattern }) {
 		return false, fmt.Errorf("%w: cannot add %q to %s", errSettings, pattern, settingsFile)
 	}

@@ -5,6 +5,11 @@
 # The init system that boots this system: auto (detected), openrc or systemd.
 init: auto
 
+# Take the files that services of installed packages hold open for writing as
+# recorded, as --accept-open does, when the scan reads this running system:
+# true or false.
+accept_open: false
+
 # Paths that are expected here although no package records them, one pattern per
 # item, as -e takes them: an absolute path where *, ? and [...] match within a name,
 # ** matches any number of directories and a trailing / matches directories only.

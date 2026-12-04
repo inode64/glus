@@ -34,23 +34,36 @@ func TestParseSettings(t *testing.T) {
 		init     string
 		excludes []string
 		lines    []int
+		accept   bool
 	}{
-		{name: "empty", text: "", init: "", excludes: nil, lines: nil},
-		{name: "comments only", text: "# nothing\n\n  # set\n", init: "", excludes: nil, lines: nil},
-		{name: "shipped", text: shippedSettings(t), init: autoInit, excludes: nil, lines: nil},
+		{name: "empty", text: "", init: "", excludes: nil, lines: nil, accept: false},
+		{name: "comments only", text: "# nothing\n\n  # set\n", init: "", excludes: nil, lines: nil, accept: false},
+		{name: "shipped", text: shippedSettings(t), init: autoInit, excludes: nil, lines: nil, accept: false},
 		{
-			name: "both",
-			text: "---\ninit: openrc  # this host\nexclude:\n  - /srv/backup/\n\n  # old\n  - /var/lib/a/**/*.tmp\n",
-			init: openrcInit, excludes: []string{"/srv/backup/", "/var/lib/a/**/*.tmp"}, lines: []int{4, 7},
+			name: "all",
+			text: "---\ninit: openrc  # this host\naccept_open: true\nexclude:\n  - /srv/backup/\n\n  # old\n" +
+				"  - /var/lib/a/**/*.tmp\n",
+			init:     openrcInit,
+			excludes: []string{"/srv/backup/", "/var/lib/a/**/*.tmp"},
+			lines:    []int{5, 8},
+			accept:   true,
 		},
 		{
 			name: "quoted and indentless",
-			text: "init: 'systemd'\nexclude:\n- '/opt/it''s'\n- \"/opt/a\\\\b\" # c\n- /opt/x#y\n",
+			text: "init: 'systemd'\nexclude:\n- '/opt/it''s'\n- \"/opt/a\\\\b\" # c\n- /opt/x#y\naccept_open: 'true'\n",
 			init: systemdInit, excludes: []string{"/opt/it's", `/opt/a\b`, "/opt/x#y"}, lines: []int{3, 4, 5},
+			accept: true,
 		},
-		{name: "nulls", text: "init: ~\nexclude: null\n", init: "", excludes: nil, lines: nil},
-		{name: "capital nulls", text: "init: NULL\nexclude: Null # none\n", init: "", excludes: nil, lines: nil},
-		{name: "empty list", text: "init:\nexclude: []  # none\n", init: "", excludes: nil, lines: nil},
+		{name: "off", text: "accept_open: false\n", init: "", excludes: nil, lines: nil, accept: false},
+		{
+			name: "nulls", text: "init: ~\nexclude: null\naccept_open: ~\n", init: "", excludes: nil, lines: nil,
+			accept: false,
+		},
+		{
+			name: "capital nulls", text: "init: NULL\nexclude: Null # none\n", init: "", excludes: nil, lines: nil,
+			accept: false,
+		},
+		{name: "empty list", text: "init:\nexclude: []  # none\n", init: "", excludes: nil, lines: nil, accept: false},
 	}
 
 	for _, test := range tests {
@@ -66,9 +79,10 @@ func TestParseSettings(t *testing.T) {
 			texts, lines = append(texts, pattern.Text), append(lines, pattern.Line)
 		}
 
-		if got.init != test.init || !slices.Equal(texts, test.excludes) || !slices.Equal(lines, test.lines) {
-			t.Errorf("%s: init %q, excludes %q at %v; want %q, %q at %v", test.name, got.init, texts, lines,
-				test.init, test.excludes, test.lines)
+		if got.init != test.init || !slices.Equal(texts, test.excludes) || !slices.Equal(lines, test.lines) ||
+			got.acceptOpen != test.accept {
+			t.Errorf("%s: init %q, excludes %q at %v, accept_open %v; want %q, %q at %v, %v", test.name, got.init,
+				texts, lines, got.acceptOpen, test.init, test.excludes, test.lines, test.accept)
 		}
 	}
 }
@@ -101,6 +115,9 @@ func TestParseSettingsRejects(t *testing.T) {
 		"init:auto\n":                       `"init:auto" is not a "key: value" line`,
 		"exclude:\n  - /a\n---\n":           `"---" is not a "key: value" line`,
 		"init: openrc\nexclude:\n  - rel\n": ":3:",
+		"accept_open: yes\n":                ":1: invalid settings: accept_open takes true or false",
+		"accept_open: True\n":               "accept_open takes true or false",
+		"accept_open:\n  - true\n":          "accept_open takes true or false",
 	} {
 		_, err := parseSettings(text)
 		if !errors.Is(err, errSettings) || !strings.Contains(err.Error(), settingsFile+":") ||
@@ -113,6 +130,33 @@ func TestParseSettingsRejects(t *testing.T) {
 	_, err := parseSettings("init: runit\nexclude:\n  - relative\n")
 	if err == nil || !strings.Contains(err.Error(), ":1:") || !strings.Contains(err.Error(), ":3:") {
 		t.Errorf("two bad lines: %v", err)
+	}
+}
+
+func TestAcceptOpenOfTheSettings(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		args    []string
+		setting bool
+		want    bool
+	}{
+		{args: nil, setting: true, want: true},
+		{args: nil, setting: false, want: false},
+		{args: []string{"--accept-open=false"}, setting: true, want: false},
+		{args: []string{"--accept-open"}, setting: false, want: true},
+		// The settings of a tree mounted elsewhere describe a system that is not running here.
+		{args: []string{rootFlag, otherTree}, setting: true, want: false},
+	} {
+		opts, err := parse(test.args)
+		if err != nil {
+			t.Fatalf("parse(%q): %v", test.args, err)
+		}
+
+		opts.settings.acceptOpen = test.setting
+		if got := opts.acceptsOpen(); got != test.want {
+			t.Errorf("%q with accept_open %v: %v; want %v", test.args, test.setting, got, test.want)
+		}
 	}
 }
 
