@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/healthchecks"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 	"github.com/inode64/glus/webapps"
 )
@@ -106,7 +110,7 @@ func runFixture(ctx context.Context, t *testing.T, dir string, exec *fakeExecuto
 	var stdout, stderr bytes.Buffer
 
 	args = append([]string{"--config-dir", dir + webapps.DefaultConfigDir}, args...)
-	status := run(ctx, args, &stdout, &stderr, system{exec: exec, root: dir})
+	status := run(ctx, args, &stdout, &stderr, system{exec: exec, client: nil, root: dir, env: nil})
 
 	return result{stdout: stdout.String(), stderr: stderr.String(), ran: exec.ran, status: status}
 }
@@ -336,7 +340,7 @@ func TestAnInterruptStartsTheStoppedServices(t *testing.T) {
 
 	dir := fixture(t)
 	status := run(ctx, []string{"--config-dir", dir + webapps.DefaultConfigDir, "listmonk-bin"}, &stdout, io.Discard,
-		system{exec: exec, root: dir})
+		system{exec: exec, client: nil, root: dir, env: nil})
 
 	if status != cli.ExitIncomplete || !slices.Equal(fake.ran, []string{stopCmd, startCmd}) {
 		t.Errorf("status %d, ran %v:\n%s", status, fake.ran, stdout.String())
@@ -359,14 +363,16 @@ func TestCheckAndUsage(t *testing.T) {
 	for _, args := range [][]string{{"--nope"}, {"--config-dir="}, {"--", "-x"}} {
 		var stderr bytes.Buffer
 
-		status := run(t.Context(), args, io.Discard, &stderr, system{exec: nil, root: dir})
+		status := run(t.Context(), args, io.Discard, &stderr, system{exec: nil, client: nil, root: dir, env: nil})
 		if status != cli.ExitUsage || !strings.Contains(stderr.String(), "usage: glus webapps") {
 			t.Errorf("%v: status %d, stderr %q", args, status, stderr.String())
 		}
 	}
 
 	var stdout bytes.Buffer
-	if status := run(t.Context(), []string{"-h"}, &stdout, io.Discard, system{exec: nil, root: dir}); status != 0 ||
+
+	none := system{exec: nil, client: nil, root: dir, env: nil}
+	if status := run(t.Context(), []string{"-h"}, &stdout, io.Discard, none); status != 0 ||
 		!strings.HasPrefix(stdout.String(), "usage: glus webapps") {
 		t.Errorf("help: status %d", status)
 	}
@@ -437,5 +443,146 @@ func TestHostExecutor(t *testing.T) {
 	_, err = ownerArgs("0")
 	if err == nil {
 		t.Error("WEB_INSTALLEDFOR without a group")
+	}
+}
+
+const checkPath = "the-check-of-the-webapps"
+
+// pingServer stands for Healthchecks: it answers status and keeps the pings, as "PATH\nBODY".
+type pingServer struct {
+	got    []string
+	mu     sync.Mutex
+	status int
+}
+
+func (p *pingServer) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	body, err := io.ReadAll(request.Body)
+	if err != nil {
+		writer.WriteHeader(http.StatusBadRequest)
+
+		return
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.got = append(p.got, request.URL.Path+"\n"+string(body))
+	writer.WriteHeader(p.status)
+}
+
+func (p *pingServer) received() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return slices.Clone(p.got)
+}
+
+// pingFixture is fixture with a Healthchecks that answers status, at the ping URL that it returns.
+func pingFixture(t *testing.T, status int) (string, *pingServer, string) {
+	t.Helper()
+
+	server := &pingServer{got: nil, mu: sync.Mutex{}, status: status}
+	listener := httptest.NewServer(server)
+	t.Cleanup(listener.Close)
+
+	return fixture(t), server, listener.URL + "/ping/" + checkPath
+}
+
+func runPinged(t *testing.T, dir string, env []string, args ...string) result {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	exec := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
+
+	args = append([]string{"--" + configDirFlag, dir + webapps.DefaultConfigDir}, args...)
+	status := run(t.Context(), args, &stdout, &stderr,
+		system{exec: exec, client: healthchecks.Client(), root: dir, env: env})
+
+	return result{stdout: stdout.String(), stderr: stderr.String(), ran: exec.ran, status: status}
+}
+
+func TestReportsTheRunToItsCheck(t *testing.T) {
+	t.Parallel()
+
+	dir, server, pingURL := pingFixture(t, http.StatusOK)
+	vdbtest.File(t, dir, "/etc/portage/glus.yml", "healthchecks:\n  update: http://127.0.0.1:1/not-this-one\n"+
+		"  webapps: "+pingURL+"\n")
+
+	got := runPinged(t, dir, nil)
+	pings := server.received()
+
+	if got.status != cli.ExitFound || len(pings) != 2 || pings[0] != "/ping/"+checkPath+"/start\n" ||
+		!strings.HasPrefix(pings[1], "/ping/"+checkPath+"/1\nmanual: dolibarr 24.0.4") ||
+		!strings.Contains(pings[1], "\nupgraded: roundcube in "+mailDir+": 1.6.14 → 1.6.22\n") ||
+		!strings.HasSuffix(got.stdout, "\n\n"+strings.TrimPrefix(pings[1], "/ping/"+checkPath+"/1\n")) {
+		t.Fatalf("status %d, pings %q", got.status, pings)
+	}
+
+	if strings.Contains(got.stdout+got.stderr, checkPath) {
+		t.Errorf("the ping URL was shown:\n%s%s", got.stdout, got.stderr)
+	}
+}
+
+func TestReportsNothingForARunThatIsNotTheWatchedOne(t *testing.T) {
+	t.Parallel()
+
+	dir, server, pingURL := pingFixture(t, http.StatusOK)
+	vdbtest.File(t, dir, "/etc/portage/glus.yml", "healthchecks:\n  webapps: "+pingURL+"\n")
+
+	for _, args := range [][]string{{pretendArg}, {"roundcube"}, {"--no-healthchecks"}, {"--check"}} {
+		got := runPinged(t, dir, nil, args...)
+		if got.stderr != "" {
+			t.Errorf("%v: stderr %q", args, got.stderr)
+		}
+	}
+
+	if pings := server.received(); len(pings) != 0 {
+		t.Errorf("pings %q", pings)
+	}
+}
+
+func TestTheCommandLineAndTheEnvironmentNameTheCheck(t *testing.T) {
+	t.Parallel()
+
+	dir, server, pingURL := pingFixture(t, http.StatusOK)
+
+	runPinged(t, dir, []string{"GLUS_HEALTHCHECKS_WEBAPPS=" + pingURL})
+	runPinged(t, dir, []string{"GLUS_HEALTHCHECKS_WEBAPPS=http://127.0.0.1:1/x"}, "--healthchecks", pingURL)
+
+	if pings := server.received(); len(pings) != 4 {
+		t.Errorf("pings %q", pings)
+	}
+}
+
+func TestAnInvalidCheckStopsTheRun(t *testing.T) {
+	t.Parallel()
+
+	dir, server, pingURL := pingFixture(t, http.StatusOK)
+
+	for _, conf := range []string{"healthchecks:\n  webapps: " + pingURL + "?x=1\n", "healthchecks:\n  nope: x\n"} {
+		vdbtest.File(t, dir, "/etc/portage/glus.yml", conf)
+
+		got := runPinged(t, dir, nil)
+		if got.status != cli.ExitUsage || len(got.ran) != 0 || strings.Contains(got.stderr, checkPath) {
+			t.Errorf("%q: status %d, ran %v, stderr %q", conf, got.status, got.ran, got.stderr)
+		}
+	}
+
+	if pings := server.received(); len(pings) != 0 {
+		t.Errorf("pings %q", pings)
+	}
+}
+
+func TestAFailedPingKeepsTheExitStatus(t *testing.T) {
+	t.Parallel()
+
+	dir, server, pingURL := pingFixture(t, http.StatusNotFound)
+
+	got := runPinged(t, dir, nil, "--healthchecks", pingURL)
+	if got.status != cli.ExitFound || len(server.received()) != 2 ||
+		!strings.Contains(got.stderr, "the Healthchecks start ping failed: the Healthchecks server answered 404") ||
+		!strings.Contains(got.stderr, "the Healthchecks end ping failed") {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
 }

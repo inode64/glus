@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/inode64/glus/internal/healthchecks"
 )
 
 const (
@@ -56,6 +58,8 @@ type job struct {
 	set           *settings
 	sys           *system
 	lock          *os.File
+	// check is the Healthchecks check that the run reports to, once it started.
+	check         *healthchecks.Check
 	syncWord      string
 	skipped       string
 	syncSkip      string

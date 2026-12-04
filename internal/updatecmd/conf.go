@@ -22,8 +22,9 @@ const (
 
 // The keys of glus.yml that hold more than one value.
 const (
-	hooksKey       = "hooks"
-	environmentKey = "environment"
+	hooksKey        = "hooks"
+	environmentKey  = "environment"
+	healthchecksKey = "healthchecks"
 )
 
 var errShellInConf = errors.New("runs shell commands, which glus cannot do")
@@ -47,6 +48,34 @@ func listKeys() []string {
 // hookKeys are the keys of the hooks section.
 func hookKeys() []string {
 	return []string{"before_sync", "after_sync", "before_compile", "after_compile"}
+}
+
+// healthchecksCommands are the keys of the healthchecks section: the commands that report to a check of their own.
+// Each one has its own, as its runs have their own schedule: a sync must not tell the check of the updates that
+// the system is up to date.
+func healthchecksCommands() []string {
+	return []string{updateCommand, syncCommand, cleanCommand, maintainCommand, webappsCommand}
+}
+
+// healthchecksVariable is the variable that holds the ping URL of the check of command.
+func healthchecksVariable(command string) string {
+	return glusVariable(healthchecksKey + "_" + command)
+}
+
+// HealthchecksURL is the ping URL of the Healthchecks check of command, such as webapps, as glus.yml in
+// etc/portage, or else glus.conf, and then env set it; empty when none does. Reading a file that is not valid
+// fails, as it fails the runs of glus update.
+func HealthchecksURL(etc, command string, env []string, warn func(string)) (string, error) {
+	vars := variables(env)
+
+	conf, _, err := loadConf(etc, vars, warn)
+	if err != nil {
+		return "", err
+	}
+
+	maps.Copy(vars, conf)
+
+	return vars[healthchecksVariable(command)], nil
 }
 
 // loadConf reads the settings of the runs from etc/portage: glus.yml, or else glus.conf, with a warning. It returns
@@ -112,6 +141,8 @@ func readYAMLConf(name string, vars map[string]string) (map[string]string, error
 			})
 		case entry.Key == environmentKey:
 			reader.section(entry, func(field yamlconf.Entry) { environment = append(environment, field) })
+		case entry.Key == healthchecksKey:
+			reader.section(entry, reader.healthchecks)
 		case slices.Contains(listKeys(), entry.Key):
 			reader.list(entry)
 		case !slices.Contains(scalarKeys(), entry.Key):
@@ -170,6 +201,18 @@ func (r *confReader) section(entry yamlconf.Entry, read func(yamlconf.Entry)) {
 	for _, field := range entry.Fields {
 		read(field)
 	}
+}
+
+// healthchecks reads a key of the healthchecks section: the ping URL of the check of a command.
+func (r *confReader) healthchecks(field yamlconf.Entry) {
+	if !slices.Contains(healthchecksCommands(), field.Key) {
+		r.failf(field.Line, "unknown command %q in %s; the commands are %s", field.Key, healthchecksKey,
+			strings.Join(healthchecksCommands(), ", "))
+
+		return
+	}
+
+	r.set(field, healthchecksVariable(field.Key), field.Value)
 }
 
 // list reads a list of atoms, or one value that separates them with spaces.

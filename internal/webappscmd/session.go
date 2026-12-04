@@ -403,13 +403,11 @@ func environment(owner *account, vars ...string) []string {
 	return append(env, vars...)
 }
 
-// finish prints the summary and returns the exit status.
-func (s *session) finish() int {
+// finish prints the summary of the run, and returns its exit status with the summary, which its check gets.
+func (s *session) finish() (int, string) {
 	status := cli.ExitOK
 
-	if len(s.notes) > 0 {
-		s.printf("\n")
-	}
+	lines := make([]string, 0, len(s.notes))
 
 	for _, found := range s.notes {
 		kind := found.kind
@@ -417,16 +415,21 @@ func (s *session) finish() int {
 			kind = "would be " + kind
 		}
 
-		s.printf("%s: %s\n", kind, found.text)
+		lines = append(lines, kind+": "+found.text+"\n")
 
 		if needsAttention(found.kind) {
 			status = cli.ExitFound
 		}
 	}
 
+	summary := strings.Join(lines, "")
+	if summary != "" {
+		s.printf("\n%s", summary)
+	}
+
 	if s.stopped || s.writeErr != nil {
 		status = cli.ExitIncomplete
 	}
 
-	return status
+	return status, summary
 }

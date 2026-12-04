@@ -7,10 +7,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/healthchecks"
+	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/webapps"
 )
 
@@ -27,6 +32,9 @@ Options:
   -p, --pretend         tell what would run, and run nothing
       --check           read the definitions, list them, and do nothing else
       --config-dir DIR  the system's own definitions, instead of /etc/portage/webapps.d
+      --healthchecks URL, --no-healthchecks
+                        report the run to the Healthchecks check with this ping URL, instead of the one that
+                        the webapps key of the healthchecks section of /etc/portage/glus.yml sets, or to none
   -h, --help            this help
 
 Definitions:
@@ -44,32 +52,48 @@ Definitions:
   The lists of a file of the system follow the shipped ones, and the values that it sets replace the shipped
   ones.
 
+Healthchecks:
+  With a check, the run pings it when it starts, and when it ends with its exit status and its summary. A run
+  that pretends, or that is limited to some applications, reports nothing. A ping that fails is warned about,
+  and does not change the exit status.
+
 Exit status: 0 when nothing needs attention; 1 when a copy or a package does, because a command failed, an
 upgrade waits for a version, or no definition covers it; 2 for invalid arguments or definitions; 3 when it was
 interrupted or could not read the copies.
 `
 
-const configDirFlag = "config-dir"
+const (
+	configDirFlag    = "config-dir"
+	healthchecksFlag = "healthchecks"
+)
 
 var errUsage = errors.New("invalid arguments")
 
 type options struct {
 	configDir string
-	apps      []string
-	pretend   bool
-	check     bool
-	help      bool
+	// healthchecks is the ping URL that --healthchecks gives; healthchecksSet tells whether it was given.
+	healthchecks    string
+	apps            []string
+	pretend         bool
+	check           bool
+	help            bool
+	healthchecksSet bool
+	noHealthchecks  bool
 }
 
-// system is what a run acts on: the root of the tree that it reads, the commands that it runs.
+// system is what a run acts on: the root of the tree that it reads, the commands that it runs, the client that
+// reaches Healthchecks and the environment, which may hold the ping URL.
 type system struct {
-	exec executor
-	root string
+	exec   executor
+	client *http.Client
+	root   string
+	env    []string
 }
 
 // Run runs "glus webapps" with args on this system.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return run(ctx, args, stdout, stderr, system{exec: hostExecutor{}, root: "/"})
+	return run(ctx, args, stdout, stderr,
+		system{exec: hostExecutor{}, client: healthchecks.Client(), root: "/", env: os.Environ()})
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys system) int {
@@ -91,14 +115,40 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 		return cli.Write(stdout, listDefinitions(definitions), cli.ExitOK)
 	}
 
+	pingURL, err := checkURL(opts, sys, stderr)
+	if err != nil {
+		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitUsage)
+	}
+
+	var check *healthchecks.Check
+
+	if pingURL != "" {
+		check = healthchecks.New(sys.client, pingURL)
+		pinged(stderr, "start", check.Start(ctx))
+	}
+
+	status, summary := work(ctx, sys, stdout, stderr, opts, definitions)
+
+	if check != nil {
+		// An interrupted run reports how it ended too.
+		pinged(stderr, "end", check.Finish(context.WithoutCancel(ctx), status, summary))
+	}
+
+	return status
+}
+
+// work brings the copies and the packages up to date, and returns the exit status with the summary of the run.
+func work(ctx context.Context, sys system, stdout, stderr io.Writer, opts options,
+	definitions []webapps.Definition,
+) (int, string) {
 	root, err := fsroot.New(sys.root)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	installs, err := webapps.Installs(root)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	run := newSession(root, sys.exec, stdout, stderr, opts, definitions)
@@ -107,6 +157,41 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 	run.configureAll(ctx, definitions)
 
 	return run.finish()
+}
+
+// checkURL is the ping URL of the Healthchecks check that the run reports to, or empty. A run that pretends or is
+// limited to some applications is not the run that the check watches: it reports nothing, and cannot make the
+// check look up to date.
+func checkURL(opts options, sys system, stderr io.Writer) (string, error) {
+	if opts.pretend || len(opts.apps) > 0 || opts.noHealthchecks {
+		return "", nil
+	}
+
+	pingURL := opts.healthchecks
+
+	if !opts.healthchecksSet {
+		var err error
+
+		pingURL, err = updatecmd.HealthchecksURL(filepath.Join(sys.root, "etc"), "webapps", sys.env,
+			func(text string) { cli.Write(stderr, "glus webapps: "+text+"\n", cli.ExitOK) })
+		if err != nil {
+			return "", fmt.Errorf("%w", err)
+		}
+	}
+
+	if pingURL != "" && !healthchecks.Valid(pingURL) {
+		return "", fmt.Errorf("%w: invalid Healthchecks ping URL (value hidden)", errUsage)
+	}
+
+	return pingURL, nil
+}
+
+// pinged warns when a ping failed: the run goes on, and its exit status does not change.
+func pinged(stderr io.Writer, which string, err error) {
+	if err != nil {
+		cli.Write(stderr, "glus webapps: the Healthchecks "+which+" ping failed: "+err.Error()+
+			"; the exit status is unchanged\n", cli.ExitOK)
+	}
 }
 
 func parse(args []string) (options, error) {
@@ -120,12 +205,17 @@ func parse(args []string) (options, error) {
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
 	flags.BoolVar(&opts.check, "check", false, "")
 	flags.StringVar(&opts.configDir, configDirFlag, "", "")
+	flags.StringVar(&opts.healthchecks, healthchecksFlag, "", "")
+	flags.BoolVar(&opts.noHealthchecks, "no-"+healthchecksFlag, false, "")
 	flags.BoolVar(&opts.help, "h", false, "")
 	flags.BoolVar(&opts.help, "help", false, "")
 
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		return options{configDir: "", apps: nil, pretend: false, check: false, help: true}, nil
+		return options{
+			configDir: "", healthchecks: "", apps: nil, pretend: false, check: false, help: true,
+			healthchecksSet: false, noHealthchecks: false,
+		}, nil
 	}
 
 	if err != nil {
@@ -138,6 +228,7 @@ func parse(args []string) (options, error) {
 
 	flags.Visit(func(given *flag.Flag) {
 		emptyDir = emptyDir || given.Name == configDirFlag && opts.configDir == ""
+		opts.healthchecksSet = opts.healthchecksSet || given.Name == healthchecksFlag
 	})
 
 	if emptyDir {

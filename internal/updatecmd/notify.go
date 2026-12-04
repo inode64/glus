@@ -11,7 +11,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/internal/healthchecks"
 )
+
+// errNotSent is the failure of a notification that tells no more.
+var errNotSent = errors.New("not sent")
 
 const (
 	// slackLines is how much of the summary Slack gets: the result, the duration, the counts and the logs.
@@ -49,11 +54,11 @@ func (j *job) notify(ctx context.Context, status int) {
 	summaryFile := filepath.Join(j.run.logs, summary)
 
 	if set.email != "" {
-		j.notified("Email", j.mail(summaryFile, status))
+		j.notified("Email", sentOrFailed(j.mail(summaryFile, status)))
 	}
 
 	if set.slackWebhook != "" {
-		j.notified("Slack", j.postSlack(ctx, summaryFile))
+		j.notified("Slack", sentOrFailed(j.postSlack(ctx, summaryFile)))
 	}
 }
 
@@ -118,18 +123,51 @@ func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
 		strings.TrimRight(string(reply), "\n") == slackReply
 }
 
-// notified records in notifications.log whether a notification went, and warns when it did not.
-func (j *job) notified(channel string, sent bool) {
+// startCheck tells the Healthchecks check of the command that the run started. A run that pretends, or that
+// updates only some packages, is not the run that the check watches: it reports nothing, and cannot make the check
+// look up to date.
+func (j *job) startCheck(ctx context.Context) {
+	set := j.set
+	if set.healthchecks == "" || set.pretend == yes || set.packagesOnly {
+		return
+	}
+
+	j.check = healthchecks.New(j.sys.client, set.healthchecks)
+	j.notified("Healthchecks start", j.check.Start(ctx))
+}
+
+// finishCheck tells the check how the run ended, with its summary as the log of the ping.
+func (j *job) finishCheck(ctx context.Context, status int, summaryText string) {
+	if j.check != nil {
+		j.notified("Healthchecks", j.check.Finish(ctx, status, summaryText))
+	}
+}
+
+// notified records in notifications.log whether a notification went, and warns with failure when it did not.
+func (j *job) notified(channel string, failure error) {
 	result := "sent"
 
-	if !sent {
+	if failure != nil {
 		result = stepFailed
+		why := ""
 
-		j.run.warn(channel + " notification failed; update exit status is unchanged")
+		if !errors.Is(failure, errNotSent) {
+			why = ": " + failure.Error()
+		}
+
+		j.run.warn(channel + " notification failed" + why + "; update exit status is unchanged")
 	}
 
 	err := appendFile(filepath.Join(j.run.logs, "notifications.log"), channel+": "+result+"\n")
 	if err != nil {
 		j.run.error("Unable to record the notification: " + err.Error())
 	}
+}
+
+func sentOrFailed(sent bool) error {
+	if sent {
+		return nil
+	}
+
+	return errNotSent
 }

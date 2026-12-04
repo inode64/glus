@@ -56,6 +56,7 @@ environment:
 | `go`, `modules`, `live`, `security` | `GLUS_GO` … `GLUS_SECURITY` |
 | `hooks`: `before_sync`, `after_sync`, `before_compile`, `after_compile` | `GLUS_BEFORE_SYNC` … `GLUS_AFTER_COMPILE` |
 | `email`, `slack_webhook`, `notify` | `GLUS_EMAIL`, `GLUS_SLACK_WEBHOOK`, `GLUS_NOTIFY` |
+| `healthchecks`: `update`, `sync`, `clean`, `maintain`, `webapps` | `GLUS_HEALTHCHECKS_UPDATE` … `_WEBAPPS` |
 | `log_dir`, `log_rotations`, `log_retention_days` | `GLUS_LOG_DIR` … `GLUS_LOG_RETENTION_DAYS` |
 | `fetch_attempts`, `fetch_delay`, `cancel_grace`, `lock_file` | `GLUS_FETCH_ATTEMPTS` … `GLUS_LOCK_FILE` |
 | `quiet`, `debug`, `color` | `GLUS_QUIET`, `GLUS_DEBUG`, `GLUS_COLOR` |
@@ -69,14 +70,16 @@ variables, such as `EMERGE_OPTS`, and expands `$VAR`, `${VAR}`, `${VAR-word}`,
 quotes, with the environment of `glus`, the keys and the variables above.
 
 The file is a subset of YAML: keys, one value per line, quoted or not, lists
-with one item per line and the sections `hooks` and `environment`. A line that
+with one item per line and the sections `hooks`, `healthchecks` and
+`environment`. A line that
 other YAML readers could read otherwise, such as a tab, a flow list `[…]`, an
 anchor or an unquoted value with a colon and a space, an unknown key, any other
 expansion, or a value that holds a command substitution, `$(…)` or backquotes,
 stops the run with exit status 2 and errors that name the file and each line.
 
 As with `glus.sh`, the settings reach the commands of the run, except
-`GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
+`GLUS_SLACK_WEBHOOK` and the `GLUS_HEALTHCHECKS_*` ping URLs: neither the builds
+nor the hooks get them.
 
 ### glus.conf
 

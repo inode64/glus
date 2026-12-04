@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/internal/healthchecks"
 )
 
 const (
@@ -65,8 +67,10 @@ type settings struct {
 	system, world, full, logDir, logRetention      string
 	logRotations, fetchAttempts, fetchDelay        string
 	cancelGrace, slackWebhook, notify              string
-	retention, rotations, attempts, delay, grace   int
-	packagesOnly, dryRun                           bool
+	// healthchecks is the ping URL of the check of the command.
+	healthchecks                                 string
+	retention, rotations, attempts, delay, grace int
+	packagesOnly, dryRun                         bool
 }
 
 // option is a command-line option: a switch, which gets "true" or "false" from its name, or one with a word.
@@ -99,14 +103,14 @@ func newSettings(vars map[string]string) *settings {
 		fetchAttempts: get("GLUS_FETCH_ATTEMPTS", "3"), fetchDelay: get("GLUS_FETCH_DELAY", "300"),
 		cancelGrace: get("GLUS_CANCEL_GRACE", "10"), slackWebhook: get("GLUS_SLACK_WEBHOOK", ""),
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
-		packagesOnly: false, dryRun: false,
+		healthchecks: vars[healthchecksVariable(updateCommand)], packagesOnly: false, dryRun: false,
 	}
 }
 
 // restrict makes the settings those of command. glus maintain checks and rebuilds whatever glus.yml sets for
 // update: it neither only downloads nor removes packages, which glus clean does.
 func (s *settings) restrict(command string) {
-	s.command = command
+	s.command, s.healthchecks = command, s.vars[healthchecksVariable(command)]
 
 	if command == maintainCommand {
 		s.fetch, s.clean = no, no
@@ -253,6 +257,7 @@ func (s *settings) options() map[string]option {
 	add(false, runGroup, func(string) { s.enableDryRun() }, "--dry-run", "--plan")
 	add(false, emergeGroup, func(string) { s.binary = no }, "--no-binary")
 	add(false, runGroup, func(string) { s.slackWebhook = "" }, "--no-slack")
+	add(false, runGroup, func(string) { s.healthchecks = "" }, "--no-healthchecks")
 
 	return options
 }
@@ -294,6 +299,7 @@ func (s *settings) words() []namedSetting {
 		{&s.color, []string{"--color"}, runGroup},
 		{&s.email, []string{"--email", "-email"}, runGroup},
 		{&s.slackWebhook, []string{"--slack-webhook"}, runGroup},
+		{&s.healthchecks, []string{"--healthchecks"}, runGroup},
 		{&s.notify, []string{"--notify"}, runGroup},
 		{&s.logDir, []string{"--log-dir"}, runGroup},
 		{&s.logRotations, []string{"--log-rotations"}, runGroup},
@@ -373,6 +379,10 @@ func (s *settings) validate(found func(string) bool) []string {
 
 	if s.slackWebhook != "" && !slackPattern.MatchString(s.slackWebhook) {
 		check("Invalid Slack incoming webhook URL (value hidden)")
+	}
+
+	if s.healthchecks != "" && !healthchecks.Valid(s.healthchecks) {
+		check("Invalid Healthchecks ping URL of glus " + s.command + " (value hidden)")
 	}
 
 	for _, hook := range s.hooks() {

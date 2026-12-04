@@ -88,6 +88,9 @@ the planned operations with `--plan`, run Portage in pretend mode with
   kernel module rebuilds, Go package rebuilds, hooks, quiet output, colored
   output, error email notifications, and dry-run planning.
 
+* Report each scheduled run to its own [Healthchecks](https://healthchecks.io)
+  check: its start, and its end with the exit status and the summary.
+
 * Work on hosts that share the Portage tree over NFS: mount it only for the
   run and leave the synchronization to the host that exports it.
 
@@ -147,7 +150,8 @@ attempted:
 
 11. Optionally run `emerge --depclean`, clean old binary packages and distfiles
     with `eclean`, run compile hooks, reload systemd when required, and write a
-    final summary. Optionally send that summary by email, Slack, or both.
+    final summary. Optionally send that summary by email, Slack, or both, and
+    report the run to a Healthchecks check.
 
 ## Shared Portage trees
 
@@ -296,6 +300,38 @@ toolchain selection, hooks, Perl maintenance, rebuilds and cleanup, even when
 those are enabled in the configuration. Locks, retries, logs and notifications
 remain active. Preview the exact scope with `--plan` or `--pretend`.
 It cannot be combined with `--system`, `--world` or `--full`.
+
+## Healthchecks
+
+glus reports its runs to [Healthchecks](https://healthchecks.io) checks, hosted
+or self-hosted, without a wrapper such as runitor. Give each command that runs
+on a schedule the ping URL of its own check in `/etc/portage/glus.yml`:
+
+```yaml
+healthchecks:
+  update: https://hc-ping.com/YOUR-CHECK-UUID
+  webapps: https://hc-ping.com/ANOTHER-CHECK-UUID
+```
+
+The keys are `update`, `sync`, `clean`, `maintain` and `webapps`, and a command
+without one pings nothing: a manual `glus sync` cannot tell the check of the
+updates that the system is up to date. The run pings `/start` when it starts,
+once it holds the lock (a run that another one keeps waiting pings nothing),
+and at the end `/STATUS` with its exit status, 0 for a success and any other for
+a failure, an interrupted run included, and its summary as the body, which the
+check keeps as the log of the ping. Runs that plan, debug or pretend,
+`--packages-only` and a `glus webapps` limited to some applications ping
+nothing. `--healthchecks URL` names another check for one run and
+`--no-healthchecks` turns the pings off; the variables are
+`GLUS_HEALTHCHECKS_UPDATE` … `GLUS_HEALTHCHECKS_WEBAPPS`.
+
+The ping URL is a secret, as the webhook is: glus does not print it, and the
+commands of the run do not get it. Each ping has a 10-second connection timeout
+and a 20-second overall timeout, goes through the proxy of the environment, and
+is sent up to three times, 5 seconds apart, when the network or the server
+fails. A ping that fails is recorded in `notifications.log` and warned about,
+without changing the exit status; a run that never ends makes its check alert
+when the grace time of the check ends.
 
 ## Prerequisites
 

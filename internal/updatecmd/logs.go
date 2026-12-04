@@ -152,6 +152,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 
 	say(j.run.out, text)
 	j.notify(ctx, status)
+	j.finishCheck(ctx, status, text)
 	j.pruneLogs()
 
 	return status

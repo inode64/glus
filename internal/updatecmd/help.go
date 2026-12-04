@@ -123,6 +123,10 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
      --notify <failures|always|never>, ${GLUS_NOTIFY}
         Final email/Slack notification policy (default: {notify}).
 
+     --healthchecks <URL>, --no-healthchecks, ${{healthchecksVariable}}
+        Ping this Healthchecks check when the run starts, and when it ends with its exit
+        status and summary; glus.yml sets one per command. URL is never displayed.
+
      --log-dir <absolute path>, ${GLUS_LOG_DIR}
         Persistent run logs (default: {logDir}).
 
@@ -249,5 +253,6 @@ func (s *settings) fill(text, confFile string) string {
 		"{fetchAttempts}", s.fetchAttempts, "{fetchDelay}", s.fetchDelay, "{cancelGrace}", s.cancelGrace,
 		"{beforeSync}", s.vars[beforeSync], "{afterSync}", s.vars[afterSync],
 		"{beforeCompile}", s.vars[beforeCompile], "{afterCompile}", s.vars[afterCompile], "{confFile}", confFile,
+		"{healthchecksVariable}", healthchecksVariable(s.command),
 	).Replace(text)
 }

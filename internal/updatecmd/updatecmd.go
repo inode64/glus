@@ -31,6 +31,8 @@ const (
 	syncCommand     = "sync"
 	cleanCommand    = "clean"
 	maintainCommand = "maintain"
+	// webappsCommand is glus webapps, which reads its check from glus.yml.
+	webappsCommand = "webapps"
 )
 
 // Run runs the command "glus update", "glus sync", "glus clean" or "glus maintain" with args, the arguments after
@@ -76,6 +78,8 @@ func run(ctx context.Context, command string, args, env []string, stdout, stderr
 	if status != 0 {
 		return status
 	}
+
+	job.startCheck(ctx)
 
 	status = job.supervise(signals, job.work)
 
@@ -125,14 +129,19 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.Join(problems, "\n[ERROR] ")+"\n", cli.ExitUsage)
 	}
 
-	// The webhook is a secret: neither the builds nor the hooks get it.
-	return set, unsetenv(env, "GLUS_SLACK_WEBHOOK"), cli.ExitOK
+	// The webhook and the ping URLs are secrets: neither the builds nor the hooks get them.
+	env = unsetenv(env, "GLUS_SLACK_WEBHOOK")
+	for _, name := range healthchecksCommands() {
+		env = unsetenv(env, healthchecksVariable(name))
+	}
+
+	return set, env, cli.ExitOK
 }
 
 // newJob sets up a run from validated settings.
 func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	job := &job{
-		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil,
+		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil, check: nil,
 		syncWord: set.sync, skipped: "", syncSkip: "", systemd: "", plan: nil, records: nil, colorArgs: nil,
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
 		packageArgs: fields(set.packages), mounts: nil, mounted: nil, unmountFailed: nil, active: -1,

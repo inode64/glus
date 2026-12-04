@@ -103,6 +103,14 @@
 # --debug and --pretend send none.
 # notify: failures
 
+# Healthchecks checks, one per command that runs on a schedule: the run pings
+# the URL of its command when it starts, and when it ends with its exit status
+# and summary. The commands are update, sync, clean, maintain and webapps. Keep
+# these URLs private, as the webhook.
+# healthchecks:
+#   update: https://hc-ping.com/YOUR-CHECK-UUID
+#   webapps: https://hc-ping.com/ANOTHER-CHECK-UUID
+
 #
 # Runs
 #

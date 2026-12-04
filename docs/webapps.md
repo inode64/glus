@@ -107,3 +107,14 @@ failed, an upgrade waits for a version, or a copy has no definition; with 2 for
 invalid arguments or definitions; and with 3 when it was interrupted or could
 not read the copies. An interrupt stops it between commands, never within one,
 and starts again the services that it stopped.
+
+## Healthchecks
+
+With the `webapps` key of the `healthchecks` section of `/etc/portage/glus.yml`
+(see [Healthchecks](../README.md#healthchecks)), or `--healthchecks URL`, the
+run pings that check when it starts, and when it ends with its exit status and
+the summary as the body of the ping. A run that pretends, or that is limited to
+some applications, pings nothing; `--no-healthchecks` turns the pings off for
+one run. A ping that fails is warned about and does not change the exit status.
+A `glus.yml` that is not valid stops the run with exit status 2, as it stops
+`glus update`.
