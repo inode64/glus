@@ -65,18 +65,18 @@ func patterns(files []*rules.File) string {
 	return strings.Join(list, " ")
 }
 
-func TestLoadMergesDropInsWithShippedFiles(t *testing.T) {
+func TestLoadAddsDropInsToTheShippedFiles(t *testing.T) {
 	t.Parallel()
 
 	root := treeRoot(t, map[string]string{
-		"10-other.conf":           "/etc/replaced\n",
-		"20-off.conf":             "",
-		"15-local.conf":           "/srv/local\n",
-		".hidden.conf":            "/hidden\n",
-		".hidden/app.conf":        "/hidden\n",
-		"notes.txt":               "/notes\n",
-		appFile:                   "[app-misc/foo]\n/var/lib/foo/local\n",
-		"local/www-apps/web.conf": "/srv/web\n",
+		"10-other.conf":     "/etc/more\n",
+		"20-off.conf":       "",
+		"15-local.conf":     "/srv/local\n",
+		".hidden.conf":      "/hidden\n",
+		".hidden/app.conf":  "/hidden\n",
+		"notes.txt":         "/notes\n",
+		appFile:             "[app-misc/foo]\n/var/lib/foo/local\n",
+		"www-apps/web.conf": "/srv/web\n",
 	})
 
 	extra := filepath.Join(t.TempDir(), "extra.conf")
@@ -97,11 +97,22 @@ func TestLoadMergesDropInsWithShippedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "00-base.conf:/etc/base 10-other.conf:/etc/replaced 15-local.conf:/srv/local " +
-		"app-misc/bar.conf:/var/lib/bar/ app-misc/foo.conf:/var/lib/foo/local local/www-apps/web.conf:/srv/web " +
+	// A drop-in named like a shipped file adds to it, and an empty one adds nothing.
+	dropIn := rules.DefaultConfigDir + "/"
+
+	want := "00-base.conf:/etc/base 10-other.conf:/etc/other 20-off.conf:/etc/off app-misc/bar.conf:/var/lib/bar/ " +
+		"app-misc/foo.conf:/var/lib/foo/ " + dropIn + "10-other.conf:/etc/more " + dropIn + "15-local.conf:/srv/local " +
+		dropIn + "app-misc/foo.conf:/var/lib/foo/local " + dropIn + "www-apps/web.conf:/srv/web " +
 		extra + ":/etc/extra command line:/etc/pattern"
 	if got := patterns(files); got != want {
 		t.Fatalf("Load() = %s\nwant %s", got, want)
+	}
+
+	files, err = rules.Load(root, rules.LoadOptions{
+		Defaults: shipped(), ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: true,
+	})
+	if err != nil || !strings.HasPrefix(patterns(files), dropIn+"10-other.conf:/etc/more ") {
+		t.Fatalf("Load(no defaults) = %s, %v; want the drop-ins alone", patterns(files), err)
 	}
 
 	files, err = rules.Load(root, rules.LoadOptions{
@@ -125,7 +136,9 @@ func TestLoadReportsBadFiles(t *testing.T) {
 		NoDefaults: false,
 	})
 
-	for _, want := range []string{"50-bad.conf:1:", "/nonexistent/rules.conf", "command line #1"} {
+	for _, want := range []string{
+		rules.DefaultConfigDir + "/50-bad.conf:1:", "/nonexistent/rules.conf", "command line #1",
+	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("Load() error = %v; want it to mention %q", err, want)
 		}

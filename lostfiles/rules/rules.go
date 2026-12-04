@@ -51,8 +51,8 @@ var initPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // File is a parsed rule file.
 type File struct {
-	// Name identifies the file in messages: its path below its directory for shipped and drop-in files, such as
-	// "net-print/cups.conf", and the path given otherwise.
+	// Name identifies the file in messages: its path below its directory for shipped files, such as
+	// "net-print/cups.conf", and its path otherwise, within the tree for drop-ins.
 	Name     string
 	Sections []Section
 }

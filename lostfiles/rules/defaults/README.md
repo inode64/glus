@@ -8,10 +8,9 @@ The format is described in [docs/lostfiles.md](../../../docs/lostfiles.md).
   that package among its conditions, so its rules only apply where the
   package is installed; a test checks it.
 
-A drop-in with the same path below `/etc/glus/lostfiles.d`, such as
-`/etc/glus/lostfiles.d/net-print/cups.conf`, replaces the shipped file, and an
-empty one turns it off. Local additions for a package go in a file of another
-name, such as `/etc/glus/lostfiles.d/local/net-print/cups.conf`.
+A system adds its own rules in `/etc/portage/lostfiles.rules`, in files laid out
+the same way: `/etc/portage/lostfiles.rules/net-print/cups.conf` adds to the
+rules of `net-print/cups`, and the shipped ones still apply.
 
 A comment says why each path exists when the path alone does not. Sections
 marked "fork" come from the entries that the author of glus wrote for the

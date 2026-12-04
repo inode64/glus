@@ -28,7 +28,8 @@ Scope and rules:
   --root DIR             scan the system mounted at DIR instead of /
   --init NAME            the init system that boots it: auto (detected), openrc or systemd; by default the
                          one that /etc/portage/lostfiles.yml names, else auto
-  --config-dir DIR       read drop-in rules from DIR within the tree (default /etc/glus/lostfiles.d)
+  --config-dir DIR       also read the rule files below DIR within the tree, which add to the shipped ones
+                         (default /etc/portage/lostfiles.rules)
   --no-default-rules     leave out the rules shipped with glus
   -e PATTERN             also accept the paths PATTERN matches (repeatable)
   -E, --excludeconfig FILE

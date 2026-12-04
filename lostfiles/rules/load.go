@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -16,8 +17,8 @@ import (
 	"github.com/inode64/glus/fsroot"
 )
 
-// DefaultConfigDir is where a system keeps its own rule files, within its tree.
-const DefaultConfigDir = "/etc/glus/lostfiles.d"
+// DefaultConfigDir is where a system keeps its own rule files, within its tree, with the other settings of glus.
+const DefaultConfigDir = "/etc/portage/lostfiles.rules"
 
 const (
 	ruleSuffix = ".conf"
@@ -39,16 +40,17 @@ type LoadOptions struct {
 	Files []string
 	// Patterns are single patterns loaded last.
 	Patterns []string
-	// NoDefaults leaves the shipped rule files out; drop-ins named like them still load.
+	// NoDefaults leaves the shipped rule files out; the drop-ins still load.
 	NoDefaults bool
 }
 
-// Load reads the rule files of the tree at root. The shipped files and the drop-ins of ConfigDir, both named by
-// their path below their directory, such as "net-print/cups.conf", load together in name order, and a drop-in
-// replaces the shipped file of the same name: an empty one turns it off. Files and Patterns follow. A missing
-// ConfigDir is not an error; a missing file in Files is.
+// Load reads the rule files of the tree at root: the shipped files, named by their path below their directory,
+// such as "net-print/cups.conf", then the drop-ins of ConfigDir, named by their path within the tree, each in name
+// order, then Files and Patterns. Every file adds rules, so a drop-in named like a shipped file, such as
+// ConfigDir/net-print/cups.conf, adds to that package's rules. A missing ConfigDir is not an error; a missing file
+// in Files is.
 func Load(root *fsroot.Root, opts LoadOptions) ([]*File, error) {
-	sources := map[string][]byte{}
+	shippedSources, dropIns := map[string][]byte{}, map[string][]byte{}
 
 	if !opts.NoDefaults {
 		shipped, dir := opts.Defaults, "."
@@ -56,31 +58,26 @@ func Load(root *fsroot.Root, opts LoadOptions) ([]*File, error) {
 			shipped, dir = defaults, "defaults"
 		}
 
-		err := readShipped(shipped, dir, sources)
+		err := readShipped(shipped, dir, shippedSources)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	err := readDropIns(root, cmp.Or(opts.ConfigDir, DefaultConfigDir), sources)
+	err := readDropIns(root, cmp.Or(opts.ConfigDir, DefaultConfigDir), dropIns)
 	if err != nil {
 		return nil, err
 	}
 
-	names := make([]string, 0, len(sources))
-	for name := range sources {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
-
 	var (
-		files    = make([]*File, 0, len(names)+len(opts.Files)+1)
+		files    = make([]*File, 0, len(shippedSources)+len(dropIns)+len(opts.Files)+1)
 		problems []error
 	)
 
-	for _, name := range names {
-		files, problems = appendParsed(files, problems, name, sources[name])
+	for _, sources := range []map[string][]byte{shippedSources, dropIns} {
+		for _, name := range slices.Sorted(maps.Keys(sources)) {
+			files, problems = appendParsed(files, problems, name, sources[name])
+		}
 	}
 
 	files, problems = appendFiles(files, problems, opts.Files)
@@ -118,8 +115,8 @@ func readShipped(shipped fs.FS, dir string, sources map[string][]byte) error {
 	return nil
 }
 
-// readDropIns reads the rule files below dir. Links to directories are not followed, so a link cannot make the
-// walk loop.
+// readDropIns reads the rule files below dir, named by their path within the tree. Links to directories are not
+// followed, so a link cannot make the walk loop.
 func readDropIns(root *fsroot.Root, dir string, sources map[string][]byte) error {
 	pending := []string{""}
 
@@ -149,7 +146,7 @@ func readDropIns(root *fsroot.Root, dir string, sources map[string][]byte) error
 					return fmt.Errorf("load rules: %w", err)
 				}
 
-				sources[name] = content
+				sources[path.Join(dir, name)] = content
 			}
 		}
 	}

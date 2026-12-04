@@ -171,11 +171,13 @@ Rules come from these places, in this order:
 
 1. the rule files shipped with glus, in
    [`lostfiles/rules/defaults`](../lostfiles/rules/defaults);
-2. the drop-in directory `/etc/glus/lostfiles.d` within the scanned tree
-   (`--config-dir` changes it): its `*.conf` files, in subdirectories too, named
-   by their path within it. Shipped files and drop-ins load together in name
-   order, and a drop-in replaces the shipped file of the same path, such as
-   `net-print/cups.conf`: an empty one turns it off. `--no-default-rules` leaves the shipped files out;
+2. the system's own rules in `/etc/portage/lostfiles.rules` within the scanned
+   tree (`--config-dir` changes it): its `*.conf` files, in subdirectories too,
+   in name order. They add to the shipped files, so the rules of a system for an
+   application go in a file laid out like the shipped one, such as
+   `/etc/portage/lostfiles.rules/net-dns/bind.conf` with a `[net-dns/bind]`
+   header, and the shipped rules of `net-dns/bind` still apply.
+   `--no-default-rules` leaves the shipped files out;
 3. files given with `-E FILE` (or `--excludeconfig FILE`), in order;
 4. single patterns given with `-e PATTERN`;
 5. the `exclude` list of the [settings file](#settings-file).

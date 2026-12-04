@@ -14,6 +14,8 @@ accept_open: false
 # item, as -e takes them: an absolute path where *, ? and [...] match within a name,
 # ** matches any number of directories and a trailing / matches directories only.
 # Quote a pattern that holds " #" or ": ", which YAML reads as a comment or a key.
+# Rules for an application, with conditions, go in a file of their own below
+# /etc/portage/lostfiles.rules, such as net-dns/bind.conf.
 exclude:
 #  - /srv/backup/
 #  - /var/lib/myapp/**/*.tmp
