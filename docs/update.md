@@ -50,6 +50,9 @@ except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
   proxy of the environment (`https_proxy`), and the webhook stays out of every
   argument list and log, as before.
 * The lock file is created with mode 0600.
+* The run is the process `glus`, not a shell that runs `glus.sh`. A tool that
+  finds the run by the name `glus.sh` in its arguments finds it only through a
+  wrapper that keeps that name, as the one below does.
 * The unmounts at the end of a run that a signal stopped are logged as
   `command-standalone-*.log`, because they belong to no step.
 
@@ -64,9 +67,15 @@ the same directory, so a host moves by installing the binary and turning
 make build
 install -m 0755 bin/glus /usr/sbin/glus
 cp -p /usr/sbin/glus.sh /usr/sbin/glus.sh.bash
-printf '#!/bin/sh\nexec /usr/sbin/glus update "$@"\n' > /usr/sbin/glus.sh
+printf '#!/bin/bash\nexec -a /usr/sbin/glus.sh /usr/sbin/glus update "$@"\n' > /usr/sbin/glus.sh
 glus update --plan     # compare with: /usr/sbin/glus.sh.bash --plan
 ```
+
+`exec -a` keeps `glus.sh` as the first argument of the run's process. A hook
+may look for that name among its parent processes to learn that the run
+already holds the lock; without it, the hook finds the lock taken and fails,
+and the run stops before it builds. `--plan` and `--pretend` run no hooks, so
+only a real run shows such a failure.
 
 `make build` writes a static binary, which also runs on the hosts that receive
 it from another machine. To go back, restore `/usr/sbin/glus.sh.bash` as
