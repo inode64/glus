@@ -6,19 +6,15 @@ package updatecmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
-	"github.com/inode64/glus/portage/config"
 )
 
 // Colors of the messages, as bold ANSI colors.
@@ -36,8 +32,6 @@ const (
 	cleanCommand    = "clean"
 	maintainCommand = "maintain"
 )
-
-var errShellInConf = errors.New("runs shell commands, which glus.conf cannot do")
 
 // Run runs the command "glus update", "glus sync", "glus clean" or "glus maintain" with args, the arguments after
 // its name, and returns the exit status. SIGINT, SIGTERM and SIGHUP cancel the run: the command that runs is
@@ -89,7 +83,7 @@ func run(ctx context.Context, command string, args, env []string, stdout, stderr
 	return job.finalize(context.WithoutCancel(ctx), status)
 }
 
-// configure reads glus.conf, the environment and args into validated settings for command, and returns them with
+// configure reads glus.yml, the environment and args into validated settings for command, and returns them with
 // the environment of the run's commands. Without settings, the run is over with the status returned: help, the
 // version or a mistake.
 func configure(command string, args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
@@ -97,14 +91,16 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 	env = setenv(env, "LC_ALL", "C")
 
 	vars := variables(env)
-	confFile := filepath.Join(valueOr(vars, "ETCDIR", "/etc"), "portage", "glus.conf")
 
-	conf, err := readConf(confFile, vars)
+	conf, file, err := loadConf(valueOr(vars, "ETCDIR", "/etc"), vars, func(text string) {
+		say(stderr, "[WARN] "+text+"\n")
+	})
 	if err != nil {
-		return nil, nil, cli.Write(stderr, "[ERROR] "+err.Error()+"\n", cli.ExitUsage)
+		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.ReplaceAll(err.Error(), "\n", "\n[ERROR] ")+"\n",
+			cli.ExitUsage)
 	}
 
-	// glus.conf is read as glus.sh sourced it with "set -a": its variables reach the commands of the run.
+	// The settings reach the commands of the run, as glus.sh's "set -a" exported those of glus.conf.
 	for name, value := range conf {
 		vars[name] = value
 		env = setenv(env, name, value)
@@ -115,7 +111,7 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 
 	err = set.parse(args)
 	if err != nil {
-		return nil, nil, parseFailure(err, set, confFile, stdout, stderr)
+		return nil, nil, parseFailure(err, set, file, stdout, stderr)
 	}
 
 	if set.dryRun {
@@ -237,31 +233,6 @@ func (j *job) supervise(signals <-chan os.Signal, work func() int) int {
 
 		return signalBase + int(number)
 	}
-}
-
-// readConf reads glus.conf, when it is a file, without running it: assignments, "export" and "source".
-func readConf(name string, vars map[string]string) (map[string]string, error) {
-	if !isRegular(name) {
-		return nil, nil //nolint:nilnil // No glus.conf sets nothing.
-	}
-
-	root, err := fsroot.New("/")
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
-	}
-
-	values, err := config.ReadVars(root, name, vars)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
-	}
-
-	for variable, value := range values {
-		if strings.Contains(value, "$(") || strings.Contains(value, "`") {
-			return nil, fmt.Errorf("%s: %s %w", name, variable, errShellInConf)
-		}
-	}
-
-	return values, nil
 }
 
 func parseFailure(err error, set *settings, confFile string, stdout, stderr io.Writer) int {

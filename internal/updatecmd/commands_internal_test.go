@@ -13,11 +13,12 @@ import (
 
 const (
 	hookFn = "hook"
-	// hooked sets every hook of glus.conf to the fake program hook, with the hook's place as its argument.
-	hooked = `GLUS_BEFORE_SYNC="hook before-sync"
-GLUS_AFTER_SYNC="hook after-sync"
-GLUS_BEFORE_COMPILE="hook before-compile"
-GLUS_AFTER_COMPILE="hook after-compile"
+	// hooked sets every hook of glus.yml to the fake program hook, with the hook's place as its argument.
+	hooked = `hooks:
+  before_sync: hook before-sync
+  after_sync: hook after-sync
+  before_compile: hook before-compile
+  after_compile: hook after-compile
 `
 	syncCall = "emaint -a sync"
 )
@@ -90,11 +91,11 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 					perlFn + " --all\n" + revdepFn + " -i -v -- -v --fail-clean y --color n\nqcheck -B -P -v\n" +
 					"hook after-compile\nemaint --fix world",
 			},
-			// glus.conf's GLUS_CLEAN is update's: glus maintain removes nothing.
+			// The clean key of glus.yml is update's: glus maintain removes nothing.
 			lack: []string{"hook before-sync", syncCall, "--depclean", ecleanFn, "-u portage", "emaint --fix merges"},
 		},
 	} {
-		fix := commandFixture(t, test.command, hooked+"GLUS_CLEAN=true\n")
+		fix := commandFixture(t, test.command, hooked+"clean: true\n")
 
 		assertStatus(t, fix.run(t, append([]string{colorOff, quietFlag}, test.args...)...), 0)
 
@@ -119,7 +120,7 @@ func TestSyncFollowsGlusSync(t *testing.T) {
 	t.Parallel()
 
 	// A host that does not sync its tree skips the sync, unless -S asks for it.
-	fix := commandFixture(t, syncCommand, "GLUS_SYNC=false\n")
+	fix := commandFixture(t, syncCommand, "sync: false\n")
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 	assertLacks(t, allCalls(t, fix), syncCall)
@@ -163,7 +164,7 @@ func TestCommandsRefuseTheOptionsThatDoNotApply(t *testing.T) {
 func TestCommandsCheckOnlyTheHooksTheyRun(t *testing.T) {
 	t.Parallel()
 
-	broken := "GLUS_BEFORE_SYNC=no-such-sync\nGLUS_AFTER_COMPILE=no-such-compile\n"
+	broken := "hooks:\n  before_sync: no-such-sync\n  after_compile: no-such-compile\n"
 
 	for _, test := range []struct {
 		command, want, lack string
@@ -186,7 +187,7 @@ func TestEachCommandKeepsItsOwnLogsAndNamesItself(t *testing.T) {
 	t.Parallel()
 
 	fix := commandFixture(t, updateCommand,
-		"GLUS_LOG_ROTATIONS=1\nGLUS_EMAIL=admin@example.com\nGLUS_NOTIFY=always\n")
+		"log_rotations: 1\nemail: admin@example.com\nnotify: always\n")
 	fix.behave(t, "mailx", `cat >/dev/null`)
 
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
@@ -224,9 +225,9 @@ func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
 		set := newSettings(map[string]string{beforeSync: "/before", afterCompile: "/after"})
 		set.restrict(command)
 
-		help := set.help("/etc/portage/glus.conf")
+		help := set.help("/etc/portage/glus.yml")
 		assertContains(t, help, "Usage: glus "+command+" ", "     -h, --help\n",
-			"    Configuration file: /etc/portage/glus.conf\n")
+			"    Configuration file: /etc/portage/glus.yml\n")
 		assertLacks(t, help, worldFlag, "--packages-only", "--fetch-attempts")
 
 		if word := regexp.MustCompile(`[^$]\{\w+\}`).FindString(help); word != "" {

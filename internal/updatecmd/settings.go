@@ -11,12 +11,12 @@ import (
 
 const (
 	yes  = "true"
-	no   = "false" //nolint:varnamelen // The pair of glus.conf's words, yes and no, reads as the settings do.
+	no   = "false" //nolint:varnamelen // The pair of glus.yml's words, yes and no, reads as the settings do.
 	auto = "auto"
 	// never and always are the notification policies besides the default, failures.
 	never  = "never"
 	always = "always"
-	// The hooks: commands that glus.conf sets to run around the sync and the builds.
+	// The hooks: commands that glus.yml sets to run around the sync and the builds.
 	beforeSync    = "GLUS_BEFORE_SYNC"
 	afterSync     = "GLUS_AFTER_SYNC"
 	beforeCompile = "GLUS_BEFORE_COMPILE"
@@ -55,7 +55,7 @@ func (e usageError) Error() string {
 // settings are the options of a run. As glus.sh did, it keeps them as words until validate checks them; the numbers
 // are filled in by validate.
 type settings struct {
-	// vars are the variables of the environment and of glus.conf.
+	// vars are the variables of the environment and of glus.yml.
 	vars map[string]string
 	// command is the command that runs: update, or one that runs a part of it.
 	command                                        string
@@ -103,7 +103,7 @@ func newSettings(vars map[string]string) *settings {
 	}
 }
 
-// restrict makes the settings those of command. glus maintain checks and rebuilds whatever glus.conf sets for
+// restrict makes the settings those of command. glus maintain checks and rebuilds whatever glus.yml sets for
 // update: it neither only downloads nor removes packages, which glus clean does.
 func (s *settings) restrict(command string) {
 	s.command = command
@@ -113,7 +113,7 @@ func (s *settings) restrict(command string) {
 	}
 }
 
-// hooks are the hooks of glus.conf that the command runs.
+// hooks are the hooks of glus.yml that the command runs.
 func (s *settings) hooks() []string {
 	switch s.command {
 	case syncCommand:

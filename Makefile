@@ -171,16 +171,18 @@ markdown:
 
 # Install what make build wrote. Called glus.sh, the name that schedules and hooks know the maintenance run by,
 # glus runs glus update. The settings of the host stay: glus update merges the updates of /etc/portage on its own,
-# so a new copy would replace them.
+# so a new copy would replace them. A glus.conf counts as the settings: glus reads it while there is no glus.yml,
+# and an empty glus.yml would hide it.
 install:
 	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(gentoodir)'
 	$(INSTALL_PROGRAM) '$(BUILD_DIR)/glus' '$(DESTDIR)$(sbindir)'/glus
 	ln -sfn glus '$(DESTDIR)$(sbindir)'/glus.sh
-	test -e '$(DESTDIR)$(gentoodir)'/glus.conf || $(INSTALL_DATA) ./glus.conf '$(DESTDIR)$(gentoodir)'/glus.conf
+	test -e '$(DESTDIR)$(gentoodir)'/glus.yml || test -e '$(DESTDIR)$(gentoodir)'/glus.conf || \
+		$(INSTALL_DATA) ./conf/glus.yml '$(DESTDIR)$(gentoodir)'/glus.yml
 	test -e '$(DESTDIR)$(gentoodir)'/lostfiles.yml || \
-		$(INSTALL_DATA) ./lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
+		$(INSTALL_DATA) ./conf/lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
 
 uninstall:
 	rm -f '$(DESTDIR)$(sbindir)'/glus '$(DESTDIR)$(sbindir)'/glus.sh
-	rm -f '$(DESTDIR)$(gentoodir)'/glus.conf
+	rm -f '$(DESTDIR)$(gentoodir)'/glus.yml
 	rm -f '$(DESTDIR)$(gentoodir)'/lostfiles.yml

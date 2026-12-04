@@ -165,7 +165,7 @@ func TestTheSyncFollowsWhereTheTreeIs(t *testing.T) {
 		{noSec, "", "virtiofs", false},
 		{noSec, "", "ext4", true},
 		{"--sync", "", nfs, true},
-		{noSec, "GLUS_SYNC=true", nfs, true},
+		{noSec, "sync: true", nfs, true},
 		{noSync, "", "ext4", false},
 	} {
 		share := nfsTree()
@@ -184,7 +184,7 @@ func TestTheSyncFollowsWhereTheTreeIs(t *testing.T) {
 func TestNoMountLeavesFstabAlone(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range []struct{ option, conf string }{{noMountFlag, ""}, {noSec, "GLUS_MOUNT=false"}} {
+	for _, test := range []struct{ option, conf string }{{noMountFlag, ""}, {noSec, "mount: false"}} {
 		fix := sharedTree(t, test.conf, nfsTree())
 		got := fix.run(t, planFlag, colorOff, test.option)
 

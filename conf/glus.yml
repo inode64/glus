@@ -1,0 +1,143 @@
+# Settings of the maintenance runs of glus: glus update, sync, clean and maintain,
+# read from /etc/portage/glus.yml. Each key sets the variable GLUS_ and its name in
+# capitals, which the environment of glus may also set; a key without a value
+# keeps that, or the default. The commented lines show each key with its default
+# or an example. See docs/update.md.
+
+#
+# Portage options
+#
+
+# Sync Portage: auto, true or false. auto skips the sync when the gentoo
+# repository is on a network filesystem: the server that exports it syncs it.
+# sync: auto
+
+# Mount the /etc/fstab entries under /usr/portage, /var/db/repos,
+# /var/cache/binpkgs and /var/cache/distfiles that are not mounted, and unmount
+# them at the end of the run: auto or false. With Sermo installed, glus uses
+# sermoctl mount/umount, which share a reference count with the other users.
+# mount: auto
+
+# Use binary packages: auto, autoonly, true, false or only. Perl maintenance is
+# skipped when the effective mode is binary-only (-K).
+# binary: false
+
+# Clean packages and source files after compiling: true or false.
+# clean: false
+
+# Check the system: true or false.
+# check: true
+
+# Verify the integrity of the installed packages with qcheck: true or false.
+# qcheck: false
+
+# Only download, without compiling or installing: true or false.
+# fetch: false
+
+# Show what would be installed instead of merging it, as --pretend does: true or
+# false.
+# pretend: false
+
+# Atoms that emerge installs no ebuild or binary package of, one per item.
+# exclude:
+#   - sys-kernel/gentoo*
+#   - sys-kernel/bliss-kernel-bin
+
+#
+# Sets
+#
+
+# Packages to update besides the sets, one atom per item.
+# packages:
+#   - app-admin/salt
+
+# Update the Go packages: true or false.
+# go: false
+
+# Update the kernel modules: true or false.
+# modules: false
+
+# Update the live packages, which always compile: true or false.
+# live: false
+
+# Update the packages that security advisories name: true or false.
+# security: true
+
+#
+# Hooks
+#
+
+# Commands to run around the sync and the builds. A value is split into
+# arguments, which single and double quotes and backslashes group; shell
+# operators such as pipes and redirections are not interpreted, and variables
+# and wildcards stay literal.
+# hooks:
+#   before_sync: /usr/local/sbin/before-sync
+#   after_sync: /usr/local/sbin/after-sync
+#   before_compile: /usr/local/sbin/before-compile --quiet
+#   after_compile: /usr/local/sbin/after-compile
+
+#
+# Environment
+#
+
+# Variables for the commands of the runs, such as the options of emerge. A value
+# expands $VAR, ${VAR}, ${VAR-word}, ${VAR:-word}, ${VAR+word} and ${VAR:+word}
+# as the shell does within double quotes, with the environment of glus, the keys
+# and the variables above it. An empty value sets the variable empty.
+# environment:
+#   EMERGE_OPTS: '${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n'
+
+#
+# Notifications
+#
+
+# Send mail for alerts and notifications to this address.
+# email: admin@example.com
+
+# An optional Slack incoming webhook, which requires curl; the webhook selects
+# the channel. Keep this URL private, and do not commit a real one.
+# slack_webhook: https://hooks.slack.com/services/YOUR/WEBHOOK/URL
+
+# Send one final summary by email and Slack: failures, always or never. --plan,
+# --debug and --pretend send none.
+# notify: failures
+
+#
+# Runs
+#
+
+# Persistent logs: one private directory per run, including interrupted runs.
+# log_dir: /var/log/glus
+
+# Keep this many run directories, including the current run; 0 keeps them all.
+# Unfinished runs and unrelated directories are always kept.
+# log_rotations: 10
+
+# Also remove the runs older than this many days; 0 keeps them.
+# log_retention_days: 0
+
+# Fetch attempts in all, and the seconds between them. Invalid arguments,
+# missing programs and signals are not retried.
+# fetch_attempts: 3
+# fetch_delay: 300
+
+# Seconds that the processes of a cancelled run have to exit, before SIGKILL.
+# cancel_grace: 10
+
+# An absolute path for the lock of glus, mainly for isolated runs.
+# lock_file: /run/lock/glus.lock
+
+#
+# Output
+#
+
+# Show only the final summary and the last 20 lines of failed commands; the run
+# logs always keep the whole output: true or false.
+# quiet: false
+
+# Show the commands that run: true or false.
+# debug: false
+
+# Colorize the output: auto, true or false.
+# color: true

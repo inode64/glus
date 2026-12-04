@@ -97,36 +97,52 @@ func TestHelpAndVersionStopTheParse(t *testing.T) {
 func TestDefaultsComeFromTheEnvironmentAndGlusConf(t *testing.T) {
 	t.Parallel()
 
-	set := newSettings(map[string]string{"GLUS_SYNC": "", "GLUS_LOG_DIR": "", "GLUS_NOTIFY": never})
+	set := newSettings(map[string]string{syncVariable: "", "GLUS_LOG_DIR": "", "GLUS_NOTIFY": never})
 	if set.sync != "" || set.logDir != "/var/log/glus" || set.notify != never || set.check != yes {
 		t.Fatalf("got sync %q, log dir %q, notify %q, check %q", set.sync, set.logDir, set.notify, set.check)
 	}
 }
 
-func TestGlusConfAddsToTheEmergeOptionsAsTheShellDid(t *testing.T) {
+func TestSettingsAddToTheEmergeOptionsAsTheShellDid(t *testing.T) {
 	t.Parallel()
 
-	conf := `EMERGE_OPTS="${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n --getbinpkg=n"` + "\n"
+	const opts = "${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n --getbinpkg=n"
 
-	for env, want := range map[string]string{
-		"":   " --color n --usepkg=n --getbinpkg=n @preserved-rebuild",
-		"-v": " --color n -v --usepkg=n --getbinpkg=n @preserved-rebuild",
-	} {
-		fix := newFixture(t, conf)
-		if env != "" {
-			fix.setenv("EMERGE_OPTS", env)
+	for _, legacy := range []bool{false, true} {
+		for env, want := range map[string]string{
+			"":   " --color n --usepkg=n --getbinpkg=n @preserved-rebuild",
+			"-v": " --color n -v --usepkg=n --getbinpkg=n @preserved-rebuild",
+		} {
+			fix := newFixture(t, "environment:\n  EMERGE_OPTS: '"+opts+"'\n")
+			if legacy {
+				fix.legacy(t, `EMERGE_OPTS="`+opts+`"`+"\n")
+			}
+
+			if env != "" {
+				fix.setenv("EMERGE_OPTS", env)
+			}
+
+			got := fix.run(t, planFlag, colorOff, noSec)
+			assertStatus(t, got, 0)
+			assertContains(t, got.stdout, want)
+			assertLacks(t, got.stdout, "}")
+
+			if deprecated := strings.Contains(got.stderr, "glus.conf is deprecated"); deprecated != legacy {
+				t.Errorf("legacy %v: stderr %q", legacy, got.stderr)
+			}
 		}
-
-		got := fix.run(t, planFlag, colorOff, noSec)
-		assertStatus(t, got, 0)
-		assertContains(t, got.stdout, want)
-		assertLacks(t, got.stdout, "}")
 	}
 
 	// What the file cannot expand stops the run instead of reaching emerge.
-	fix := newFixture(t, `EMERGE_OPTS="${EMERGE_OPTS#-}"`+"\n")
+	fix := newFixture(t, "environment:\n  EMERGE_OPTS: ${EMERGE_OPTS#-}\n")
 
 	got := fix.run(t, planFlag, colorOff, noSec)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "glus.yml:2: ", "unsupported expansion of EMERGE_OPTS")
+
+	fix.legacy(t, `EMERGE_OPTS="${EMERGE_OPTS#-}"`+"\n")
+
+	got = fix.run(t, planFlag, colorOff, noSec)
 	assertStatus(t, got, cli.ExitUsage)
 	assertContains(t, got.stderr, "glus.conf: ", "unsupported expansion of EMERGE_OPTS")
 }
@@ -135,7 +151,7 @@ func TestValidateReportsEveryProblemInGlusShOrder(t *testing.T) {
 	t.Parallel()
 
 	set, err := parsed(t, map[string]string{
-		"GLUS_SYNC": "maybe", "GLUS_MOUNT": yes, "GLUS_FETCH": "yes", "GLUS_EMAIL": "nobody",
+		syncVariable: "maybe", "GLUS_MOUNT": yes, "GLUS_FETCH": "yes", "GLUS_EMAIL": "nobody",
 		"GLUS_LOG_DIR": "relative", afterSync: "echo a; rm", beforeCompile: `echo "a`, afterCompile: "no-such-xyz",
 	}, packagesOnlyFlag, " ", "--system", "-b", "always", "--log-rotations", "100001", "--fetch-attempts", "0",
 		"--log-retention-days", "01", "--slack-webhook", "https://example.com/"+secret)
@@ -191,9 +207,9 @@ func TestHelpShowsTheCurrentValues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertContains(t, set.help("/etc/portage/glus.conf"), "Usage: glus update ", `(default: "x/y")`,
+	assertContains(t, set.help("/etc/portage/glus.yml"), "Usage: glus update ", `(default: "x/y")`,
 		"Colorize the output.\n        (default: false)", `GLUS_AFTER_COMPILE: "/hook"`,
-		"Configuration file: /etc/portage/glus.conf")
+		"Configuration file: /etc/portage/glus.yml")
 }
 
 // FuzzParseOptions checks that any command line ends in settings or in one of the errors that glus.sh reported, and

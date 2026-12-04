@@ -496,3 +496,33 @@ func TestGlusConfRefusesWhatItCannotExpand(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandShellExpandsAsDoubleQuotes(t *testing.T) {
+	t.Parallel()
+
+	const opts = "${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n"
+
+	vars := map[string]string{"EMERGE_OPTS": "-v", "EMPTY": ""}
+
+	for value, want := range map[string]string{
+		opts:                     "-v --usepkg=n",
+		"${EMPTY:+$EMPTY }-q":    "-q",
+		"${UNSET-fallback}":      "fallback",
+		"${EMPTY-fallback}":      "",
+		"'single' $UNSET x":      "'single'  x",
+		`\$EMERGE_OPTS \" \\ \x`: `$EMERGE_OPTS " \ \x`,
+		"cost $ 5":               "cost $ 5",
+	} {
+		got, err := config.ExpandShell(value, vars)
+		if err != nil || got != want {
+			t.Errorf("ExpandShell(%q) = %q, %v; want %q", value, got, err, want)
+		}
+	}
+
+	for _, value := range []string{`a "b"`, "${B#x}", "${B:-x", "${}"} {
+		_, err := config.ExpandShell(value, vars)
+		if !errors.Is(err, config.ErrSyntax) {
+			t.Errorf("ExpandShell(%q): %v; want ErrSyntax", value, err)
+		}
+	}
+}

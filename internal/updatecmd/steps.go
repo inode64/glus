@@ -235,7 +235,7 @@ func (j *job) add(title string, run func() int) {
 	j.plan = append(j.plan, step{run: run, title: title})
 }
 
-// addHook adds the step of a hook that glus.conf sets.
+// addHook adds the step of a hook that glus.yml sets.
 func (j *job) addHook(title, name string) {
 	value := j.set.vars[name]
 	if value == "" {

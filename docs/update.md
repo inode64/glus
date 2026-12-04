@@ -3,8 +3,8 @@
 `glus update` is the maintenance run of the `glus.sh` script, ported to Go. It syncs
 Portage, updates Portage itself, the toolchain and the chosen package sets,
 rebuilds what the update breaks and checks the system. It takes the same
-options, reads the same `/etc/portage/glus.conf`, runs the same commands in the
-same order, and keeps the same logs, summary and notifications. The README
+options and settings, runs the same commands in the same order, and keeps the
+same logs, summary and notifications. The README
 describes the run itself: [How it works](../README.md#how-it-works),
 [shared Portage trees](../README.md#shared-portage-trees),
 [run logs](../README.md#run-logs-and-summaries),
@@ -26,19 +26,70 @@ For the same options, `glus update --plan` writes the same plan as
 
 ## Configuration
 
-`/etc/portage/glus.conf` (or `$ETCDIR/portage/glus.conf`) sets the same
-`GLUS_*` variables, and options override them as before. The file is read, not
-run: it may hold `VAR=value` lines, quotes, `$VAR` and `${VAR}`, `export` and
-`source`, as Portage reads `make.conf`, and the defaults and alternatives of the
-shell, `${VAR-word}`, `${VAR:-word}`, `${VAR+word}` and `${VAR:+word}`, as in
-`EMERGE_OPTS="${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n"`. A line that is not an
-assignment, any other expansion in braces, or a value that holds a command
-substitution, `$(…)` or backquotes, stops the run with exit status 2 and an
-error that names the file. `glus.sh` sourced the file and would have run those
-commands.
+`/etc/portage/glus.yml` (or `$ETCDIR/portage/glus.yml`) holds the settings of
+the runs; [`conf/glus.yml`](../conf/glus.yml) is the default one, with every key
+commented out. Each key sets the `GLUS_*` variable of `glus.sh` whose name is
+the key in capitals, `log_dir` sets `GLUS_LOG_DIR`, the environment of `glus`
+may set the same variables, and options override both:
 
-As with `glus.sh`, the variables of the file reach the commands of the run,
-except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
+```yaml
+sync: auto
+binary: auto
+exclude:
+  - sys-kernel/gentoo*
+  - sys-kernel/bliss-kernel-bin
+packages:
+  - app-admin/salt
+hooks:
+  before_compile: /usr/local/sbin/before-compile --quiet
+  after_compile: /usr/local/sbin/after-compile
+email: admin@example.com
+notify: failures
+environment:
+  EMERGE_OPTS: '${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n --getbinpkg=n'
+```
+
+| Keys | Variables |
+| --- | --- |
+| `sync`, `mount`, `binary`, `clean`, `check`, `qcheck`, `fetch`, `pretend` | `GLUS_SYNC` … `GLUS_PRETEND` |
+| `exclude`, `packages`: a list of atoms, or atoms separated by spaces | `GLUS_EXCLUDE`, `GLUS_PACKAGES` |
+| `go`, `modules`, `live`, `security` | `GLUS_GO` … `GLUS_SECURITY` |
+| `hooks`: `before_sync`, `after_sync`, `before_compile`, `after_compile` | `GLUS_BEFORE_SYNC` … `GLUS_AFTER_COMPILE` |
+| `email`, `slack_webhook`, `notify` | `GLUS_EMAIL`, `GLUS_SLACK_WEBHOOK`, `GLUS_NOTIFY` |
+| `log_dir`, `log_rotations`, `log_retention_days` | `GLUS_LOG_DIR` … `GLUS_LOG_RETENTION_DAYS` |
+| `fetch_attempts`, `fetch_delay`, `cancel_grace`, `lock_file` | `GLUS_FETCH_ATTEMPTS` … `GLUS_LOCK_FILE` |
+| `quiet`, `debug`, `color` | `GLUS_QUIET`, `GLUS_DEBUG`, `GLUS_COLOR` |
+| `environment`: `NAME: value` | `NAME`, for the commands of the run |
+
+A key without a value sets nothing, so the environment or the default applies;
+the values are those of the variables, such as `true`, `false` and `auto`, and
+the messages name the variables. The `environment` section sets other
+variables, such as `EMERGE_OPTS`, and expands `$VAR`, `${VAR}`, `${VAR-word}`,
+`${VAR:-word}`, `${VAR+word}` and `${VAR:+word}` as the shell does within double
+quotes, with the environment of `glus`, the keys and the variables above.
+
+The file is a subset of YAML: keys, one value per line, quoted or not, lists
+with one item per line and the sections `hooks` and `environment`. A line that
+other YAML readers could read otherwise, such as a tab, a flow list `[…]`, an
+anchor or an unquoted value with a colon and a space, an unknown key, any other
+expansion, or a value that holds a command substitution, `$(…)` or backquotes,
+stops the run with exit status 2 and errors that name the file and each line.
+
+As with `glus.sh`, the settings reach the commands of the run, except
+`GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
+
+### glus.conf
+
+Without `glus.yml`, `glus` reads `/etc/portage/glus.conf`, the shell file that
+`glus.sh` sourced, and warns that it is deprecated; with both, it reads
+`glus.yml` and warns that `glus.conf` is not read. `glus.conf` is read, not run:
+it may hold `VAR=value` lines, quotes, `$VAR` and `${VAR}`, `export` and
+`source`, as Portage reads `make.conf`, and the same expansions as the
+`environment` section. A line that is not an assignment, any other expansion in
+braces, or a command substitution stops the run as in `glus.yml`. To move to
+`glus.yml`, write each `GLUS_*` variable as its key and any other variable in
+`environment`, then remove `glus.conf`; `glus update --plan` shows the same plan
+with both.
 
 ## Differences from glus.sh
 
@@ -62,7 +113,7 @@ except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
 ## Parts of the run
 
 `glus sync`, `glus clean` and `glus maintain` run some of the steps of
-`glus update`, with what makes a run: `glus.conf`, the lock, the mounts of the
+`glus update`, with what makes a run: `glus.yml`, the lock, the mounts of the
 shared trees, the logs and the summary, the notifications and the handling of
 signals. Each takes the options of `glus update` that apply to it and refuses
 the others; its `--help` lists them.
@@ -124,13 +175,14 @@ glus logs 20261204T1152 standalone  # its mounts and unmounts
 ```
 
 Both read the lock and the log directory that the runs use, from
-`/etc/portage/glus.conf` and the environment; `--log-dir` points `glus logs` and
+`/etc/portage/glus.yml` and the environment; `--log-dir` points `glus logs` and
 `glus status` at another directory. They also read the logs that `glus.sh` left.
 
 ## Moving from glus.sh
 
-`glus update` reads the `glus.conf` that `glus.sh` read and writes its logs in
-the same directory. `make install`, or the package of the distribution, turns
+`glus update` reads the `glus.conf` that `glus.sh` read, until `glus.yml`
+replaces it (see [glus.conf](#glusconf)), and writes its logs in the same
+directory. `make install`, or the package of the distribution, turns
 `/usr/sbin/glus.sh` into a link to `glus`, which runs `glus update` when it is
 called by that name: scheduled jobs and scripts that call `glus.sh` run
 `glus update` with the same options. Keep the script to compare the plans:

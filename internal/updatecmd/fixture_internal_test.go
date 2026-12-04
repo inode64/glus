@@ -104,7 +104,7 @@ func setupFailed(err error) int {
 	return 1
 }
 
-// fixture is a system of fakes for one test: its own PATH, glus.conf, logs and Slack. Its runs are those of
+// fixture is a system of fakes for one test: its own PATH, glus.yml, logs and Slack. Its runs are those of
 // command, update unless the test sets another.
 type fixture struct {
 	sys     *system
@@ -138,7 +138,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 		},
 	}
 
-	fix.write(t, "etc/portage/glus.conf", conf)
+	fix.write(t, "etc/portage/"+confFile, conf)
 	fix.write(t, "crypt.h", "")
 	fix.write(t, "profile", "export GLUS_TEST_PROFILE=loaded\n")
 	fix.write(t, "mounted", "")
@@ -170,6 +170,18 @@ exit 1`)
 	fix.behave(t, mountFn, `printf '%s\n' "$1" >>"$FAKES/mounted"`)
 
 	return fix
+}
+
+// legacy replaces glus.yml with a glus.conf that holds conf.
+func (f *fixture) legacy(t *testing.T, conf string) {
+	t.Helper()
+
+	err := os.Remove(filepath.Join(f.dir, "etc", "portage", confFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.write(t, "etc/portage/"+legacyConfFile, conf)
 }
 
 // fake adds a fake program to the PATH of the run, beside those of every test.

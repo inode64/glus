@@ -76,7 +76,7 @@ func TestModesThatChangeNothingKeepNoLogs(t *testing.T) {
 	t.Parallel()
 
 	for _, mode := range []string{planFlag, "--debug", pretendFlag, ""} {
-		fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\nGLUS_NOTIFY=always\n")
+		fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\n")
 		args := []string{noSync, noSec, colorOff}
 
 		if mode != "" {
@@ -172,9 +172,9 @@ func TestRotationKeepsTheNewestRuns(t *testing.T) {
 		kept         int
 	}{
 		{"", "", 10},
-		{"GLUS_LOG_ROTATIONS=4", "", 4},
-		{"GLUS_LOG_ROTATIONS=4", "--log-rotations=3", 3},
-		{"GLUS_LOG_ROTATIONS=0", "", 13},
+		{"log_rotations: 4", "", 4},
+		{"log_rotations: 4", "--log-rotations=3", 3},
+		{"log_rotations: 0", "", 13},
 	} {
 		fix := newFixture(t, test.conf)
 
@@ -266,7 +266,7 @@ func TestQuietTargetedRunSummarizesCommandTimes(t *testing.T) {
 func TestEmailAndSlackGetTheResult(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\nGLUS_NOTIFY=always\nGLUS_EMAIL=admin@example.com\n")
+	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\nemail: admin@example.com\n")
 	fix.behave(t, "mailx", `cat >"$FAKES/mail"`)
 
 	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
@@ -322,7 +322,7 @@ func TestNotificationPolicy(t *testing.T) {
 	}{
 		{"failures", 0, false}, {"failures", 2, true}, {always, 0, true}, {never, 2, false},
 	} {
-		fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\n")
+		fix := newFixture(t, "slack_webhook: "+webhook+"\n")
 		fix.setenv("MOCK_EXIT", strconv.Itoa(test.status))
 
 		assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, "--notify", test.notify), test.status)
@@ -337,7 +337,7 @@ func TestFailedNotificationsKeepTheStatus(t *testing.T) {
 	t.Parallel()
 
 	for _, status := range []int{0, 2} {
-		fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\nGLUS_NOTIFY=always\nGLUS_EMAIL=a@example.com\n")
+		fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\nemail: a@example.com\n")
 		fix.setenv("MOCK_EXIT", strconv.Itoa(status))
 		fix.behave(t, "mailx", "exit 1")
 		fix.slack.reply = "invalid_token"
@@ -357,7 +357,7 @@ func TestFailedNotificationsKeepTheStatus(t *testing.T) {
 func TestNoSlackOverridesGlusConf(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\nGLUS_NOTIFY=always\n")
+	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\n")
 
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, "--no-slack"), 0)
 
@@ -369,7 +369,7 @@ func TestNoSlackOverridesGlusConf(t *testing.T) {
 func TestTheWebhookDoesNotReachTheCommands(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t, "GLUS_SLACK_WEBHOOK="+webhook+"\nGLUS_NOTIFY=never\n")
+	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: never\n")
 	fix.setenv("GLUS_SLACK_WEBHOOK", webhook)
 	fix.behave(t, emergeFn, `env >>"$FAKES/environment"`)
 

@@ -43,6 +43,25 @@ func ReadVars(root *fsroot.Root, name string, expand map[string]string) (map[str
 	return parseVars(root, name, expand, true)
 }
 
+// ExpandShell expands value as a shell expands a double-quoted word, with the values of vars: $VAR, ${VAR},
+// ${VAR-word}, ${VAR:-word}, ${VAR+word} and ${VAR:+word}. A backslash escapes $, `, " and \, and a " needs one.
+func ExpandShell(value string, vars map[string]string) (string, error) {
+	parser := &varParser{root: nil, expand: vars, values: map[string]string{}, depth: 0, shell: true}
+
+	text := append([]rune(value), '"')
+
+	expanded, end, err := parser.readDoubleQuoted(text, 0)
+	if err != nil {
+		return "", err
+	}
+
+	if end != len(text) {
+		return "", fmt.Errorf("%w: escape the \" in %q", ErrSyntax, value)
+	}
+
+	return string(expanded), nil
+}
+
 // readVars reads a variable file as Portage does, or every file of a directory in name order. A missing file sets
 // nothing.
 func readVars(root *fsroot.Root, name string, expand map[string]string) (map[string]string, error) {

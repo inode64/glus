@@ -240,7 +240,7 @@ func FuzzParseSettings(f *testing.F) {
 func shippedSettings(t *testing.T) string {
 	t.Helper()
 
-	content, err := os.ReadFile(filepath.Join("..", "..", "lostfiles.yml"))
+	content, err := os.ReadFile(filepath.Join("..", "..", "conf", "lostfiles.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}

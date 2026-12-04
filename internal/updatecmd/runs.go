@@ -29,7 +29,7 @@ that it finished, the command that it runs and what it mounted. Otherwise, it te
 reads the lock and the run logs, and takes no lock: it cannot delay or stop a run.
 
 Options:
-  --log-dir DIR   the run logs, instead of GLUS_LOG_DIR of glus.conf or /var/log/glus
+  --log-dir DIR   the run logs, instead of log_dir of glus.yml or /var/log/glus
 
 Run it as the user that runs glus, whose lock it looks at.
 
@@ -50,7 +50,7 @@ Arguments:
          that run outside the steps, such as the mounts
 
 Options:
-  --log-dir DIR   the run logs, instead of GLUS_LOG_DIR of glus.conf or /var/log/glus
+  --log-dir DIR   the run logs, instead of log_dir of glus.yml or /var/log/glus
 
 Exit status: 0 success, 2 usage errors or a RUN or STEP that names nothing, 3 the logs cannot be read.
 `
@@ -192,7 +192,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	return cli.Write(stdout, text, cli.ExitOK)
 }
 
-// locate reads the options of a command that reads the runs, and glus.conf, into where the runs keep their lock
+// locate reads the options of a command that reads the runs, and glus.yml, into where the runs keep their lock
 // and logs, and returns them with the arguments. Without them, the command is over with the status returned.
 func locate(command, usage string, args, env []string, stdout, stderr io.Writer, sys *system,
 ) (*places, []string, int) {
@@ -212,7 +212,9 @@ func locate(command, usage string, args, env []string, stdout, stderr io.Writer,
 
 	vars := variables(env)
 
-	conf, err := readConf(filepath.Join(valueOr(vars, "ETCDIR", "/etc"), "portage", "glus.conf"), vars)
+	conf, _, err := loadConf(valueOr(vars, "ETCDIR", "/etc"), vars, func(text string) {
+		say(stderr, "glus "+command+": "+text+"\n")
+	})
 	if err != nil {
 		return nil, nil, cli.Write(stderr, "glus "+command+": "+err.Error()+"\n", cli.ExitUsage)
 	}

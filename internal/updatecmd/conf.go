@@ -1,0 +1,266 @@
+package updatecmd
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/yamlconf"
+	"github.com/inode64/glus/portage/config"
+)
+
+// The settings files of the runs, in ETCDIR/portage: glus.yml, and glus.conf, the shell file that glus.sh sourced.
+const (
+	confFile       = "glus.yml"
+	legacyConfFile = "glus.conf"
+)
+
+// The keys of glus.yml that hold more than one value.
+const (
+	hooksKey       = "hooks"
+	environmentKey = "environment"
+)
+
+var errShellInConf = errors.New("runs shell commands, which glus cannot do")
+
+// Each key of glus.yml sets the variable GLUS_ and the key in capitals, as glus.conf set it.
+
+// scalarKeys are the keys that hold one value.
+func scalarKeys() []string {
+	return []string{
+		"sync", "mount", "binary", "clean", "check", "qcheck", "fetch", "pretend", "go", "modules", "live",
+		"security", "email", "slack_webhook", "notify", "log_dir", "log_rotations", "log_retention_days",
+		"fetch_attempts", "fetch_delay", "cancel_grace", "lock_file", "quiet", "debug", "color",
+	}
+}
+
+// listKeys are the keys that hold a list of atoms, or atoms separated by spaces.
+func listKeys() []string {
+	return []string{"exclude", "packages"}
+}
+
+// hookKeys are the keys of the hooks section.
+func hookKeys() []string {
+	return []string{"before_sync", "after_sync", "before_compile", "after_compile"}
+}
+
+// loadConf reads the settings of the runs from etc/portage: glus.yml, or else glus.conf, with a warning. It returns
+// the variables that they set and the file that sets them: glus.yml when there is no file.
+func loadConf(etc string, vars map[string]string, warn func(string)) (map[string]string, string, error) {
+	name := filepath.Join(etc, "portage", confFile)
+	legacy := filepath.Join(etc, "portage", legacyConfFile)
+
+	switch {
+	case isRegular(name):
+		if isRegular(legacy) {
+			warn(legacy + " is not read: " + name + " holds the settings")
+		}
+
+		values, err := readYAMLConf(name, vars)
+
+		return values, name, err
+	case isRegular(legacy):
+		warn(legacy + " is deprecated: write its settings in " + name)
+
+		values, err := readConf(legacy, vars)
+
+		return values, legacy, err
+	default:
+		return nil, name, nil
+	}
+}
+
+// readYAMLConf reads glus.yml into the variables that its keys set. A key without a value sets nothing, so that the
+// environment or the default applies; the environment section sets the variables it names, expanded as glus.conf
+// expanded them. It reports every problem.
+func readYAMLConf(name string, vars map[string]string) (map[string]string, error) {
+	content, err := os.ReadFile(name) //nolint:gosec // The settings of glus, which root writes.
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
+	entries, err := yamlconf.Parse(name, string(content))
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	reader := confReader{name: name, values: map[string]string{}, problems: nil}
+
+	var environment []yamlconf.Entry
+
+	for _, entry := range entries {
+		switch {
+		case entry.Key == hooksKey:
+			reader.section(entry, func(field yamlconf.Entry) {
+				if !slices.Contains(hookKeys(), field.Key) {
+					reader.failf(
+						field.Line,
+						"unknown hook %q; the hooks are %s",
+						field.Key,
+						strings.Join(hookKeys(), ", "),
+					)
+
+					return
+				}
+
+				reader.set(field, glusVariable(field.Key), field.Value)
+			})
+		case entry.Key == environmentKey:
+			reader.section(entry, func(field yamlconf.Entry) { environment = append(environment, field) })
+		case slices.Contains(listKeys(), entry.Key):
+			reader.list(entry)
+		case !slices.Contains(scalarKeys(), entry.Key):
+			reader.failf(entry.Line, "unknown key %q", entry.Key)
+		case entry.Kind != yamlconf.Scalar:
+			reader.failf(entry.Line, "%s takes one value", entry.Key)
+		default:
+			reader.set(entry, glusVariable(entry.Key), entry.Value)
+		}
+	}
+
+	// The environment expands what the environment of glus and the keys set, as glus.conf did.
+	for _, field := range environment {
+		reader.export(field, vars)
+	}
+
+	if len(reader.problems) > 0 {
+		return nil, errors.Join(reader.problems...)
+	}
+
+	return reader.values, nil
+}
+
+type confReader struct {
+	values   map[string]string
+	name     string
+	problems []error
+}
+
+func (r *confReader) failf(line int, format string, args ...any) {
+	r.problems = append(r.problems, fmt.Errorf("%s:%d: %w: %s", r.name, line, yamlconf.ErrInvalid,
+		fmt.Sprintf(format, args...)))
+}
+
+// set sets variable to value; an empty value sets nothing.
+func (r *confReader) set(entry yamlconf.Entry, variable, value string) {
+	if strings.Contains(value, "$(") || strings.Contains(value, "`") {
+		r.failf(entry.Line, "%s %v", entry.Key, errShellInConf)
+
+		return
+	}
+
+	if value != "" {
+		r.values[variable] = value
+	}
+}
+
+// section reads the keys of a section with read; a section without keys is empty.
+func (r *confReader) section(entry yamlconf.Entry, read func(yamlconf.Entry)) {
+	if entry.Kind == yamlconf.List || entry.Value != "" {
+		r.failf(entry.Line, "write the keys of %s below it, one per line", entry.Key)
+
+		return
+	}
+
+	for _, field := range entry.Fields {
+		read(field)
+	}
+}
+
+// list reads a list of atoms, or one value that separates them with spaces.
+func (r *confReader) list(entry yamlconf.Entry) {
+	switch entry.Kind {
+	case yamlconf.Scalar:
+		r.set(entry, glusVariable(entry.Key), entry.Value)
+	case yamlconf.Section:
+		r.failf(entry.Line, "%s takes a list", entry.Key)
+	case yamlconf.List:
+		atoms := make([]string, 0, len(entry.Items))
+
+		for _, item := range entry.Items {
+			if item.Value == "" || len(fields(item.Value)) > 1 {
+				r.failf(item.Line, "write one atom in each item of %s", entry.Key)
+			}
+
+			atoms = append(atoms, item.Value)
+		}
+
+		r.set(entry, glusVariable(entry.Key), strings.Join(atoms, " "))
+	}
+}
+
+// export sets the variable of the environment that field names, expanded with vars and what the keys set. Unlike a
+// key, an empty value sets the variable empty.
+func (r *confReader) export(field yamlconf.Entry, vars map[string]string) {
+	switch {
+	case !shellName(field.Key):
+		r.failf(field.Line, "%q is not the name of a variable", field.Key)
+
+		return
+	case strings.HasPrefix(field.Key, "GLUS_"):
+		r.failf(field.Line, "set %s with its key, not in %s", field.Key, environmentKey)
+
+		return
+	case strings.Contains(field.Value, "$(") || strings.Contains(field.Value, "`"):
+		r.failf(field.Line, "%s %v", field.Key, errShellInConf)
+
+		return
+	}
+
+	known := maps.Clone(vars)
+	if known == nil {
+		known = map[string]string{}
+	}
+
+	maps.Copy(known, r.values)
+
+	value, err := config.ExpandShell(field.Value, known)
+	if err != nil {
+		r.failf(field.Line, "%s: %v", field.Key, err)
+
+		return
+	}
+
+	r.values[field.Key] = value
+}
+
+// glusVariable is the variable that a key of glus.yml sets.
+func glusVariable(key string) string {
+	return "GLUS_" + strings.ToUpper(key)
+}
+
+func shellName(name string) bool {
+	if name == "" || (name[0] >= '0' && name[0] <= '9') {
+		return false
+	}
+
+	return !strings.ContainsFunc(name, func(char rune) bool {
+		return (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '_'
+	})
+}
+
+// readConf reads glus.conf without running it: assignments, "export" and "source".
+func readConf(name string, vars map[string]string) (map[string]string, error) {
+	root, err := fsroot.New("/")
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
+	values, err := config.ReadVars(root, name, vars)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
+	for variable, value := range values {
+		if strings.Contains(value, "$(") || strings.Contains(value, "`") {
+			return nil, fmt.Errorf("%s: %s %w", name, variable, errShellInConf)
+		}
+	}
+
+	return values, nil
+}

@@ -53,8 +53,8 @@ func emergePath(fix *fixture) string {
 func TestPackagesOnlyPlanLeavesTheMaintenanceOut(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t, "GLUS_CLEAN=true\nGLUS_LIVE=true\nGLUS_GO=true\nGLUS_MODULES=true\n"+
-		"GLUS_BEFORE_SYNC=emaint\nGLUS_AFTER_COMPILE=emaint\n")
+	fix := newFixture(t, "clean: true\nlive: true\ngo: true\nmodules: true\n"+
+		"hooks:\n  before_sync: emaint\n  after_compile: emaint\n")
 	got := fix.run(t, planFlag, colorOff, "--packages-only", rustBin)
 
 	assertStatus(t, got, 0)
@@ -196,7 +196,7 @@ func TestRebuildersShareTheOptionsOfTheRun(t *testing.T) {
 func TestStepsRecordedAreThoseOfThePlan(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t, "GLUS_BEFORE_COMPILE=emaint\n")
+	fix := newFixture(t, "hooks:\n  before_compile: emaint\n")
 	plan := fix.run(t, planFlag, noSync, noSec, colorOff)
 	done := fix.run(t, noSync, noSec, colorOff, quietFlag)
 
@@ -381,10 +381,10 @@ echo "$count" >"$FAKES/syncs"
 func TestHooksRunWithTheirArgumentsAndAPlanDoesNotRunThem(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(
-		t,
-		`GLUS_BEFORE_COMPILE='emaint "two words" '\''single quoted'\'' escaped\ space "" literal* $UNSET'`,
-	)
+	fix := newFixture(t,
+		`hooks:
+  before_compile: emaint "two words" 'single quoted' escaped\ space "" literal* $UNSET
+`)
 	fix.behave(t, "emaint", `[ "$1" = "two words" ] && printf '<%s>\n' "$@" >"$FAKES/hook"`)
 
 	assertStatus(t, fix.run(t, planFlag, noSync, noSec, colorOff), 0)
@@ -401,20 +401,32 @@ func TestHooksRunWithTheirArgumentsAndAPlanDoesNotRunThem(t *testing.T) {
 	}
 }
 
-func TestGlusConfCannotRunCode(t *testing.T) {
+func TestSettingsCannotRunCode(t *testing.T) {
 	t.Parallel()
 
-	for _, conf := range []string{
-		"GLUS_EXCLUDE=$(touch \"$FAKES/ran\")", "GLUS_EXCLUDE=\"$(touch ran)\"", "GLUS_EXCLUDE=`touch ran`", "touch ran",
+	for _, test := range []struct{ file, conf string }{
+		{confFile, "exclude: $(touch \"$FAKES/ran\")"},
+		{confFile, "exclude:\n  - \"$(touch ran)\""},
+		{confFile, "hooks:\n  after_sync: '`touch ran`'"},
+		{confFile, "environment:\n  EMERGE_OPTS: $(touch ran)"},
+		{confFile, "touch ran"},
+		{legacyConfFile, "GLUS_EXCLUDE=$(touch \"$FAKES/ran\")"},
+		{legacyConfFile, "GLUS_EXCLUDE=\"$(touch ran)\""},
+		{legacyConfFile, "GLUS_EXCLUDE=`touch ran`"},
+		{legacyConfFile, "touch ran"},
 	} {
-		fix := newFixture(t, conf)
+		fix := newFixture(t, test.conf)
+		if test.file == legacyConfFile {
+			fix.legacy(t, test.conf)
+		}
+
 		got := fix.run(t, planFlag, colorOff)
 
 		assertStatus(t, got, 2)
-		assertContains(t, got.stderr, "[ERROR] ", filepath.Join(fix.dir, "etc", "portage", "glus.conf"))
+		assertContains(t, got.stderr, "[ERROR] ", filepath.Join(fix.dir, "etc", "portage", test.file))
 
 		if fix.exists("ran") {
-			t.Fatalf("%q ran", conf)
+			t.Fatalf("%q ran", test.conf)
 		}
 	}
 }

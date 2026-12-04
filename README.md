@@ -6,7 +6,7 @@ Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
 that other projects can use to read a Gentoo system:
 
 * `glus update`, the maintenance run described below, ported from the
-  `glus.sh` script with the same options, `glus.conf` and steps. Installed as
+  `glus.sh` script with the same options, settings and steps. Installed as
   `glus.sh` too, it runs `glus update` under that name. See
   [docs/update.md](docs/update.md);
 * `glus sync`, `glus clean` and `glus maintain`, which run parts of
@@ -91,7 +91,7 @@ Glus performs the update in a conservative order so that the package manager and
 the base build toolchain are refreshed before larger package updates are
 attempted:
 
-1. Load `/etc/portage/glus.conf`, validate options and hooks, and build the ordered
+1. Load `/etc/portage/glus.yml`, validate options and hooks, and build the ordered
    list of steps shared by planning and execution. Executing the plan acquires
    an instance lock, creates a persistent run log directory and mounts the
    shared Portage trees (see [Shared Portage trees](#shared-portage-trees)).
@@ -248,15 +248,15 @@ Maintenance is unattended: the worker receives closed interactive input
 
 ## Email and Slack notifications
 
-Configure either destination or both in `/etc/portage/glus.conf`:
+Configure either destination or both in `/etc/portage/glus.yml`:
 
-```bash
-GLUS_EMAIL="admin@example.com"
-GLUS_SLACK_WEBHOOK="https://hooks.slack.com/services/T_EXAMPLE/B_EXAMPLE/REPLACE_ME"
-GLUS_NOTIFY="failures"
+```yaml
+email: admin@example.com
+slack_webhook: https://hooks.slack.com/services/T_EXAMPLE/B_EXAMPLE/REPLACE_ME
+notify: failures
 ```
 
-`GLUS_NOTIFY` / `--notify` accepts `failures` (default), `always` or `never`.
+`notify` (`GLUS_NOTIFY`) / `--notify` accepts `failures` (default), `always` or `never`.
 Once an execution has started, one final summary is sent according to that
 policy, including interrupted runs. Email now receives the final summary
 instead of separate messages for individual command failures. Slack receives
@@ -318,8 +318,11 @@ It cannot be combined with `--system`, `--world` or `--full`.
 
 Building needs Go 1.27.4 or newer. `make build` writes a static binary,
 `bin/glus`, and `make install` installs it as `/usr/sbin/glus` with the link
-`/usr/sbin/glus.sh`, and the default `/etc/portage/glus.conf` and
-`/etc/portage/lostfiles.yml` unless the system already has them:
+`/usr/sbin/glus.sh`, and the default [`conf/glus.yml`](conf/glus.yml) and
+[`conf/lostfiles.yml`](conf/lostfiles.yml) as `/etc/portage/glus.yml` and
+`/etc/portage/lostfiles.yml` unless the system already has them, or has the
+`glus.conf` of `glus.sh`, which `glus` still reads (see
+[docs/update.md](docs/update.md#glusconf)):
 
 ```sh
 git clone https://github.com/inode64/glus.git

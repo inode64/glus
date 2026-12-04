@@ -78,7 +78,7 @@ reported, even with `sys-apps/systemd` installed.
 
 `/etc/portage/lostfiles.yml` within the scanned tree holds the settings of
 that system, so that its scans need no options. `make install` puts the
-default one, [`lostfiles.yml`](../lostfiles.yml), in place; without the file
+default one, [`conf/lostfiles.yml`](../conf/lostfiles.yml), in place; without the file
 the defaults of the options apply.
 
 ```yaml
