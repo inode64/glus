@@ -1,0 +1,109 @@
+# glus webapps
+
+`glus webapps` brings the web applications of a system up to date after their
+packages update. Portage installs each version of a web application in
+`/usr/share/webapps`, but the copies that `webapp-config` made of it, in the
+document roots, stay at the version they had until someone upgrades them; and
+some packages need `emerge --config` again after each update, to migrate their
+database. `glus webapps` does both, as a definition per package tells:
+
+```sh
+glus webapps --pretend            # what it would run, and the copies that wait
+glus webapps                      # upgrade and configure what needs it
+glus webapps nextcloud            # only Nextcloud
+glus webapps --check              # list the definitions and their files
+```
+
+It touches only the packages that have a definition: the copies of other
+applications that could be upgraded are only listed, as `manual`.
+
+## Copies of webapp-config
+
+For each copy that `webapp-config` recorded in `/var/db/webapps`, it reads the
+`.webapp` file of the copy for the host (`-h`), the directory (`-d`) and the
+owner of the configuration files (`-u`, `-g`) with which it was installed, and
+takes the newest version of the application in `/usr/share/webapps`. It then
+runs, in this order:
+
+1. the `before` commands of the definition, in the directory of the copy;
+2. `webapp-config -U APP VERSION -h HOST -d DIR -u USER -g GROUP`;
+3. the `after` commands, in the directory of the copy.
+
+The first command that fails stops the upgrade of that copy, and the run goes
+on with the others. With `step: major`, an upgrade does not skip a major
+version: from 31.0.9 it goes to the newest 32.x, then to the newest 33.x, as far
+as the versions in `/usr/share/webapps` reach. When the next major version is
+not there, the copy waits, and the summary says which version to install
+(`emerge --oneshot '=www-apps/nextcloud-32*'`), since Portage keeps every
+version of a web application in its own slot.
+
+A record whose directory is gone, or holds another application or version, is
+listed as `stale` and left alone; `webapp-config --prune-database` removes such
+records. After an upgrade, the new versions of the configuration files that
+`webapp-config` set aside beside the ones that the copy changed, as
+`._cfg0000_name`, are listed with the command that merges them,
+`glus etc-update DIR`.
+
+## emerge --config
+
+A definition with `config: true` runs `emerge --config =CATEGORY/NAME-VERSION`
+when the installed version is not the one for which it last ran, which
+`/var/lib/glus/webapps/CATEGORY/NAME` records. A package that never ran it under
+`glus webapps` runs it once. It runs only where the application is in use:
+where the path of `if_exists` exists, and where one of `services` is enabled,
+when the definition names them. The `before` and `after` commands run around it,
+in `/`.
+
+## Definitions
+
+glus ships a definition for each application that it knows, in
+[`webapps/defaults`](../webapps/defaults), as `CATEGORY/NAME.yml`; the name of
+the package is the name of the application in `webapp-config`. A system adds
+its own in `/etc/portage/webapps.d`, laid out the same way:
+`/etc/portage/webapps.d/mail-client/roundcube.yml` adds to the shipped
+definition of `mail-client/roundcube`, and a file for another package defines
+it. Its lists follow the shipped ones, and the values that it sets replace the
+shipped ones. `--config-dir` reads another directory instead.
+
+```yaml
+# www-apps/nextcloud.yml
+step: major
+run_as_owner_of: config/config.php
+before:
+  - php occ maintenance:mode --on
+after:
+  - php occ upgrade
+```
+
+* `step`: `major` to upgrade one major version at a time; `any`, the default,
+  to go to the newest version at once.
+* `run_as_owner_of`: a file of the copy, relative to its directory, whose owner
+  runs `before` and `after`, with its groups and home.
+* `before`, `after`: shell commands, one per item, run with `/bin/sh -c`.
+* `config`: `true` to run `emerge --config` after each update of the package.
+* `if_exists`: an absolute path that must exist for `emerge --config` to run.
+* `services`: services stopped while the application is brought up to date,
+  those that run, and started again after it, even when the run is interrupted.
+
+The commands get `WEBAPP_NAME`, the application; `WEBAPP_DIR`, the directory of
+the copy; `WEBAPP_HOST`, its host; and `WEBAPP_FROM` and `WEBAPP_TO`, the
+version before and after, in their environment. A file with only comments is a
+valid definition: `webapp-config -U` is all that its application needs. The
+file is read as `glus.yml` is, a subset of YAML; a key or value that it does
+not read stops the run with exit status 2 before anything runs.
+
+The services are those of OpenRC (`rc-service`), or of systemd (`systemctl`)
+where systemd booted the system.
+
+## Output and exit status
+
+Each copy or package that needs something is a block that starts with `>>>`,
+followed by the commands, each after `$`, and their output. The summary at the
+end lists what was upgraded, configured, failed, waits (`held`), has no
+definition (`manual`), is `stale`, or has configuration files to `merge`.
+
+`glus webapps` exits with 0 when nothing needs attention; with 1 when a command
+failed, an upgrade waits for a version, or a copy has no definition; with 2 for
+invalid arguments or definitions; and with 3 when it was interrupted or could
+not read the copies. An interrupt stops it between commands, never within one,
+and starts again the services that it stopped.

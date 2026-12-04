@@ -27,7 +27,12 @@ that other projects can use to read a Gentoo system:
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
   change only comments merge on their own. See
-  [docs/etc-update.md](docs/etc-update.md).
+  [docs/etc-update.md](docs/etc-update.md);
+* `glus webapps`, which brings the web applications up to date after their
+  packages update: it upgrades the copies that `webapp-config` installed, with
+  what each application needs around it, one major version at a time where the
+  application demands it, and runs `emerge --config` again for the packages that
+  need it. See [docs/webapps.md](docs/webapps.md).
 
 | Package | What it reads |
 | --- | --- |
@@ -40,6 +45,7 @@ that other projects can use to read a Gentoo system:
 | `github.com/inode64/glus/etcupdate` | Pending configuration updates and their merges, behind `glus etc-update` |
 | `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
 | `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
+| `github.com/inode64/glus/webapps` | The copies of web applications and the definitions behind `glus webapps` |
 
 The maintenance script keeps Portage and
 selected package sets up to date, rebuilds packages affected by toolchain,
@@ -488,8 +494,8 @@ glus update --qcheck
 
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean` and `glus maintain`, `glus status` and `glus logs`, which follow
-their runs, and `glus lostfiles`, `glus emerge` and `glus etc-update`. Build it
-with `make build`; it lands in `bin/glus`.
+their runs, and `glus lostfiles`, `glus emerge`, `glus etc-update` and
+`glus webapps`. Build it with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 

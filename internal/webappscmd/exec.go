@@ -1,0 +1,217 @@
+package webappscmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/user"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/inode64/glus/webapps"
+)
+
+var errCopy = errors.New("cannot upgrade the copy")
+
+// plainWord is a word that the shell reads as it is, without quotes.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
+
+// executor runs the commands of a run; the tests replace it.
+type executor interface {
+	// run runs cmd with its output on out and errOut, and returns its exit status, or an error when it did not
+	// start.
+	run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error)
+	// succeeds runs cmd without its output, and tells whether it exits with 0.
+	succeeds(cmd *command) bool
+}
+
+// command is a program with its arguments, run in dir with env, as the account as, or as root without one.
+type command struct {
+	as   *account
+	dir  string
+	args []string
+	env  []string
+}
+
+// account is a user that runs commands.
+type account struct {
+	name, home string
+	groups     []uint32
+	uid, gid   uint32
+}
+
+// String is the command as a shell line: the line itself for a command of the shell.
+func (c *command) String() string {
+	if len(c.args) == 3 && c.args[0] == "/bin/sh" && c.args[1] == "-c" {
+		return c.args[2]
+	}
+
+	words := make([]string, 0, len(c.args))
+	for _, arg := range c.args {
+		words = append(words, shellWord(arg))
+	}
+
+	return strings.Join(words, " ")
+}
+
+// describe is the command as the run shows it, with who runs it when that is not root.
+func (c *command) describe() string {
+	if c.as != nil {
+		return "$ " + c.String() + "    (as " + c.as.name + ")"
+	}
+
+	return "$ " + c.String()
+}
+
+func shellWord(word string) string {
+	if plainWord.MatchString(word) {
+		return word
+	}
+
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+// serviceCommand runs action (status, stop or start) on service with the init system.
+func serviceCommand(init, service, action string) command {
+	args := []string{"rc-service", service, action}
+
+	switch {
+	case init == webapps.Systemd && action == "status":
+		args = []string{"systemctl", "--quiet", "is-active", service}
+	case init == webapps.Systemd:
+		args = []string{"systemctl", action, service}
+	case action == "status":
+		args = []string{"rc-service", "--quiet", service, action}
+	}
+
+	return command{as: nil, dir: "/", args: args, env: os.Environ()}
+}
+
+// hostExecutor runs the commands on this system.
+type hostExecutor struct{}
+
+func (hostExecutor) run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error) {
+	process, err := hostCommand(ctx, cmd, out, errOut)
+	if err != nil {
+		return 0, err
+	}
+
+	return exitStatus(process.Run())
+}
+
+func (hostExecutor) succeeds(cmd *command) bool {
+	process, err := hostCommand(context.Background(), cmd, nil, nil)
+	if err != nil {
+		return false
+	}
+
+	status, err := exitStatus(process.Run())
+
+	return err == nil && status == 0
+}
+
+func hostCommand(ctx context.Context, cmd *command, out, errOut io.Writer) (*exec.Cmd, error) {
+	program, err := exec.LookPath(cmd.args[0])
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	attributes := new(syscall.SysProcAttr)
+	if cmd.as != nil {
+		attributes.Credential = &syscall.Credential{
+			Uid: cmd.as.uid, Gid: cmd.as.gid, Groups: cmd.as.groups, NoSetGroups: false,
+		}
+	}
+
+	process := exec.CommandContext(ctx, program) //nolint:gosec // Root wrote the definitions that name it.
+	process.Args, process.Dir, process.Env = cmd.args, cmd.dir, cmd.env
+	process.Stdout, process.Stderr, process.SysProcAttr = out, errOut, attributes
+
+	return process, nil
+}
+
+// exitStatus is the exit status of a command that ran, -1 when a signal killed it, or the error that kept it from
+// running.
+func exitStatus(err error) (int, error) {
+	exited, ok := errors.AsType[*exec.ExitError](err)
+	if ok {
+		return exited.ExitCode(), nil
+	}
+
+	if err != nil {
+		return 0, fmt.Errorf("%w", err)
+	}
+
+	return 0, nil
+}
+
+// ownerOf is the account that owns name, with its groups.
+func ownerOf(name string) (*account, error) {
+	info, err := os.Stat(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errCopy, err)
+	}
+
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil, fmt.Errorf("%w: no owner for %s", errCopy, name)
+	}
+
+	found, err := user.LookupId(strconv.FormatUint(uint64(stat.Uid), 10))
+	if err != nil {
+		return nil, fmt.Errorf("%w: the owner of %s: %w", errCopy, name, err)
+	}
+
+	ids, err := found.GroupIds()
+	if err != nil {
+		return nil, fmt.Errorf("%w: the groups of %s: %w", errCopy, found.Username, err)
+	}
+
+	groups := make([]uint32, 0, len(ids))
+
+	for _, id := range ids {
+		number, err := strconv.ParseUint(id, 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("%w: the groups of %s: %w", errCopy, found.Username, err)
+		}
+
+		groups = append(groups, uint32(number))
+	}
+
+	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: stat.Uid, gid: stat.Gid}, nil
+}
+
+// userName is the name of the user uid, or uid itself when it is already a name.
+func userName(uid string) (string, error) {
+	_, err := strconv.Atoi(uid)
+	if err != nil {
+		return uid, nil //nolint:nilerr // Not a number: webapp-config takes the name as it is.
+	}
+
+	found, err := user.LookupId(uid)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errCopy, err)
+	}
+
+	return found.Username, nil
+}
+
+// groupName is the name of the group gid, or gid itself when it is already a name.
+func groupName(gid string) (string, error) {
+	_, err := strconv.Atoi(gid)
+	if err != nil {
+		return gid, nil //nolint:nilerr // Not a number: webapp-config takes the name as it is.
+	}
+
+	found, err := user.LookupGroupId(gid)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errCopy, err)
+	}
+
+	return found.Name, nil
+}

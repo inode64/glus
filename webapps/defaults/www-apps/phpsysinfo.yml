@@ -1,0 +1,2 @@
+# webapp-config is enough: phpSysInfo keeps no data of its own, and webapp-config
+# sets aside the new phpsysinfo.ini when the copy changed it.

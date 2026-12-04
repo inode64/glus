@@ -1,0 +1,2 @@
+# webapp-config is enough: phpPgAdmin keeps no data of its own, and webapp-config
+# sets aside the new conf/config.inc.php when the copy changed it.

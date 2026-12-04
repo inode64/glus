@@ -1,0 +1,13 @@
+# Nextcloud upgrades one major version at a time: from 31 to 32, then to 33.
+# occ runs as the owner of config/config.php, as it demands. Maintenance mode
+# holds the requests while webapp-config replaces the files; occ upgrade ends it,
+# and the database checks after it add what the new version expects.
+step: major
+run_as_owner_of: config/config.php
+before:
+  - php occ maintenance:mode --on
+after:
+  - php occ upgrade
+  - php occ db:add-missing-columns
+  - php occ db:add-missing-indices
+  - php occ db:add-missing-primary-keys

@@ -1,0 +1,2 @@
+# webapp-config is enough: phpMyAdmin keeps no data of its own, and
+# config.inc.php, which the package does not install, stays in the copy.

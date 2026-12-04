@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
 	"github.com/inode64/glus/internal/updatecmd"
+	"github.com/inode64/glus/internal/webappscmd"
 )
 
 const (
@@ -38,6 +39,7 @@ Commands:
   status      tell whether a run is in progress and at which step, or how the last one ended
   sync        update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update      the maintenance run: sync Portage, update the system and check it
+  webapps     upgrade the copies of web applications and run what each one needs after an update
 `
 
 func main() {
@@ -79,6 +81,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return updatecmd.Status(ctx, args[1:], stdout, stderr)
 		case "logs":
 			return updatecmd.Logs(ctx, args[1:], stdout, stderr)
+		case "webapps":
+			return webappscmd.Run(ctx, args[1:], stdout, stderr)
 		}
 	}
 

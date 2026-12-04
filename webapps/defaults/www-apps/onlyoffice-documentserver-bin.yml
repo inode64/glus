@@ -1,0 +1,7 @@
+# emerge --config generates the fonts of the document server again, which each
+# update needs, and its services start again after it to read them. A host that
+# only builds the package does not start them.
+config: true
+services:
+  - ds-docservice
+  - ds-converter

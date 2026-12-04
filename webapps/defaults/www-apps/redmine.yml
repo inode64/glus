@@ -1,0 +1,5 @@
+# emerge --config migrates the database of Redmine and of its plugins, and builds
+# the assets again, which each update needs. A host that only builds the package
+# has no database.yml.
+config: true
+if_exists: /var/lib/redmine/config/database.yml

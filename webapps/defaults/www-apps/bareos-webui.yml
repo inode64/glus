@@ -1,0 +1,2 @@
+# webapp-config is enough: the Bareos director keeps the data, and webapp-config
+# sets aside the new configuration files when the copy changed them.

@@ -1,0 +1,6 @@
+# listmonk refuses to start while its database has upgrades pending, and its
+# emerge --config refuses to apply them while it runs: it stops meanwhile. A host
+# that only builds the package does not start the service.
+config: true
+services:
+  - listmonk

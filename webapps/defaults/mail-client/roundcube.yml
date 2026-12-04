@@ -1,0 +1,7 @@
+# bin/update.sh brings the database and the configuration up from the version
+# that the copy had, and -y accepts the configuration changes that it proposes.
+# bin/indexcontacts.sh rebuilds the search index of the address books, as the
+# post-upgrade notes of Roundcube ask.
+after:
+  - php bin/update.sh --version="$WEBAPP_FROM" -y
+  - php bin/indexcontacts.sh

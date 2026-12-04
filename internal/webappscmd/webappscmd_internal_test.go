@@ -1,0 +1,441 @@
+package webappscmd
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+	"github.com/inode64/glus/webapps"
+)
+
+const (
+	cloudDir   = "/var/www/cloud/htdocs"
+	mailDir    = "/var/www/mail/htdocs"
+	erpDir     = "/var/www/erp/htdocs"
+	pretendArg = "--pretend"
+	occUpgrade = "php occ upgrade"
+	stopCmd    = "rc-service listmonk stop"
+	configCmd  = "emerge --config =www-apps/listmonk-bin-6.2.0"
+	startCmd   = "rc-service listmonk start"
+	statusCmd  = "rc-service --quiet listmonk status"
+)
+
+// fakeExecutor records the commands instead of running them.
+type fakeExecutor struct {
+	// status is the exit status of a command, by its line; 0 when it is not there.
+	status map[string]int
+	// running are the status commands that succeed.
+	running []string
+	ran     []string
+}
+
+func (f *fakeExecutor) run(_ context.Context, cmd *command, _, _ io.Writer) (int, error) {
+	line := cmd.String()
+	if cmd.as != nil {
+		line += " (as " + cmd.as.name + ")"
+	}
+
+	f.ran = append(f.ran, line)
+
+	return f.status[cmd.String()], nil
+}
+
+func (f *fakeExecutor) succeeds(cmd *command) bool {
+	return slices.Contains(f.running, cmd.String())
+}
+
+func webappFile(app, version string) string {
+	return "# .webapp\nWEB_PN=\"" + app + "\"\nWEB_PVR=\"" + version + "\"\nWEB_INSTALLEDFOR=\"0:0\"\n" +
+		"WEB_HOSTNAME=\"" + app + "\"\nWEB_INSTALLDIR=\"/\"\n"
+}
+
+// fixture is a system with a Nextcloud that has to wait for a major version, a Roundcube to upgrade, a Dolibarr
+// without a definition, a stale record, a listmonk whose database has to be upgraded, and a Redmine that only
+// builds here.
+func fixture(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	files := map[string]string{
+		webapps.DatabaseDir + "/nextcloud/31.0.9/installs":   "1 0 0 " + cloudDir + "\n",
+		webapps.DatabaseDir + "/roundcube/1.6.14/installs":   "1 0 0 " + mailDir + "\n",
+		webapps.DatabaseDir + "/dolibarr/24.0.4/installs":    "1 0 0 " + erpDir + "\n",
+		webapps.DatabaseDir + "/owncloud/10.5.0/installs":    "1 0 0 " + cloudDir + "\n",
+		cloudDir + "/.webapp":                                webappFile("nextcloud", "31.0.9"),
+		cloudDir + "/config/config.php":                      "<?php\n",
+		mailDir + "/.webapp":                                 webappFile("roundcube", "1.6.14"),
+		mailDir + "/config/._cfg0000_defaults.inc.php":       "",
+		erpDir + "/.webapp":                                  webappFile("dolibarr", "24.0.4"),
+		webapps.SharedDir + "/roundcube/1.6.22/config-files": "htdocs/config/defaults.inc.php\n",
+		"/etc/runlevels/default/listmonk":                    "",
+	}
+
+	for name, content := range files {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	for _, version := range []string{"nextcloud/32.0.6", "nextcloud/33.0.5", "nextcloud/35.0.1", "dolibarr/25.0.1"} {
+		vdbtest.Dir(t, dir, webapps.SharedDir+"/"+version)
+	}
+
+	vdbtest.Install(t, dir, "www-apps/listmonk-bin-6.2.0", "0")
+	vdbtest.Install(t, dir, "www-apps/redmine-7.0.3", "0")
+
+	return dir
+}
+
+type result struct {
+	stdout, stderr string
+	ran            []string
+	status         int
+}
+
+func runFixture(ctx context.Context, t *testing.T, dir string, exec *fakeExecutor, args ...string) result {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	args = append([]string{"--config-dir", dir + webapps.DefaultConfigDir}, args...)
+	status := run(ctx, args, &stdout, &stderr, system{exec: exec, root: dir})
+
+	return result{stdout: stdout.String(), stderr: stderr.String(), ran: exec.ran, status: status}
+}
+
+func currentUser(t *testing.T) string {
+	t.Helper()
+
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return current.Username
+}
+
+func TestPretendRunsNothing(t *testing.T) {
+	t.Parallel()
+
+	exec := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
+	got := runFixture(t.Context(), t, fixture(t), exec, pretendArg)
+
+	if got.status != cli.ExitFound || len(got.ran) != 0 || got.stderr != "" {
+		t.Fatalf("status %d, ran %v, stderr %q", got.status, got.ran, got.stderr)
+	}
+
+	for _, want := range []string{
+		">>> nextcloud 31.0.9 in " + cloudDir + ": upgrade to 32.0.6, then 33.0.5\n" +
+			"  $ php occ maintenance:mode --on    (as " + currentUser(t) + ")\n" +
+			"  $ webapp-config -U nextcloud 32.0.6 -h nextcloud -d / -u root -g root\n",
+		">>> www-apps/listmonk-bin-6.2.0: emerge --config\n  $ " + stopCmd +
+			"\n  $ emerge --config =www-apps/listmonk-bin-6.2.0\n  $ " + startCmd + "\n",
+		"would be upgraded: nextcloud in " + cloudDir + ": 32.0.6 → 33.0.5\n",
+		"held: nextcloud 33.0.5 in " + cloudDir + ": 35.0.1 is installed, but nextcloud upgrades one major version " +
+			"at a time; install 34 first: emerge --oneshot '=www-apps/nextcloud-34*'\n",
+		"manual: dolibarr 24.0.4 in " + erpDir + ": 25.0.1 is installed, and no definition tells how to upgrade",
+		"stale: owncloud 10.5.0 in " + cloudDir + ": the directory holds nextcloud 31.0.9\n",
+		"would be configured: www-apps/listmonk-bin-6.2.0\n",
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, got.stdout)
+		}
+	}
+
+	if strings.Contains(got.stdout, "redmine") || strings.Contains(got.stdout, "merge:") {
+		t.Errorf("Redmine has no database.yml here, and pretend merges nothing:\n%s", got.stdout)
+	}
+}
+
+func TestRunUpgradesAndConfigures(t *testing.T) {
+	t.Parallel()
+
+	dir := fixture(t)
+	exec := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
+	got := runFixture(t.Context(), t, dir, exec)
+	owner := " (as " + currentUser(t) + ")"
+
+	want := []string{
+		"php occ maintenance:mode --on" + owner,
+		"webapp-config -U nextcloud 32.0.6 -h nextcloud -d / -u root -g root",
+		occUpgrade + owner,
+		"php occ db:add-missing-columns" + owner,
+		"php occ db:add-missing-indices" + owner,
+		"php occ db:add-missing-primary-keys" + owner,
+		"php occ maintenance:mode --on" + owner,
+		"webapp-config -U nextcloud 33.0.5 -h nextcloud -d / -u root -g root",
+		occUpgrade + owner,
+		"php occ db:add-missing-columns" + owner,
+		"php occ db:add-missing-indices" + owner,
+		"php occ db:add-missing-primary-keys" + owner,
+		"webapp-config -U roundcube 1.6.22 -h roundcube -d / -u root -g root",
+		`php bin/update.sh --version="$WEBAPP_FROM" -y`,
+		"php bin/indexcontacts.sh",
+		stopCmd,
+		configCmd,
+		startCmd,
+	}
+	if !slices.Equal(got.ran, want) {
+		t.Errorf("ran\n%s\nwant\n%s", strings.Join(got.ran, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, line := range []string{
+		"upgraded: nextcloud in " + cloudDir + ": 31.0.9 → 32.0.6\n",
+		"upgraded: roundcube in " + mailDir + ": 1.6.14 → 1.6.22\n",
+		"merge: " + mailDir + ": webapp-config set aside " + mailDir + "/config/._cfg0000_defaults.inc.php; " +
+			"merge them with: glus etc-update " + mailDir + "\n",
+		"configured: www-apps/listmonk-bin-6.2.0\n",
+	} {
+		if !strings.Contains(got.stdout, line) {
+			t.Errorf("output lacks %q:\n%s", line, got.stdout)
+		}
+	}
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := webapps.Configured(root, "www-apps/listmonk-bin")
+	if err != nil || state != "6.2.0" {
+		t.Errorf("state = %q, %v", state, err)
+	}
+
+	again := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil},
+		"listmonk-bin")
+	if len(again.ran) != 0 || again.status != cli.ExitOK {
+		t.Errorf("listmonk is configured for 6.2.0, yet ran %v, status %d", again.ran, again.status)
+	}
+}
+
+func TestAFailedCommandStopsItsCopy(t *testing.T) {
+	t.Parallel()
+
+	exec := &fakeExecutor{
+		status:  map[string]int{occUpgrade: 1, configCmd: 1},
+		running: []string{statusCmd},
+		ran:     nil,
+	}
+	got := runFixture(t.Context(), t, fixture(t), exec, "nextcloud", "www-apps/listmonk-bin")
+
+	want := []string{
+		"php occ maintenance:mode --on", "webapp-config -U nextcloud 32.0.6 -h nextcloud -d / -u root -g root",
+		occUpgrade, stopCmd, configCmd, startCmd,
+	}
+	if len(got.ran) != len(want) || got.status != cli.ExitFound {
+		t.Fatalf("status %d, ran\n%s", got.status, strings.Join(got.ran, "\n"))
+	}
+
+	for index, line := range want {
+		if !strings.HasPrefix(got.ran[index], line) {
+			t.Errorf("ran %q, want %q", got.ran[index], line)
+		}
+	}
+
+	for _, line := range []string{
+		"failed: nextcloud 31.0.9 in " + cloudDir + " → 32.0.6: php occ upgrade exited with 1\n",
+		"failed: www-apps/listmonk-bin-6.2.0: emerge --config =www-apps/listmonk-bin-6.2.0 exited with 1\n",
+	} {
+		if !strings.Contains(got.stdout, line) {
+			t.Errorf("output lacks %q:\n%s", line, got.stdout)
+		}
+	}
+
+	if strings.Contains(got.stdout, "held:") || strings.Contains(got.stdout, "roundcube") {
+		t.Errorf("a failed copy is not held, and roundcube is not selected:\n%s", got.stdout)
+	}
+}
+
+func TestServicesThatDoNotRunStayStopped(t *testing.T) {
+	t.Parallel()
+
+	exec := &fakeExecutor{status: nil, running: nil, ran: nil}
+	got := runFixture(t.Context(), t, fixture(t), exec, "listmonk-bin")
+
+	if !slices.Equal(got.ran, []string{configCmd}) {
+		t.Errorf("ran %v", got.ran)
+	}
+}
+
+func TestLocalDefinitions(t *testing.T) {
+	t.Parallel()
+
+	dir := fixture(t)
+	vdbtest.File(t, dir, "/etc/portage/webapps.d/www-apps/dolibarr.yml", "after:\n  - echo done\n")
+	vdbtest.File(t, dir, "/etc/portage/webapps.d/www-apps/redmine.yml", "if_exists: /etc/runlevels\n")
+
+	got := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "dolibarr",
+		"redmine")
+
+	want := []string{
+		"webapp-config -U dolibarr 25.0.1 -h dolibarr -d / -u root -g root", "echo done",
+		"emerge --config =www-apps/redmine-7.0.3",
+	}
+	if !slices.Equal(got.ran, want) || got.status != cli.ExitOK {
+		t.Errorf("status %d, ran %v", got.status, got.ran)
+	}
+
+	bad := fixture(t)
+	vdbtest.File(t, bad, "/etc/portage/webapps.d/www-apps/dolibarr.yml", "step: minor\n")
+
+	got = runFixture(t.Context(), t, bad, &fakeExecutor{status: nil, running: nil, ran: nil})
+	if got.status != cli.ExitUsage || !strings.Contains(got.stderr, "dolibarr.yml:1: invalid definition") {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+}
+
+func TestInterruptedRunStops(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	got := runFixture(ctx, t, fixture(t), &fakeExecutor{status: nil, running: nil, ran: nil})
+	if got.status != cli.ExitIncomplete || len(got.ran) != 0 || !strings.Contains(got.stdout, "interrupted") {
+		t.Errorf("status %d, ran %v:\n%s", got.status, got.ran, got.stdout)
+	}
+}
+
+// cancellingExecutor cancels the run when it runs the command cancelAt.
+type cancellingExecutor struct {
+	cancel   context.CancelFunc
+	fake     *fakeExecutor
+	cancelAt string
+}
+
+func (c *cancellingExecutor) run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error) {
+	if cmd.String() == c.cancelAt {
+		c.cancel()
+	}
+
+	return c.fake.run(ctx, cmd, out, errOut)
+}
+
+func (c *cancellingExecutor) succeeds(cmd *command) bool {
+	return c.fake.succeeds(cmd)
+}
+
+func TestAnInterruptStartsTheStoppedServices(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	fake := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
+	exec := &cancellingExecutor{cancel: cancel, fake: fake, cancelAt: stopCmd}
+
+	var stdout bytes.Buffer
+
+	dir := fixture(t)
+	status := run(ctx, []string{"--config-dir", dir + webapps.DefaultConfigDir, "listmonk-bin"}, &stdout, io.Discard,
+		system{exec: exec, root: dir})
+
+	if status != cli.ExitIncomplete || !slices.Equal(fake.ran, []string{stopCmd, startCmd}) {
+		t.Errorf("status %d, ran %v:\n%s", status, fake.ran, stdout.String())
+	}
+}
+
+func TestCheckAndUsage(t *testing.T) {
+	t.Parallel()
+
+	dir := fixture(t)
+
+	got := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "--check")
+	if got.status != cli.ExitOK ||
+		!strings.Contains(got.stdout, "www-apps/nextcloud: webapp-config -U, one major version at a time, "+
+			"before: 1, after: 4\n  www-apps/nextcloud.yml\n") ||
+		!strings.Contains(got.stdout, "www-apps/listmonk-bin: emerge --config, services: 1\n") {
+		t.Errorf("status %d:\n%s", got.status, got.stdout)
+	}
+
+	for _, args := range [][]string{{"--nope"}, {"--config-dir="}, {"--", "-x"}} {
+		var stderr bytes.Buffer
+
+		status := run(t.Context(), args, io.Discard, &stderr, system{exec: nil, root: dir})
+		if status != cli.ExitUsage || !strings.Contains(stderr.String(), "usage: glus webapps") {
+			t.Errorf("%v: status %d, stderr %q", args, status, stderr.String())
+		}
+	}
+
+	var stdout bytes.Buffer
+	if status := run(t.Context(), []string{"-h"}, &stdout, io.Discard, system{exec: nil, root: dir}); status != 0 ||
+		!strings.HasPrefix(stdout.String(), "usage: glus webapps") {
+		t.Errorf("help: status %d", status)
+	}
+}
+
+func TestCommandLines(t *testing.T) {
+	t.Parallel()
+
+	quoted := command{as: nil, dir: "/", args: []string{"emerge", "--config", "=a/b-1", "it's here"}, env: nil}
+	if got := quoted.String(); got != `emerge --config =a/b-1 'it'\''s here'` {
+		t.Errorf("quoted = %s", got)
+	}
+
+	for init, want := range map[string][]string{
+		webapps.OpenRC:  {"rc-service --quiet x status", "rc-service x stop"},
+		webapps.Systemd: {"systemctl --quiet is-active x", "systemctl stop x"},
+	} {
+		status, stop := serviceCommand(init, "x", "status"), serviceCommand(init, "x", "stop")
+		if status.String() != want[0] || stop.String() != want[1] {
+			t.Errorf("%s: %s, %s", init, status.String(), stop.String())
+		}
+	}
+}
+
+func TestHostExecutor(t *testing.T) {
+	t.Parallel()
+
+	host := hostExecutor{}
+
+	status, err := host.run(
+		t.Context(),
+		&command{as: nil, dir: "/", args: []string{"/bin/sh", "-c", "exit 3"}, env: nil},
+		io.Discard,
+		io.Discard,
+	)
+	if err != nil || status != 3 {
+		t.Errorf("exit 3: %d, %v", status, err)
+	}
+
+	_, err = host.run(
+		t.Context(),
+		&command{as: nil, dir: "/", args: []string{"/nonexistent/program"}, env: nil},
+		io.Discard,
+		io.Discard,
+	)
+	if err == nil {
+		t.Error("a missing program ran")
+	}
+
+	if !host.succeeds(&command{as: nil, dir: "/", args: []string{"/bin/sh", "-c", "true"}, env: nil}) {
+		t.Error("true failed")
+	}
+
+	file := filepath.Join(t.TempDir(), "config.php")
+	vdbtest.File(t, filepath.Dir(file), "/config.php", "")
+
+	owner, err := ownerOf(file)
+	if err != nil || owner.name != currentUser(t) ||
+		strconv.FormatUint(uint64(owner.uid), 10) != strconv.Itoa(os.Getuid()) {
+		t.Errorf("owner = %+v, %v", owner, err)
+	}
+
+	args, err := ownerArgs("0:apache")
+	if err != nil || !slices.Equal(args, []string{"-u", "root", "-g", "apache"}) {
+		t.Errorf("owner args = %v, %v", args, err)
+	}
+
+	_, err = ownerArgs("0")
+	if err == nil {
+		t.Error("WEB_INSTALLEDFOR without a group")
+	}
+}
