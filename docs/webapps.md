@@ -17,6 +17,13 @@ glus webapps --check              # list the definitions and their files
 It touches only the packages that have a definition: the copies of other
 applications that could be upgraded are only listed, as `manual`.
 
+`glus update` and `glus maintain` run it after the updates, and before the
+cleanup that would remove the versions that an upgrade goes through; with
+`--pretend`, they run `glus webapps --pretend`. When it needs attention, the
+step fails without stopping the run, which goes on with the rebuilds and fails
+at its end. `webapps: false` in `/etc/portage/glus.yml`, or `--no-webapps`,
+leaves it out.
+
 ## Copies of webapp-config
 
 For each copy that `webapp-config` recorded in `/var/db/webapps`, it reads the

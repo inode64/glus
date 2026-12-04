@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,10 +35,12 @@ var badInvocation = regexp.MustCompile(
 	`Invalid atom|is not a valid package atom|unrecognized arguments:|no such option:`,
 )
 
-// step is a step of the plan: a title and what it runs, which returns an exit status.
+// step is a step of the plan: a title and what it runs, which returns an exit status. The failure of a step stops
+// the run, unless it goes on: then the run fails at its end.
 type step struct {
-	run   func() int
-	title string
+	run    func() int
+	title  string
+	goesOn bool
 }
 
 // stepRecord is a line of steps.tsv, kept for the summary.
@@ -187,6 +190,13 @@ func (j *job) planSets() {
 func (j *job) planMaintenance() {
 	set := j.set
 
+	// Before the clean, which removes the versions that an upgrade goes through, such as an intermediate major
+	// version of Nextcloud. A copy that waits for one must not keep the system from being maintained: the step
+	// goes on, and fails the run at its end.
+	if set.webapps == yes {
+		j.plan = append(j.plan, step{run: j.updateWebapps, title: "Update web applications", goesOn: true})
+	}
+
 	if set.clean == yes {
 		j.addDepclean()
 	}
@@ -236,7 +246,18 @@ func (j *job) addArchiveCleaning() {
 }
 
 func (j *job) add(title string, run func() int) {
-	j.plan = append(j.plan, step{run: run, title: title})
+	j.plan = append(j.plan, step{run: run, title: title, goesOn: false})
+}
+
+// updateWebapps runs glus webapps, which only tells what it would do when the run pretends. The check of this run
+// covers it: that of glus webapps would take it for a run of its own.
+func (j *job) updateWebapps() int {
+	args := []string{j.sys.glus, "webapps", "--no-healthchecks"}
+	if j.set.pretend == yes {
+		args = append(args, "--pretend")
+	}
+
+	return j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
 }
 
 // addHook adds the step of a hook that glus.yml sets.
@@ -264,6 +285,8 @@ func (j *job) addHook(title, name string) {
 
 // execute runs the plan, as glus.sh's execute_plan did: a failed step stops it, and the rest are skipped.
 func (j *job) execute() int {
+	failed := 0
+
 	for index, current := range j.plan {
 		j.skipped = ""
 		j.run.step = strconv.Itoa(index)
@@ -290,19 +313,30 @@ func (j *job) execute() int {
 		j.recordStep(index, status, seconds, current.title)
 		j.active = -1
 
+		if status != 0 && current.goesOn {
+			failed = cmp.Or(failed, status)
+
+			continue
+		}
+
 		if status != 0 {
-			for next := index + 1; next < len(j.plan); next++ {
-				j.record(stepRecord{
-					state: stepSkipped, title: j.plan[next].title + " (previous step failed)", index: next, status: 0,
-					seconds: 0,
-				})
-			}
+			j.skipAfter(index)
 
 			return status
 		}
 	}
 
-	return 0
+	return failed
+}
+
+// skipAfter records the steps after index as skipped, since it failed.
+func (j *job) skipAfter(index int) {
+	for next := index + 1; next < len(j.plan); next++ {
+		j.record(stepRecord{
+			state: stepSkipped, title: j.plan[next].title + " (previous step failed)", index: next, status: 0,
+			seconds: 0,
+		})
+	}
 }
 
 func (j *job) recordStep(index, status, seconds int, title string) {

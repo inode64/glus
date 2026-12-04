@@ -1,0 +1,113 @@
+package updatecmd
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+const webappsCall = glusFn + " webapps --no-healthchecks"
+
+// before tells whether the first call that holds first comes before the first that holds then.
+func before(calls []string, first, then string) bool {
+	at := func(part string) int {
+		return slices.IndexFunc(calls, func(call string) bool { return strings.Contains(call, part) })
+	}
+
+	return at(first) >= 0 && at(then) >= 0 && at(first) < at(then)
+}
+
+func TestTheUpdateBringsTheWebApplicationsUpToDateBeforeTheClean(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+
+	assertStatus(t, fix.run(t, noSync, colorOff, quietFlag, "--clean"), 0)
+
+	calls := fix.calls(t, emergeFn, glusFn)
+	if !slices.Contains(calls, webappsCall) || !before(calls, "-u @security", webappsCall) ||
+		!before(calls, webappsCall, "--depclean") {
+		t.Errorf("calls %q", calls)
+	}
+
+	assertContains(t, fix.runFile(t, "steps.tsv"), "\tUpdate web applications\n")
+}
+
+func TestPretendingOnlyTellsWhatTheWebApplicationsNeed(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag), 0)
+
+	if calls := fix.calls(t, glusFn); !slices.Equal(calls, []string{webappsCall + " --pretend"}) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+func TestAWebApplicationThatNeedsAttentionDoesNotStopTheRun(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, glusFn, "exit 1")
+
+	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+	assertStatus(t, got, 1)
+
+	// The steps after it ran: the rebuilds and the check of the reverse dependencies.
+	calls := fix.calls(t, glusFn, emergeFn, revdepFn)
+	if !before(calls, webappsCall, "@preserved-rebuild") || !slices.ContainsFunc(calls,
+		func(call string) bool { return strings.HasPrefix(call, revdepFn) }) {
+		t.Errorf("calls %q", calls)
+	}
+
+	steps := fix.runFile(t, "steps.tsv")
+	assertContains(t, steps, "\tfailed\t1\t", "\tUpdate web applications\n", "\tCheck systemd version\n")
+	assertLacks(t, steps, "previous step failed")
+	assertContains(t, fix.runFile(t, summaryTx), "failed")
+}
+
+func TestAFailureAfterTheWebApplicationsStillStopsTheRun(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, glusFn, "exit 1")
+	fix.behave(t, revdepFn, "exit 3")
+
+	// The step that stops the run gives its status.
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 3)
+	assertContains(t, fix.runFile(t, "steps.tsv"), "previous step failed")
+}
+
+func TestWhichRunsUpdateTheWebApplications(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		command, conf string
+		args          []string
+		runs          bool
+	}{
+		{maintainCommand, "", nil, true},
+		{updateCommand, "webapps: false\n", nil, false},
+		{updateCommand, "", []string{"--no-webapps"}, false},
+		{maintainCommand, "webapps: false\n", []string{"--webapps"}, true},
+		{updateCommand, "", []string{"--fetch"}, false},
+		{updateCommand, "", []string{"--packages-only", "app-misc/foo"}, false},
+		{syncCommand, "", nil, false},
+		{cleanCommand, "", nil, false},
+	} {
+		fix := newFixture(t, test.conf)
+		fix.command = test.command
+
+		args := []string{colorOff, quietFlag}
+		if test.command == updateCommand {
+			args = append(args, noSync, noSec)
+		}
+
+		assertStatus(t, fix.run(t, append(args, test.args...)...), 0)
+
+		if runs := len(fix.calls(t, glusFn)) == 1; runs != test.runs {
+			t.Errorf("%+v: ran %v", test, runs)
+		}
+	}
+}

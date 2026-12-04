@@ -40,6 +40,8 @@ type system struct {
 	cryptHeader    string
 	systemd        string
 	lockDir        string
+	// glus is this program, which the run calls for glus webapps.
+	glus string
 }
 
 func defaultSystem() *system {
@@ -67,7 +69,18 @@ func defaultSystem() *system {
 		cryptHeader:    "/usr/include/crypt.h",
 		systemd:        "/run/systemd/system",
 		lockDir:        "/run/lock",
+		glus:           thisProgram(),
 	}
+}
+
+// thisProgram is the path of the running glus, or its name for the PATH when the system cannot tell it.
+func thisProgram() string {
+	program, err := os.Executable()
+	if err != nil {
+		return "glus"
+	}
+
+	return program
 }
 
 // lookPath finds a program as the shell does with search as PATH. A name with a slash is taken as it is.

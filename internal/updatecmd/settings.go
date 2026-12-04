@@ -68,7 +68,7 @@ type settings struct {
 	logRotations, fetchAttempts, fetchDelay        string
 	cancelGrace, slackWebhook, notify              string
 	// healthchecks is the ping URL of the check of the command.
-	healthchecks                                 string
+	healthchecks, webapps                        string
 	retention, rotations, attempts, delay, grace int
 	packagesOnly, dryRun                         bool
 }
@@ -103,7 +103,8 @@ func newSettings(vars map[string]string) *settings {
 		fetchAttempts: get("GLUS_FETCH_ATTEMPTS", "3"), fetchDelay: get("GLUS_FETCH_DELAY", "300"),
 		cancelGrace: get("GLUS_CANCEL_GRACE", "10"), slackWebhook: get("GLUS_SLACK_WEBHOOK", ""),
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
-		healthchecks: vars[healthchecksVariable(updateCommand)], packagesOnly: false, dryRun: false,
+		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
+		packagesOnly: false, dryRun: false,
 	}
 }
 
@@ -276,6 +277,7 @@ func (s *settings) switches() []namedSetting {
 		{&s.pretend, []string{"-P", "--pretend", "--no-pretend"}, emergeGroup},
 		{&s.check, []string{"-c", "--check", "--no-check"}, checkGroup},
 		{&s.qcheck, []string{"--qcheck", "--no-qcheck"}, checkGroup},
+		{&s.webapps, []string{"--webapps", "--no-webapps"}, checkGroup},
 		{&s.clean, []string{"-C", "--clean", "--no-clean"}, updateOnly},
 		{&s.golang, []string{"-g", "--go", "--no-go"}, updateOnly},
 		{&s.modules, []string{"-m", "--modules", "--no-modules"}, updateOnly},
@@ -348,6 +350,7 @@ func (s *settings) validate(found func(string) bool) []string {
 		{"GLUS_PRETEND", s.pretend},
 		{"GLUS_CHECK", s.check},
 		{"GLUS_QCHECK", s.qcheck},
+		{"GLUS_WEBAPPS", s.webapps},
 		{"GLUS_CLEAN", s.clean},
 		{"GLUS_GO", s.golang},
 		{"GLUS_MODULES", s.modules},

@@ -26,7 +26,8 @@ upgrades the copies that webapp-config installed to the newest version that Port
 /usr/share/webapps, with the commands that the application needs around the upgrade, and runs emerge --config
 again for the packages that need it after each update. Packages without a definition are not touched; their copies
 that could be upgraded are listed. APP limits the run to some applications, by name or as category/name, such as
-nextcloud or www-apps/nextcloud.
+nextcloud or www-apps/nextcloud. glus update and glus maintain run it after the updates, unless webapps: false
+in /etc/portage/glus.yml.
 
 Options:
   -p, --pretend         tell what would run, and run nothing

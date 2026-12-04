@@ -45,6 +45,7 @@ const (
 	revdepFn         = "revdep-rebuild"
 	envUpdateFn      = "env-update"
 	perlFn           = "perl-cleaner"
+	glusFn           = "glus"
 	etcUpdateFn      = "etc-update"
 	summaryTx        = "summary.txt"
 	autoOnly         = "autoonly"
@@ -65,7 +66,7 @@ func fakeProgram() string {
 func fakeNames() []string {
 	return []string{
 		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, "qcheck", ecleanFn, etcUpdateFn,
-		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", "mailx",
+		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", "mailx", glusFn,
 	}
 }
 
@@ -129,6 +130,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 			gccConfig: filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
 			profile: filepath.Join(dir, "profile"), cryptHeader: filepath.Join(dir, "crypt.h"),
 			systemd: filepath.Join(dir, "no-systemd"), lockDir: filepath.Join(dir, "no-lock-dir"),
+			glus: filepath.Join(bin, glusFn),
 		},
 		slack: slack, dir: dir, command: updateCommand,
 		env: []string{

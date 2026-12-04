@@ -52,6 +52,7 @@ environment:
 | Keys | Variables |
 | --- | --- |
 | `sync`, `mount`, `binary`, `clean`, `check`, `qcheck`, `fetch`, `pretend` | `GLUS_SYNC` … `GLUS_PRETEND` |
+| `webapps` | `GLUS_WEBAPPS` |
 | `exclude`, `packages`: a list of atoms, or atoms separated by spaces | `GLUS_EXCLUDE`, `GLUS_PACKAGES` |
 | `go`, `modules`, `live`, `security` | `GLUS_GO` … `GLUS_SECURITY` |
 | `hooks`: `before_sync`, `after_sync`, `before_compile`, `after_compile` | `GLUS_BEFORE_SYNC` … `GLUS_AFTER_COMPILE` |
@@ -137,7 +138,7 @@ glus maintain --plan
   `glus update --clean` does. It builds nothing and runs no hook.
 * `glus maintain` runs the end of an update without updating packages:
   `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
-  `@preserved-rebuild`, `perl-cleaner`, `revdep-rebuild` (with `--check`),
+  `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, `perl-cleaner`, `revdep-rebuild` (with `--check`),
   `qcheck` (with `--qcheck`), `GLUS_AFTER_COMPILE`, `emaint world` and the check
   of systemd. It removes nothing, whatever `GLUS_CLEAN` says.
 

@@ -43,6 +43,11 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         Verify installed package integrity with qcheck.
         (default: {qcheck})
 
+     --[no-]webapps, ${GLUS_WEBAPPS}
+        Bring the web applications up to date with glus webapps after the updates,
+        before the clean. Its failure fails the run at its end, without stopping it.
+        (default: {webapps})
+
      -C --[no-]clean, ${GLUS_CLEAN}
         Clean packages and source files after compile.
         (default: {clean})
@@ -245,7 +250,7 @@ func (s *settings) optionsHelp() []string {
 func (s *settings) fill(text, confFile string) string {
 	return strings.NewReplacer(
 		"{sync}", s.sync, "{mount}", s.mount, "{exclude}", s.exclude, "{pretend}", s.pretend, "{check}", s.check,
-		"{qcheck}", s.qcheck, "{clean}", s.clean, "{fetch}", s.fetch, "{binary}", s.binary,
+		"{qcheck}", s.qcheck, "{webapps}", s.webapps, "{clean}", s.clean, "{fetch}", s.fetch, "{binary}", s.binary,
 		"{packages}", s.packages, "{go}", s.golang, "{modules}", s.modules, "{live}", s.live,
 		"{security}", s.security, "{system}", s.system, "{dryRun}", strconv.FormatBool(s.dryRun),
 		"{debug}", s.debug, "{quiet}", s.quiet, "{color}", s.color, "{email}", s.email, "{notify}", s.notify,

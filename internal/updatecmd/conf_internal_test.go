@@ -189,7 +189,9 @@ func TestGlusYmlTemplateSetsTheDefaults(t *testing.T) {
 	}
 
 	keys := exampleKeys(t, examples)
-	for _, key := range slices.Concat(scalarKeys(), listKeys(), hookKeys(), []string{hooksKey, environmentKey}) {
+	sections := []string{hooksKey, environmentKey, healthchecksKey}
+
+	for _, key := range slices.Concat(scalarKeys(), listKeys(), hookKeys(), sections) {
 		if !slices.Contains(keys, key) {
 			t.Errorf("the template lacks an example of %s", key)
 		}

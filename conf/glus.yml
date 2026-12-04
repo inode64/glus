@@ -31,6 +31,11 @@
 # Verify the integrity of the installed packages with qcheck: true or false.
 # qcheck: false
 
+# Bring the web applications up to date with glus webapps after the updates,
+# before the clean: true or false. A failure fails the run at its end, without
+# stopping the steps after it.
+# webapps: true
+
 # Only download, without compiling or installing: true or false.
 # fetch: false
 

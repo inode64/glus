@@ -138,6 +138,12 @@ attempted:
    packages, Go packages, kernel modules, the base system, world, or a full
    empty-tree world rebuild.
 
+   Then bring the web applications up to date with `glus webapps` (see
+   [docs/webapps.md](docs/webapps.md)), unless `GLUS_WEBAPPS=false` or
+   `--no-webapps`: before the cleanup, which would remove the versions that an
+   upgrade goes through. When it needs attention, such as a copy that waits for
+   a version, the run goes on with the next steps and fails at its end.
+
 10. Rebuild preserved packages, rebuild Perl packages, and run `revdep-rebuild`
     to find and repair binaries linked against missing or updated libraries.
     Perl maintenance is skipped in effective binary-only mode (`only`, or
