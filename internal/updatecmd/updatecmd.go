@@ -206,7 +206,9 @@ func (j *job) unlock() {
 		return
 	}
 
-	err := j.lock.Close()
+	// A process forked meanwhile shares the open lock until it runs its program, and Close alone would leave the
+	// lock held until then: unlocking releases it at once.
+	err := errors.Join(syscall.Flock(int(j.lock.Fd()), syscall.LOCK_UN), j.lock.Close())
 	if err != nil {
 		j.run.warn("Unable to release the lock: " + err.Error())
 	}
