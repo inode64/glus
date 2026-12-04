@@ -1,0 +1,462 @@
+package etcupdate_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	aLine   = "a=1\n"
+	aOlder  = "/etc/._cfg0000_a.conf"
+	aNewest = "/etc/._cfg0002_a.conf"
+	newLine = "new\n"
+	aConf   = "/etc/a.conf"
+	newConf = "/etc/sub/b.conf"
+	masked  = "/etc/env.d/99x"
+	link    = "/etc/link"
+	appRC   = "/usr/lib64/app/apprc"
+	// oneConf is masked and protected alike, keptConf protected below a masked directory.
+	oneConf  = "/etc/one.conf"
+	keptDir  = "/etc/env.d/keep"
+	keptConf = keptDir + "/k"
+)
+
+// tree is a system with an update of each kind, and the updater of its CONFIG_PROTECT.
+func tree(t *testing.T) (string, *fsroot.Root, *etcupdate.Updater) {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for name, content := range map[string]string{
+		// Two updates: the newer changes a comment alone.
+		aConf: aLine, aOlder: "a=0\n", aNewest: "# new comment\na=1\n",
+		// A file that does not exist yet.
+		"/etc/sub/._cfg0000_b.conf": newLine,
+		// What CONFIG_PROTECT_MASK covers.
+		masked: "X=1\n", "/etc/env.d/._cfg0000_99x": "X=2\n",
+		// A protected file, outside the protected directories.
+		appRC: "k=1\n", "/usr/lib64/app/._cfg0000_apprc": "k=2\n", "/usr/lib64/app/._cfg0000_other": "o\n",
+		// What is not an update to merge.
+		"/etc/.git/._cfg0000_x": "x\n", "/etc/._cfg0000_c.conf~": "c\n", "/etc/._cfg0000_c.conf.BAK": "c\n",
+		"/etc/._cfg00_d": "d\n", "/opt/._cfg0000_e": "e\n", "/etc/._cfg0000_": "f\n",
+		// CONFIG_PROTECT_MASK below CONFIG_PROTECT, and the other way round: the closest wins, the mask on a tie.
+		"/etc/one.conf": "1\n", "/etc/._cfg0000_one.conf": "2\n",
+		"/etc/env.d/keep/k": "1\n", "/etc/env.d/keep/._cfg0000_k": "2\n",
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	vdbtest.Link(t, dir, link, "target")
+	vdbtest.Link(t, dir, "/etc/._cfg0000_link", "target")
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dir, root, etcupdate.New(root, []string{"/etc", appRC, oneConf, keptDir},
+		[]string{"/etc/env.d", oneConf})
+}
+
+func find(t *testing.T, updater *etcupdate.Updater, paths ...string) map[string]etcupdate.Update {
+	t.Helper()
+
+	updates, err := updater.Find(t.Context(), paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := map[string]etcupdate.Update{}
+	for _, update := range updates {
+		found[update.Live] = update
+	}
+
+	return found
+}
+
+func read(t *testing.T, root *fsroot.Root, name string) string {
+	t.Helper()
+
+	content, err := root.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func missing(root *fsroot.Root, name string) bool {
+	_, err := root.Lstat(name)
+
+	return errors.Is(err, os.ErrNotExist)
+}
+
+func TestFindListsTheUpdates(t *testing.T) {
+	t.Parallel()
+
+	_, _, updater := tree(t)
+
+	updates, err := updater.Find(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lives := make([]string, 0, len(updates))
+	for _, update := range updates {
+		lives = append(lives, update.Live)
+	}
+
+	if want := []string{aConf, masked, keptConf, link, oneConf, newConf, appRC}; !slices.Equal(lives, want) {
+		t.Fatalf("updates of %q; want %q", lives, want)
+	}
+
+	first := updates[0]
+	if first.New != aNewest || !slices.Equal(first.Older, []string{aOlder}) ||
+		first.LiveInfo == nil || first.Masked {
+		t.Errorf("update of %s: %+v", aConf, first)
+	}
+
+	for _, update := range updates {
+		want := update.Live == masked || update.Live == oneConf
+		if update.Masked != want {
+			t.Errorf("%s masked %t; want %t", update.Live, update.Masked, want)
+		}
+	}
+
+	if updates[5].LiveInfo != nil {
+		t.Errorf("new file %v", updates[5].LiveInfo)
+	}
+}
+
+func TestFindBelowPaths(t *testing.T) {
+	t.Parallel()
+
+	_, _, updater := tree(t)
+
+	// Paths instead of CONFIG_PROTECT: a directory, a protected file, a missing one; overlapping ones count once.
+	found := find(t, updater, "/etc/sub", "/etc/sub/", appRC, "/missing/file", "/etc/sub/b.conf")
+	if len(found) != 2 || found[newConf].New != "/etc/sub/._cfg0000_b.conf" || len(found[newConf].Older) > 0 ||
+		found[appRC].Live != appRC {
+		t.Errorf("updates below the paths: %v", found)
+	}
+
+	// Outside CONFIG_PROTECT and its mask, an update is not masked.
+	found = find(t, updater, "/opt")
+	if len(found) != 1 || found["/opt/e"].Masked {
+		t.Errorf("updates below /opt: %v", found)
+	}
+}
+
+func TestFindSkipsWhatIsNotAFile(t *testing.T) {
+	t.Parallel()
+
+	dir, _, updater := tree(t)
+
+	err := syscall.Mkfifo(filepath.Join(dir, "etc", "._cfg0000_fifo"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updates, err := updater.Find(t.Context(), nil)
+	if !errors.Is(err, etcupdate.ErrNotFile) || len(updates) != 7 {
+		t.Errorf("Find() = %d updates, %v; want the 7 others and ErrNotFile", len(updates), err)
+	}
+}
+
+func TestFindReportsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	dir, _, updater := tree(t)
+
+	err := os.Chmod(filepath.Join(dir, "etc", "sub"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		// The directory needs its search bit back to be removed.
+		_ = os.Chmod(filepath.Join(dir, "etc", "sub"), 0o700) //nolint:errcheck,gosec // Best effort.
+	})
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any directory")
+	}
+
+	updates, err := updater.Find(t.Context(), nil)
+	if !errors.Is(err, os.ErrPermission) || len(updates) != 6 {
+		t.Errorf("Find() = %d updates, %v; want the 6 it could see and the error", len(updates), err)
+	}
+}
+
+func TestAutomergeTakesWhatNeedsNoReview(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	found := find(t, updater)
+
+	for live, want := range map[string]string{
+		aConf: etcupdate.ReasonTrivial, masked: etcupdate.ReasonMasked, link: etcupdate.ReasonSameLink,
+		newConf: "", appRC: "", oneConf: etcupdate.ReasonMasked, keptConf: "",
+	} {
+		reason, err := updater.Automerge(found[live])
+		if reason != want || err != nil {
+			t.Errorf("Automerge(%s) = %q, %v; want %q", live, reason, err, want)
+		}
+	}
+
+	if read(t, root, aConf) != "# new comment\na=1\n" || read(t, root, masked) != "X=2\n" {
+		t.Error("the updates did not replace the files")
+	}
+
+	for _, name := range []string{aOlder, aNewest, "/etc/._cfg0000_link"} {
+		if !missing(root, name) {
+			t.Errorf("%s is still there", name)
+		}
+	}
+
+	target, err := os.Readlink(filepath.Join(dir, "etc", "link"))
+	if err != nil || target != "target" {
+		t.Errorf("the link changed: %q, %v", target, err)
+	}
+
+	if missing(root, "/etc/sub/._cfg0000_b.conf") || read(t, root, appRC) != "k=1\n" {
+		t.Error("an update that needs a review was merged")
+	}
+}
+
+func TestAutomaticNeedsTheSameMode(t *testing.T) {
+	t.Parallel()
+
+	dir, _, updater := tree(t)
+
+	err := os.Chmod(filepath.Join(dir, "etc", "._cfg0002_a.conf"), 0o400)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reason, err := updater.Automatic(find(t, updater)[aConf])
+	if reason != "" || err != nil {
+		t.Errorf("Automatic() of a comment and a new mode = %q, %v; want a review", reason, err)
+	}
+
+	// A link to another target needs one too.
+	vdbtest.Link(t, dir, "/etc/moved", "old")
+	vdbtest.Link(t, dir, "/etc/._cfg0000_moved", "new")
+
+	reason, err = updater.Automatic(find(t, updater)["/etc/moved"])
+	if reason != "" || err != nil {
+		t.Errorf("Automatic() of a link to a new target = %q, %v; want a review", reason, err)
+	}
+}
+
+func TestReplaceDiscardAndMerge(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	vdbtest.File(t, dir, "/etc/real.conf", "old\n")
+	vdbtest.Link(t, dir, "/etc/linked.conf", "real.conf")
+	vdbtest.File(t, dir, "/etc/._cfg0000_linked.conf", newLine)
+
+	found := find(t, updater)
+
+	// A new file comes in whole; a regular file goes through a link into its target.
+	for _, live := range []string{newConf, "/etc/linked.conf"} {
+		err := updater.Replace(found[live])
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	info, err := root.Lstat("/etc/linked.conf")
+	if read(t, root, newConf) != newLine || read(t, root, "/etc/real.conf") != newLine || err != nil ||
+		info.Mode().Type() != os.ModeSymlink || !missing(root, "/etc/._cfg0000_linked.conf") {
+		t.Errorf(
+			"replaced files: %q, %q, link %v, %v",
+			read(t, root, newConf),
+			read(t, root, "/etc/real.conf"),
+			info,
+			err,
+		)
+	}
+
+	// A directory is not replaced by a file.
+	vdbtest.Dir(t, dir, "/etc/adir/sub")
+	vdbtest.File(t, dir, "/etc/._cfg0000_adir", "file\n")
+
+	err = updater.Replace(find(t, updater)["/etc/adir"])
+	if err == nil || missing(root, "/etc/adir/sub") || missing(root, "/etc/._cfg0000_adir") {
+		t.Errorf("Replace() of a directory = %v; want it refused", err)
+	}
+
+	err = updater.Discard(found[aConf])
+	if err != nil || read(t, root, aConf) != aLine || !missing(root, aNewest) ||
+		!missing(root, aOlder) {
+		t.Errorf("Discard() = %v; want the updates gone and the file kept", err)
+	}
+}
+
+func TestMergeKeepsTheModeOfTheCurrentFile(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	vdbtest.File(t, dir, "/etc/m.conf", twenty())
+	vdbtest.File(t, dir, "/etc/._cfg0000_m.conf", itsUpdate())
+
+	err := os.Chmod(filepath.Join(dir, "etc", "m.conf"), 0o400)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	change, err := updater.Read(find(t, updater)["/etc/m.conf"])
+	if err != nil || !change.Mergeable || len(change.Diff.Blocks) != 3 {
+		t.Fatalf("Read() = %+v, %v", change, err)
+	}
+
+	err = updater.Merge(change, []bool{false, true, false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := root.Lstat("/etc/m.conf")
+	if err != nil || info.Mode() != 0o400 ||
+		read(t, root, "/etc/m.conf") != numbered(1, 9)+"inserted\n"+numbered(10, 20) ||
+		!missing(root, "/etc/._cfg0000_m.conf") {
+		t.Errorf("merged file %v, %v:\n%s", info, err, read(t, root, "/etc/m.conf"))
+	}
+
+	// A new file, a link or a choice per block that does not fit cannot be merged.
+	found := find(t, updater)
+
+	for live, take := range map[string][]bool{newConf: {true}, link: nil, appRC: {true, true}} {
+		change, err = updater.Read(found[live])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = updater.Merge(change, take)
+		if !errors.Is(err, etcupdate.ErrNotMergeable) {
+			t.Errorf("Merge(%s) = %v; want ErrNotMergeable", live, err)
+		}
+	}
+}
+
+func TestNothingChangesWhatChangedSinceItWasRead(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	found := find(t, updater)
+
+	change, err := updater.Read(found[appRC])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An edit of the current file. Its time may not change within a clock tick, but its size does.
+	vdbtest.File(t, dir, appRC, "k=33\n")
+
+	for name, action := range map[string]func() error{
+		"Replace": func() error { return updater.Replace(found[appRC]) },
+		"Merge":   func() error { return updater.Merge(change, []bool{true}) },
+	} {
+		err = action()
+		if !errors.Is(err, etcupdate.ErrChanged) {
+			t.Errorf("%s() after an edit = %v; want ErrChanged", name, err)
+		}
+	}
+
+	// The size of a file tells an edit within the same clock tick: one put back to the time it had is still seen.
+	info, err := root.Lstat(keptConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.File(t, dir, keptConf, "1 edited\n")
+
+	err = os.Chtimes(filepath.Join(dir, keptConf), info.ModTime(), info.ModTime())
+	if err == nil {
+		err = updater.Replace(found[keptConf])
+	}
+
+	if !errors.Is(err, etcupdate.ErrChanged) {
+		t.Errorf("Replace() after an edit of the same time = %v; want ErrChanged", err)
+	}
+
+	// A discard leaves the current file alone, so its edits do not matter.
+	err = updater.Discard(found[appRC])
+	if err != nil || read(t, root, appRC) != "k=33\n" {
+		t.Errorf("Discard() after an edit = %v", err)
+	}
+
+	// A new update in place of the one that was found.
+	err = os.Remove(filepath.Join(dir, "etc", "sub", "._cfg0000_b.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.File(t, dir, "/etc/sub/._cfg0000_b.conf", "newer\n")
+
+	err = updater.Discard(found[newConf])
+	if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, "/etc/sub/._cfg0000_b.conf") != "newer\n" ||
+		read(t, root, appRC) != "k=33\n" {
+		t.Errorf("Discard() of a replaced update = %v; want ErrChanged and nothing removed", err)
+	}
+}
+
+func TestUnchangedLooksAtTimeModeAndContent(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	found := find(t, updater)
+
+	change, err := updater.Read(found[appRC])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An edit of the same size within the same clock tick: only the content tells it, which a merge reads.
+	info, err := root.Lstat(appRC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.File(t, dir, appRC, "k=9\n")
+
+	err = os.Chtimes(filepath.Join(dir, appRC), info.ModTime(), info.ModTime())
+	if err == nil {
+		err = updater.Merge(change, []bool{true})
+	}
+
+	if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, appRC) != "k=9\n" {
+		t.Errorf("Merge() after an edit of the same size and time = %v; want ErrChanged", err)
+	}
+
+	// A new time, or a new mode, of the same content.
+	later := info.ModTime().Add(time.Minute)
+
+	err = os.Chtimes(filepath.Join(dir, keptConf), later, later)
+	if err == nil {
+		err = updater.Replace(found[keptConf])
+	}
+
+	if !errors.Is(err, etcupdate.ErrChanged) {
+		t.Errorf("Replace() of a file with a new time = %v; want ErrChanged", err)
+	}
+
+	err = os.Chmod(filepath.Join(dir, oneConf), 0o400)
+	if err == nil {
+		err = updater.Replace(found[oneConf])
+	}
+
+	if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, oneConf) != "1\n" {
+		t.Errorf("Replace() of a file with a new mode = %v; want ErrChanged", err)
+	}
+}

@@ -1,0 +1,282 @@
+package etcupdatecmd
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
+	"github.com/inode64/glus/internal/tui/tuitest"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	rows       = 12
+	columns    = 120
+	mConf      = "/etc/m.conf"
+	newConf    = "/etc/sub/new.conf"
+	rootFlag   = "--root"
+	listFlag   = "--list"
+	mUpdate    = "/etc/._cfg0000_m.conf"
+	newUpdate  = "/etc/sub/._cfg0000_new.conf"
+	maskedConf = "/etc/env.d/99x"
+)
+
+func numbered(from, to int) string {
+	lines := make([]string, 0, to-from+1)
+	for number := from; number <= to; number++ {
+		lines = append(lines, fmt.Sprintf("line %d\n", number))
+	}
+
+	return strings.Join(lines, "")
+}
+
+// twenty is 20 numbered lines.
+func twenty() string {
+	return numbered(1, 20)
+}
+
+// itsUpdate is twenty with three blocks changed: line 2, a line inserted after line 9, line 18 removed.
+func itsUpdate() string {
+	return "line 1\nline two\n" + numbered(3, 9) + "inserted\n" + numbered(10, 17) + numbered(19, 20)
+}
+
+// system is a Gentoo system with an update of each kind: one that changes a comment alone, one below
+// CONFIG_PROTECT_MASK, one with three blocks and a new file.
+func system(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File("/usr/share/portage/config/make.globals", "CONFIG_PROTECT=\"/etc\"\nCONFIG_PROTECT_MASK=\"/etc/env.d\"\n")
+
+	for name, content := range map[string]string{
+		"/etc/a.conf": "a=1\n", "/etc/._cfg0000_a.conf": "# a comment\na=1\n",
+		maskedConf: "X=1\n", "/etc/env.d/._cfg0000_99x": "X=2\n",
+		mConf: twenty(), mUpdate: itsUpdate(),
+		newUpdate: "new\n",
+	} {
+		tree.File(name, content)
+	}
+
+	return tree
+}
+
+func read(t *testing.T, tree *portagetest.Tree, name string) string {
+	t.Helper()
+
+	content, err := tree.Root().ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func exists(tree *portagetest.Tree, name string) bool {
+	_, err := os.Lstat(filepath.Join(tree.Dir, name))
+
+	return err == nil
+}
+
+func TestParseRejectsWhatDoesNotGoTogether(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{
+		{"--preen", listFlag}, {"--no-automerge", "-p"}, {"--no-automerge", "-l"}, {"--bogus"},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		status := Run(t.Context(), args, &stdout, &stderr)
+		if status != cli.ExitUsage || !strings.Contains(stderr.String(), "usage: glus etc-update") {
+			t.Errorf("Run(%q) = %d, stderr %q", args, status, stderr.String())
+		}
+	}
+
+	_, err := parse([]string{"-h"})
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Errorf("parse(-h) = %v; want ErrHelp", err)
+	}
+
+	opts, err := parse([]string{"/etc/a", "-l", "/etc/b", rootFlag, "/srv"})
+	if err != nil || !opts.list || opts.root != "/srv" || strings.Join(opts.paths, " ") != "/etc/a /etc/b" {
+		t.Errorf("parse() = %+v, %v", opts, err)
+	}
+}
+
+func TestListChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
+	want := "/etc/a.conf  changed: +1 -0 in 1 block, needs no review: only comments and blank lines change\n" +
+		"/etc/env.d/99x  changed: +1 -1 in 1 block, in CONFIG_PROTECT_MASK, " +
+		"needs no review: CONFIG_PROTECT_MASK covers it\n" +
+		"/etc/m.conf  changed: +2 -2 in 3 blocks\n" +
+		"/etc/sub/new.conf  new: new file: 1 line\n"
+
+	if status != cli.ExitFound || stdout.String() != want || stderr.Len() > 0 {
+		t.Errorf("--list = %d\n%s\nwant\n%s\nstderr %q", status, stdout.String(), want, stderr.String())
+	}
+
+	if !exists(tree, "/etc/._cfg0000_a.conf") || read(t, tree, maskedConf) != "X=1\n" {
+		t.Error("--list merged an update")
+	}
+}
+
+func TestPreenMergesWhatNeedsNoReview(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, "-p"}, &stdout, &stderr)
+
+	want := "merged /etc/a.conf without review: only comments and blank lines change\n" +
+		"merged /etc/env.d/99x without review: CONFIG_PROTECT_MASK covers it\n"
+	if status != cli.ExitOK || stdout.String() != want ||
+		stderr.String() != "glus etc-update: 2 updates need a review: glus etc-update\n" {
+		t.Errorf("--preen = %d\n%s\nstderr %q", status, stdout.String(), stderr.String())
+	}
+
+	if read(t, tree, "/etc/a.conf") != "# a comment\na=1\n" || read(t, tree, maskedConf) != "X=2\n" ||
+		!exists(tree, mUpdate) || !exists(tree, newUpdate) {
+		t.Error("--preen did not merge what it should, or merged more")
+	}
+
+	// Nothing left to merge: the same run succeeds and says nothing.
+	stdout.Reset()
+	stderr.Reset()
+
+	status = Run(t.Context(), []string{rootFlag, tree.Dir, "--preen", "/etc/a.conf"}, &stdout, &stderr)
+	if status != cli.ExitOK || stdout.Len()+stderr.Len() > 0 {
+		t.Errorf("--preen of a merged file = %d, %q, %q", status, stdout.String(), stderr.String())
+	}
+}
+
+func TestWhatCannotBeReadMakesTheRunIncomplete(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	err := syscall.Mkfifo(filepath.Join(tree.Dir, "etc", "._cfg0000_fifo"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
+	if status != cli.ExitIncomplete || strings.Count(stdout.String(), "\n") != 4 ||
+		stderr.String() != "glus etc-update: /etc/._cfg0000_fifo: not a file or a symbolic link\n" {
+		t.Errorf("--list = %d, stdout %q, stderr %q", status, stdout.String(), stderr.String())
+	}
+}
+
+func TestBrokenConfigurationIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/etc/portage/make.conf", "CONFIG_PROTECT=\"unterminated\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
+	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "make.conf") {
+		t.Errorf("Run() = %d, stderr %q", status, stderr.String())
+	}
+}
+
+// interactive runs the full-screen list of the system on a scripted terminal.
+func interactive(t *testing.T, tree *portagetest.Tree, term *tuitest.Console, args ...string) (int, string, string) {
+	t.Helper()
+
+	opts, err := parse(append([]string{rootFlag, tree.Dir}, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts.console = func() (tui.Console, error) { return term, nil }
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), opts, &stdout, &stderr)
+
+	return status, stdout.String(), stderr.String()
+}
+
+func TestInteractiveMergesForReal(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	// Review /etc/m.conf, take its second block, merge it; then decline to discard the new file, and accept it.
+	term := tuitest.New(rows, columns, "\r", "n", " ", "m", "y", "d", "n", "a", "y", "q")
+
+	status, stdout, stderr := interactive(t, tree, term)
+	if status != cli.ExitOK || !term.Started || !term.Closed {
+		t.Fatalf("run = %d, started %t, closed %t\n%s", status, term.Started, term.Closed, stderr)
+	}
+
+	if read(t, tree, mConf) != numbered(1, 9)+"inserted\n"+numbered(10, 20) || exists(tree, mUpdate) {
+		t.Errorf("merged file:\n%s", read(t, tree, mConf))
+	}
+
+	if read(t, tree, newConf) != "new\n" || exists(tree, newUpdate) {
+		t.Error("the new file was not accepted")
+	}
+
+	if !strings.Contains(stdout, "merged /etc/a.conf without review") ||
+		stderr != "glus etc-update: accepted 1, merged in part 1, discarded 0, 0 updates left\n" {
+		t.Errorf("stdout %q, stderr %q", stdout, stderr)
+	}
+
+	for _, text := range []string{"merged 1 of 3 blocks into /etc/m.conf", "cancelled", "replaced /etc/sub/new.conf"} {
+		if !strings.Contains(term.Screen.String(), text) {
+			t.Errorf("the screen never said %q", text)
+		}
+	}
+}
+
+func TestInteractiveWithoutAutomergeShowsEverything(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	term := tuitest.New(rows, columns, "q")
+
+	status, stdout, _ := interactive(t, tree, term, "--no-automerge")
+	if status != cli.ExitFound || stdout != "" || !strings.Contains(term.Screen.String(), "4 updates") ||
+		read(t, tree, "/etc/a.conf") != "a=1\n" {
+		t.Errorf("run = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestInteractiveNeedsATerminal(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	opts, err := parse([]string{rootFlag, tree.Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts.console = func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), opts, &stdout, &stderr)
+	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "the full-screen list needs a terminal") ||
+		!exists(tree, "/etc/._cfg0000_a.conf") {
+		t.Errorf("run = %d, stderr %q; want a usage error before any merge", status, stderr.String())
+	}
+}

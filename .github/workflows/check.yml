@@ -81,6 +81,8 @@ jobs:
             target: FuzzParseMountInfo
           - package: ./internal/lostfilescmd
             target: FuzzParseSettings
+          - package: ./etcupdate
+            target: FuzzCompare
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}

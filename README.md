@@ -12,7 +12,12 @@ that other projects can use to read a Gentoo system:
   [docs/lostfiles.md](docs/lostfiles.md);
 * `glus emerge`, which tells which packages `emerge --update` would install,
   every slot of each one included, from the repositories and the configuration
-  without running `emerge`. See [docs/emerge.md](docs/emerge.md).
+  without running `emerge`. See [docs/emerge.md](docs/emerge.md);
+* `glus etc-update`, which merges the configuration updates that Portage sets
+  aside, as `etc-update` does, on a full-screen list: compare each one with the
+  current file, accept it whole or block by block, or discard it. Updates that
+  change only comments merge on their own. See
+  [docs/etc-update.md](docs/etc-update.md).
 
 | Package | What it reads |
 | --- | --- |
@@ -22,6 +27,7 @@ that other projects can use to read a Gentoo system:
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
 | `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
+| `github.com/inode64/glus/etcupdate` | Pending configuration updates and their merges, behind `glus etc-update` |
 | `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
 | `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
 
@@ -467,10 +473,11 @@ glus.sh --qcheck
 ## Development
 
 `glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus` runs
-`glus lostfiles` and `glus emerge`: maintenance runs still use `glus.sh`, which
-is what `make install` installs, with `/etc/portage/glus.conf` and the default
-settings of `glus lostfiles`, `/etc/portage/lostfiles.yml`. Build the command
-with `make build`; it lands in `bin/glus`.
+`glus lostfiles`, `glus emerge` and `glus etc-update`: maintenance runs still
+use `glus.sh`, which is what `make install` installs, with
+`/etc/portage/glus.conf` and the default settings of `glus lostfiles`,
+`/etc/portage/lostfiles.yml`. Build the command with `make build`; it lands in
+`bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 

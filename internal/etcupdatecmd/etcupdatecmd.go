@@ -1,0 +1,309 @@
+// Package etcupdatecmd implements "glus etc-update".
+package etcupdatecmd
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
+	"github.com/inode64/glus/portage/config"
+)
+
+const usage = `usage: glus etc-update [options] [PATH...]
+
+Merges the configuration updates that Portage sets aside below CONFIG_PROTECT, as etc-update does: rather than
+overwrite a file that may have been edited, Portage installs its new version next to it as ._cfg0000_NAME. On a
+full-screen list, each update can be compared with the current file and accepted whole, merged block by block or
+discarded. With paths, it looks below them instead of CONFIG_PROTECT.
+
+Before the list, the updates that need no review replace their files, as etc-update merges them on its own: those
+below CONFIG_PROTECT_MASK, links to the same target, and files with the same mode, owner and group that change
+only comments, blank lines and blanks at the end of lines. When a file has several updates, the newest counts and
+the older ones go with it.
+
+Options:
+  --root DIR         work on the system mounted at DIR instead of /
+  -p, --preen        merge the updates that need no review and quit, as etc-update --preen
+  -l, --list         list the updates and quit, changing nothing
+  --no-automerge     show every update on the list, also those that need no review
+
+Keys of the list: ↑↓ PgUp PgDn Home End move, Enter reviews the update, a accepts it, d discards it, q quits.
+Keys of a review: ↑↓ PgUp PgDn scroll, n and p go to the next and previous block, Space takes or keeps the current
+block, m writes the file with the taken blocks, a accepts the whole update, d discards it, q goes back.
+Every change asks for a "y" first.
+
+Exit status: 0 no updates left, 1 updates left (with --preen: 0), 2 usage, configuration or terminal errors,
+3 incomplete: a directory could not be read or an update could not be merged.
+`
+
+var errUsage = errors.New("invalid usage")
+
+type options struct {
+	console     func() (tui.Console, error)
+	root        string
+	paths       []string
+	preen       bool
+	list        bool
+	noAutomerge bool
+}
+
+// Run runs "glus etc-update" with args, the arguments after the command name, and returns the exit status.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	opts, err := parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return cli.Write(stdout, usage, cli.ExitOK)
+	}
+
+	if err != nil {
+		return cli.Write(stderr, "glus etc-update: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+	}
+
+	opts.console = func() (tui.Console, error) {
+		term, openErr := tui.Open()
+		if openErr != nil {
+			return nil, openErr
+		}
+
+		return term, nil
+	}
+
+	out := bufio.NewWriter(stdout)
+	status := run(ctx, opts, out, stderr)
+
+	if out.Flush() != nil && status != cli.ExitUsage {
+		return cli.ExitIncomplete
+	}
+
+	return status
+}
+
+func parse(args []string) (*options, error) {
+	opts := options{console: nil, root: "/", paths: nil, preen: false, list: false, noAutomerge: false}
+
+	flags := flag.NewFlagSet("glus etc-update", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.Usage = func() {}
+
+	flags.StringVar(&opts.root, "root", "/", "")
+	flags.BoolVar(&opts.noAutomerge, "no-automerge", false, "")
+
+	for _, name := range []string{"p", "preen"} {
+		flags.BoolVar(&opts.preen, name, false, "")
+	}
+
+	for _, name := range []string{"l", "list"} {
+		flags.BoolVar(&opts.list, name, false, "")
+	}
+
+	// Paths may come between options.
+	for {
+		err := flags.Parse(args)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		}
+
+		if flags.NArg() == 0 {
+			break
+		}
+
+		opts.paths = append(opts.paths, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
+
+	switch {
+	case opts.preen && opts.list:
+		return nil, fmt.Errorf("%w: --preen merges and --list changes nothing; choose one", errUsage)
+	case opts.noAutomerge && (opts.preen || opts.list):
+		return nil, fmt.Errorf("%w: --no-automerge goes with the full-screen list alone", errUsage)
+	}
+
+	return &opts, nil
+}
+
+func run(ctx context.Context, opts *options, out, stderr io.Writer) int {
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	cfg, err := config.Load(root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	updater := etcupdate.New(root, cfg.ConfigProtect(), cfg.ConfigProtectMask())
+	report := &reporter{out: out, stderr: stderr, names: tui.ReadOwners(root), problems: 0, automerged: 0}
+
+	if opts.list || opts.preen {
+		entries, collectErr := report.collect(ctx, updater, opts)
+
+		switch {
+		case collectErr != nil:
+			return fail(stderr, collectErr, cli.ExitIncomplete)
+		case opts.list:
+			return report.list(entries)
+		default:
+			return report.preen(entries)
+		}
+	}
+
+	// The terminal is checked before anything changes.
+	term, err := opts.console()
+	if err != nil {
+		return fail(stderr, fmt.Errorf("the full-screen list %w; --list and --preen do without one", err),
+			cli.ExitUsage)
+	}
+
+	entries, err := report.collect(ctx, updater, opts)
+	if err != nil {
+		return fail(stderr, cmp.Or(err, term.Close()), cli.ExitIncomplete)
+	}
+
+	return report.browse(ctx, &screen{
+		updater: updater, pending: nil, open: nil, names: report.names, root: opts.root, status: "",
+		entries: entries, lines: nil, starts: nil, cursor: 0, offset: 0, scroll: 0, block: 0,
+		automerged: report.automerged, replaced: 0, merged: 0, discarded: 0,
+	}, term)
+}
+
+// reporter writes what happens: merges to standard output, problems to standard error.
+type reporter struct {
+	out        io.Writer
+	stderr     io.Writer
+	names      tui.Owners
+	problems   int
+	automerged int
+}
+
+// collect finds the updates and prepares them for the list. Only an interruption is an error: what could not be
+// read is a problem of the report.
+func (r *reporter) collect(ctx context.Context, updater *etcupdate.Updater, opts *options) ([]*entry, error) {
+	updates, err := updater.Find(ctx, opts.paths)
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("find updates: %w", ctx.Err())
+	}
+
+	if err != nil {
+		r.problem(err)
+	}
+
+	return r.prepare(updater, updates, !opts.list && !opts.noAutomerge), nil
+}
+
+// prepare reads the updates, and with automerge merges those that need no review. It returns the others.
+func (r *reporter) prepare(updater *etcupdate.Updater, updates []etcupdate.Update, automerge bool) []*entry {
+	entries := make([]*entry, 0, len(updates))
+
+	for _, update := range updates {
+		var (
+			reason string
+			err    error
+		)
+
+		if automerge {
+			reason, err = updater.Automerge(update)
+			if reason != "" {
+				r.automerged++
+				r.write("merged " + cli.Quote(update.Live) + " without review: " + reason + "\n")
+
+				continue
+			}
+		} else {
+			reason, err = updater.Automatic(update)
+		}
+
+		if err != nil {
+			r.problem(err)
+
+			continue
+		}
+
+		change, err := updater.Read(update)
+		if err != nil {
+			r.problem(err)
+
+			continue
+		}
+
+		entries = append(entries, newEntry(change, reason))
+	}
+
+	return entries
+}
+
+// list writes one line per update, as the full-screen list shows it, and answers whether any is left.
+func (r *reporter) list(entries []*entry) int {
+	for _, item := range entries {
+		r.write(cli.Quote(item.change.Update.Live) + "  " + kind(item.change) + ": " + summary(item, r.names) + "\n")
+	}
+
+	return r.status(len(entries))
+}
+
+// preen tells how many updates need a review; they do not make it fail, as etc-update --preen.
+func (r *reporter) preen(entries []*entry) int {
+	if len(entries) > 0 {
+		text := plural(len(entries), "update needs", "updates need") + " a review: glus etc-update"
+		cli.Write(r.stderr, "glus etc-update: "+text+"\n", cli.ExitOK)
+	}
+
+	return r.status(0)
+}
+
+// browse shows the list on term, then tells what was done.
+func (r *reporter) browse(ctx context.Context, list *screen, term tui.Console) int {
+	err := term.Start()
+	if err == nil {
+		err = tui.Run(ctx, list, term)
+	}
+
+	closeErr := term.Close()
+	if err != nil || closeErr != nil {
+		return fail(r.stderr, cmp.Or(err, closeErr), cli.ExitIncomplete)
+	}
+
+	text := fmt.Sprintf("glus etc-update: accepted %d, merged in part %d, discarded %d, %s left\n", list.replaced,
+		list.merged, list.discarded, plural(len(list.entries), "update", "updates"))
+	if cli.Write(r.stderr, text, cli.ExitOK) != cli.ExitOK {
+		return cli.ExitIncomplete
+	}
+
+	return r.status(len(list.entries))
+}
+
+// status is the exit status: incomplete after a problem, else whether updates are left, which --preen does not
+// tell.
+func (r *reporter) status(left int) int {
+	switch {
+	case r.problems > 0:
+		return cli.ExitIncomplete
+	case left > 0:
+		return cli.ExitFound
+	default:
+		return cli.ExitOK
+	}
+}
+
+func (r *reporter) write(text string) {
+	if cli.Write(r.out, text, cli.ExitOK) != cli.ExitOK {
+		r.problems++
+	}
+}
+
+func (r *reporter) problem(err error) {
+	r.problems++
+	cli.Write(r.stderr, "glus etc-update: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", cli.ExitOK)
+}
+
+func fail(stderr io.Writer, err error, code int) int {
+	return cli.Write(stderr, "glus etc-update: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", code)
+}
