@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// helpText is the help of glus.sh for "glus update". The words in braces are replaced with the values that the
+// helpText is the help that glus.sh had, for "glus update". The words in braces are replaced with the values that the
 // options have when --help is read.
 const helpText = `  Gentoo Linux Utility Suite: maintenance run
 

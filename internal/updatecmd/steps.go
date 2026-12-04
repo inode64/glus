@@ -47,7 +47,7 @@ type stepRecord struct {
 	seconds int
 }
 
-// job is the state of a run, as glus.sh keeps it in shell variables: the settings, the arguments that its emerge
+// job is the state of a run, as glus.sh kept it in shell variables: the settings, the arguments that its emerge
 // commands share, its plan and what it mounted.
 type job struct {
 	started       time.Time
@@ -75,7 +75,7 @@ type job struct {
 	active        int
 }
 
-// buildPlan lists the steps of the run, as glus.sh's build_plan does; the commands besides update run some of
+// buildPlan lists the steps of the run, as glus.sh's build_plan did; the commands besides update run some of
 // them.
 func (j *job) buildPlan() {
 	set := j.set
@@ -258,7 +258,7 @@ func (j *job) addHook(title, name string) {
 	})
 }
 
-// execute runs the plan, as glus.sh's execute_plan does: a failed step stops it, and the rest are skipped.
+// execute runs the plan, as glus.sh's execute_plan did: a failed step stops it, and the rest are skipped.
 func (j *job) execute() int {
 	for index, current := range j.plan {
 		j.skipped = ""
@@ -360,7 +360,7 @@ func (j *job) etcUpdatePortage() int {
 		[]string{j.sys.etcUpdate, "--automode", "-5", "/etc/portage"}, nil)
 }
 
-// compile downloads, then builds, what emerge gets args for, as glus.sh's compile does. Outside a targeted run it
+// compile downloads, then builds, what emerge gets args for, as glus.sh's compile did. Outside a targeted run it
 // refreshes the toolchain before and after, and repairs broken merges.
 func (j *job) compile(args ...string) int {
 	set := j.set
@@ -477,7 +477,7 @@ func (j *job) syncPortage() int {
 	return status
 }
 
-// updateDevel selects the newest binutils and GCC and the Python of python-exec, as glus.sh's update_devel does,
+// updateDevel selects the newest binutils and GCC and the Python of python-exec, as glus.sh's update_devel did,
 // with its output to out. The environment follows /etc/profile after each selection, so that the builds use the
 // new toolchain.
 func (j *job) updateDevel(out io.Writer) int {
@@ -529,7 +529,7 @@ func (j *job) runTo(out io.Writer, program string, args ...string) int {
 	return j.run.exec(concat([]string{program}, args), nil, out, out)
 }
 
-// reloadProfile takes the environment that /etc/profile leaves, as glus.sh's ". /etc/profile" does.
+// reloadProfile takes the environment that /etc/profile leaves, as glus.sh's ". /etc/profile" did.
 func (j *job) reloadProfile(out io.Writer) int {
 	var env bytes.Buffer
 

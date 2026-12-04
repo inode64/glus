@@ -56,7 +56,7 @@ type commandRecord struct {
 	status  int
 }
 
-// runner runs the commands of a run as glus.sh's "command" does: it shows them, runs them unless the run only
+// runner runs the commands of a run as glus.sh's "command" did: it shows them, runs them unless the run only
 // plans or pretends, keeps their output in a log of their own and records how they ended. Each command gets a
 // process group, which stop ends with everything the command started.
 type runner struct {
@@ -113,7 +113,7 @@ func (r *runner) error(text string) {
 	say(r.errOut, r.colors.reset+"["+r.colors.red+"ERROR"+r.colors.reset+"] "+text+"\n")
 }
 
-// command runs args, or internal when it is set, as glus.sh's "command" does, and returns their exit status. A
+// command runs args, or internal when it is set, as glus.sh's "command" did, and returns their exit status. A
 // failure is reported; in a quiet run, or with discard, with the end of its output.
 func (r *runner) command(flags commandFlags, args []string, internal func(io.Writer) int) int {
 	if r.isStopped() {

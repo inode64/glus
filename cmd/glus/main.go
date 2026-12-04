@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/inode64/glus/internal/buildinfo"
@@ -17,8 +18,9 @@ import (
 )
 
 const (
-	versionFlag = "--version"
-	helpFlag    = "--help"
+	versionFlag   = "--version"
+	helpFlag      = "--help"
+	updateCommand = "update"
 )
 
 const usage = `glus, the Gentoo Linux Utility Suite
@@ -41,10 +43,25 @@ Commands:
 func main() {
 	// Interrupting a command ends it cleanly: scans report what they saw and exit as incomplete.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	status := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	status := run(ctx, commandLine(os.Args), os.Stdout, os.Stderr)
 
 	stop()
 	os.Exit(status)
+}
+
+// commandLine is the command to run and its arguments. Called glus.sh, glus runs "glus update": schedules and scripts
+// know the maintenance run by that name, and portage-config's hook finds the run that holds the lock by it among
+// its parents.
+func commandLine(argv []string) []string {
+	if len(argv) == 0 {
+		return nil
+	}
+
+	if filepath.Base(argv[0]) == "glus.sh" {
+		return append([]string{updateCommand}, argv[1:]...)
+	}
+
+	return argv[1:]
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -56,7 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return etcupdatecmd.Run(ctx, args[1:], stdout, stderr)
 		case "lostfiles":
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
-		case "update", "sync", "clean", "maintain":
+		case updateCommand, "sync", "clean", "maintain":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
 		case "status":
 			return updatecmd.Status(ctx, args[1:], stdout, stderr)

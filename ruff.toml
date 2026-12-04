@@ -19,9 +19,9 @@ select = [
 # Re-measure before adding to this list; a real finding gets fixed instead.
 ignore = [
   # S603 fires on every subprocess call regardless of how safe it is, and S607
-  # wants absolute executable paths. The scripts and tests always pass an argv
-  # list and never shell=True (S602 stays on and still catches that), and they
-  # resolve git and bash through PATH deliberately.
+  # wants absolute executable paths. The scripts and their tests always pass an
+  # argv list and never shell=True (S602 stays on and still catches that), and
+  # they resolve git through PATH deliberately.
   "S603",
   "S607",
 ]

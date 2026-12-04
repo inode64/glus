@@ -378,7 +378,7 @@ func TestTheWebhookDoesNotReachTheCommands(t *testing.T) {
 	assertLacks(t, fix.read(t, "environment"), secret)
 }
 
-// TestSlackGetsTheSummaryAsWritten checks that, as glus.sh's json_string, the message keeps &, < and >.
+// TestSlackGetsTheSummaryAsWritten checks that, as glus.sh's json_string did, the message keeps &, < and >.
 func TestSlackGetsTheSummaryAsWritten(t *testing.T) {
 	t.Parallel()
 

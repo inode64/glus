@@ -48,7 +48,7 @@ jobs:
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.mk') }}
       - name: Install pinned analysis tools
         run: make tools
-      - name: Check the Go module, glus.sh and supporting files
+      - name: Check the Go module and supporting files
         run: make check
 
   fuzz:

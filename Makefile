@@ -36,13 +36,13 @@ include tools/versions.mk
 
 .PHONY: install uninstall
 .PHONY: check check-static check-security tools tools-go tools-python tools-node
-.PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-shell lint-python lint-workflows yaml markdown
+.PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-python lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
-.PHONY: build test test-go test-sh test-scripts fuzz
+.PHONY: build test test-go test-scripts fuzz
 
 check: check-static check-security build test
 
-check-static: lint-config modules fmt-check lint nilaway deadcode lint-shell lint-python lint-workflows yaml markdown
+check-static: lint-config modules fmt-check lint nilaway deadcode lint-python lint-workflows yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
@@ -60,8 +60,7 @@ tools-go:
 tools-python:
 	$(PYTHON) -m venv "$(TOOLS_VENV)"
 	"$(TOOLS_VENV)/bin/python" -m pip install --disable-pip-version-check \
-		yamllint==$(YAMLLINT_VERSION) shellcheck-py==$(SHELLCHECK_PY_VERSION) \
-		ruff==$(RUFF_VERSION) mypy==$(MYPY_VERSION)
+		yamllint==$(YAMLLINT_VERSION) ruff==$(RUFF_VERSION) mypy==$(MYPY_VERSION)
 
 tools-node:
 	npm install --prefix "$(CURDIR)/bin/node" --no-audit --no-fund --save-exact markdownlint-cli@$(MARKDOWNLINT_VERSION)
@@ -104,11 +103,8 @@ deadcode:
 		deadcode -filter '^github\.com/inode64/glus/(cmd|internal)/' ./cmd/glus >> "$$output"; \
 		cat "$$output"; test ! -s "$$output"
 
-lint-shell:
-	shellcheck glus.sh
-
 lint-python:
-	ruff check scripts tests
+	ruff check scripts
 	mypy --cache-dir "$(CURDIR)/bin/mypy-cache" scripts
 
 lint-workflows:
@@ -141,17 +137,13 @@ privacy-check:
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(GO_LDFLAGS)' -o "$(BUILD_DIR)/glus" ./cmd/glus
 
-test: test-go test-sh test-scripts
+test: test-go test-scripts
 
 test-go:
 	mkdir -p "$(BUILD_DIR)"
 	$(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... \
 		-coverprofile="$(BUILD_DIR)/coverage.out" ./...
 	$(GO) tool cover -func="$(BUILD_DIR)/coverage.out"
-
-# The glus.sh tests replace Portage, mounts and network commands with stubs, so they run unprivileged.
-test-sh:
-	$(PYTHON) -m unittest discover -s tests
 
 test-scripts:
 	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py'
@@ -177,14 +169,18 @@ yaml:
 markdown:
 	markdownlint --config .markdownlint.yml '**/*.md' --ignore bin --ignore vendor
 
-# The Go binary is not installed until it replaces glus.sh.
+# Install what make build wrote. Called glus.sh, the name that schedules and hooks know the maintenance run by,
+# glus runs glus update. The settings of the host stay: glus update merges the updates of /etc/portage on its own,
+# so a new copy would replace them.
 install:
 	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(gentoodir)'
-	$(INSTALL_PROGRAM) ./glus.sh '$(DESTDIR)$(sbindir)'/glus.sh
-	$(INSTALL_DATA) ./glus.conf '$(DESTDIR)$(gentoodir)'/glus.conf
-	$(INSTALL_DATA) ./lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
+	$(INSTALL_PROGRAM) '$(BUILD_DIR)/glus' '$(DESTDIR)$(sbindir)'/glus
+	ln -sfn glus '$(DESTDIR)$(sbindir)'/glus.sh
+	test -e '$(DESTDIR)$(gentoodir)'/glus.conf || $(INSTALL_DATA) ./glus.conf '$(DESTDIR)$(gentoodir)'/glus.conf
+	test -e '$(DESTDIR)$(gentoodir)'/lostfiles.yml || \
+		$(INSTALL_DATA) ./lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
 
 uninstall:
-	rm -f '$(DESTDIR)$(sbindir)'/glus.sh
+	rm -f '$(DESTDIR)$(sbindir)'/glus '$(DESTDIR)$(sbindir)'/glus.sh
 	rm -f '$(DESTDIR)$(gentoodir)'/glus.conf
 	rm -f '$(DESTDIR)$(gentoodir)'/lostfiles.yml

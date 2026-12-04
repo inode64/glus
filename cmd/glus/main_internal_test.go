@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
 )
+
+const statusCommand = "status"
 
 var errClosed = errors.New("closed")
 
@@ -72,14 +75,30 @@ func TestRunDispatchesCommands(t *testing.T) {
 	t.Parallel()
 
 	for _, command := range []string{
-		"clean", "emerge", "etc-update", "logs", "lostfiles", "maintain", "status", "sync", "update",
+		"clean", "emerge", "etc-update", "logs", "lostfiles", "maintain", statusCommand, "sync", updateCommand,
 	} {
 		var stdout, stderr bytes.Buffer
 
-		// The help of update keeps the layout of glus.sh's.
+		// The help of update keeps the layout that glus.sh's had.
 		status := run(t.Context(), []string{command, "--help"}, &stdout, &stderr)
 		if status != cli.ExitOK || !strings.Contains(strings.ToLower(stdout.String()), "usage: glus "+command+" ") {
 			t.Fatalf("run(%s --help) = %d, stdout %q, stderr %q", command, status, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestCalledGlusShItRunsUpdate(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ argv, want []string }{
+		{[]string{"/usr/sbin/glus.sh", "--system", "--quiet"}, []string{updateCommand, "--system", "--quiet"}},
+		{[]string{"glus.sh"}, []string{updateCommand}},
+		{[]string{"/usr/sbin/glus", statusCommand}, []string{statusCommand}},
+		{[]string{"glus"}, []string{}},
+		{nil, nil},
+	} {
+		if got := commandLine(test.argv); !slices.Equal(got, test.want) {
+			t.Errorf("commandLine(%q) = %q; want %q", test.argv, got, test.want)
 		}
 	}
 }

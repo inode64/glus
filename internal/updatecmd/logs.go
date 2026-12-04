@@ -28,7 +28,7 @@ const (
 )
 
 // initialize takes the lock and creates the log directory of a run that changes the system, as glus.sh's
-// initialize_run does. It returns an exit status.
+// initialize_run did. It returns an exit status.
 func (j *job) initialize() int {
 	lockName := lockPath(j.sys, j.set.vars)
 	if !filepath.IsAbs(lockName) || isSymlink(lockName) {
@@ -56,7 +56,7 @@ func (j *job) initialize() int {
 	return j.createLogs()
 }
 
-// lockPath is the lock that the runs of this user take, as glus.sh's initialize_run names it.
+// lockPath is the lock that the runs of this user take, as glus.sh's initialize_run named it.
 func lockPath(sys *system, vars map[string]string) string {
 	if value, found := vars["GLUS_LOCK_FILE"]; found {
 		return value
@@ -157,7 +157,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	return status
 }
 
-// summary words the end of the run, as glus.sh's summary.txt.
+// summary words the end of the run, as glus.sh's summary.txt did.
 func (j *job) summary(state string, status int) string {
 	counts := map[string]int{}
 	for _, result := range j.records {

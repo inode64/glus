@@ -5,8 +5,9 @@ Gentoo Linux Utility Suite
 Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
 that other projects can use to read a Gentoo system:
 
-* `glus update`, the maintenance run described below, which replaces
-  `glus.sh`: the same options, `glus.conf` and steps. See
+* `glus update`, the maintenance run described below, ported from the
+  `glus.sh` script with the same options, `glus.conf` and steps. Installed as
+  `glus.sh` too, it runs `glus update` under that name. See
   [docs/update.md](docs/update.md);
 * `glus sync`, `glus clean` and `glus maintain`, which run parts of
   `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
@@ -263,12 +264,12 @@ the host, result, duration, step counts and the local log path; command output
 is retained locally. A local path is not a downloadable link in Slack.
 
 Create an [incoming webhook in Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
-for the destination channel. Slack delivery requires `curl`. `--slack-webhook`
-overrides the configured URL and `--no-slack` disables Slack for a single run.
-Prefer the configuration file over the CLI for the secret URL; restrict the
-configuration file's permissions. Glus does not print the URL or pass it in
-curl's command-line arguments, and removes the configured webhook environment
-variable before running package commands.
+for the destination channel. glus posts to it itself, through the proxy of the
+environment (`https_proxy`). `--slack-webhook` overrides the configured URL and
+`--no-slack` disables Slack for a single run. Prefer the configuration file
+over the CLI for the secret URL; restrict the configuration file's permissions.
+Glus does not print the URL or pass it in any command line, and removes the
+configured webhook environment variable before running package commands.
 
 Delivery failures are recorded and warned about without changing the update's
 exit status. Slack requests have a 10-second connection timeout and a 20-second
@@ -277,12 +278,12 @@ ambiguous responses. No notifications are sent by `--plan`, `--debug` or
 `--pretend`. The documented example is a placeholder, not a usable webhook.
 
 ```bash
-glus.sh --plan --world --binary only
-glus.sh --world --fetch-attempts 2 --fetch-delay 60 --notify always
-glus.sh --security --no-slack
+glus update --plan --world --binary only
+glus update --world --fetch-attempts 2 --fetch-delay 60 --notify always
+glus update --security --no-slack
 ```
 
-For a targeted update, use `glus.sh --packages-only dev-lang/rust-bin`.
+For a targeted update, use `glus update --packages-only dev-lang/rust-bin`.
 This mode only fetches and updates the selected packages and any dependencies
 Portage requires. It skips synchronization, the automatic Portage update,
 toolchain selection, hooks, Perl maintenance, rebuilds and cleanup, even when
@@ -291,10 +292,6 @@ remain active. Preview the exact scope with `--plan` or `--pretend`.
 It cannot be combined with `--system`, `--world` or `--full`.
 
 ## Prerequisites
-
-* **flock** (sys-apps/util-linux)
-
-  Prevents multiple Glus instances from running at the same time.
 
 * **perl-cleaner** (app-admin/perl-cleaner)
 
@@ -317,15 +314,18 @@ It cannot be combined with `--system`, `--world` or `--full`.
   Send mail for alerts and notifications when `GLUS_EMAIL` or `--email` is
   configured.
 
-## Git Installation
+## Installation
 
-The latest available version can also be installed manually by running the following commands:
+Building needs Go 1.27.4 or newer. `make build` writes a static binary,
+`bin/glus`, and `make install` installs it as `/usr/sbin/glus` with the link
+`/usr/sbin/glus.sh`, and the default `/etc/portage/glus.conf` and
+`/etc/portage/lostfiles.yml` unless the system already has them:
 
 ```sh
-curl -o /usr/sbin/glus.sh 'https://raw.githubusercontent.com/inode64/glus/main/glus.sh' \
-  && chown 0:0 /usr/sbin/glus.sh \
-  && chmod 755 /usr/sbin/glus.sh
-curl -o /etc/portage/glus.conf 'https://raw.githubusercontent.com/inode64/glus/main/glus.conf'
+git clone https://github.com/inode64/glus.git
+cd glus
+make build
+make install
 ```
 
 ## Help
@@ -442,55 +442,51 @@ The default behavior of Glus can be adjusted with multiple options. Use the --he
 By default, Glus sync the portage and update the security packages with:
 
 ```sh
-glus.sh
+glus update
 ```
 
 * Update security, kernel modules and live packages
 
 ```sh
-glus.sh --security --modules --live
+glus update --security --modules --live
 ```
 
 * Update security packages and system
 
 ```sh
-glus.sh --system
+glus update --system
 ```
 
 * Update world
 
 ```sh
-glus.sh --world
+glus update --world
 ```
 
 * Update empty tree world and debug
 
 ```sh
-glus.sh --full --debug
+glus update --full --debug
 ```
 
 * Show the update plan without executing commands
 
 ```sh
-glus.sh --plan
+glus update --plan
 ```
 
 * Run the regular checks and verify installed package file integrity with qcheck
 
 ```sh
-glus.sh --qcheck
+glus update --qcheck
 ```
 
 ## Development
 
-`glus.sh` has been ported to Go as `glus update`. The `glus` command in
-`cmd/glus` runs `glus update` and its parts, `glus sync`, `glus clean` and
-`glus maintain`, `glus status` and `glus logs`, which follow their runs, and
-`glus lostfiles`, `glus emerge` and `glus etc-update`. `make install` still installs `glus.sh`, with
-`/etc/portage/glus.conf` and the default settings of `glus lostfiles`,
-`/etc/portage/lostfiles.yml`, while hosts move to `glus update` as
-[docs/update.md](docs/update.md#moving-from-glussh) describes. Build the
-command with `make build`; it lands in `bin/glus`.
+The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
+`glus clean` and `glus maintain`, `glus status` and `glus logs`, which follow
+their runs, and `glus lostfiles`, `glus emerge` and `glus etc-update`. Build it
+with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 
@@ -499,9 +495,9 @@ make tools
 make check
 ```
 
-`make check` lints, tests and scans the Go module, `glus.sh` (ShellCheck and
-the Python tests in `tests/`), the helper scripts, the GitHub workflows, YAML
-and Markdown, and looks for secrets in the tree and in the Git history.
+`make check` lints, tests and scans the Go module, the helper scripts, the
+GitHub workflows, YAML and Markdown, and looks for secrets in the tree and in
+the Git history.
 `make privacy-check` also rejects files that name a host, client or address of
 the operator's inventory (`GLUS_PRIVACY_INVENTORY`, by default `../conf/hosts`);
 without an inventory, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…

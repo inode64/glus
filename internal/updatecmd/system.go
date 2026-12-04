@@ -26,7 +26,7 @@ const (
 
 var errNotFound = errors.New("command not found")
 
-// system names the programs and files that a run uses by absolute path, as glus.sh does; tests point them at
+// system names the programs and files that a run uses by absolute path, as glus.sh did; tests point them at
 // fakes. Other programs are looked up in the PATH of the run.
 type system struct {
 	client         *http.Client

@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Exit statuses. 2 matches glus.sh, which reserves it for invocation errors.
+// Exit statuses. 2 matches glus.sh, which reserved it for invocation errors.
 const (
 	ExitOK = 0
 	// ExitFound tells that a report command found something to report.

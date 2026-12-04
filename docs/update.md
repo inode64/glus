@@ -1,6 +1,6 @@
 # glus update
 
-`glus update` is the maintenance run of `glus.sh`, ported to Go. It syncs
+`glus update` is the maintenance run of the `glus.sh` script, ported to Go. It syncs
 Portage, updates Portage itself, the toolchain and the chosen package sets,
 rebuilds what the update breaks and checks the system. It takes the same
 options, reads the same `/etc/portage/glus.conf`, runs the same commands in the
@@ -22,7 +22,7 @@ glus update --help
 ```
 
 For the same options, `glus update --plan` writes the same plan as
-`glus.sh --plan`, command for command.
+`glus.sh --plan` did, command for command.
 
 ## Configuration
 
@@ -53,9 +53,9 @@ except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.
   proxy of the environment (`https_proxy`), and the webhook stays out of every
   argument list and log, as before.
 * The lock file is created with mode 0600.
-* The run is the process `glus`, not a shell that runs `glus.sh`. A tool that
-  finds the run by the name `glus.sh` in its arguments finds it only through a
-  wrapper that keeps that name, as the one below does.
+* The run is the process `glus`, not a shell that runs `glus.sh`. Called
+  through the link `/usr/sbin/glus.sh`, it keeps that name in its arguments,
+  where a tool such as a hook finds the run, as the next section tells.
 * The unmounts at the end of a run that a signal stopped are logged as
   `command-standalone-*.log`, because they belong to no step.
 
@@ -129,25 +129,26 @@ Both read the lock and the log directory that the runs use, from
 
 ## Moving from glus.sh
 
-`glus update` reads the `glus.conf` that `glus.sh` reads and writes its logs in
-the same directory, so a host moves by installing the binary and turning
-`/usr/sbin/glus.sh` into a wrapper. Scheduled jobs and scripts that call
-`glus.sh` then run `glus update` with the same options:
+`glus update` reads the `glus.conf` that `glus.sh` read and writes its logs in
+the same directory. `make install`, or the package of the distribution, turns
+`/usr/sbin/glus.sh` into a link to `glus`, which runs `glus update` when it is
+called by that name: scheduled jobs and scripts that call `glus.sh` run
+`glus update` with the same options. Keep the script to compare the plans:
 
 ```sh
+cp -p /usr/sbin/glus.sh /root/glus.sh.bash
 make build
-install -m 0755 bin/glus /usr/sbin/glus
-cp -p /usr/sbin/glus.sh /usr/sbin/glus.sh.bash
-printf '#!/bin/bash\nexec -a /usr/sbin/glus.sh /usr/sbin/glus update "$@"\n' > /usr/sbin/glus.sh
-glus update --plan     # compare with: /usr/sbin/glus.sh.bash --plan
+make install
+glus.sh --plan     # compare with: /root/glus.sh.bash --plan
 ```
 
-`exec -a` keeps `glus.sh` as the first argument of the run's process. A hook
-may look for that name among its parent processes to learn that the run
-already holds the lock; without it, the hook finds the lock taken and fails,
-and the run stops before it builds. `--plan` and `--pretend` run no hooks, so
-only a real run shows such a failure.
+The name matters to hooks. A hook may look for `glus.sh` among its parent
+processes to learn that the run already holds the lock; if it does not find
+it, the hook finds the lock taken and fails, and the run stops before it
+builds. Through the link, the run's process is `glus.sh`, as the script was.
+A wrapper must keep that name too, with `exec -a /usr/sbin/glus.sh`.
+`--plan` and `--pretend` run no hooks, so only a real run shows such a failure.
 
 `make build` writes a static binary, which also runs on the hosts that receive
-it from another machine. To go back, restore `/usr/sbin/glus.sh.bash` as
+it from another machine. To go back, restore `/root/glus.sh.bash` as
 `/usr/sbin/glus.sh`.

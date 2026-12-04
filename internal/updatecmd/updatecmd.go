@@ -93,7 +93,7 @@ func run(ctx context.Context, command string, args, env []string, stdout, stderr
 // the environment of the run's commands. Without settings, the run is over with the status returned: help, the
 // version or a mistake.
 func configure(command string, args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
-	// Children read their messages in English, and glus.sh's quoting is that of the C locale.
+	// Children read their messages in English, and glus.sh's quoting was that of the C locale.
 	env = setenv(env, "LC_ALL", "C")
 
 	vars := variables(env)

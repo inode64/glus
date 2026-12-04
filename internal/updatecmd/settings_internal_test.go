@@ -9,7 +9,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 )
 
-// parsed is what a command line set, as the words that glus.sh would hold.
+// parsed is what a command line set, as the words that glus.sh held.
 func parsed(t *testing.T, vars map[string]string, args ...string) (*settings, error) {
 	t.Helper()
 
@@ -196,7 +196,7 @@ func TestHelpShowsTheCurrentValues(t *testing.T) {
 		"Configuration file: /etc/portage/glus.conf")
 }
 
-// FuzzParseOptions checks that any command line ends in settings or in one of the errors that glus.sh reports, and
+// FuzzParseOptions checks that any command line ends in settings or in one of the errors that glus.sh reported, and
 // that the settings it leaves can be validated.
 func FuzzParseOptions(f *testing.F) {
 	for _, seed := range []string{

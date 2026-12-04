@@ -43,7 +43,7 @@ var (
 	numberPattern = regexp.MustCompile(`^(0|[1-9]\d{0,5})$`)
 )
 
-// usageError is a mistake on the command line, worded as glus.sh words it.
+// usageError is a mistake on the command line, worded as glus.sh worded it.
 type usageError struct {
 	text string
 }
@@ -52,7 +52,7 @@ func (e usageError) Error() string {
 	return e.text
 }
 
-// settings are the options of a run. Like glus.sh, it keeps them as words until validate checks them; the numbers
+// settings are the options of a run. As glus.sh did, it keeps them as words until validate checks them; the numbers
 // are filled in by validate.
 type settings struct {
 	// vars are the variables of the environment and of glus.conf.
@@ -75,7 +75,7 @@ type option struct {
 	word bool
 }
 
-// newSettings reads the defaults from vars as glus.sh does: a variable that is set, even empty, wins.
+// newSettings reads the defaults from vars as glus.sh did: a variable that is set, even empty, wins.
 func newSettings(vars map[string]string) *settings {
 	get := func(name, fallback string) string {
 		value, found := vars[name]
@@ -146,7 +146,7 @@ func (s *settings) logPrefix() string {
 	return s.command + "-"
 }
 
-// parse reads the command line as glus.sh's opt_parse: "--name=value", grouped short switches and "-xWORD"; the
+// parse reads the command line as glus.sh's opt_parse did: "--name=value", grouped short switches and "-xWORD"; the
 // arguments after "--" are ignored.
 func (s *settings) parse(args []string) error {
 	options := s.options()
@@ -323,8 +323,8 @@ func (s *settings) enableDryRun() {
 	s.dryRun, s.debug, s.quiet = true, yes, no
 }
 
-// validate checks the settings as glus.sh's validate_config does and fills in the numbers. It returns the
-// problems, worded as glus.sh words them.
+// validate checks the settings as glus.sh's validate_config did and fills in the numbers. It returns the
+// problems, worded as glus.sh worded them.
 func (s *settings) validate(found func(string) bool) []string {
 	var problems []string
 
