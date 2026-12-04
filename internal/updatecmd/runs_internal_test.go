@@ -1,0 +1,212 @@
+package updatecmd
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+// show runs glus status or glus logs, as show tells, in the fixture.
+func (f *fixture) show(t *testing.T, show func(args, env []string, stdout, stderr io.Writer, sys *system) int,
+	args ...string,
+) outcome {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := show(args, f.env, &stdout, &stderr, f.sys)
+
+	return outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+// holdLock takes the fixture's lock as a run does, until the test ends.
+func holdLock(t *testing.T, fix *fixture) {
+	t.Helper()
+
+	lock, err := os.OpenFile(filepath.Join(fix.dir, "lock"), os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		closeErr := lock.Close()
+		if closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runningRun is a run that started then and has not ended: it finished a step, mounted the tree and runs a
+// command of step 1.
+func runningRun(t *testing.T, fix *fixture, started time.Time) string {
+	t.Helper()
+
+	name := "run-" + started.UTC().Format("20060102T150405Z") + "-running"
+	dir := filepath.Join("logs", name)
+
+	fix.write(t, filepath.Join(dir, marker), "")
+	fix.write(t, filepath.Join(dir, "steps.tsv"), "0\tcompleted\t0\t33\tSync portage\n")
+	fix.write(t, filepath.Join(dir, "commands.tsv"), "0\tcommand-standalone-1.log\t0\tstandalone\t"+
+		"sermoctl mount /usr/portage \tsermoctl\n0\tcommand-0-1.log\t33\t0\temaint -a sync \temaint\n")
+	fix.write(t, filepath.Join(dir, "command-standalone-1.log.meta"),
+		"Step: standalone\nCommand: sermoctl mount /usr/portage \nStatus: running\nExit: 0\nDuration: 0s\n")
+	fix.write(t, filepath.Join(dir, "command-0-1.log.meta"),
+		"Step: 0\nCommand: emaint -a sync \nStatus: running\nExit: 0\nDuration: 33s\n")
+	fix.write(t, filepath.Join(dir, "command-1-1.log.meta"),
+		"Step: 1\nCommand: emerge -uDN system \nStatus: running\n")
+	fix.write(t, filepath.Join(dir, "command-1-1.log"), "Building\n")
+
+	return name
+}
+
+func TestLogsListAndShowTheRuns(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+
+	fix.command = syncCommand
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+	update, sync := filepath.Base(runDirs(t, fix, "run-")[0]), filepath.Base(runDirs(t, fix, "sync-")[0])
+
+	got := fix.show(t, showLogs)
+	assertStatus(t, got, 0)
+	assertContains(t, got.stdout, "STARTED  ", "  update  ", "  success  ", update, "  sync  ", sync)
+
+	got = fix.show(t, showLogs, "last")
+	assertStatus(t, got, 0)
+	assertContains(t, got.stdout, "GLUS sync on ", "Command logs:\n  step 0: "+syncCall+" (exit 0, 0s) command-0-")
+
+	// Step 3 of an update that does not sync updates Portage.
+	got = fix.show(t, showLogs, updateCommand, "3")
+	assertStatus(t, got, 0)
+	assertContains(t, got.stdout, "==> "+filepath.Join(fix.dir, "logs", update, "command-3-"), "(exit 0, 0s)\n",
+		"Fake emerge: ")
+}
+
+func TestLogsRefuseWhatNamesNothing(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+	oldRun(t, fix, "run-20261201T210000Z-one", true, true, time.Hour)
+	oldRun(t, fix, "run-20261202T210000Z-two", true, true, time.Hour)
+
+	for _, test := range []struct {
+		want string
+		args []string
+	}{
+		{"no run matches nothing", []string{"nothing"}},
+		{"several runs match 2026", []string{"2026"}},
+		{"no run matches sync", []string{syncCommand}},
+		{"the run has no command in step 7", []string{"20261201", "7"}},
+		{"unexpected argument x", []string{"last", "0", "x"}},
+	} {
+		got := fix.show(t, showLogs, test.args...)
+		assertStatus(t, got, cli.ExitUsage)
+		assertContains(t, got.stderr, test.want)
+	}
+}
+
+func TestStatusTellsHowTheLastRunEnded(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+
+	got := fix.show(t, showStatus)
+	assertStatus(t, got, 0)
+	assertContains(t, got.stdout, "No glus run is in progress.\n")
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+
+	// A run that stopped without a summary is newer than the last one that ended.
+	name := runningRun(t, fix, time.Now().Add(time.Minute))
+
+	got = fix.show(t, showStatus)
+	assertStatus(t, got, 0)
+	assertContains(t, got.stdout, "No glus run is in progress.\nUnfinished: "+filepath.Join(fix.dir, "logs", name),
+		"\nLast run: update, success, started ")
+	assertContains(t, fix.show(t, showLogs).stdout, "  unfinished  -     -         "+name)
+}
+
+func TestStatusFindsTheRunInProgressWithoutTakingTheLock(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+
+	// Without a lock file, status creates none.
+	assertStatus(t, fix.show(t, showStatus), 0)
+
+	if fix.exists("lock") {
+		t.Fatal("glus status created the lock")
+	}
+
+	name := runningRun(t, fix, time.Now().Add(-time.Minute))
+	holdLock(t, fix)
+
+	got := fix.show(t, showStatus)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(
+		t,
+		got.stdout,
+		"A glus run is in progress: pid "+strconv.Itoa(os.Getpid())+", ",
+		"\nCommand: update, started ",
+		"\nLogs: "+filepath.Join(fix.dir, "logs", name)+"\n",
+		"\n  0 completed: Sync portage (33s, exit 0)\n",
+		"\nRunning: step 1, for ",
+		": emerge -uDN system\n  Log: "+filepath.Join(fix.dir, "logs", name, "command-1-1.log"),
+		"\nMounted by the run: /usr/portage\n",
+	)
+	assertContains(t, fix.show(t, showLogs).stdout, "  running  ")
+	assertContains(t, fix.show(t, showLogs, "running", "1").stdout, "(running)\nBuilding\n")
+}
+
+func TestStatusNamesTheShellWhoseFlockTookTheLock(t *testing.T) {
+	t.Parallel()
+
+	_, err := exec.LookPath("flock")
+	if err != nil {
+		t.Skip("no flock: ", err)
+	}
+
+	fix := commandFixture(t, updateCommand, "")
+	runningRun(t, fix, time.Now().Add(-time.Minute))
+
+	lock, err := os.OpenFile(filepath.Join(fix.dir, "lock"), os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		closeErr := lock.Close()
+		if closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	// As in glus.sh, flock takes the lock on a descriptor that it shares with this process, and ends.
+	taker := exec.CommandContext(t.Context(), "flock", "-n", "3")
+	taker.ExtraFiles = []*os.File{lock}
+
+	err = taker.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.show(t, showStatus)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "A glus run is in progress: pid "+strconv.Itoa(os.Getpid())+", ")
+}

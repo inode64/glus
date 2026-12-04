@@ -30,15 +30,7 @@ const (
 // initialize takes the lock and creates the log directory of a run that changes the system, as glus.sh's
 // initialize_run does. It returns an exit status.
 func (j *job) initialize() int {
-	lockName := filepath.Join(j.sys.lockDir, "glus.lock")
-	if !isDir(j.sys.lockDir) || !accessible(j.sys.lockDir, writable) {
-		lockName = filepath.Join(cmp.Or(j.set.vars["TMPDIR"], "/tmp"), "glus-"+strconv.Itoa(os.Getuid())+".lock")
-	}
-
-	if value, found := j.set.vars["GLUS_LOCK_FILE"]; found {
-		lockName = value
-	}
-
+	lockName := lockPath(j.sys, j.set.vars)
 	if !filepath.IsAbs(lockName) || isSymlink(lockName) {
 		j.run.error("Lock path must be absolute and must not be a symlink")
 
@@ -62,6 +54,19 @@ func (j *job) initialize() int {
 	}
 
 	return j.createLogs()
+}
+
+// lockPath is the lock that the runs of this user take, as glus.sh's initialize_run names it.
+func lockPath(sys *system, vars map[string]string) string {
+	if value, found := vars["GLUS_LOCK_FILE"]; found {
+		return value
+	}
+
+	if !isDir(sys.lockDir) || !accessible(sys.lockDir, writable) {
+		return filepath.Join(cmp.Or(vars["TMPDIR"], "/tmp"), "glus-"+strconv.Itoa(os.Getuid())+".lock")
+	}
+
+	return filepath.Join(sys.lockDir, "glus.lock")
 }
 
 func (j *job) createLogs() int {

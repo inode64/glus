@@ -12,6 +12,9 @@ that other projects can use to read a Gentoo system:
   `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
   of Portage, the removal of unused packages and archives, and the rebuilds and
   checks that end a run. See [docs/update.md](docs/update.md#parts-of-the-run);
+* `glus status` and `glus logs`, which tell whether a run is in progress and at
+  which step, and list the runs with their summaries and the output of their
+  commands. See [docs/update.md](docs/update.md#following-the-runs);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
@@ -185,7 +188,9 @@ for plain-text logs and Healthchecks. `--color auto` does the same when output
 is not a terminal.
 
 Each execution creates a private directory under `/var/log/glus`, named
-`run-<UTC timestamp>-<unique suffix>`. Override the parent directory with
+`run-<UTC timestamp>-<unique suffix>`; those of `glus sync`, `glus clean` and
+`glus maintain` start with the name of the command instead of `run`.
+`glus logs` and `glus status` read them. Override the parent directory with
 `GLUS_LOG_DIR` or `--log-dir /absolute/path`. Failure to create logs stops the
 run before maintenance begins.
 
@@ -480,7 +485,8 @@ glus.sh --qcheck
 
 `glus.sh` has been ported to Go as `glus update`. The `glus` command in
 `cmd/glus` runs `glus update` and its parts, `glus sync`, `glus clean` and
-`glus maintain`, and `glus lostfiles`, `glus emerge` and `glus etc-update`. `make install` still installs `glus.sh`, with
+`glus maintain`, `glus status` and `glus logs`, which follow their runs, and
+`glus lostfiles`, `glus emerge` and `glus etc-update`. `make install` still installs `glus.sh`, with
 `/etc/portage/glus.conf` and the default settings of `glus lostfiles`,
 `/etc/portage/lostfiles.yml`, while hosts move to `glus update` as
 [docs/update.md](docs/update.md#moving-from-glussh) describes. Build the

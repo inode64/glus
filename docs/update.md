@@ -91,6 +91,39 @@ logs of the weekly update. The summary and the subject of the email name the
 command, as in `GLUS sync on host: success (exit 0)`; those of `glus update`
 keep the words of `glus.sh`.
 
+## Following the runs
+
+`glus status` tells whether a run of any of these commands is in progress. If
+one is, it shows the process that holds the lock, when the run started, the
+steps that it finished, the command that it runs with its log, and what it
+mounted. If none is, it shows how the last run ended, and the newer runs that
+stopped without a summary. It reads `/proc/locks` and the run logs, and takes no
+lock: a run that starts meanwhile is not delayed or refused. It exits with 1
+while a run is in progress and with 0 otherwise, so that a script can wait for
+one:
+
+```sh
+while glus status >/dev/null; [ $? -eq 1 ]; do sleep 60; done
+```
+
+`glus logs` lists the runs in the log directory, oldest first, with the command,
+the state, the exit status and the duration of each one. `glus logs RUN` shows
+the summary of a run, or what an unfinished run recorded, and the log of each
+command with the number of its step; `glus logs RUN STEP` prints the output of
+the commands of that step. RUN is `last`, the name of a command for its newest
+run, or a part of the name of a run directory:
+
+```sh
+glus logs
+glus logs last
+glus logs update 6                  # the output of step 6 of the newest update
+glus logs 20261204T1152 standalone  # its mounts and unmounts
+```
+
+Both read the lock and the log directory that the runs use, from
+`/etc/portage/glus.conf` and the environment; `--log-dir` points `glus logs` and
+`glus status` at another directory. They also read the logs that `glus.sh` left.
+
 ## Moving from glus.sh
 
 `glus update` reads the `glus.conf` that `glus.sh` reads and writes its logs in

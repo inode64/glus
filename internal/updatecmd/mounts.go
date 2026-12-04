@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	sermoctl = "sermoctl"
-	mount    = "mount"
+	sermoctl   = "sermoctl"
+	mount      = "mount"
+	umountTool = "umount"
 )
 
 // findMounts lists the fstab entries below the shared Portage trees, a parent before the mounts within it. Shared
@@ -74,7 +75,7 @@ func (j *job) mountPortage() int {
 // releaseMounts unmounts what the run mounted, the other way round, and tells whether all of it went. With Sermo,
 // the mount stays while other users hold it.
 func (j *job) releaseMounts() bool {
-	tool := []string{"umount"}
+	tool := []string{umountTool}
 	if j.hasSermo() {
 		tool = []string{sermoctl, "umount"}
 	}

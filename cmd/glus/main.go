@@ -30,8 +30,10 @@ Commands:
   clean       remove the packages that nothing needs and the archives no package uses
   emerge      tell which packages emerge --update would update, without running emerge
   etc-update  review and merge the configuration updates that Portage sets aside
+  logs        list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles   list the files that no installed package records
   maintain    check the system and rebuild what updates broke, without updating packages
+  status      tell whether a run is in progress and at which step, or how the last one ended
   sync        update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update      the maintenance run: sync Portage, update the system and check it
 `
@@ -56,6 +58,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
 		case "update", "sync", "clean", "maintain":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
+		case "status":
+			return updatecmd.Status(ctx, args[1:], stdout, stderr)
+		case "logs":
+			return updatecmd.Logs(ctx, args[1:], stdout, stderr)
 		}
 	}
 
