@@ -1,7 +1,21 @@
 # Glus
-Gentoo Linux update system
 
-Glus is a maintenance script for Gentoo Linux systems. It keeps Portage and
+Gentoo Linux Utility Suite
+
+Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
+that other projects can use to read a Gentoo system:
+
+* `glus.sh`, the maintenance run described below.
+
+| Package | What it reads |
+| --- | --- |
+| `github.com/inode64/glus/fsroot` | A system tree as Portage's `ROOT` sees it, with links resolved inside it |
+| `github.com/inode64/glus/portage/atom` | Package names, versions, slots and dependency atoms |
+| `github.com/inode64/glus/portage/vdb` | The installed-package database and which package records a path |
+| `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
+| `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
+
+The maintenance script keeps Portage and
 selected package sets up to date, rebuilds packages affected by toolchain,
 Perl, Python, or shared-library changes, and optionally removes obsolete
 packages and downloaded source archives.
@@ -11,13 +25,12 @@ updates to larger system, world, or full rebuild runs. The script can also show
 the planned operations with `--plan`, run Portage in pretend mode with
 `--pretend`, and print commands without executing them with `--debug`.
 
-
-# Features
+## Features
 
 * Unify the regular Gentoo maintenance workflow: sync Portage, update Portage
   itself, update selected package sets, rebuild affected packages, and clean old
   packages or source files when requested.
-  
+
 * Use the executable `emerge` wrapper found under
   `/usr/lib/python-exec/python*/emerge`. This helps when the regular `emerge`
   command is temporarily broken during Python upgrades or when the system is
@@ -46,8 +59,7 @@ the planned operations with `--plan`, run Portage in pretend mode with
 * Work on hosts that share the Portage tree over NFS: mount it only for the
   run and leave the synchronization to the host that exports it.
 
-
-# How it works
+## How it works
 
 Glus performs the update in a conservative order so that the package manager and
 the base build toolchain are refreshed before larger package updates are
@@ -105,7 +117,7 @@ attempted:
     with `eclean`, run compile hooks, reload systemd when required, and write a
     final summary. Optionally send that summary by email, Slack, or both.
 
-# Shared Portage trees
+## Shared Portage trees
 
 Several hosts can use the Portage tree, distfiles and binary packages of one
 server over NFS. Two options keep those clients out of each other's way:
@@ -143,7 +155,7 @@ The binary package modes `auto` and `autoonly` are resolved after mounting:
 they use binary packages when the `PKGDIR` that Portage resolves has a
 `Packages` index.
 
-# Run logs and summaries
+## Run logs and summaries
 
 `--color false` (or `GLUS_COLOR=false`) also exports `NOCOLOR=true` and
 `NO_COLOR=1` to synchronization and build tools, keeping their output suitable
@@ -184,7 +196,7 @@ steps can depend on the current machine state; the basic-system fallback only
 executes when the initial system update fails. `--pretend` executes Portage
 checks and keeps logs, but sends no notifications.
 
-# Retry and cancellation controls
+## Retry and cancellation controls
 
 | Option | Configuration | Default |
 | --- | --- | --- |
@@ -206,7 +218,7 @@ to participate in cancellation. The instance lock remains held during shutdown.
 Maintenance is unattended: the worker receives closed interactive input
 (`/dev/null`). Hooks and Portage options must not require terminal prompts.
 
-# Email and Slack notifications
+## Email and Slack notifications
 
 Configure either destination or both in `/etc/portage/glus.conf`:
 
@@ -251,37 +263,34 @@ those are enabled in the configuration. Locks, retries, logs and notifications
 remain active. Preview the exact scope with `--plan` or `--pretend`.
 It cannot be combined with `--system`, `--world` or `--full`.
 
-
-# Prerequisites
+## Prerequisites
 
 * **flock** (sys-apps/util-linux)
 
   Prevents multiple Glus instances from running at the same time.
 
 * **perl-cleaner** (app-admin/perl-cleaner)
-  
+
   Find & rebuild packages and Perl header files broken due to a perl upgrade.
 
-  
 * **revdep-rebuild** (app-portage/gentoolkit)
-  
-  Scans libraries and binaries for missing shared library dependencies and attempts to fix 
-  them by re-emerging those broken binaries and shared libraries. 
+
+  Scans libraries and binaries for missing shared library dependencies and attempts to fix
+  them by re-emerging those broken binaries and shared libraries.
   It is useful when an upgraded package breaks other software packages that are dependent
   upon the upgraded package.
-  
+
 * **qcheck** (app-portage/portage-utils)
 
   Optionally verifies the integrity of installed package files when
   `GLUS_QCHECK` or `--qcheck` is enabled.
 
-
 * **mailx** (virtual/mta)
-  
+
   Send mail for alerts and notifications when `GLUS_EMAIL` or `--email` is
   configured.
 
-# Git Installation
+## Git Installation
 
 The latest available version can also be installed manually by running the following commands:
 
@@ -292,9 +301,9 @@ curl -o /usr/sbin/glus.sh 'https://raw.githubusercontent.com/inode64/glus/main/g
 curl -o /etc/portage/glus.conf 'https://raw.githubusercontent.com/inode64/glus/main/glus.conf'
 ```
 
-# Help
+## Help
 
-```
+```text
   PORTAGE OPTIONS:
      -S, --[no-]sync, ${GLUS_SYNC}
         Sync portage. GLUS_SYNC=auto skips it when the gentoo repository is on a
@@ -400,46 +409,69 @@ curl -o /etc/portage/glus.conf 'https://raw.githubusercontent.com/inode64/glus/m
         Show this help and quit.
 ```
 
-# Usage
+## Usage
 
 The default behavior of Glus can be adjusted with multiple options. Use the --help option for the full list.
 By default, Glus sync the portage and update the security packages with:
-```
+
+```sh
 glus.sh
 ```
 
 * Update security, kernel modules and live packages
 
-```
+```sh
 glus.sh --security --modules --live
 ```
 
 * Update security packages and system
 
-```
+```sh
 glus.sh --system
 ```
 
 * Update world
 
-```
+```sh
 glus.sh --world
 ```
 
-* Update empty tree world and debug 
+* Update empty tree world and debug
 
-```
+```sh
 glus.sh --full --debug
 ```
 
 * Show the update plan without executing commands
 
-```
+```sh
 glus.sh --plan
 ```
 
 * Run the regular checks and verify installed package file integrity with qcheck
 
-```
+```sh
 glus.sh --qcheck
 ```
+
+## Development
+
+`glus.sh` is being ported to Go. For now the `glus` command in `cmd/glus`
+only answers `--version` and `--help`: maintenance runs still use `glus.sh`,
+which is what `make install` installs, with `/etc/portage/glus.conf`. Build
+the command with `make build`; it lands in `bin/glus`.
+
+Install the pinned analysis tools under `bin/` and run the gates that CI runs:
+
+```sh
+make tools
+make check
+```
+
+`make check` lints, tests and scans the Go module, `glus.sh` (ShellCheck and
+the Python tests in `tests/`), the helper scripts, the GitHub workflows, YAML
+and Markdown, and looks for secrets in the tree and in the Git history.
+`make privacy-check` also rejects files that name a host, client or address of
+the operator's inventory (`GLUS_PRIVACY_INVENTORY`, by default `../conf/hosts`);
+without an inventory, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…
+FUZZ_TARGET=…` fuzzes one of the parsers, as CI does for each of them.

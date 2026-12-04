@@ -1,0 +1,354 @@
+// Package config reads the configuration that decides which ebuilds emerge may install: make.conf, the profile
+// stack, the masks of repositories, profiles and /etc/portage, accepted keywords and licenses, and package sets.
+// It follows Portage's rules, so that its answers match emerge's.
+package config
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/repo"
+)
+
+const (
+	makeGlobals = "/usr/share/portage/config/make.globals"
+	legacyConf  = "/etc/make.conf"
+	// profileEnv is what env-update writes from /etc/env.d, the lowest layer of Portage's variables.
+	profileEnv    = "/etc/profile.env"
+	makeConf      = "/etc/portage/make.conf"
+	userConfigDir = "/etc/portage"
+	// newestEAPI is the newest EAPI that Portage supports, as portage.const.EAPI says.
+	newestEAPI = 9
+	// defaultAcceptLicense is what Portage accepts when nothing sets ACCEPT_LICENSE.
+	defaultAcceptLicense = "* -@EULA"
+	keyAcceptKeywords    = "ACCEPT_KEYWORDS"
+	keyAcceptLicense     = "ACCEPT_LICENSE"
+	keyConfigProtect     = "CONFIG_PROTECT"
+	keyConfigProtectMask = "CONFIG_PROTECT_MASK"
+	// anyKeyword accepts an ebuild whatever its KEYWORDS, even none.
+	anyKeyword = "**"
+)
+
+// Config is the configuration of one system.
+type Config struct {
+	root  *fsroot.Root
+	repos *repo.Set
+	// Vars are the variables of make.globals, the profile and make.conf, in that order of precedence.
+	Vars           map[string]string
+	licenseGroups  map[string][]string
+	masks          *depIndex
+	unmasks        *depIndex
+	acceptKeywords *depIndex
+	// profileAcceptKeywords are the package.accept_keywords files of the profile.
+	profileAcceptKeywords *depIndex
+	packageLicense        *depIndex
+	// Arch is the profile's ARCH.
+	Arch string
+	// Warnings are lines Portage would also skip with a warning, such as invalid atoms.
+	Warnings      []string
+	keywords      []string
+	acceptLicense []string
+	systemSet     []line
+	profileSet    []line
+	profileDirs   []string
+	// userDefaultKeywords are what a package.accept_keywords line of /etc/portage without keywords accepts.
+	userDefaultKeywords []string
+	configProtect       []string
+	configProtectMask   []string
+}
+
+// Load reads the configuration of the system mounted at root.
+func Load(root *fsroot.Root) (*Config, error) {
+	globals, err := readVars(root, makeGlobals, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	early, err := readConf(root, globals)
+	if err != nil {
+		return nil, err
+	}
+
+	repos, err := repo.Load(root, merge(globals, early))
+	if err != nil {
+		return nil, fmt.Errorf("repositories: %w", err)
+	}
+
+	nodes, err := loadProfile(root, repos)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := &Config{
+		root: root, repos: repos, Vars: nil, licenseGroups: map[string][]string{}, masks: nil, unmasks: nil,
+		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
+		keywords: nil, acceptLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil, userDefaultKeywords: nil,
+		configProtect: nil, configProtectMask: nil,
+	}
+
+	err = cfg.loadVars(globals, nodes)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.loadLicenseGroups()
+	cfg.loadMasks(nodes)
+	cfg.loadPackageFiles(nodes)
+	cfg.loadSets(nodes)
+
+	return cfg, nil
+}
+
+// Repos are the configured repositories.
+func (c *Config) Repos() *repo.Set {
+	return c.repos
+}
+
+// AcceptKeywords is the effective ACCEPT_KEYWORDS.
+func (c *Config) AcceptKeywords() []string {
+	return c.keywords
+}
+
+// ConfigProtect are the protected paths, CONFIG_PROTECT: Portage installs a new version of a file below them
+// next to it, as ._cfg0000_NAME, rather than over it.
+func (c *Config) ConfigProtect() []string {
+	return c.configProtect
+}
+
+// ConfigProtectMask are the paths of CONFIG_PROTECT_MASK, which Portage overwrites even below a protected path.
+func (c *Config) ConfigProtectMask() []string {
+	return c.configProtectMask
+}
+
+// ProfileDirs are the directories of the profile stack, from the most general.
+func (c *Config) ProfileDirs() []string {
+	return c.profileDirs
+}
+
+func readConf(root *fsroot.Root, expand map[string]string) (map[string]string, error) {
+	legacy, err := readVars(root, legacyConf, expand)
+	if err != nil {
+		return nil, err
+	}
+
+	conf, err := readVars(root, makeConf, merge(expand, legacy))
+	if err != nil {
+		return nil, err
+	}
+
+	return merge(legacy, conf), nil
+}
+
+// loadVars stacks make.globals, the make.defaults of the profile and make.conf. ACCEPT_KEYWORDS is incremental
+// across all of them; ACCEPT_LICENSE is incremental between the three layers only, as in Portage. CONFIG_PROTECT
+// and CONFIG_PROTECT_MASK are incremental too, from profile.env up; the environment, which Portage stacks last,
+// does not count.
+func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error {
+	var profileKeywords []string
+
+	envD, envErr := readVars(c.root, profileEnv, nil)
+	if envErr != nil {
+		return envErr
+	}
+
+	layers := []map[string]string{envD, globals}
+	defaults := map[string]string{}
+
+	for _, node := range nodes {
+		c.profileDirs = append(c.profileDirs, node.dir)
+
+		values, err := readVars(c.root, path.Join(node.dir, "make.defaults"), merge(globals, defaults))
+		if err != nil {
+			return err
+		}
+
+		profileKeywords = append(profileKeywords, strings.Fields(values[keyAcceptKeywords])...)
+		layers = append(layers, values)
+		maps.Copy(defaults, values)
+	}
+
+	conf, err := readConf(c.root, merge(globals, defaults))
+	if err != nil {
+		return err
+	}
+
+	layers = append(layers, conf)
+	c.configProtect = stackVar(keyConfigProtect, layers)
+	c.configProtectMask = stackVar(keyConfigProtectMask, layers)
+	c.Vars = merge(merge(globals, defaults), conf)
+	c.Arch = c.Vars["ARCH"]
+	c.keywords = incremental(slices.Concat(strings.Fields(globals[keyAcceptKeywords]), profileKeywords,
+		strings.Fields(conf[keyAcceptKeywords])))
+	// As in Portage, the profile's keywords, not make.conf's, decide what the lines of /etc/portage accept.
+	c.userDefaultKeywords = testingOf(profileKeywords)
+
+	licenseTokens := slices.Concat(strings.Fields(globals[keyAcceptLicense]),
+		strings.Fields(defaults[keyAcceptLicense]), strings.Fields(conf[keyAcceptLicense]))
+	licenseTokens = pruneIncremental(licenseTokens)
+
+	if len(licenseTokens) == 0 {
+		licenseTokens = strings.Fields(defaultAcceptLicense)
+	}
+
+	c.acceptLicense = licenseTokens
+
+	return nil
+}
+
+// stackVar is the value of the incremental variable key across layers, from the lowest.
+func stackVar(key string, layers []map[string]string) []string {
+	tokens := make([]string, 0, len(layers))
+
+	for _, layer := range layers {
+		tokens = append(tokens, strings.Fields(layer[key])...)
+	}
+
+	return incremental(tokens)
+}
+
+// testingOf are the testing keywords of the stable ones, such as ~amd64 for amd64.
+func testingOf(keywords []string) []string {
+	var testing []string
+
+	for _, keyword := range keywords {
+		if !strings.HasPrefix(keyword, "~") && !strings.HasPrefix(keyword, "-") {
+			testing = append(testing, "~"+keyword)
+		}
+	}
+
+	return testing
+}
+
+// pruneIncremental keeps what follows the last "*" or "-*", as Portage's prune_incremental.
+func pruneIncremental(tokens []string) []string {
+	for position, token := range slices.Backward(tokens) {
+		switch token {
+		case "*":
+			return tokens[position:]
+		case "-*":
+			if position == len(tokens)-1 {
+				return []string{"-*"}
+			}
+
+			return tokens[position+1:]
+		}
+	}
+
+	return tokens
+}
+
+func (c *Config) loadLicenseGroups() {
+	for _, item := range c.repos.Repos() {
+		for _, group := range readLines(c.root, path.Join(item.Location, "profiles", "license_groups")) {
+			words := strings.Fields(group.text)
+			c.licenseGroups[words[0]] = append(c.licenseGroups[words[0]], words[1:]...)
+		}
+	}
+}
+
+// loadMasks stacks the masks as Portage's MaskManager: each repository's profiles/package.mask, joined with its
+// masters' and restricted to its own packages, then the profile's, then /etc/portage/package.mask.
+func (c *Config) loadMasks(nodes []profileNode) {
+	perRepo := make([][]line, 0, len(c.repos.Repos()))
+	for _, item := range c.repos.Repos() {
+		perRepo = append(perRepo, c.repoMasks(item))
+	}
+
+	repoMasks := slices.Concat(perRepo...)
+
+	profileMasks := make([][]line, 0, len(nodes))
+	profileUnmasks := make([][]line, 0, len(nodes))
+
+	for _, node := range nodes {
+		profileMasks = append(profileMasks, readLines(c.root, path.Join(node.dir, "package.mask")))
+		profileUnmasks = append(profileUnmasks, readLines(c.root, path.Join(node.dir, "package.unmask")))
+	}
+
+	userMasks := readLines(c.root, path.Join(userConfigDir, "package.mask"))
+	userUnmasks := readLines(c.root, path.Join(userConfigDir, "package.unmask"))
+
+	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
+	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
+
+	c.masks = newIndex(masks, true, c.warn)
+	c.unmasks = newIndex(unmasks, true, c.warn)
+}
+
+// repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages.
+func (c *Config) repoMasks(item *repo.Repo) []line {
+	// As in Portage, only repositories with a profiles directory have masks, their masters' included.
+	_, err := c.root.Lstat(path.Join(item.Location, "profiles"))
+	if err != nil {
+		return nil
+	}
+
+	own := readLines(c.root, path.Join(item.Location, "profiles", "package.mask"))
+
+	var lists [][]line
+
+	for _, masterName := range item.Masters {
+		if master := c.repos.Get(masterName); master != nil {
+			masterLines := readLines(c.root, path.Join(master.Location, "profiles", "package.mask"))
+			lists = append(lists, stack([][]line{masterLines, own}, false))
+		}
+	}
+
+	if len(lists) == 0 {
+		lists = [][]line{stack([][]line{own}, false)}
+	}
+
+	masks := stack(lists, false)
+	for position, mask := range masks {
+		if !strings.HasPrefix(mask.text, "-") && !strings.Contains(mask.text, "::") {
+			masks[position].text += "::" + item.Name
+		}
+	}
+
+	return masks
+}
+
+func (c *Config) loadPackageFiles(nodes []profileNode) {
+	profileKeywords := make([]line, 0, len(nodes))
+	for _, node := range nodes {
+		profileKeywords = append(profileKeywords, readLines(c.root, path.Join(node.dir, "package.accept_keywords"))...)
+	}
+
+	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, "package.keywords")),
+		readLines(c.root, path.Join(userConfigDir, "package.accept_keywords")))
+
+	c.profileAcceptKeywords = newIndex(profileKeywords, false, c.warn)
+	c.acceptKeywords = newIndex(userKeywords, true, c.warn)
+	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true, c.warn)
+}
+
+// warn records a skipped line once, however many times the sets that hold it are resolved.
+func (c *Config) warn(item line, err error) {
+	warning := item.source + ": " + err.Error()
+	if !slices.Contains(c.Warnings, warning) {
+		c.Warnings = append(c.Warnings, warning)
+	}
+}
+
+func merge(base, over map[string]string) map[string]string {
+	merged := maps.Clone(base)
+	if merged == nil {
+		merged = map[string]string{}
+	}
+
+	maps.Copy(merged, over)
+
+	return merged
+}
+
+// SupportedEAPI reports whether Portage can install an ebuild of this EAPI.
+func SupportedEAPI(eapi string) bool {
+	number, err := strconv.Atoi(cmp.Or(eapi, "0"))
+
+	return err == nil && number >= 0 && number <= newestEAPI && strconv.Itoa(number) == cmp.Or(eapi, "0")
+}

@@ -1,0 +1,68 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+var errClosed = errors.New("closed")
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errClosed
+}
+
+func TestRunAnswersVersionAndHelp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		arg    string
+		prefix string
+	}{
+		{arg: versionFlag, prefix: "glus "},
+		{arg: "-v", prefix: "glus "},
+		{arg: helpFlag, prefix: "glus, the Gentoo Linux Utility Suite"},
+		{arg: "-h", prefix: "glus, the Gentoo Linux Utility Suite"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.arg, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+
+			status := run([]string{test.arg}, &stdout, &stderr)
+			if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), test.prefix) || stderr.Len() != 0 {
+				t.Fatalf("run(%q) = %d, stdout %q, stderr %q", test.arg, status, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunRejectsMaintenanceArguments(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{nil, {"--world"}, {versionFlag, helpFlag}} {
+		var stdout, stderr bytes.Buffer
+
+		status := run(args, &stdout, &stderr)
+		if status != cli.ExitUsage || stdout.Len() != 0 || !strings.Contains(stderr.String(), "glus.sh") {
+			t.Fatalf("run(%q) = %d, stdout %q, stderr %q", args, status, stdout.String(), stderr.String())
+		}
+	}
+}
+
+func TestRunFailsWhenOutputCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	var stderr bytes.Buffer
+
+	if status := run([]string{versionFlag}, failingWriter{}, &stderr); status != cli.ExitIncomplete {
+		t.Fatalf("run(--version) with a closed stdout = %d; want %d", status, cli.ExitIncomplete)
+	}
+}

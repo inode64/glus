@@ -1,0 +1,149 @@
+package repo
+
+import (
+	"crypto/md5" //nolint:gosec // The metadata caches identify ebuilds by MD5; it is not used for security.
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/inode64/glus/portage/atom"
+)
+
+const (
+	ebuildSuffix = ".ebuild"
+	md5Key       = "_md5_"
+)
+
+// ErrNoMetadata reports an ebuild whose metadata no cache holds: only running the ebuild, which glus does not do,
+// could tell its slot and keywords.
+var ErrNoMetadata = errors.New("no metadata cache entry; run egencache or emerge --regen")
+
+// Ebuild is a package version in a repository, with the metadata that decides whether it can be installed.
+type Ebuild struct {
+	CPV     atom.CPV
+	Slot    atom.Slot
+	EAPI    string
+	License string
+	Repo    *Repo
+	// Keywords are the entries of KEYWORDS, such as "amd64" and "~arm64".
+	Keywords []string
+	// Stale is set when the only cache entry was written for another content of the ebuild.
+	Stale bool
+}
+
+// Match describes the ebuild for atom matching.
+func (e Ebuild) Match() atom.Match {
+	return atom.Match{CPV: e.CPV, Slot: e.Slot, Repo: e.Repo.Name}
+}
+
+// Ebuilds lists the versions of the package "category/name" in every repository, from the highest repository
+// priority to the lowest, with an error for each one whose metadata could not be read.
+func (s *Set) Ebuilds(cp string) ([]Ebuild, []error) {
+	category, name, err := atom.ParseCP(cp)
+	if err != nil {
+		return nil, []error{err}
+	}
+
+	var (
+		ebuilds []Ebuild
+		errs    []error
+	)
+
+	for _, repo := range s.repos {
+		for _, cpv := range s.versions(repo, category, name) {
+			ebuild, metaErr := s.ebuild(repo, cpv)
+			if metaErr != nil {
+				errs = append(errs, fmt.Errorf("%s::%s: %w", cpv, repo.Name, metaErr))
+
+				continue
+			}
+
+			ebuilds = append(ebuilds, ebuild)
+		}
+	}
+
+	return ebuilds, errs
+}
+
+// versions lists the ebuilds of a package in one repository; files that are not ebuilds of it are ignored.
+func (s *Set) versions(repo *Repo, category, name string) []atom.CPV {
+	entries, err := s.root.ReadDir(path.Join(repo.Location, category, name))
+	if err != nil {
+		return nil
+	}
+
+	var versions []atom.CPV
+
+	for _, entry := range entries {
+		pf, isEbuild := strings.CutSuffix(entry.Name(), ebuildSuffix)
+		if !isEbuild || entry.IsDir() {
+			continue
+		}
+
+		cpv, parseErr := atom.ParsePF(category, pf)
+		if parseErr == nil && cpv.Name == name {
+			versions = append(versions, cpv)
+		}
+	}
+
+	return versions
+}
+
+// ebuild reads the metadata of one ebuild: from the repository's md5-cache, else from Portage's own cache, as long
+// as the entry belongs to the current ebuild, and else from a stale entry.
+func (s *Set) ebuild(repo *Repo, cpv atom.CPV) (Ebuild, error) {
+	ebuildPath := path.Join(repo.Location, cpv.Category, cpv.Name, cpv.PF()+ebuildSuffix)
+
+	content, err := s.root.ReadFile(ebuildPath)
+	if err != nil {
+		return Ebuild{}, fmt.Errorf("read ebuild: %w", err)
+	}
+
+	sum := md5.Sum(content) //nolint:gosec // See the import.
+	digest := hex.EncodeToString(sum[:])
+
+	var stale map[string]string
+
+	for _, entry := range []string{
+		path.Join(repo.Location, "metadata", "md5-cache", cpv.Category, cpv.PF()),
+		path.Join(s.depCacheDir, repo.Location, cpv.Category, cpv.PF()),
+	} {
+		values := readKeyValues(s.root, entry)
+		if len(values) == 0 {
+			continue
+		}
+
+		if values[md5Key] == digest {
+			return newEbuild(repo, cpv, values, false)
+		}
+
+		if stale == nil {
+			stale = values
+		}
+	}
+
+	if stale == nil {
+		return Ebuild{}, ErrNoMetadata
+	}
+
+	return newEbuild(repo, cpv, stale, true)
+}
+
+func newEbuild(repo *Repo, cpv atom.CPV, values map[string]string, stale bool) (Ebuild, error) {
+	slot, err := atom.ParseSlot(values["SLOT"])
+	if err != nil {
+		return Ebuild{}, fmt.Errorf("metadata: %w", err)
+	}
+
+	eapi := values["EAPI"]
+	if eapi == "" {
+		eapi = "0"
+	}
+
+	return Ebuild{
+		Repo: repo, Keywords: strings.Fields(values["KEYWORDS"]), EAPI: eapi, License: values["LICENSE"],
+		Slot: slot, CPV: cpv, Stale: stale,
+	}, nil
+}

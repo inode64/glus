@@ -1,0 +1,62 @@
+// Package vdbtest builds trees with an installed-package database for tests of code that reads them.
+package vdbtest
+
+import (
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// Install records cpv as installed in the tree at dir, with its SLOT and the given CONTENTS lines.
+func Install(tb testing.TB, dir, cpv, slot string, contents ...string) {
+	tb.Helper()
+
+	parsed, err := atom.ParseCPV(cpv)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	pkgDir := path.Join(vdb.DatabaseDir, parsed.Category, parsed.PF())
+	File(tb, dir, path.Join(pkgDir, "CONTENTS"), strings.Join(contents, "\n")+"\n")
+	File(tb, dir, path.Join(pkgDir, "SLOT"), slot+"\n")
+	File(tb, dir, path.Join(pkgDir, "repository"), "gentoo\n")
+}
+
+// File writes a regular file at name in the tree at dir, creating its parent directories.
+func File(tb testing.TB, dir, name, content string) {
+	tb.Helper()
+
+	Dir(tb, dir, path.Dir(name))
+
+	err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600)
+	if err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// Dir creates the directory name, and its parents, in the tree at dir.
+func Dir(tb testing.TB, dir, name string) {
+	tb.Helper()
+
+	err := os.MkdirAll(filepath.Join(dir, name), 0o700)
+	if err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// Link creates a symbolic link at name in the tree at dir, with target written as given.
+func Link(tb testing.TB, dir, name, target string) {
+	tb.Helper()
+
+	Dir(tb, dir, path.Dir(name))
+
+	err := os.Symlink(target, filepath.Join(dir, name))
+	if err != nil {
+		tb.Fatal(err)
+	}
+}

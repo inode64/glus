@@ -1,0 +1,39 @@
+// Command glus is the Gentoo Linux Utility Suite.
+package main
+
+import (
+	"io"
+	"os"
+
+	"github.com/inode64/glus/internal/buildinfo"
+	"github.com/inode64/glus/internal/cli"
+)
+
+const (
+	versionFlag = "--version"
+	helpFlag    = "--help"
+)
+
+const usage = `glus, the Gentoo Linux Utility Suite
+
+usage: glus ` + versionFlag + ` | ` + helpFlag + `
+
+Maintenance runs are still performed by glus.sh while they are ported to Go.
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 {
+		switch args[0] {
+		case "-v", versionFlag:
+			return cli.Write(stdout, buildinfo.Line()+"\n", cli.ExitOK)
+		case "-h", helpFlag:
+			return cli.Write(stdout, usage, cli.ExitOK)
+		}
+	}
+
+	return cli.Write(stderr, usage, cli.ExitUsage)
+}

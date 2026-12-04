@@ -1,0 +1,157 @@
+package repo_test
+
+import (
+	"crypto/md5" //nolint:gosec // The cache identifies ebuilds by MD5.
+	"encoding/hex"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/repo"
+)
+
+const (
+	overlay         = "overlay"
+	overlayLocation = "/var/db/repos/overlay"
+	foo             = "app-misc/foo"
+)
+
+func names(repos []*repo.Repo) []string {
+	list := make([]string, 0, len(repos))
+	for _, item := range repos {
+		list = append(list, item.Name)
+	}
+
+	return list
+}
+
+func TestLoadOrdersByPriority(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	// repos.conf names this one "legacy-name", but profiles/repo_name is what counts; it inherits from the main
+	// repository because its layout.conf names no masters.
+	tree.File("/var/db/repos/third/profiles/repo_name", "third\n")
+	tree.File("/etc/portage/repos.conf/third.conf", "[legacy-name]\nlocation = /var/db/repos/third\npriority = 50\n")
+	// Configured before the overlay with the same priority, but its name sorts first: the overlay wins.
+	tree.File("/var/db/repos/aaa/profiles/repo_name", "aaa\n")
+	tree.File("/etc/portage/repos.conf/aa.conf", "[aaa]\nlocation = /var/db/repos/aaa\n")
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := names(set.Repos()), []string{"third", overlay, "aaa", portagetest.Main}; !slices.Equal(got, want) {
+		t.Fatalf("repositories %v; want %v", got, want)
+	}
+
+	if set.Main != portagetest.Main {
+		t.Errorf("main repository %q; want %q", set.Main, portagetest.Main)
+	}
+
+	third := set.Get("third")
+	if third == nil || !slices.Equal(third.Masters, []string{portagetest.Main}) || third.Priority != 50 {
+		t.Errorf("third = %+v; want priority 50 inheriting from the main repository", third)
+	}
+}
+
+func TestLoadLegacyAndEmpty(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/opt/legacy/profiles/repo_name", "legacy\n")
+
+	tree.File("/opt/later/profiles/repo_name", "later\n")
+
+	set, err := repo.Load(tree.Root(), map[string]string{"PORTDIR_OVERLAY": "/opt/legacy /opt/later /missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Each overlay of PORTDIR_OVERLAY wins over the ones before it, whatever their names.
+	if got, want := names(set.Repos()), []string{"later", "legacy", portagetest.Main}; !slices.Equal(got, want) {
+		t.Errorf("repositories %v; want %v", got, want)
+	}
+
+	empty := portagetest.New(t)
+	empty.File("/usr/share/portage/config/repos.conf", "# nothing\n")
+
+	_, err = repo.Load(empty.Root(), nil)
+	if !errors.Is(err, repo.ErrNoRepositories) {
+		t.Errorf("Load without repositories: %v; want ErrNoRepositories", err)
+	}
+}
+
+func TestEbuildsReadTheMetadataCaches(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.Ebuild(portagetest.Main, foo+"-1", map[string]string{"SLOT": "1/1.0", "KEYWORDS": "amd64 ~x86"})
+	tree.Ebuild(portagetest.Main, foo+"-2", map[string]string{"_md5_": portagetest.StaleDigest, "EAPI": ""})
+	tree.Ebuild(portagetest.Main, foo+"-3", nil)
+	tree.Ebuild(overlay, foo+"-1", nil)
+	// The overlay has no md5-cache: Portage keeps its metadata below /var/cache/edb/dep.
+	tree.File("/var/cache/edb/dep"+overlayLocation+"/app-misc/foo-1", "SLOT=2\nKEYWORDS=~amd64\n_md5_="+
+		md5Of(t, tree, overlayLocation+"/app-misc/foo/foo-1.ebuild")+"\n")
+	tree.File("/var/db/repos/gentoo/app-misc/foo/metadata.xml", "")
+	tree.File("/var/db/repos/gentoo/app-misc/foo/foo-bar-1.ebuild", "")
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ebuilds, errs := set.Ebuilds(foo)
+	if len(errs) != 1 || !errors.Is(errs[0], repo.ErrNoMetadata) {
+		t.Fatalf("errors %v; want one for the ebuild without metadata", errs)
+	}
+
+	checkEbuilds(t, ebuilds)
+
+	if _, errs = set.Ebuilds("not-a-cp"); len(errs) != 1 {
+		t.Errorf("Ebuilds(invalid) errors %v; want one", errs)
+	}
+}
+
+func checkEbuilds(t *testing.T, ebuilds []repo.Ebuild) {
+	t.Helper()
+
+	got := map[string]repo.Ebuild{}
+	for _, ebuild := range ebuilds {
+		got[ebuild.CPV.VR()+"::"+ebuild.Repo.Name] = ebuild
+	}
+
+	if len(got) != 3 {
+		t.Fatalf("ebuilds %v; want 1 and 2 of the main repository and 1 of the overlay", got)
+	}
+
+	if first := got["1::gentoo"]; first.Slot.Main != "1" || first.Slot.Sub != "1.0" || first.Stale ||
+		!slices.Equal(first.Keywords, []string{"amd64", "~x86"}) || first.EAPI != "8" {
+		t.Errorf("foo-1::gentoo = %+v", first)
+	}
+
+	if second := got["2::gentoo"]; !second.Stale || second.EAPI != "0" {
+		t.Errorf("foo-2::gentoo = %+v; want a stale entry of EAPI 0", second)
+	}
+
+	if other := got["1::overlay"]; other.Slot.Main != "2" || other.Stale {
+		t.Errorf("foo-1::overlay = %+v; want Portage's cache entry", other)
+	}
+}
+
+func md5Of(t *testing.T, tree *portagetest.Tree, name string) string {
+	t.Helper()
+
+	content, err := tree.Root().ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum := md5.Sum(content) //nolint:gosec // The cache identifies ebuilds by MD5.
+
+	return hex.EncodeToString(sum[:])
+}

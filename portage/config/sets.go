@@ -1,0 +1,158 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/portage/atom"
+)
+
+const (
+	worldFile     = "/var/lib/portage/world"
+	worldSetsFile = "/var/lib/portage/world_sets"
+	userSetsDir   = "/etc/portage/sets"
+	setPrefix     = "@"
+	// profileSetFormat is the profile format whose packages file also defines @profile.
+	profileSetFormat = "profile-set"
+	// maxSetDepth bounds sets that name other sets, so a set that names itself fails instead of looping.
+	maxSetDepth = 16
+)
+
+// ErrUnknownSet reports a set that is not defined, or whose kind glus does not read.
+var ErrUnknownSet = errors.New("unknown package set")
+
+// Sets that glus defines from the configuration, as Portage's sets.conf does.
+const (
+	SetWorld            = "world"
+	SetSelected         = "selected"
+	SetSelectedPackages = "selected-packages"
+	SetSelectedSets     = "selected-sets"
+	SetSystem           = "system"
+	SetProfile          = "profile"
+)
+
+func (c *Config) loadSets(nodes []profileNode) {
+	system := make([][]line, 0, len(nodes))
+
+	var profile [][]line
+
+	for _, node := range nodes {
+		packages := readLines(c.root, path.Join(node.dir, "packages"))
+		system = append(system, packages)
+
+		if slices.Contains(node.formats, profileSetFormat) {
+			profile = append(profile, packages)
+		}
+	}
+
+	for _, item := range stack(system, false) {
+		if member, isSystem := strings.CutPrefix(item.text, "*"); isSystem {
+			c.systemSet = append(c.systemSet, line{text: member, source: item.source})
+		}
+	}
+
+	for _, item := range stack(profile, false) {
+		if !strings.HasPrefix(item.text, "*") {
+			c.profileSet = append(c.profileSet, item)
+		}
+	}
+}
+
+// Set lists the atoms of a package set, the sets it names resolved. Its name has no leading "@".
+func (c *Config) Set(name string) ([]atom.Dep, error) {
+	return c.resolveSet(name, 0)
+}
+
+func (c *Config) resolveSet(name string, depth int) ([]atom.Dep, error) {
+	if depth > maxSetDepth {
+		return nil, fmt.Errorf("%w: @%s nests too deep", ErrUnknownSet, name)
+	}
+
+	members, err := c.setMembers(name)
+	if err != nil {
+		return nil, err
+	}
+
+	var deps []atom.Dep
+
+	for _, member := range members {
+		if nested, isSet := strings.CutPrefix(member.text, setPrefix); isSet {
+			nestedDeps, nestedErr := c.resolveSet(nested, depth+1)
+			if nestedErr != nil {
+				return nil, nestedErr
+			}
+
+			deps = append(deps, nestedDeps...)
+
+			continue
+		}
+
+		dep, parseErr := atom.ParseDep(member.text, atom.DepOptions{Wildcards: false, Blockers: false})
+		if parseErr != nil {
+			c.warn(member, parseErr)
+
+			continue
+		}
+
+		deps = append(deps, dep)
+	}
+
+	return deps, nil
+}
+
+// setMembers lists the atoms and set names of one set.
+func (c *Config) setMembers(name string) ([]line, error) {
+	switch name {
+	case SetWorld:
+		return []line{
+			{text: setPrefix + SetProfile, source: ""},
+			{text: setPrefix + SetSelected, source: ""},
+			{text: setPrefix + SetSystem, source: ""},
+		}, nil
+	case SetSelected:
+		packages, err := c.readSetFile(worldFile)
+		if err != nil {
+			return nil, err
+		}
+
+		sets, err := c.readSetFile(worldSetsFile)
+
+		return append(packages, sets...), err
+	case SetSelectedPackages:
+		return c.readSetFile(worldFile)
+	case SetSelectedSets:
+		return c.readSetFile(worldSetsFile)
+	case SetSystem:
+		return c.systemSet, nil
+	case SetProfile:
+		return c.profileSet, nil
+	}
+
+	file := path.Join(userSetsDir, name)
+
+	_, err := c.root.Lstat(file)
+	if err != nil || strings.Contains(name, "/") {
+		return nil, fmt.Errorf("%w: @%s", ErrUnknownSet, name)
+	}
+
+	return c.readSetFile(file)
+}
+
+// readSetFile reads a file of atoms and set names; a missing world file is an empty world, but one that cannot
+// be read, as by a user other than root, is an error.
+func (c *Config) readSetFile(name string) ([]line, error) {
+	_, err := c.root.Lstat(name)
+	if err != nil {
+		return nil, nil //nolint:nilerr // A missing file is an empty set.
+	}
+
+	_, err = c.root.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("read package set: %w", err)
+	}
+
+	return readLines(c.root, name), nil
+}

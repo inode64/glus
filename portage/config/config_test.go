@@ -1,0 +1,440 @@
+package config_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	overlay         = "overlay"
+	overlayLocation = "/var/db/repos/overlay"
+	makeConf        = "/etc/portage/make.conf"
+	baseProfile     = "/var/db/repos/gentoo/profiles/base"
+	stableKeywords  = "amd64 x86"
+	testingKeywords = "~amd64 ~x86"
+	keywordsVar     = "KEYWORDS"
+	licenseVar      = "LICENSE"
+	eula            = "EULA"
+	vim             = "app-editors/vim"
+	git             = "dev-vcs/git"
+	goAtom          = ">=dev-lang/go-1.25"
+)
+
+func load(t *testing.T, tree *portagetest.Tree) *config.Config {
+	t.Helper()
+
+	cfg, err := config.Load(tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cfg
+}
+
+// masks words the masks of the ebuild cpv::repo as "kind detail; kind detail", empty when it is visible.
+func masks(t *testing.T, cfg *config.Config, cpv, repoName string) string {
+	t.Helper()
+
+	parsed, err := atom.ParseCPV(cpv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ebuilds, errs := cfg.Repos().Ebuilds(parsed.CP())
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+
+	for _, ebuild := range ebuilds {
+		if ebuild.CPV == parsed && ebuild.Repo.Name == repoName {
+			found := cfg.EbuildMasks(ebuild)
+
+			words := make([]string, 0, len(found))
+			for _, mask := range found {
+				words = append(words, mask.String())
+			}
+
+			return strings.Join(words, "; ")
+		}
+	}
+
+	t.Fatalf("no ebuild %s::%s", cpv, repoName)
+
+	return ""
+}
+
+func TestVarsFollowShellSyntax(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(makeConf, `# comment
+export FEATURES="a b" # trailing comment
+QUOTED='single $ARCH'
+EXPANDED="arch=${ARCH} $FEATURES \"q\" \$x"
+JOINED=one"two"'three'
+ESCAPED=a\ b\$c\\
+HASH=a#b
+CONTINUED="line \
+next"
+source extra.conf
+`)
+	tree.File("/etc/portage/extra.conf", "SOURCED=yes\n")
+
+	vars := load(t, tree).Vars
+	want := map[string]string{
+		"FEATURES": "a b", "QUOTED": "single $ARCH", "EXPANDED": `arch=amd64 a b "q" $x`,
+		"JOINED": "onetwothree", "CONTINUED": "line next", "SOURCED": "yes", "ARCH": "amd64",
+		"ESCAPED": `a b$c\`, "HASH": "a#b",
+	}
+
+	for name, value := range want {
+		if vars[name] != value {
+			t.Errorf("%s = %q; want %q", name, vars[name], value)
+		}
+	}
+}
+
+func TestConfigProtectStacksFromProfileEnv(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/profile.env", "export CONFIG_PROTECT='/usr/lib64/app/apprc /opt/dropped'\n"+
+		"export CONFIG_PROTECT_MASK='/etc/sandbox.d'\n")
+	tree.File("/usr/share/portage/config/make.globals", "CONFIG_PROTECT=\"/etc\"\nCONFIG_PROTECT_MASK=\"/etc/env.d\"\n")
+	tree.File(baseProfile+"/make.defaults", "CONFIG_PROTECT=\"/usr/share/config\"\n")
+	tree.File(makeConf, "CONFIG_PROTECT=\"-/opt/dropped /var/bind\"\nCONFIG_PROTECT_MASK=\"-* /etc/gconf\"\n")
+
+	cfg := load(t, tree)
+
+	protect := []string{"/usr/lib64/app/apprc", "/etc", "/usr/share/config", "/var/bind"}
+	if !slices.Equal(cfg.ConfigProtect(), protect) {
+		t.Errorf("ConfigProtect() = %q; want %q", cfg.ConfigProtect(), protect)
+	}
+
+	if !slices.Equal(cfg.ConfigProtectMask(), []string{"/etc/gconf"}) {
+		t.Errorf("ConfigProtectMask() = %q; want /etc/gconf alone", cfg.ConfigProtectMask())
+	}
+}
+
+func TestMakeConfDirectory(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(makeConf+"/20-late.conf", "B=\"${A}2\"\nACCEPT_KEYWORDS=\"~amd64\"\n")
+	tree.File(makeConf+"/10-early.conf", "A=1\nB=x\n")
+	tree.File(makeConf+"/.hidden", "B=hidden\n")
+	tree.File(makeConf+"/30-backup.conf~", "B=backup\n")
+
+	cfg := load(t, tree)
+	if cfg.Vars["B"] != "12" {
+		t.Errorf("B = %q; want the files read in name order without hidden ones and backups", cfg.Vars["B"])
+	}
+
+	if got := cfg.AcceptKeywords(); !slices.Equal(got, []string{"amd64", "~amd64"}) {
+		t.Errorf("ACCEPT_KEYWORDS %v; want amd64 ~amd64", got)
+	}
+}
+
+func TestVarsRejectBrokenFiles(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"A=\"open\n", "A='open\n", "not an assignment\n", "source self.conf\n", "source\nA=1\n",
+	} {
+		tree := portagetest.New(t)
+		tree.File(makeConf, content)
+		tree.File("/etc/portage/self.conf", "source self.conf\n")
+
+		_, err := config.Load(tree.Root())
+		if !errors.Is(err, config.ErrSyntax) {
+			t.Errorf("Load(%q): %v; want ErrSyntax", content, err)
+		}
+	}
+}
+
+func TestProfileStack(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.File(overlayLocation+"/metadata/layout.conf", "masters = gentoo\nprofile-formats = portage-2\n")
+	tree.File(overlayLocation+"/profiles/mine/parent", "gentoo:default/linux/amd64\n")
+	tree.File(overlayLocation+"/profiles/mine/make.defaults", "ACCEPT_KEYWORDS=\"-${ARCH} ~${ARCH}\"\n")
+	tree.File("/etc/portage/profile/make.defaults", "")
+	tree.File(makeConf, "ACCEPT_KEYWORDS=\"x86\"\n")
+
+	tree.SetProfile(overlayLocation + "/profiles/mine")
+
+	cfg := load(t, tree)
+	want := []string{
+		baseProfile, "/var/db/repos/gentoo/profiles/default/linux/amd64", overlayLocation + "/profiles/mine",
+		"/etc/portage/profile",
+	}
+
+	if got := cfg.ProfileDirs(); !slices.Equal(got, want) {
+		t.Errorf("profile %v; want %v", got, want)
+	}
+
+	if got := cfg.AcceptKeywords(); !slices.Equal(got, []string{"~amd64", "x86"}) {
+		t.Errorf("ACCEPT_KEYWORDS %v; want the incremental result ~amd64 x86", got)
+	}
+}
+
+func TestProfileErrors(t *testing.T) {
+	t.Parallel()
+
+	looping := portagetest.New(t)
+	looping.File(baseProfile+"/parent", "../default/linux/amd64\n")
+
+	missing := portagetest.New(t)
+	missing.File(baseProfile+"/parent", "unknown:path\n")
+
+	for name, tree := range map[string]*portagetest.Tree{"loop": looping, "missing": missing} {
+		_, err := config.Load(tree.Root())
+		if !errors.Is(err, config.ErrProfile) {
+			t.Errorf("%s: %v; want ErrProfile", name, err)
+		}
+	}
+}
+
+func TestKeywords(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	for cpv, keywords := range map[string]string{
+		"app-misc/stable-1": stableKeywords, "app-misc/testing-1": testingKeywords, "app-misc/none-1": "",
+		"app-misc/any-1": "*", "app-misc/other-1": "~arm64", "app-misc/unkeyworded-1": "-* ~arm64",
+		"app-misc/default-1": testingKeywords, "app-misc/stars-1": "~arm64",
+	} {
+		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: keywords})
+	}
+
+	tree.File("/etc/portage/package.accept_keywords/test", `app-misc/default
+app-misc/none **
+app-misc/stars ~*
+=app-misc/other-2 ~arm64
+`)
+
+	cfg := load(t, tree)
+	want := map[string]string{
+		"app-misc/stable-1": "", "app-misc/testing-1": "keyword " + testingKeywords,
+		"app-misc/default-1": "", "app-misc/none-1": "", "app-misc/any-1": "",
+		"app-misc/other-1": "keyword ~arm64", "app-misc/unkeyworded-1": "keyword ~arm64",
+		"app-misc/stars-1": "",
+	}
+
+	for cpv, mask := range want {
+		if got := masks(t, cfg, cpv, portagetest.Main); got != mask {
+			t.Errorf("%s: %q; want %q", cpv, got, mask)
+		}
+	}
+}
+
+func TestEbuildWithoutKeywordsNeedsDoubleStar(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/live-9999", map[string]string{keywordsVar: ""})
+
+	if got := masks(t, load(t, tree), "app-misc/live-9999", portagetest.Main); got != "keyword **" {
+		t.Errorf("live ebuild: %q; want keyword **", got)
+	}
+}
+
+func TestMasksFollowRepositoriesAndUser(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+
+	for _, cpv := range []string{"app-misc/foo-1", "app-misc/foo-2", "app-misc/bar-1", "app-misc/baz-1"} {
+		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: stableKeywords})
+		tree.Ebuild(overlay, cpv, map[string]string{keywordsVar: stableKeywords})
+	}
+
+	// The main repository's masks hold for its own ebuilds only; the overlay inherits them, but drops one.
+	tree.File("/var/db/repos/gentoo/profiles/package.mask", "# masked\n>=app-misc/foo-2\napp-misc/bar\n")
+	tree.File(overlayLocation+"/profiles/package.mask", "-app-misc/bar\n")
+	tree.File(baseProfile+"/package.mask", "app-misc/baz\n")
+	tree.File("/etc/portage/package.mask", "=app-misc/foo-1::overlay\n")
+	tree.File("/etc/portage/package.unmask", "app-misc/baz::overlay\n")
+
+	cfg := load(t, tree)
+	want := map[string]string{
+		"app-misc/foo-2::gentoo":  "package.mask (>=app-misc/foo-2::gentoo in /var/db/repos/gentoo/profiles/package.mask)",
+		"app-misc/foo-2::overlay": "package.mask (>=app-misc/foo-2::overlay in /var/db/repos/gentoo/profiles/package.mask)",
+		"app-misc/foo-1::gentoo":  "",
+		"app-misc/foo-1::overlay": "package.mask (=app-misc/foo-1::overlay in /etc/portage/package.mask)",
+		"app-misc/bar-1::gentoo":  "package.mask (app-misc/bar::gentoo in /var/db/repos/gentoo/profiles/package.mask)",
+		"app-misc/bar-1::overlay": "",
+		"app-misc/baz-1::gentoo":  "package.mask (app-misc/baz in " + baseProfile + "/package.mask)",
+		"app-misc/baz-1::overlay": "",
+	}
+
+	for name, mask := range want {
+		cpv, repoName, _ := strings.Cut(name, "::")
+		if got := masks(t, cfg, cpv, repoName); got != mask {
+			t.Errorf("%s: %q; want %q", name, got, mask)
+		}
+	}
+}
+
+func TestUserMaskCancelsProfileMask(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+	tree.Ebuild(portagetest.Main, "app-misc/bar-1", map[string]string{keywordsVar: stableKeywords})
+	tree.File(baseProfile+"/package.mask", "app-misc/foo\n")
+	tree.File("/var/db/repos/gentoo/profiles/package.mask", "app-misc/bar\n")
+	// The repository's mask reads "app-misc/bar::gentoo"; "-app-misc/bar" removes it all the same.
+	tree.File("/etc/portage/package.mask", "-app-misc/foo\n-app-misc/bar\n")
+
+	cfg := load(t, tree)
+	for _, cpv := range []string{"app-misc/foo-1", "app-misc/bar-1"} {
+		if got := masks(t, cfg, cpv, portagetest.Main); got != "" {
+			t.Errorf("%s: %q; want the mask removed", cpv, got)
+		}
+	}
+}
+
+func TestLicenses(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	for cpv, license := range map[string]string{
+		"app-misc/free-1": "GPL-2 MIT", "app-misc/eula-1": eula, "app-misc/either-1": "|| ( EULA MIT )",
+		"app-misc/both-1": "|| ( EULA ( MIT Other ) )", "app-misc/allowed-1": eula,
+		"app-misc/conditional-1": "MIT bundled? ( EULA )", "app-misc/broken-1": "|| ( MIT",
+	} {
+		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: stableKeywords, licenseVar: license})
+	}
+
+	tree.File("/etc/portage/package.license", "app-misc/allowed EULA\n")
+
+	cfg := load(t, tree)
+	want := map[string]string{
+		"app-misc/free-1": "", "app-misc/eula-1": "license EULA", "app-misc/either-1": "",
+		"app-misc/both-1": "license EULA Other", "app-misc/allowed-1": "", "app-misc/conditional-1": "",
+		"app-misc/broken-1": "license invalid LICENSE || ( MIT",
+	}
+
+	for cpv, mask := range want {
+		if got := masks(t, cfg, cpv, portagetest.Main); got != mask {
+			t.Errorf("%s: %q; want %q", cpv, got, mask)
+		}
+	}
+
+	installed := atom.Match{
+		CPV:  atom.CPV{Category: "app-misc", Name: "conditional", Version: "1", Revision: ""},
+		Slot: atom.Slot{Main: "0", Sub: ""}, Repo: portagetest.Main,
+	}
+
+	got := cfg.InstalledMasks(installed, "8", "MIT bundled? ( EULA )", []string{"bundled"})
+	if len(got) != 1 || got[0].String() != "license EULA" {
+		t.Errorf("installed with USE=bundled: %v; want the EULA license missing", got)
+	}
+}
+
+func TestAcceptLicenseOfMakeConf(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/eula-1", map[string]string{keywordsVar: stableKeywords, licenseVar: "EULA"})
+	tree.Ebuild(portagetest.Main, "app-misc/free-1", map[string]string{keywordsVar: stableKeywords, licenseVar: "MIT"})
+	tree.File(makeConf, "ACCEPT_LICENSE=\"* -@FREE\"\n")
+
+	cfg := load(t, tree)
+	if got := masks(t, cfg, "app-misc/eula-1", portagetest.Main); got != "" {
+		t.Errorf("eula-1: %q; want it accepted by *", got)
+	}
+
+	if got := masks(t, cfg, "app-misc/free-1", portagetest.Main); got != "license MIT" {
+		t.Errorf("free-1: %q; want -@FREE to drop MIT", got)
+	}
+}
+
+func TestEAPI(t *testing.T) {
+	t.Parallel()
+
+	for eapi, supported := range map[string]bool{
+		"": true, "0": true, "8": true, "9": true, "10": false, "08": false,
+		"x": false, "-1": false,
+	} {
+		if config.SupportedEAPI(eapi) != supported {
+			t.Errorf("SupportedEAPI(%q) = %v", eapi, !supported)
+		}
+	}
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/future-1", map[string]string{keywordsVar: stableKeywords, "EAPI": "99"})
+
+	if got := masks(t, load(t, tree), "app-misc/future-1", portagetest.Main); got != "EAPI 99 is not supported" {
+		t.Errorf("future-1: %q", got)
+	}
+}
+
+func setNames(t *testing.T, cfg *config.Config, name string) []string {
+	t.Helper()
+
+	deps, err := cfg.Set(name)
+	if err != nil {
+		t.Fatalf("@%s: %v", name, err)
+	}
+
+	list := make([]string, 0, len(deps))
+	for _, dep := range deps {
+		list = append(list, dep.String())
+	}
+
+	return list
+}
+
+func TestSets(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(baseProfile+"/packages", "*sys-apps/baselayout\n*sys-apps/old\nsys-apps/profile-only\n")
+	tree.File("/var/db/repos/gentoo/profiles/default/linux/amd64/packages", "-*sys-apps/old\n*app-shells/bash\n")
+	tree.File("/var/lib/portage/world", "app-editors/vim\n# comment\nnot an atom\n")
+	tree.File("/var/lib/portage/world_sets", "@mine\n")
+	tree.File("/etc/portage/sets/mine", "dev-vcs/git\n@nested\n")
+	tree.File("/etc/portage/sets/nested", ">=dev-lang/go-1.25\n")
+	tree.File("/etc/portage/sets/loop", "@loop\n")
+
+	cfg := load(t, tree)
+	tests := map[string][]string{
+		config.SetSystem:   {"sys-apps/baselayout", "app-shells/bash"},
+		config.SetProfile:  {"sys-apps/profile-only"},
+		config.SetSelected: {vim, git, goAtom},
+		config.SetWorld: {
+			"sys-apps/profile-only", vim, git, goAtom, "sys-apps/baselayout",
+			"app-shells/bash",
+		},
+		config.SetSelectedPackages: {vim},
+		config.SetSelectedSets:     {git, goAtom},
+	}
+
+	for name, want := range tests {
+		if got := setNames(t, cfg, name); !slices.Equal(got, want) {
+			t.Errorf("@%s = %v; want %v", name, got, want)
+		}
+	}
+
+	if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], "/var/lib/portage/world") {
+		t.Errorf("warnings %v; want one for the invalid world entry", cfg.Warnings)
+	}
+
+	for _, name := range []string{"unknown", "loop", "../world"} {
+		_, err := cfg.Set(name)
+		if !errors.Is(err, config.ErrUnknownSet) {
+			t.Errorf("@%s: %v; want ErrUnknownSet", name, err)
+		}
+	}
+}

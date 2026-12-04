@@ -1,0 +1,170 @@
+package fsroot_test
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+)
+
+const (
+	usrBin   = "/usr/bin"
+	usrLib64 = "/usr/lib64"
+)
+
+// tree builds a merged-usr layout with a relative and an absolute directory link, a loop and a dangling link.
+func tree(t *testing.T) *fsroot.Root {
+	t.Helper()
+
+	dir := t.TempDir()
+	for _, sub := range []string{usrBin, usrLib64, "/etc"} {
+		err := os.MkdirAll(filepath.Join(dir, sub), 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	links := map[string]string{
+		"bin":       "usr/bin",
+		"lib64":     usrLib64,
+		"etc/up":    "../../../../usr",
+		"etc/loop1": "loop2",
+		"etc/loop2": "loop1",
+		"etc/gone":  "/nowhere",
+	}
+	for name, target := range links {
+		err := os.Symlink(target, filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func TestRealpathResolvesInsideTheTree(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	tests := map[string]string{
+		"/bin":           usrBin,
+		"/lib64":         usrLib64,
+		"/bin/..":        "/usr",
+		"/etc/up/bin":    usrBin,
+		"//usr/./lib64/": usrLib64,
+	}
+	for input, want := range tests {
+		got, err := root.Realpath(input)
+		if err != nil || got != want {
+			t.Fatalf("Realpath(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+}
+
+func TestRealpathReportsMissingPathsAndLoops(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	_, err := root.Realpath("/etc/gone")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Realpath(dangling) error = %v; want ErrNotExist", err)
+	}
+
+	_, err = root.Realpath("/etc/loop1")
+	if !errors.Is(err, fsroot.ErrLoop) {
+		t.Fatalf("Realpath(loop) error = %v; want ErrLoop", err)
+	}
+}
+
+func TestRealDirKeepsAMissingTail(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	tests := map[string]string{
+		"/":                "/",
+		"/bin":             usrBin,
+		"/lib64/security":  usrLib64 + "/security",
+		"/bin/missing/sub": "/usr/bin/missing/sub",
+		"/etc/loop1/x":     "/etc/loop1/x",
+	}
+	for input, want := range tests {
+		// The second lookup comes from the cache.
+		for range 2 {
+			if got := root.RealDir(input); got != want {
+				t.Fatalf("RealDir(%q) = %q; want %q", input, got, want)
+			}
+		}
+	}
+}
+
+func TestReadsGoThroughTheTree(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	err := os.WriteFile(root.Host("/etc/motd"), []byte("hello"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := root.Open("/etc/motd")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = file.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := root.Lstat("/bin")
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("Lstat(/bin) = %v, %v; want a symbolic link", info, err)
+	}
+
+	target, err := root.Readlink("/bin")
+	if err != nil || target != "usr/bin" {
+		t.Fatalf("Readlink(/bin) = %q, %v", target, err)
+	}
+
+	entries, err := root.ReadDir("/usr")
+	if err != nil || len(entries) != 2 || entries[0].Name() != "bin" {
+		t.Fatalf("ReadDir(/usr) = %v, %v", entries, err)
+	}
+
+	if root.Dir() == "/" || fsroot.Clean("a/../b") != "/b" {
+		t.Fatalf("Dir() = %q, Clean() = %q", root.Dir(), fsroot.Clean("a/../b"))
+	}
+}
+
+func TestNewRejectsAFile(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "file")
+
+	err := os.WriteFile(file, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = fsroot.New(file)
+	if err == nil {
+		t.Fatal("New(file) succeeded")
+	}
+
+	root, err := fsroot.New("")
+	if err != nil || root.Dir() != "/" || root.Host("x") != "/x" {
+		t.Fatalf("New(\"\") = %v, %v", root, err)
+	}
+}

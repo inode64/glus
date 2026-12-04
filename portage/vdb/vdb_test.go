@@ -1,0 +1,273 @@
+package vdb_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	bashPath = "/usr/bin/bash"
+	bashCPV  = "app-shells/bash-5.2_p37"
+	fooDir   = "/var/lib/foo"
+)
+
+// mergedUsr is a merged-usr tree with a relative and an absolute directory link and a few packages.
+func mergedUsr(t *testing.T) (*fsroot.Root, *vdb.DB) {
+	t.Helper()
+
+	dir := t.TempDir()
+	vdbtest.Dir(t, dir, "/usr/bin")
+	vdbtest.Dir(t, dir, "/usr/lib64/security")
+	vdbtest.Link(t, dir, "/bin", "usr/bin")
+	vdbtest.Link(t, dir, "/lib64", "/usr/lib64")
+
+	vdbtest.Install(t, dir, "sys-apps/baselayout-2.17", "0", "sym /bin -> usr/bin 1", "dir /var", "dir /var/lib")
+	vdbtest.Install(t, dir, bashCPV, "0", "dir /bin", "obj /bin/bash 0 1", "sym /bin/sh -> bash 1")
+	vdbtest.Install(t, dir, "sys-libs/pam-1.6.1", "0", "obj /lib64/security/pam_unix.so 0 1", "broken line")
+	vdbtest.Install(t, dir, "app-misc/foo-1-r1", "2/2.1",
+		"dir /var/lib/foo", "obj /var/lib/foo/.keep_app-misc_foo-2 0 1", "obj /var/lib/.keep_app-misc_other-0 0 1")
+	vdbtest.Install(t, dir, "dev-database/mariadb-11.4.5", "0", "dir /var/lib/mysql", "dir /var/lib/foo")
+
+	vdbtest.Dir(t, dir, "/var/db/pkg/app-misc/-MERGING-bar-2")
+	vdbtest.Dir(t, dir, "/var/db/pkg/app-misc/baz-1")
+	vdbtest.Dir(t, dir, "/var/db/pkg/app-misc/not a package")
+	vdbtest.File(t, dir, "/var/db/pkg/app-misc/stray-file", "")
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return root, database
+}
+
+func build(t *testing.T, database *vdb.DB) *vdb.Index {
+	t.Helper()
+
+	index, err := vdb.BuildIndex(t.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return index
+}
+
+func TestIndexFindsPathsThroughMergedDirectories(t *testing.T) {
+	t.Parallel()
+
+	_, database := mergedUsr(t)
+	index := build(t, database)
+
+	tests := map[string]vdb.Flags{
+		bashPath:                          vdb.FlagObj | vdb.FlagTarget,
+		"/bin/bash":                       vdb.FlagObj,
+		"/usr/bin/sh":                     vdb.FlagSym,
+		"/usr/lib64/security/pam_unix.so": vdb.FlagObj,
+		"/lib64/security/pam_unix.so":     vdb.FlagObj,
+		"/usr/lib64/security":             vdb.FlagParent,
+		"/usr/bin":                        vdb.FlagDir | vdb.FlagTarget | vdb.FlagParent,
+		"/":                               vdb.FlagParent,
+	}
+	for name, want := range tests {
+		owner, found := index.Lookup(name)
+		if !found || owner.Flags&want != want {
+			t.Fatalf("Lookup(%q) = %+v, %v; want flags %b", name, owner, found, want)
+		}
+	}
+
+	owner, found := index.Lookup(bashPath)
+	if !found || index.Packages()[owner.Package].CPV.String() != bashCPV {
+		t.Fatalf("Lookup(bash) owner = %+v", owner)
+	}
+
+	owner, found = index.Lookup("/var/lib/foo")
+	if !found || owner.Package != vdb.SeveralPackages {
+		t.Fatalf("Lookup(/var/lib/foo) = %+v, %v; want several packages", owner, found)
+	}
+
+	for _, missing := range []string{"/usr/bin/zsh", "/bin/zsh", "/etc"} {
+		if owner, found := index.Lookup(missing); found {
+			t.Fatalf("Lookup(%q) = %+v; want not recorded", missing, owner)
+		}
+	}
+}
+
+func TestIndexDescribesTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	_, database := mergedUsr(t)
+	index := build(t, database)
+
+	if !index.Installed("app-shells/bash") || index.Installed("app-misc/bar") || index.Installed("app-misc/baz") {
+		t.Fatal("Installed() does not follow the packages with CONTENTS")
+	}
+
+	stats := index.Stats()
+	malformed := []string{"sys-libs/pam-1.6.1"}
+
+	if stats.Packages != 5 || stats.Malformed != 1 || !slices.Equal(stats.MalformedPackages, malformed) {
+		t.Fatalf("Stats() = %+v", stats)
+	}
+
+	foo := index.Packages()[0]
+	if foo.CPV.Name != "foo" || foo.Slot.String() != "2/2.1" || foo.Repo != "gentoo" || foo.CPV.Revision != "r1" {
+		t.Fatalf("Packages()[0] = %+v; want foo", foo)
+	}
+}
+
+func TestIndexCollectsDirectoryFacts(t *testing.T) {
+	t.Parallel()
+
+	_, database := mergedUsr(t)
+	index := build(t, database)
+
+	keep := index.KeepDirs()
+	if len(keep) != 1 || keep[0].Path != fooDir || !slices.Equal(keep[0].Packages, []int{0}) {
+		t.Fatalf("KeepDirs() = %+v; want only the directory of foo's own keep file", keep)
+	}
+
+	state := index.StateDirs()
+	if len(state) != 2 || state[0].Path != fooDir || len(state[0].Packages) != 2 || state[1].Path != "/var/lib/mysql" {
+		t.Fatalf("StateDirs() = %+v", state)
+	}
+}
+
+func TestBusyListsMergesInProgress(t *testing.T) {
+	t.Parallel()
+
+	_, database := mergedUsr(t)
+
+	busy, err := database.Busy(t.Context())
+	want := []string{"app-misc/-MERGING-bar-2", "app-misc/baz-1", "app-misc/not a package"}
+
+	if err != nil || !slices.Equal(busy, want) {
+		t.Fatalf("Busy() = %q, %v; want %q", busy, err, want)
+	}
+}
+
+func TestFingerprintChangesWithInstalledPackages(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+
+	before, err := database.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := database.Fingerprint()
+	if err != nil || again != before {
+		t.Fatalf("Fingerprint() changed without a change: %q, %q, %v", before, again, err)
+	}
+
+	vdbtest.Install(t, root.Dir(), "app-misc/new-1", "0", "dir /opt")
+
+	after, err := database.Fingerprint()
+	if err != nil || after == before {
+		t.Fatalf("Fingerprint() did not change after an install: %q, %v", after, err)
+	}
+}
+
+func TestFindOwnersReadsTheEntries(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+
+	tests := map[string][]string{
+		// bash records the file and a link to it; the file is the claim reported.
+		vdb.Canonical(root, "/bin/bash"): {bashCPV + " obj /bin/bash"},
+		// baselayout links /bin to it and bash records "dir /bin", which merges through that link.
+		"/usr/bin":            {bashCPV + " dir /bin", "sys-apps/baselayout-2.17 target /bin"},
+		"/usr/lib64/security": {"sys-libs/pam-1.6.1 parent /lib64/security/pam_unix.so"},
+		"/usr/bin/zsh":        nil,
+	}
+	for target, want := range tests {
+		owners, err := vdb.FindOwners(t.Context(), database, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := make([]string, 0, len(owners))
+		for _, owner := range owners {
+			got = append(got, owner.Package.CPV.String()+" "+claimName(owner.Flags)+" "+owner.Entry.Path)
+		}
+
+		if !slices.Equal(got, want) {
+			t.Fatalf("FindOwners(%q) = %q; want %q", target, got, want)
+		}
+	}
+
+	if vdb.Canonical(root, "/") != "/" || vdb.LinkTarget(root, "/usr/bin/sh", "/bin/bash") != bashPath {
+		t.Fatal("Canonical() or LinkTarget() does not resolve within the tree")
+	}
+}
+
+func TestCanceledContextStopsReading(t *testing.T) {
+	t.Parallel()
+
+	_, database := mergedUsr(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := vdb.BuildIndex(ctx, database, vdb.IndexOptions{StatePrefixes: nil})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("BuildIndex() error = %v; want context.Canceled", err)
+	}
+
+	_, err = vdb.FindOwners(ctx, database, bashPath)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("FindOwners() error = %v; want context.Canceled", err)
+	}
+}
+
+func TestOpenRequiresADatabase(t *testing.T) {
+	t.Parallel()
+
+	root, err := fsroot.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = vdb.Open(root)
+	if !errors.Is(err, vdb.ErrNoDatabase) {
+		t.Fatalf("Open() error = %v; want ErrNoDatabase", err)
+	}
+}
+
+func TestUnreadableContentsIsAnError(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+	// A directory where CONTENTS should be is unreadable as a file.
+	vdbtest.Dir(t, root.Dir(), "/var/db/pkg/app-misc/broken-1/CONTENTS")
+
+	_, err := vdb.BuildIndex(t.Context(), database, vdb.IndexOptions{StatePrefixes: nil})
+	if err == nil {
+		t.Fatal("BuildIndex() ignored an unreadable CONTENTS")
+	}
+}
+
+func claimName(flags vdb.Flags) string {
+	switch {
+	case flags&vdb.FlagParent != 0:
+		return "parent"
+	case flags&vdb.FlagTarget != 0:
+		return "target"
+	case flags&vdb.FlagDir != 0:
+		return "dir"
+	default:
+		return "obj"
+	}
+}

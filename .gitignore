@@ -1,2 +1,25 @@
 /dist/
 .idea
+
+# Build output, pinned analysis tools and coverage profiles
+/bin/
+*.test
+*.out
+/coverage.*
+*.coverprofile
+__pycache__/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Private working material must not enter public commits.
+/hosts
+/reports
+.env*
+!.env.example
+
+# Editor and agent local state
+.vscode/
+.history
+.codex

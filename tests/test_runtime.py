@@ -2,13 +2,13 @@
 
 import json
 import os
-from pathlib import Path
 import shlex
 import signal
 import subprocess
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 from test_glus import FUNCTIONS, HOST_ISOLATION, bash, plan
 
@@ -258,7 +258,7 @@ exit "$ret"
             run = next((root / 'logs').glob('run-*'))
             actual = [line.split('\t')[4] for line in (run / 'steps.tsv').read_text().splitlines()]
             self.assertEqual(len(titles), len(actual))
-            for expected, recorded in zip(titles, actual):
+            for expected, recorded in zip(titles, actual, strict=True):
                 self.assertTrue(recorded == expected or recorded.startswith(expected + ' ('), recorded)
 
     def test_rebuilders_share_options(self):

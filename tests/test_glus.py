@@ -1,11 +1,10 @@
 """Exercise Bash functions with isolated state and simulated maintenance commands."""
 
-from pathlib import Path
 import shlex
 import subprocess
 import tempfile
 import unittest
-
+from pathlib import Path
 
 SCRIPT = (Path(__file__).resolve().parents[1] / "glus.sh").read_text()
 FUNCTIONS, ENTRYPOINT = SCRIPT[SCRIPT.index("cleanup() {"):].rsplit("\nmain ", 1)

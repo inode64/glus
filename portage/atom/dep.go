@@ -1,0 +1,284 @@
+package atom
+
+import (
+	"fmt"
+	"path"
+	"strings"
+	"unicode"
+)
+
+// Operator is the version operator of a dependency atom.
+type Operator uint8
+
+// strongBlocker is the length of "!!", the longest blocker prefix.
+const strongBlocker = 2
+
+// Version operators.
+const (
+	OpNone Operator = iota
+	OpLess
+	OpLessEqual
+	OpEqual
+	// OpGlob is "=" with a trailing "*": the version is a prefix of the package's.
+	OpGlob
+	// OpTilde is "~": the version, with any revision.
+	OpTilde
+	OpGreaterEqual
+	OpGreater
+)
+
+// Dep is a package dependency specification, such as ">=dev-lang/python-3.12:3.12::gentoo", as the Package Manager
+// Specification and Portage's configuration files write it. USE dependencies are accepted and ignored.
+type Dep struct {
+	Category string
+	Name     string
+	// Version is the version with its revision, such as "1.2-r1", when Op is not OpNone.
+	Version string
+	Slot    string
+	SubSlot string
+	Repo    string
+	// Text is the atom as written.
+	Text string
+	Op   Operator
+	// Blocker is set for "!atom" and "!!atom".
+	Blocker bool
+	// Wildcard is set when Category or Name holds "*", which only Portage's user configuration allows.
+	Wildcard bool
+}
+
+// DepOptions select the extensions a dependency atom may use.
+type DepOptions struct {
+	// Wildcards allows "*" in the category and the name, as in "dev-lang/*".
+	Wildcards bool
+	// Blockers allows "!" and "!!".
+	Blockers bool
+}
+
+// Match is what a dependency atom is matched against: a package version with its slot and repository.
+type Match struct {
+	Slot Slot
+	Repo string
+	CPV  CPV
+}
+
+// ParseDep parses a dependency atom.
+func ParseDep(text string, opts DepOptions) (Dep, error) {
+	dep := Dep{
+		Category: "", Name: "", Version: "", Slot: "", SubSlot: "", Repo: "", Text: text, Op: OpNone,
+		Blocker: false, Wildcard: false,
+	}
+	rest := text
+
+	if opts.Blockers {
+		trimmed := strings.TrimLeft(rest, "!")
+		dep.Blocker = len(trimmed) < len(rest) && len(rest)-len(trimmed) <= strongBlocker
+		rest = trimmed
+	}
+
+	// USE dependencies close the atom; they do not change which packages match.
+	if open := strings.IndexByte(rest, '['); open >= 0 && strings.HasSuffix(rest, "]") {
+		rest = rest[:open]
+	}
+
+	rest, dep.Repo, _ = strings.Cut(rest, "::")
+	if colon := strings.LastIndexByte(rest, ':'); colon >= 0 {
+		dep.Slot, dep.SubSlot = parseSlotDep(rest[colon+1:])
+		rest = rest[:colon]
+	}
+
+	dep.Op, rest = cutOperator(rest)
+
+	dep, err := parsePackage(dep, rest, opts.Wildcards)
+	if err != nil {
+		return Dep{}, fmt.Errorf("%w: atom %q", err, text)
+	}
+
+	if dep.Repo != "" && !ValidCategory(dep.Repo) {
+		return Dep{}, fmt.Errorf("%w: repository in atom %q", ErrInvalid, text)
+	}
+
+	return dep, nil
+}
+
+// parseSlotDep reads a slot dependency: "slot", "slot/sub", "slot=", "=" or "*". Only the slot and the sub-slot
+// restrict which packages match.
+func parseSlotDep(text string) (string, string) {
+	text = strings.TrimSuffix(text, "=")
+	if text == "*" {
+		return "", ""
+	}
+
+	slot, sub, _ := strings.Cut(text, "/")
+
+	return slot, sub
+}
+
+func cutOperator(text string) (Operator, string) {
+	for _, candidate := range []struct {
+		prefix string
+		op     Operator
+	}{
+		{prefix: ">=", op: OpGreaterEqual},
+		{prefix: "<=", op: OpLessEqual},
+		{prefix: ">", op: OpGreater},
+		{prefix: "<", op: OpLess},
+		{prefix: "=", op: OpEqual},
+		{prefix: "~", op: OpTilde},
+	} {
+		if rest, found := strings.CutPrefix(text, candidate.prefix); found {
+			return candidate.op, rest
+		}
+	}
+
+	return OpNone, text
+}
+
+// parsePackage reads "category/name", or with an operator "category/name-version", into dep.
+func parsePackage(dep Dep, text string, wildcards bool) (Dep, error) {
+	if dep.Op == OpNone {
+		category, name, found := strings.Cut(text, "/")
+		if !found {
+			return dep, ErrInvalid
+		}
+
+		dep.Category, dep.Name = category, name
+
+		return checkNames(dep, wildcards)
+	}
+
+	if dep.Op == OpEqual {
+		if trimmed, glob := strings.CutSuffix(text, "*"); glob {
+			dep.Op, text = OpGlob, trimmed
+		}
+	}
+
+	cpv, err := ParseCPV(text)
+	if err != nil {
+		return dep, err
+	}
+
+	dep.Category, dep.Name, dep.Version = cpv.Category, cpv.Name, cpv.VR()
+
+	return dep, nil
+}
+
+func checkNames(dep Dep, wildcards bool) (Dep, error) {
+	if wildcards && strings.Contains(dep.Category+dep.Name, "*") {
+		dep.Wildcard = true
+
+		_, categoryErr := path.Match(dep.Category, "")
+		_, nameErr := path.Match(dep.Name, "")
+
+		if categoryErr != nil || nameErr != nil {
+			return dep, ErrInvalid
+		}
+
+		return dep, nil
+	}
+
+	if !ValidCategory(dep.Category) || !ValidName(dep.Name) {
+		return dep, ErrInvalid
+	}
+
+	return dep, nil
+}
+
+// CP is "category/name"; it may hold wildcards.
+func (d Dep) CP() string {
+	return d.Category + "/" + d.Name
+}
+
+// String is the atom as written.
+func (d Dep) String() string {
+	return d.Text
+}
+
+// Matches reports whether the package version pkg satisfies the atom, blockers aside.
+func (d Dep) Matches(pkg Match) bool {
+	if !d.matchesName(pkg.CPV) {
+		return false
+	}
+
+	if d.Slot != "" && (pkg.Slot.Main != d.Slot || (d.SubSlot != "" && pkg.Slot.subOrMain() != d.SubSlot)) {
+		return false
+	}
+
+	if d.Repo != "" && pkg.Repo != d.Repo {
+		return false
+	}
+
+	return d.matchesVersion(pkg.CPV)
+}
+
+func (d Dep) matchesName(cpv CPV) bool {
+	if !d.Wildcard {
+		return cpv.Category == d.Category && cpv.Name == d.Name
+	}
+
+	// ParseDep checked that both patterns are well formed.
+	categoryMatch, categoryErr := path.Match(d.Category, cpv.Category)
+	nameMatch, nameErr := path.Match(d.Name, cpv.Name)
+
+	return categoryErr == nil && nameErr == nil && categoryMatch && nameMatch
+}
+
+func (d Dep) matchesVersion(cpv CPV) bool {
+	switch d.Op {
+	case OpNone:
+		return true
+	case OpGlob:
+		return globMatch(d.Version, cpv.VR())
+	case OpTilde:
+		version, _, _ := strings.Cut(d.Version, "-r")
+
+		return CompareVersions(cpv.Version, version) == 0
+	case OpLess:
+		return CompareVersions(cpv.VR(), d.Version) < 0
+	case OpLessEqual:
+		return CompareVersions(cpv.VR(), d.Version) <= 0
+	case OpEqual:
+		return CompareVersions(cpv.VR(), d.Version) == 0
+	case OpGreaterEqual:
+		return CompareVersions(cpv.VR(), d.Version) >= 0
+	case OpGreater:
+		return CompareVersions(cpv.VR(), d.Version) > 0
+	default:
+		return false
+	}
+}
+
+// globMatch reports whether pattern is a prefix of version that ends at a boundary between version parts, as
+// Portage's "=*" does: leading zeros aside, "1*" matches "1.2" and "1-r1" but not "10".
+func globMatch(pattern, version string) bool {
+	pattern, version = trimLeadingZeros(pattern), trimLeadingZeros(version)
+	if !strings.HasPrefix(version, pattern) {
+		return false
+	}
+
+	if len(version) == len(pattern) || pattern == "" {
+		return true
+	}
+
+	next := rune(version[len(pattern)])
+	last := rune(pattern[len(pattern)-1])
+
+	return unicode.IsDigit(last) != unicode.IsDigit(next)
+}
+
+func trimLeadingZeros(version string) string {
+	trimmed := strings.TrimLeft(version, "0")
+	if trimmed == "" || !unicode.IsDigit(rune(trimmed[0])) {
+		return "0" + trimmed
+	}
+
+	return trimmed
+}
+
+// subOrMain is the sub-slot, which is the slot itself when none is set.
+func (s Slot) subOrMain() string {
+	if s.Sub == "" {
+		return s.Main
+	}
+
+	return s.Sub
+}

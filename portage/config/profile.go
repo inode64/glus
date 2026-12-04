@@ -1,0 +1,151 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/repo"
+)
+
+const (
+	makeProfile = "/etc/portage/make.profile"
+	userProfile = "/etc/portage/profile"
+	// maxProfileDepth bounds the parent chain, so a profile that is its own parent fails instead of looping.
+	maxProfileDepth = 32
+	// parentColonFormat is the profile format that allows "repo:path" parents.
+	parentColonFormat = "portage-2"
+)
+
+// ErrProfile reports a profile that cannot be read.
+var ErrProfile = errors.New("invalid profile")
+
+// profileNode is one directory of the profile stack.
+type profileNode struct {
+	dir     string
+	eapi    string
+	formats []string
+}
+
+// loadProfile lists the profile directories from the most general to make.profile, then /etc/portage/profile.
+func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
+	dir, err := root.Realpath(makeProfile)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrProfile, makeProfile, err)
+	}
+
+	loader := profileLoader{root: root, repos: repos, nodes: nil}
+
+	err = loader.add(dir, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := root.Realpath(userProfile)
+	if err == nil {
+		loader.nodes = append(loader.nodes, profileNode{dir: user, eapi: "0", formats: nil})
+	}
+
+	return loader.nodes, nil
+}
+
+type profileLoader struct {
+	root  *fsroot.Root
+	repos *repo.Set
+	nodes []profileNode
+}
+
+func (l *profileLoader) add(dir string, depth int) error {
+	if depth > maxProfileDepth {
+		return fmt.Errorf("%w: parents of %s nest too deep", ErrProfile, dir)
+	}
+
+	owner := l.repoOf(dir)
+	node := profileNode{dir: dir, eapi: "0", formats: nil}
+
+	if owner != nil {
+		node.formats = owner.ProfileFormats
+	}
+
+	if eapi := firstWord(l.root, path.Join(dir, "eapi")); eapi != "" {
+		node.eapi = eapi
+	}
+
+	for _, parent := range readLines(l.root, path.Join(dir, "parent")) {
+		parentDir, err := l.resolveParent(dir, parent.text, owner, node.formats)
+		if err != nil {
+			return err
+		}
+
+		err = l.add(parentDir, depth+1)
+		if err != nil {
+			return err
+		}
+	}
+
+	l.nodes = append(l.nodes, node)
+
+	return nil
+}
+
+// resolveParent finds a parent directory: relative to dir, absolute, or "repo:path" below a repository's
+// profiles directory when the repository allows it.
+func (l *profileLoader) resolveParent(dir, parent string, owner *repo.Repo, formats []string) (string, error) {
+	target := parent
+
+	if colon := strings.IndexByte(parent, ':'); colon >= 0 && !strings.HasPrefix(parent, "/") &&
+		slices.Contains(formats, parentColonFormat) {
+		location := ""
+		if colon == 0 && owner != nil {
+			location = owner.Location
+		} else if named := l.repos.Get(parent[:colon]); named != nil {
+			location = named.Location
+		}
+
+		if location == "" {
+			return "", fmt.Errorf("%w: parent %q of %s not found", ErrProfile, parent, dir)
+		}
+
+		target = path.Join(location, "profiles", parent[colon+1:])
+	} else if !strings.HasPrefix(parent, "/") {
+		target = path.Join(dir, parent)
+	}
+
+	resolved, err := l.root.Realpath(target)
+	if err != nil {
+		return "", fmt.Errorf("%w: parent %q of %s: %w", ErrProfile, parent, dir, err)
+	}
+
+	return resolved, nil
+}
+
+// repoOf is the repository whose location holds dir, the innermost one when they nest.
+func (l *profileLoader) repoOf(dir string) *repo.Repo {
+	var owner *repo.Repo
+
+	for _, candidate := range l.repos.Repos() {
+		if strings.HasPrefix(dir+"/", candidate.Location+"/") &&
+			(owner == nil || len(candidate.Location) > len(owner.Location)) {
+			owner = candidate
+		}
+	}
+
+	return owner
+}
+
+func firstWord(root *fsroot.Root, name string) string {
+	content, err := root.ReadFile(name)
+	if err != nil {
+		return ""
+	}
+
+	fields := strings.Fields(string(content))
+	if len(fields) == 0 {
+		return ""
+	}
+
+	return fields[0]
+}

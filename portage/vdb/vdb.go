@@ -1,0 +1,239 @@
+// Package vdb reads the installed-package database of a Gentoo system, /var/db/pkg: which packages are
+// installed and which paths each one recorded in its CONTENTS file.
+package vdb
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
+)
+
+// DatabaseDir is the location of the installed-package database within a tree.
+const DatabaseDir = "/var/db/pkg"
+
+const (
+	contentsFile   = "CONTENTS"
+	slotFile       = "SLOT"
+	repositoryFile = "repository"
+	mergingPrefix  = "-MERGING-"
+	// maxMetadataSize bounds the small metadata files read whole, such as SLOT.
+	maxMetadataSize = 4096
+)
+
+// ErrNoDatabase reports a tree without an installed-package database.
+var ErrNoDatabase = errors.New("no installed-package database")
+
+// DB is the installed-package database of one tree.
+type DB struct {
+	root *fsroot.Root
+	dir  string
+}
+
+// Package is an installed package.
+type Package struct {
+	CPV  atom.CPV
+	Slot atom.Slot
+	// Repo is the repository the package was installed from, or empty when the database does not say.
+	Repo string
+}
+
+// Open finds the database of root.
+func Open(root *fsroot.Root) (*DB, error) {
+	dir, err := root.Realpath(DatabaseDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w in %s", ErrNoDatabase, root.Dir())
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("open installed-package database: %w", err)
+	}
+
+	return &DB{root: root, dir: dir}, nil
+}
+
+// Packages lists the installed packages sorted by category and name. A package that is being merged, or whose
+// directory has no CONTENTS file yet, is not installed: Busy reports it.
+func (db *DB) Packages(ctx context.Context) ([]Package, error) {
+	var packages []Package
+
+	err := db.eachPackageDir(ctx, func(category, name string) error {
+		if strings.HasPrefix(name, mergingPrefix) || !db.hasContents(category, name) {
+			return nil
+		}
+
+		// A directory whose name is not a package version is not Portage's: it is ignored.
+		cpv, err := atom.ParsePF(category, name)
+		if err == nil {
+			packages = append(packages, db.describe(cpv))
+		}
+
+		return nil
+	})
+
+	return packages, err
+}
+
+// Busy lists the package directories of merges in progress: "-MERGING-" directories and package directories
+// without a CONTENTS file. Their files are on disk but not yet recorded.
+func (db *DB) Busy(ctx context.Context) ([]string, error) {
+	var busy []string
+
+	err := db.eachPackageDir(ctx, func(category, name string) error {
+		if strings.HasPrefix(name, mergingPrefix) || !db.hasContents(category, name) {
+			busy = append(busy, category+"/"+name)
+		}
+
+		return nil
+	})
+
+	return busy, err
+}
+
+// Fingerprint identifies the set of installed packages: installing or removing one changes the modification
+// time of its category directory, so comparing fingerprints taken before and after a scan detects a merge
+// that ran meanwhile.
+func (db *DB) Fingerprint() (string, error) {
+	hash := sha256.New()
+
+	categories, err := db.root.ReadDir(db.dir)
+	if err != nil {
+		return "", fmt.Errorf("fingerprint installed-package database: %w", err)
+	}
+
+	for _, dir := range append([]string{"."}, names(categories)...) {
+		info, err := db.root.Lstat(path.Join(db.dir, dir))
+		if err != nil {
+			return "", fmt.Errorf("fingerprint installed-package database: %w", err)
+		}
+
+		_, err = io.WriteString(hash, dir+" "+strconv.FormatInt(info.ModTime().UnixNano(), decimal)+"\n")
+		if err != nil {
+			return "", fmt.Errorf("fingerprint installed-package database: %w", err)
+		}
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// Contents calls visit for every entry that pkg recorded and returns how many malformed lines it skipped.
+func (db *DB) Contents(pkg Package, visit func(Entry) error) (int, error) {
+	file, err := db.root.Open(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), contentsFile))
+	if err != nil {
+		return 0, fmt.Errorf("read contents of %s: %w", pkg.CPV, err)
+	}
+
+	skipped, err := ReadContents(file, visit)
+	closeErr := file.Close()
+
+	if err != nil {
+		return skipped, fmt.Errorf("read contents of %s: %w", pkg.CPV, err)
+	}
+
+	if closeErr != nil {
+		return skipped, fmt.Errorf("read contents of %s: %w", pkg.CPV, closeErr)
+	}
+
+	return skipped, nil
+}
+
+// eachPackageDir calls visit for every directory inside every category directory.
+func (db *DB) eachPackageDir(ctx context.Context, visit func(category, name string) error) error {
+	categories, err := db.root.ReadDir(db.dir)
+	if err != nil {
+		return fmt.Errorf("list installed packages: %w", err)
+	}
+
+	for _, category := range categories {
+		if !category.IsDir() || !atom.ValidCategory(category.Name()) {
+			continue
+		}
+
+		err = ctx.Err()
+		if err != nil {
+			return fmt.Errorf("list installed packages: %w", err)
+		}
+
+		err = db.eachPackageIn(category.Name(), visit)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (db *DB) eachPackageIn(category string, visit func(category, name string) error) error {
+	packages, err := db.root.ReadDir(path.Join(db.dir, category))
+	if err != nil {
+		return fmt.Errorf("list installed packages: %w", err)
+	}
+
+	for _, pkg := range packages {
+		if !pkg.IsDir() {
+			continue
+		}
+
+		err = visit(category, pkg.Name())
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (db *DB) hasContents(category, name string) bool {
+	_, err := db.root.Lstat(path.Join(db.dir, category, name, contentsFile))
+
+	return err == nil
+}
+
+// describe reads the slot and repository of an installed package. Both are informative: a missing or
+// unreadable file leaves the field empty.
+func (db *DB) describe(cpv atom.CPV) Package {
+	dir := path.Join(db.dir, cpv.Category, cpv.PF())
+
+	slot, err := atom.ParseSlot(db.readMetadata(path.Join(dir, slotFile), maxMetadataSize))
+	if err != nil {
+		slot = atom.Slot{Main: "", Sub: ""}
+	}
+
+	return Package{CPV: cpv, Slot: slot, Repo: db.readMetadata(path.Join(dir, repositoryFile), maxMetadataSize)}
+}
+
+func (db *DB) readMetadata(name string, limit int64) string {
+	file, err := db.root.Open(name)
+	if err != nil {
+		return ""
+	}
+
+	content, err := io.ReadAll(io.LimitReader(file, limit))
+	closeErr := file.Close()
+
+	if err != nil || closeErr != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(content))
+}
+
+func names(entries []fs.DirEntry) []string {
+	list := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			list = append(list, entry.Name())
+		}
+	}
+
+	return list
+}

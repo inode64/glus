@@ -1,6 +1,8 @@
 #!/usr/bin/make -f
 
 SHELL := /bin/sh
+# make install stays explicit: it writes to the live system unless DESTDIR is set.
+.DEFAULT_GOAL := check
 
 DESTDIR ?=
 prefix ?= /usr
@@ -15,6 +17,167 @@ INSTALL ?= install
 INSTALL_PROGRAM ?= $(INSTALL)
 INSTALL_DATA ?= $(INSTALL) -m 644
 
+GO ?= go
+PYTHON ?= python3
+BUILD_DIR ?= bin
+# Use the portable x86-64 baseline even when the local Go toolchain defaults
+# to newer CPU instructions. An explicit GOAMD64 environment/make value wins.
+GOAMD64 ?= v1
+export GOAMD64
+# Embedded release identifier; override with make build VERSION=v1.2.3. Without
+# Git it stays empty and the binary falls back to Go module/VCS build metadata.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
+# Not LDFLAGS: Portage exports linker flags such as -Wl,-O1 under that name.
+GO_LDFLAGS = -X github.com/inode64/glus/internal/buildinfo.version=$(VERSION)
+TOOLS_VENV := $(CURDIR)/bin/tools-venv
+export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.bin:$(PATH)
+
+include tools/versions.mk
+
+.PHONY: install uninstall
+.PHONY: check check-static check-security tools tools-go tools-python tools-node
+.PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-shell lint-python lint-workflows yaml markdown
+.PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
+.PHONY: build test test-go test-sh test-scripts fuzz
+
+check: check-static check-security build test
+
+check-static: lint-config modules fmt-check lint nilaway deadcode lint-shell lint-python lint-workflows yaml markdown
+
+check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
+
+tools: tools-go tools-python tools-node
+
+tools-go:
+	GOBIN=$(CURDIR)/bin $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install golang.org/x/tools/cmd/deadcode@$(GOTOOLS_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
+	GOBIN=$(CURDIR)/bin $(GO) install github.com/google/yamlfmt/cmd/yamlfmt@$(YAMLFMT_VERSION)
+
+tools-python:
+	$(PYTHON) -m venv "$(TOOLS_VENV)"
+	"$(TOOLS_VENV)/bin/python" -m pip install --disable-pip-version-check \
+		yamllint==$(YAMLLINT_VERSION) shellcheck-py==$(SHELLCHECK_PY_VERSION) \
+		ruff==$(RUFF_VERSION) mypy==$(MYPY_VERSION)
+
+tools-node:
+	npm install --prefix "$(CURDIR)/bin/node" --no-audit --no-fund --save-exact markdownlint-cli@$(MARKDOWNLINT_VERSION)
+
+lint-config:
+	golangci-lint config verify
+
+modules:
+	$(GO) mod tidy -diff
+	$(GO) mod verify
+
+lint:
+	golangci-lint run ./...
+
+nilaway:
+	nilaway -include-pkgs=github.com/inode64/glus -exclude-test-files=false ./...
+
+vuln:
+	govulncheck -test ./...
+
+vuln-binaries: build
+	govulncheck -mode=binary "$(BUILD_DIR)/glus"
+
+# Fail on any required module version its authors retracted. Retraction data comes from each module's
+# latest go.mod, so the lookup runs against a scratch copy and never rewrites go.mod or go.sum.
+retracted:
+	@set -eu; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' 0; \
+		cp go.mod "$$scratch"/; if [ -f go.sum ]; then cp go.sum "$$scratch"/; fi; \
+		$(GO) list -modfile="$$scratch/go.mod" -mod=mod -m -retracted \
+			-f '{{if .Retracted}}{{.Path}} {{.Version}} is retracted: {{join .Retracted "; "}}{{end}}' all \
+			> "$$scratch/retracted"; \
+		output=$$(sed '/^$$/d' "$$scratch/retracted"); \
+		if [ -n "$$output" ]; then printf '%s\n' "$$output" >&2; exit 1; fi
+
+# Public packages count their tests as callers, since other projects import them; the command and its
+# internal packages must be reachable from the binary alone.
+deadcode:
+	@set -eu; output=$$(mktemp); trap 'rm -f "$$output"' 0; \
+		deadcode -test -filter '^github\.com/inode64/glus(/|$$)' ./... > "$$output"; \
+		deadcode -filter '^github\.com/inode64/glus/(cmd|internal)/' ./cmd/glus >> "$$output"; \
+		cat "$$output"; test ! -s "$$output"
+
+lint-shell:
+	shellcheck glus.sh
+
+lint-python:
+	ruff check scripts tests
+	mypy --cache-dir "$(CURDIR)/bin/mypy-cache" scripts
+
+lint-workflows:
+	actionlint
+
+secrets:
+	gitleaks dir --redact --no-banner --config .gitleaks.toml .
+
+secrets-staged:
+	gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml .
+
+secrets-history:
+	gitleaks git --redact --no-banner --config .gitleaks.toml --log-opts=--all .
+
+# Ignoring a path does not remove an already staged file from a future commit.
+publication-check:
+	@set -eu; paths=$$(git ls-files -- \
+		':(top)hosts' ':(top)reports' ':(top)bin' ':(top)dist' \
+		':(top).idea' ':(top).vscode' ':(top).history' ':(top).codex' ':(top).claude/settings.local.json' \
+		':(top).env' ':(top).env.*' ':(top,exclude).env.example'); \
+		if [ -n "$$paths" ]; then \
+			printf '%s\n' 'Private files or generated artifacts are staged or tracked:' "$$paths" >&2; \
+			exit 1; \
+		fi
+
+# The repository is public: no tracked file may name a host or address of the operator's fleet.
+privacy-check:
+	$(PYTHON) scripts/privacy_check.py
+
+build:
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(GO_LDFLAGS)' -o "$(BUILD_DIR)/glus" ./cmd/glus
+
+test: test-go test-sh test-scripts
+
+test-go:
+	mkdir -p "$(BUILD_DIR)"
+	$(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... \
+		-coverprofile="$(BUILD_DIR)/coverage.out" ./...
+	$(GO) tool cover -func="$(BUILD_DIR)/coverage.out"
+
+# The glus.sh tests replace Portage, mounts and network commands with stubs, so they run unprivileged.
+test-sh:
+	$(PYTHON) -m unittest discover -s tests
+
+test-scripts:
+	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py'
+
+# Example: make fuzz FUZZ_PACKAGE=./portage/vdb FUZZ_TARGET=FuzzParseContentsLine
+FUZZ_TIME ?= 30s
+fuzz:
+	@test -n "$(FUZZ_PACKAGE)" -a -n "$(FUZZ_TARGET)" || { echo 'Set FUZZ_PACKAGE and FUZZ_TARGET.'; exit 2; }
+	$(GO) test -race -run='^$$' -fuzz='^$(FUZZ_TARGET)$$' -fuzztime=$(FUZZ_TIME) $(FUZZ_PACKAGE)
+
+fmt:
+	golangci-lint fmt ./...
+
+fmt-check:
+	@set -eu; output=$$(mktemp); trap 'rm -f "$$output"' 0; \
+		golangci-lint fmt --diff ./... > "$$output"; \
+		cat "$$output"; test ! -s "$$output"
+
+yaml:
+	yamlfmt -lint
+	yamllint --strict . .yamlfmt
+
+markdown:
+	markdownlint --config .markdownlint.yml '**/*.md' --ignore bin --ignore vendor
+
+# The Go binary is not installed until it replaces glus.sh.
 install:
 	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(gentoodir)'
 	$(INSTALL_PROGRAM) ./glus.sh '$(DESTDIR)$(sbindir)'/glus.sh

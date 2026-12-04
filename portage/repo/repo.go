@@ -1,0 +1,297 @@
+// Package repo reads the ebuild repositories that Portage uses, as repos.conf configures them, and the metadata of
+// their ebuilds from the metadata caches, without running any ebuild.
+package repo
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+)
+
+const (
+	// mainPriority is the priority of the main repository when repos.conf gives none, as in Portage: every other
+	// repository then wins between equal versions.
+	mainPriority  = -1000
+	defaultConfig = "/usr/share/portage/config/repos.conf"
+	userConfig    = "/etc/portage/repos.conf"
+	defaultSect   = "DEFAULT"
+	// DefaultDepCacheDir is where Portage caches the metadata of repositories without their own cache.
+	DefaultDepCacheDir = "/var/cache/edb/dep"
+)
+
+// ErrNoRepositories reports a configuration without any usable repository.
+var ErrNoRepositories = errors.New("no ebuild repository is configured")
+
+// Repo is an ebuild repository.
+type Repo struct {
+	// Name is the name the repository gives itself, which installed packages record.
+	Name     string
+	Location string
+	// Masters are the names of the repositories it inherits from.
+	Masters []string
+	// ProfileFormats are the profile-formats of its layout.conf.
+	ProfileFormats []string
+	Priority       int
+	// implicitMaster is set when layout.conf names no masters: the main repository is then one, as in old Portage.
+	implicitMaster bool
+}
+
+// Set holds the configured repositories.
+type Set struct {
+	root   *fsroot.Root
+	byName map[string]*Repo
+	// Main is the name of the main repository, or empty.
+	Main        string
+	depCacheDir string
+	repos       []*Repo
+}
+
+// section is a section of repos.conf, with its keys.
+type section struct {
+	values map[string]string
+	name   string
+}
+
+// Load reads repos.conf within root. PORTDIR and PORTDIR_OVERLAY of make.conf, given in vars, add repositories as
+// Portage still does, and PORTAGE_DEPCACHEDIR moves Portage's metadata cache.
+func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
+	sections := map[string]*section{}
+
+	var order []string
+
+	for _, name := range []string{defaultConfig, userConfig} {
+		err := readConfig(root, name, sections, &order)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	addLegacy(vars, sections, &order)
+
+	set := &Set{
+		root: root, byName: map[string]*Repo{}, Main: "", repos: nil,
+		depCacheDir: cmp.Or(vars["PORTAGE_DEPCACHEDIR"], DefaultDepCacheDir),
+	}
+
+	mainSection := ""
+	if defaults, found := sections[defaultSect]; found {
+		mainSection = defaults.values["main-repo"]
+	}
+
+	for _, name := range order {
+		if sect := sections[name]; sect != nil {
+			set.add(sect, name == mainSection)
+		}
+	}
+
+	if len(set.repos) == 0 {
+		return nil, ErrNoRepositories
+	}
+
+	set.sortByPriority()
+
+	return set, nil
+}
+
+// addLegacy adds the repositories of PORTDIR and PORTDIR_OVERLAY that repos.conf does not name.
+func addLegacy(vars map[string]string, sections map[string]*section, order *[]string) {
+	locations := map[string]bool{}
+	for _, sect := range sections {
+		locations[sect.values["location"]] = true
+	}
+
+	for position, location := range append([]string{vars["PORTDIR"]}, strings.Fields(vars["PORTDIR_OVERLAY"])...) {
+		if location == "" || locations[location] {
+			continue
+		}
+
+		// As in Portage, each overlay of PORTDIR_OVERLAY wins over the ones before it.
+		name := "legacy-" + strconv.Itoa(position)
+		values := map[string]string{"location": location}
+
+		if position > 0 {
+			values["priority"] = strconv.Itoa(position - 1)
+		}
+
+		sections[name] = &section{name: name, values: values}
+		*order = append(*order, name)
+		locations[location] = true
+	}
+}
+
+// Repos are the repositories, from the highest priority to the lowest.
+func (s *Set) Repos() []*Repo {
+	return s.repos
+}
+
+// Get finds a repository by name, or returns nil.
+func (s *Set) Get(name string) *Repo {
+	return s.byName[name]
+}
+
+func (s *Set) add(sect *section, isMain bool) {
+	if sect.name == defaultSect || sect.values["location"] == "" {
+		return
+	}
+
+	location, err := s.root.Realpath(sect.values["location"])
+	if err != nil {
+		return
+	}
+
+	layout := readKeyValues(s.root, path.Join(location, "metadata", "layout.conf"))
+	name := cmp.Or(firstLine(s.root, path.Join(location, "profiles", "repo_name")), layout["repo-name"], sect.name)
+
+	priority, err := strconv.Atoi(sect.values["priority"])
+	if err != nil {
+		priority = 0
+		if isMain {
+			priority = mainPriority
+		}
+	}
+
+	_, namesMasters := layout["masters"]
+	repo := &Repo{
+		Name: name, Location: location, Masters: strings.Fields(layout["masters"]),
+		ProfileFormats: strings.Fields(layout["profile-formats"]), Priority: priority,
+		implicitMaster: !namesMasters && !isMain,
+	}
+
+	if isMain {
+		s.Main = name
+	}
+
+	if _, duplicate := s.byName[name]; !duplicate {
+		s.byName[name] = repo
+		s.repos = append(s.repos, repo)
+	}
+}
+
+func (s *Set) sortByPriority() {
+	for _, repo := range s.repos {
+		if repo.implicitMaster && s.Main != "" && s.Main != repo.Name {
+			repo.Masters = []string{s.Main}
+		}
+	}
+
+	// Highest priority first; between equal ones the name that sorts last wins, as in Portage.
+	slices.SortStableFunc(s.repos, func(a, b *Repo) int {
+		return cmp.Or(cmp.Compare(b.Priority, a.Priority), strings.Compare(b.Name, a.Name))
+	})
+}
+
+// readConfig reads a repos.conf file or the files of a repos.conf directory, sorted by name.
+func readConfig(root *fsroot.Root, name string, sections map[string]*section, order *[]string) error {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil //nolint:nilerr // A missing repos.conf is the absence of configuration.
+	}
+
+	if !info.IsDir() {
+		return readConfigFile(root, name, sections, order)
+	}
+
+	entries, err := root.ReadDir(name)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), "~") {
+			continue
+		}
+
+		err = readConfigFile(root, path.Join(name, entry.Name()), sections, order)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// readConfigFile reads an INI file as Python's configparser does for repos.conf: a later file adds keys to the
+// sections of an earlier one.
+func readConfigFile(root *fsroot.Root, name string, sections map[string]*section, order *[]string) error {
+	content, err := root.ReadFile(name)
+	if err != nil {
+		return fmt.Errorf("read repository configuration: %w", err)
+	}
+
+	var current *section
+
+	for line := range strings.Lines(string(content)) {
+		line = strings.TrimSpace(line)
+
+		switch {
+		case line == "" || line[0] == '#' || line[0] == ';':
+		case line[0] == '[' && strings.HasSuffix(line, "]"):
+			current = sectionNamed(strings.TrimSpace(line[1:len(line)-1]), sections, order)
+		case current != nil:
+			key, value, found := strings.Cut(line, "=")
+			if !found {
+				key, value, _ = strings.Cut(line, ":")
+			}
+
+			current.values[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		}
+	}
+
+	return nil
+}
+
+func sectionNamed(name string, sections map[string]*section, order *[]string) *section {
+	if sect, found := sections[name]; found {
+		return sect
+	}
+
+	sect := &section{name: name, values: map[string]string{}}
+	sections[name] = sect
+
+	if name != defaultSect {
+		*order = append(*order, name)
+	}
+
+	return sect
+}
+
+// readKeyValues reads "key = value" lines, such as layout.conf and the entries of the metadata caches; a missing
+// file has none.
+func readKeyValues(root *fsroot.Root, name string) map[string]string {
+	values := map[string]string{}
+
+	content, err := root.ReadFile(name)
+	if err != nil {
+		return values
+	}
+
+	for line := range strings.Lines(string(content)) {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+
+		key, value, found := strings.Cut(line, "=")
+		if found {
+			values[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		}
+	}
+
+	return values
+}
+
+func firstLine(root *fsroot.Root, name string) string {
+	content, err := root.ReadFile(name)
+	if err != nil {
+		return ""
+	}
+
+	line, _, _ := strings.Cut(string(content), "\n")
+
+	return strings.TrimSpace(line)
+}

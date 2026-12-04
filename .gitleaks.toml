@@ -1,0 +1,10 @@
+title = "glus secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local build output and generated caches, never source files"
+paths = [
+  '''^(?:\./)?(?:bin|\.git)/''',
+]

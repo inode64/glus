@@ -1,0 +1,27 @@
+[lint]
+select = [
+  "B",    # likely bugs and design problems
+  "C4",   # unnecessary collection construction
+  "E4",   # import errors
+  "E7",   # statement errors
+  "E9",   # runtime and syntax errors
+  "F",    # Pyflakes
+  "I",    # import ordering
+  "PERF", # avoidable performance costs
+  "PIE",  # miscellaneous unnecessary code
+  "RUF",  # ruff's own correctness checks, incl. RUF100 stale-suppression
+  "S",    # bandit: security defects, the counterpart of gosec for the scripts
+  "SIM",  # simplifiable control flow
+  "UP",   # modern Python idioms
+]
+
+# Every entry is a measured false positive, not a defect being waved through.
+# Re-measure before adding to this list; a real finding gets fixed instead.
+ignore = [
+  # S603 fires on every subprocess call regardless of how safe it is, and S607
+  # wants absolute executable paths. The scripts and tests always pass an argv
+  # list and never shell=True (S602 stays on and still catches that), and they
+  # resolve git and bash through PATH deliberately.
+  "S603",
+  "S607",
+]
