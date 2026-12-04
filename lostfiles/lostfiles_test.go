@@ -27,6 +27,9 @@ const (
 	sessionStat = "S 1 1 1 34816 -1"
 	// readOnlyFD is the only descriptor of the services' /proc not open for writing, as its /proc/PID/fdinfo tells.
 	readOnlyFD = "/proc/100/fd/6"
+
+	openrcInit  = "openrc"
+	systemdInit = "systemd"
 )
 
 type fixture struct {
@@ -191,8 +194,8 @@ func TestSystemdStateCountsOnlyUnderSystemd(t *testing.T) {
 		init string
 		want []string
 	}{
-		{init: "systemd", want: nil},
-		{init: "openrc", want: []string{"dir /var/lib/systemd/coredump", "file /var/lib/systemd/random-seed"}},
+		{init: systemdInit, want: nil},
+		{init: openrcInit, want: []string{"dir /var/lib/systemd/coredump", "file /var/lib/systemd/random-seed"}},
 	}
 	for _, test := range tests {
 		tree := newFixture(t)
@@ -220,6 +223,36 @@ func TestSystemdStateCountsOnlyUnderSystemd(t *testing.T) {
 		if !slices.Equal(events.lost, test.want) {
 			t.Fatalf("init %s, lost:\n%s\nwant:\n%s", test.init, strings.Join(events.lost, "\n"),
 				strings.Join(test.want, "\n"))
+		}
+	}
+}
+
+func TestInitDetectsASystemdBoot(t *testing.T) {
+	t.Parallel()
+
+	for _, booted := range []bool{false, true} {
+		tree := newFixture(t)
+		dir := tree.root.Dir()
+
+		// OpenRC is installed and /sbin/init is not systemd, as when the kernel command line names systemd.
+		vdbtest.Install(t, dir, "sys-apps/openrc-0.62", "0", "obj /sbin/openrc 0 1")
+		vdbtest.File(t, dir, "/sbin/init", "")
+
+		want := openrcInit
+
+		if booted {
+			vdbtest.Dir(t, dir, "/run/systemd/system")
+
+			want = systemdInit
+		}
+
+		scanner, err := lostfiles.New(t.Context(), tree.config(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if scanner.Info().Init != want {
+			t.Fatalf("booted by systemd %v: init %s; want %s", booted, scanner.Info().Init, want)
 		}
 	}
 }
@@ -272,7 +305,7 @@ func TestTmpfilesEntriesOfPackagesAreExpected(t *testing.T) {
 
 	fixture := tmpfilesFixture(t)
 	cfg := fixture.config(t)
-	cfg.Init = "openrc"
+	cfg.Init = openrcInit
 	cfg.ReportPruned = true
 
 	events, _ := scan(t, cfg, "/etc", "/opt", "/var/lib", "/var/log")

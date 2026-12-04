@@ -63,11 +63,13 @@ reports an incomplete scan when the package database changes during the scan.
 
 Rules with `init:` conditions and the state directories of systemd depend on
 the init system that boots the scanned tree. `--init auto`, the default, takes
-systemd when `/sbin/init` runs it, else OpenRC when it is installed, else
-systemd when it is installed; `--init openrc` or `--init systemd` sets it when
-the detection is wrong, and so does `init:` in the
-[settings file](#settings-file), such as on a systemd host that boots without the
-`/sbin/init` link and still has OpenRC installed. The files systemd and its
+systemd when the tree has `/run/systemd/system`, which a system that systemd
+booted has even when the kernel command line names it and `/sbin/init` is
+another program, or when `/sbin/init` runs systemd; else OpenRC when it is
+installed, else systemd when it is installed. A tree that is not running has
+nothing in `/run`. `--init openrc` or `--init systemd` sets it when the
+detection is wrong, and so does `init:` in the
+[settings file](#settings-file). The files systemd and its
 services write while they run, such as those in `/var/lib/systemd` and
 `/var/log/journal`, are expected only under systemd: under OpenRC they are
 reported, even with `sys-apps/systemd` installed.
