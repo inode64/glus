@@ -278,7 +278,8 @@ A deletion deletes nothing unless all of these hold when the `y` comes:
 
 * no package merge is in progress, and the package database is the one the
   scan read;
-* the path is the file the scan saw, not another one put in its place;
+* the path is the file the scan saw, not another one put in its place nor,
+  for a regular file, one written since;
 * the path is still lost, as `--explain` tells;
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, a mount point or on another file system: a scan

@@ -169,8 +169,19 @@ func TestRemoveRefusesChanges(t *testing.T) {
 	scanner, seen := lostInfo(t, tree.config(t))
 	host := filepath.Join(tree.root.Dir(), "usr", "bin", "stray")
 
-	// Another file in place of the one the scan saw.
-	err := os.Remove(host)
+	// The same file, written since the scan.
+	err := os.WriteFile(host, []byte("written"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, strayPath) {
+		t.Errorf("Remove(written file) = %v; want ErrChanged", err)
+	}
+
+	// Another file in place of the one the scan saw, which may get its inode.
+	err = os.Remove(host)
 	if err != nil {
 		t.Fatal(err)
 	}

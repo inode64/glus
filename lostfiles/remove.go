@@ -30,7 +30,8 @@ func (e Explanation) Lost() bool {
 // with everything below it. It deletes nothing unless every check holds:
 //
 //   - no merge is in progress (ErrBusy), and the package database is the one New read (ErrChanged);
-//   - name is still the file the scan saw, not another one put in its place (ErrChanged);
+//   - name is still the file the scan saw, not another one put in its place nor, for a regular file, one written
+//     since (ErrChanged);
 //   - name is still lost, as Explain tells (ErrNotLost);
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, a mount point or on another file system (ErrNotLost): the scan reports a directory without
@@ -92,6 +93,12 @@ func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, in
 	current, err := parent.Lstat(base)
 	if err != nil || !os.SameFile(current, info) || current.Mode().Type() != info.Mode().Type() {
 		return fmt.Errorf("%s: %w", name, ErrChanged)
+	}
+
+	// A file system may give a new file the inode of one removed a moment before, and SameFile compares only
+	// inodes: the size and the time of the last write tell a replaced or rewritten file apart.
+	if current.Mode().IsRegular() && (current.Size() != info.Size() || !current.ModTime().Equal(info.ModTime())) {
+		return fmt.Errorf("%s: %w: written since the scan", name, ErrChanged)
 	}
 
 	if current.IsDir() {
