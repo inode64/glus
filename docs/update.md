@@ -29,10 +29,13 @@ For the same options, `glus update --plan` writes the same plan as
 `/etc/portage/glus.conf` (or `$ETCDIR/portage/glus.conf`) sets the same
 `GLUS_*` variables, and options override them as before. The file is read, not
 run: it may hold `VAR=value` lines, quotes, `$VAR` and `${VAR}`, `export` and
-`source`, as Portage reads `make.conf`. A line that is not an assignment, or a
-value that holds a command substitution, `$(…)` or backquotes, stops the run
-with exit status 2 and an error that names the file. `glus.sh` sourced the file
-and would have run those commands.
+`source`, as Portage reads `make.conf`, and the defaults and alternatives of the
+shell, `${VAR-word}`, `${VAR:-word}`, `${VAR+word}` and `${VAR:+word}`, as in
+`EMERGE_OPTS="${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n"`. A line that is not an
+assignment, any other expansion in braces, or a value that holds a command
+substitution, `$(…)` or backquotes, stops the run with exit status 2 and an
+error that names the file. `glus.sh` sourced the file and would have run those
+commands.
 
 As with `glus.sh`, the variables of the file reach the commands of the run,
 except `GLUS_SLACK_WEBHOOK`: neither the builds nor the hooks get the webhook.

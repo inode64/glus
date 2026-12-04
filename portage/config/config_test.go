@@ -438,3 +438,61 @@ func TestSets(t *testing.T) {
 		}
 	}
 }
+
+func TestGlusConfExpandsAsTheShellDid(t *testing.T) {
+	t.Parallel()
+
+	const (
+		name = "/etc/portage/glus.conf"
+		opts = "OPTS"
+	)
+
+	tree := portagetest.New(t)
+	tree.File(name, `EMPTY=""
+OPTS="${OPTS:+${OPTS} }--usepkg=n"
+SET="${HOME:+home} ${UNSET:+no}${EMPTY+empty}${EMPTY:+no}"
+DEFAULT="${UNSET-a} ${EMPTY-b} ${EMPTY:-c} ${HOME:-d}"
+NESTED=${UNSET:-"x y" ${HOME}}
+`)
+
+	for _, test := range []struct {
+		env  map[string]string
+		want map[string]string
+	}{
+		{
+			env: map[string]string{"HOME": "/root"},
+			want: map[string]string{
+				opts: "--usepkg=n", "SET": "home empty", "DEFAULT": "a  c /root", "NESTED": "x y /root",
+			},
+		},
+		// As with "set -a; . glus.conf", the options of the environment go first.
+		{env: map[string]string{opts: "-v"}, want: map[string]string{opts: "-v --usepkg=n"}},
+	} {
+		vars, err := config.ReadVars(tree.Root(), name, test.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for variable, value := range test.want {
+			if vars[variable] != value {
+				t.Errorf("%s = %q with %v; want %q", variable, vars[variable], test.env, value)
+			}
+		}
+	}
+}
+
+func TestGlusConfRefusesWhatItCannotExpand(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"A=${B#x}\n", "A=${B:=x}\n", "A=${#B}\n", "A=${B\n", "A=\"${B:-x\"\n", "A=${B:-x\n", "A=${}\n",
+	} {
+		tree := portagetest.New(t)
+		tree.File("/etc/portage/glus.conf", content)
+
+		_, err := config.ReadVars(tree.Root(), "/etc/portage/glus.conf", nil)
+		if !errors.Is(err, config.ErrSyntax) {
+			t.Errorf("ReadVars(%q): %v; want ErrSyntax", content, err)
+		}
+	}
+}

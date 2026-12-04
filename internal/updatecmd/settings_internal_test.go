@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 // parsed is what a command line set, as the words that glus.sh would hold.
@@ -99,6 +101,34 @@ func TestDefaultsComeFromTheEnvironmentAndGlusConf(t *testing.T) {
 	if set.sync != "" || set.logDir != "/var/log/glus" || set.notify != never || set.check != yes {
 		t.Fatalf("got sync %q, log dir %q, notify %q, check %q", set.sync, set.logDir, set.notify, set.check)
 	}
+}
+
+func TestGlusConfAddsToTheEmergeOptionsAsTheShellDid(t *testing.T) {
+	t.Parallel()
+
+	conf := `EMERGE_OPTS="${EMERGE_OPTS:+${EMERGE_OPTS} }--usepkg=n --getbinpkg=n"` + "\n"
+
+	for env, want := range map[string]string{
+		"":   " --color n --usepkg=n --getbinpkg=n @preserved-rebuild",
+		"-v": " --color n -v --usepkg=n --getbinpkg=n @preserved-rebuild",
+	} {
+		fix := newFixture(t, conf)
+		if env != "" {
+			fix.setenv("EMERGE_OPTS", env)
+		}
+
+		got := fix.run(t, planFlag, colorOff, noSec)
+		assertStatus(t, got, 0)
+		assertContains(t, got.stdout, want)
+		assertLacks(t, got.stdout, "}")
+	}
+
+	// What the file cannot expand stops the run instead of reaching emerge.
+	fix := newFixture(t, `EMERGE_OPTS="${EMERGE_OPTS#-}"`+"\n")
+
+	got := fix.run(t, planFlag, colorOff, noSec)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "glus.conf: ", "unsupported expansion of EMERGE_OPTS")
 }
 
 func TestValidateReportsEveryProblemInGlusShOrder(t *testing.T) {
