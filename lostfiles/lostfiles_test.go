@@ -460,6 +460,9 @@ func TestScanStops(t *testing.T) {
 	}
 }
 
+// modulesDir holds the modules of the installed kernel of the fixture.
+const modulesDir = "/usr/lib/modules/6.6.1-gentoo"
+
 func TestExplain(t *testing.T) {
 	t.Parallel()
 
@@ -474,6 +477,8 @@ func TestExplain(t *testing.T) {
 		{name: "/bin/bash", want: "/usr/bin/bash owners=app-shells/bash-5.2_p37"},
 		{name: "/etc/group", want: "/etc/group rule=/etc/group"},
 		{name: "/var/lib/foo/state.db", want: "/var/lib/foo/state.db pruned=/var/lib/foo"},
+		// The scan does not report the directory either, only what it holds.
+		{name: modulesDir, want: modulesDir + " pruned=" + modulesDir},
 		{name: "/usr/portage/profiles", want: "/usr/portage/profiles mount=/usr/portage nfs4"},
 		{name: strayPath, want: strayPath},
 		{name: "/var/cache", want: "/var/cache rule=dir /var/cache"},

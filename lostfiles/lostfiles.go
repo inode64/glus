@@ -360,11 +360,21 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 		Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
 	}
 
+	s.explainAbove(&explanation, isDir)
+
+	return explanation, nil
+}
+
+// explainAbove notes in explanation the closest pruned directory and mount that hide its path from a scan: the
+// path itself or one of the directories above it.
+func (s *Scanner) explainAbove(explanation *Explanation, isDir bool) {
+	canonical := explanation.Path
 	scanRoot := s.scanRootOf(canonical)
 
 	for dir := canonical; ; dir = path.Dir(dir) {
+		// As in a scan, which hides a pruned directory and what is below it, but not a file of the same name.
 		reason, pruned := s.pruned[dir]
-		if pruned && dir != canonical && explanation.Pruned == "" {
+		if pruned && (dir != canonical || isDir) && explanation.Pruned == "" {
 			explanation.Pruned, explanation.PrunedAt = reason, dir
 		}
 
@@ -377,7 +387,7 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 		}
 
 		if dir == "/" {
-			return explanation, nil
+			return
 		}
 	}
 }
