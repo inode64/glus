@@ -453,7 +453,8 @@ func (j *job) compile(args ...string) int {
 		return refused
 	}
 
-	options := concat([]string{"--keep-going", "--fail-clean", "y"}, j.emergeArgs(), args)
+	flags := concat([]string{"--keep-going", "--fail-clean", "y"}, j.emergeArgs())
+	options := concat(flags, args)
 
 	if set.pretend != yes {
 		status := j.fetch(emerge, options, args)
@@ -466,8 +467,9 @@ func (j *job) compile(args ...string) int {
 		return 0
 	}
 
+	// The extra options go before args, which may end with "--" and the packages.
 	build := func(extra ...string) int {
-		return j.run.command(safe, concat([]string{emerge, "-v", "-1"}, options, extra), nil)
+		return j.run.command(safe, concat([]string{emerge, "-v", "-1"}, flags, extra, args), nil)
 	}
 
 	oomBefore := j.oomKills()

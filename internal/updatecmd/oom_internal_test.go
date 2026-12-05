@@ -59,6 +59,19 @@ func builtAlone(t *testing.T, fix *fixture) []string {
 	return builds
 }
 
+func TestTheRetryOfNamedPackagesKeepsThemLast(t *testing.T) {
+	t.Parallel()
+
+	// The packages follow "--": an option after them would be a package too.
+	fix := oomFixture(t, parallelOption, true)
+
+	assertStatus(t, fix.run(t, packagesOnlyFlag, "sys-libs/readline", noSec, colorOff, quietFlag), 0)
+
+	if builds := builtAlone(t, fix); len(builds) != 1 || !strings.HasSuffix(builds[0], " -- sys-libs/readline") {
+		t.Errorf("built alone %q", builds)
+	}
+}
+
 func TestABuildThatRanOutOfMemoryIsBuiltAgainWithoutPackagesInParallel(t *testing.T) {
 	t.Parallel()
 
@@ -73,7 +86,7 @@ func TestABuildThatRanOutOfMemoryIsBuiltAgainWithoutPackagesInParallel(t *testin
 		"Build retry without packages in parallel after exit 1 and 2 processes killed by the OOM killer\n")
 
 	// Only the build that failed: MAKEOPTS stays that of each package.
-	if builds := builtAlone(t, fix); len(builds) != 1 || !strings.Contains(builds[0], " -u portage ") {
+	if builds := builtAlone(t, fix); len(builds) != 1 || !strings.HasSuffix(builds[0], " --jobs=1 -u portage") {
 		t.Errorf("built alone %q", builds)
 	}
 }
