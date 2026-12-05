@@ -116,6 +116,9 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	// glus.sh ran the steps in a worker: the end of the run, in the main shell, ran outside any step.
 	j.run.step = ""
 
+	// The news are read before the unmounts: their text is in the trees.
+	news := j.newsSummary()
+
 	if !j.releaseMounts() && status == 0 {
 		status = 1
 	}
@@ -150,7 +153,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 		}
 	}
 
-	j.notes = concat(j.oomSummary(), j.collectMessages(), j.newsSummary(), j.staleSummary())
+	j.notes = concat(j.oomSummary(), j.collectMessages(), news, j.staleSummary())
 	text := j.summary(state, status)
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)

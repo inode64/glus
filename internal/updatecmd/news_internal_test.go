@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,6 +49,28 @@ func TestTheSummaryTellsTheNewsThatTheRunBrings(t *testing.T) {
 	assertContains(t, got.stdout, "\nNew Gentoo news:\n  "+plasmaNews+": Plasma 6.8 retires X11\n  "+extraNews+": "+
 		extraNews+" (extra)\nUnread Gentoo news: 3 (eselect news read)\n")
 	assertLacks(t, got.stdout, oldNews, "re-adding", "not a header")
+}
+
+func TestTheNewsOfASharedTreeKeepTheirTitles(t *testing.T) {
+	t.Parallel()
+
+	// The run mounts the tree, which another host shares: the news are read before it is unmounted.
+	fix := newsFixture(t, syncCommand)
+	news := filepath.Join(fix.sys.root, portagetest.MainLocation, "metadata", "news")
+	fix.behave(t, "findmnt", `case "$*" in *'--output TARGET'*) printf '%s\n' `+portagetest.MainLocation+` ;; esac`)
+	fix.behave(t, umountFn, `mv "`+news+`" "`+news+`.away"`)
+
+	mv, err := exec.LookPath("mv")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.link(t, "bin/mv", mv)
+
+	got := fix.run(t, colorOff, quietFlag)
+	assertStatus(t, got, 0)
+	assertContains(t, fix.read(t, "calls"), "\n"+umountFn+" "+portagetest.MainLocation+"\n")
+	assertContains(t, got.stdout, "\n  "+plasmaNews+": Plasma 6.8 retires X11\n")
 }
 
 func TestTheSummaryCountsTheUnreadNews(t *testing.T) {
