@@ -307,16 +307,16 @@ func TestRemoveRefusesChanges(t *testing.T) {
 		t.Errorf("Remove(replaced file) = %v; want ErrChanged", err)
 	}
 
-	// A link to a directory in place of a lost one.
+	// A link to a directory in place of a lost one: to another lost one, as a link to a recorded path is not lost.
 	err = os.RemoveAll(filepath.Join(tree.root.Dir(), "var", "cache", "old"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	vdbtest.Link(t, tree.root.Dir(), "/var/cache/old", "/usr/share/foo")
+	vdbtest.Link(t, tree.root.Dir(), "/var/cache/old", leftover)
 
 	err = scanner.Remove(t.Context(), "/var/cache/old", seen["/var/cache/old"])
-	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, "/usr/share/foo/a b.txt") {
+	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, leftover+"/sub/two") {
 		t.Errorf("Remove(link in place of a directory) = %v; want ErrChanged", err)
 	}
 

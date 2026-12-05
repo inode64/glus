@@ -479,6 +479,8 @@ func TestExplain(t *testing.T) {
 		{name: "/var/lib/foo/state.db", want: "/var/lib/foo/state.db pruned=/var/lib/foo"},
 		// The scan does not report the directory either, only what it holds.
 		{name: modulesDir, want: modulesDir + " pruned=" + modulesDir},
+		// Nor a link to a recorded file, as eselect makes them, unless strict.
+		{name: "/usr/bin/eselected", want: "/usr/bin/eselected pruned=/usr/bin/eselected"},
 		{name: "/usr/portage/profiles", want: "/usr/portage/profiles mount=/usr/portage nfs4"},
 		{name: strayPath, want: strayPath},
 		{name: "/var/cache", want: "/var/cache rule=dir /var/cache"},

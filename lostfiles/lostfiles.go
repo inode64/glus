@@ -362,7 +362,28 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 
 	s.explainAbove(&explanation, isDir)
 
+	if explanation.Pruned == "" && !broken && info != nil && info.Mode()&fs.ModeSymlink != 0 {
+		s.explainLink(&explanation)
+	}
+
 	return explanation, nil
+}
+
+// explainLink notes in explanation a link to a recorded path, which a scan reports only when strict: eselect and
+// similar tools make such links.
+func (s *Scanner) explainLink(explanation *Explanation) {
+	if s.cfg.Strict {
+		return
+	}
+
+	resolved, err := s.cfg.Root.Realpath(explanation.Path)
+	if err != nil {
+		return
+	}
+
+	if _, owned := s.index.Lookup(resolved); owned {
+		explanation.Pruned, explanation.PrunedAt = "link to "+resolved, explanation.Path
+	}
 }
 
 // explainAbove notes in explanation the closest pruned directory and mount that hide its path from a scan: the
