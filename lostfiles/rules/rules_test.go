@@ -350,6 +350,45 @@ func TestKnownDirectoriesAndResolvedPrefixes(t *testing.T) {
 	}
 }
 
+// A "generated" line covers what it matches, as a plain one does; a plain line that matches the same path is the one
+// named, since it keeps a lost directory that holds the path from deletion and a "generated" one does not.
+func TestGeneratedRules(t *testing.T) {
+	t.Parallel()
+
+	isInstalled, versions := versionsOf(map[string][]string{"dev-lang/python": {"3.14.10_p1"}})
+	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, Init: ""},
+		"generated /usr/share/fonts/**/fonts.dir\n/usr/share/fonts/kept/fonts.dir\n"+
+			"[dev-lang/python]\ngenerated /usr/**/__pycache__/*.cpython-${MAJOR}${MINOR}.*pyc\n")
+
+	for _, test := range []struct {
+		name, want string
+		generated  bool
+	}{
+		{
+			name: "/usr/share/fonts/OTF/fonts.dir", want: "sample.conf:1: generated /usr/share/fonts/**/fonts.dir",
+			generated: true,
+		},
+		{
+			name: "/usr/share/fonts/kept/fonts.dir", want: "sample.conf:2: /usr/share/fonts/kept/fonts.dir",
+			generated: false,
+		},
+		{
+			name: "/usr/lib/python3.13/__pycache__/a.cpython-314.pyc",
+			want: "sample.conf:4: generated /usr/**/__pycache__/*.cpython-314.*pyc", generated: true,
+		},
+	} {
+		rule, _, found := set.Explain(test.name, false)
+		if !found || rule.String() != test.want || rule.Generated != test.generated {
+			t.Errorf("Explain(%q) = %q, generated %v, %v; want %q, generated %v", test.name, rule.String(),
+				rule.Generated, found, test.want, test.generated)
+		}
+	}
+
+	if rules.Digest([]*rules.File{parse(t, "/a\n")}) == rules.Digest([]*rules.File{parse(t, "generated /a\n")}) {
+		t.Error("Digest() ignores the generated prefix")
+	}
+}
+
 // versionsOf gives the installed versions of each package to Env.
 func versionsOf(versions map[string][]string) (func(string) bool, func(string) []string) {
 	return func(cp string) bool { return len(versions[cp]) > 0 }, func(cp string) []string { return versions[cp] }

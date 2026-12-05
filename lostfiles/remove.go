@@ -46,7 +46,8 @@ func (e Explanation) Lost() bool {
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, a mount point or on another file system (ErrNotLost): the scan reports a directory without
 //     looking inside. A "dir" rule is no reason: it only makes a directory count as recorded where the scan
-//     reaches it, which it does not below a lost one.
+//     reaches it, which it does not below a lost one. Nor is a "generated" one: what a tool made from the files
+//     of a lost directory serves nothing without them.
 //
 // It never follows a symbolic link, and it deletes only within the directory that holds name.
 func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) error {
@@ -247,8 +248,9 @@ func (s *Scanner) childReason(cursor rules.Cursor, child string, info fs.FileInf
 	case mounted || device(info) != dev:
 		return next, "is on another file system"
 	// "dir /usr/**/__pycache__" of dev-lang/python would otherwise keep the site-packages that a removed Python
-	// left, which the scan reports whole.
-	case matched && !rule.Known:
+	// left, and "generated /usr/share/fonts/**/fonts.dir" of x11-apps/mkfontscale a font directory that no package
+	// records any more, both of which the scan reports whole.
+	case matched && !rule.Known && !rule.Generated:
 		return next, "is expected by rule " + rule.String()
 	case owned:
 		return next, "is recorded by a package"

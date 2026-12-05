@@ -28,6 +28,9 @@ type Rule struct {
 	Active bool
 	// Known marks a "dir" rule: the directories it matches count as recorded instead of being covered.
 	Known bool
+	// Generated marks a "generated" rule: it covers what it matches, but does not keep a lost directory that holds
+	// it from deletion.
+	Generated bool
 }
 
 // Set is a group of rule files compiled for one system. It is safe for concurrent use.
@@ -80,6 +83,10 @@ func Digest(files []*File) string {
 			for _, pattern := range section.Patterns {
 				if pattern.Known {
 					text = append(text, knownPrefix...)
+				}
+
+				if pattern.Generated {
+					text = append(text, generatedPrefix...)
 				}
 
 				text = append(text, pattern.Text+"\n"...)
@@ -163,6 +170,7 @@ func (s *Set) add(file string, condition Condition, pattern Pattern, active bool
 		Line:      pattern.Line,
 		Active:    active,
 		Known:     pattern.Known,
+		Generated: pattern.Generated,
 	})
 	s.patterns = append(s.patterns, pattern.resolved(realDir))
 
@@ -191,7 +199,8 @@ func (c Cursor) Empty() bool {
 }
 
 // Child moves the cursor to the entry name of its directory. When an active rule matches the entry, it returns
-// the first such rule, preferring one that covers the entry and everything below it to a "dir" rule.
+// the first such rule, preferring one that covers the entry and everything below it, then a "generated" one, which
+// covers them too, to a "dir" rule.
 func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	// etc-update or dispatch-conf has to merge a pending update, so no rule hides one.
 	if !isDir && PendingUpdate(name) {
@@ -199,9 +208,9 @@ func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	}
 
 	var (
-		next       []state
-		first      = -1
-		firstKnown = -1
+		next []state
+		// The first rule of each kind that matches the entry.
+		first = [kindCount]int{-1, -1, -1}
 	)
 
 	for _, current := range c.states {
@@ -217,13 +226,13 @@ func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 			next, accepted = c.set.advance(next, state{rule: current.rule, part: current.part + 1}, isDir)
 		}
 
-		if accepted {
-			first, firstKnown = earliest(c.set.patterns[current.rule].Known, int(current.rule), first, firstKnown)
+		if !accepted {
+			continue
 		}
-	}
 
-	if first < 0 {
-		first = firstKnown
+		if kind := c.set.patterns[current.rule].kind(); first[kind] < 0 || int(current.rule) < first[kind] {
+			first[kind] = int(current.rule)
+		}
 	}
 
 	if len(next) > 1 {
@@ -234,29 +243,33 @@ func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	}
 
 	child := Cursor{set: c.set, states: next}
-	if first < 0 {
+
+	chosen := slices.IndexFunc(first[:], func(rule int) bool { return rule >= 0 })
+	if chosen < 0 {
 		return child, Rule{}, false
 	}
 
-	return child, c.set.rules[first], true
+	return child, c.set.rules[first[chosen]], true
 }
 
-// earliest records the rule number in the first or the firstKnown position, whichever its kind takes, when it
-// comes before the one recorded there.
-func earliest(known bool, rule, first, firstKnown int) (int, int) {
-	if known {
-		if firstKnown < 0 || rule < firstKnown {
-			firstKnown = rule
-		}
+// The kinds of rule that can match an entry, in the order Child prefers them.
+const (
+	kindCovers = iota
+	kindGenerated
+	kindKnown
+	kindCount
+)
 
-		return first, firstKnown
+// kind is the kind of rule of the pattern.
+func (p Pattern) kind() int {
+	switch {
+	case p.Known:
+		return kindKnown
+	case p.Generated:
+		return kindGenerated
+	default:
+		return kindCovers
 	}
-
-	if first < 0 || rule < first {
-		first = rule
-	}
-
-	return first, firstKnown
 }
 
 // advance adds from to states with the states that "**" components reach without consuming a name, and reports
@@ -281,8 +294,12 @@ func (s *Set) advance(states []state, from state, isDir bool) ([]state, bool) {
 // the pattern of a "dir" rule.
 func (r Rule) String() string {
 	prefix := ""
-	if r.Known {
+
+	switch {
+	case r.Known:
 		prefix = knownPrefix
+	case r.Generated:
+		prefix = generatedPrefix
 	}
 
 	origin := r.File

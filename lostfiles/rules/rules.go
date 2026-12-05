@@ -43,16 +43,17 @@ import (
 )
 
 const (
-	anyHeader    = "*"
-	initPrefix   = "init:"
-	negation     = "!"
-	globstar     = "**"
-	knownPrefix  = "dir "
-	maxLineBytes = 64 << 10
-	macroStart   = "${"
-	macroVersion = "${PV}"
-	macroMajor   = "${MAJOR}"
-	macroMinor   = "${MINOR}"
+	anyHeader       = "*"
+	initPrefix      = "init:"
+	negation        = "!"
+	globstar        = "**"
+	knownPrefix     = "dir "
+	generatedPrefix = "generated "
+	maxLineBytes    = 64 << 10
+	macroStart      = "${"
+	macroVersion    = "${PV}"
+	macroMajor      = "${MAJOR}"
+	macroMinor      = "${MINOR}"
 )
 
 // ErrSyntax reports a rule file that does not follow the format.
@@ -87,6 +88,9 @@ type Pattern struct {
 	DirOnly bool
 	// Known is set by a "dir" line: the directories it matches count as recorded instead of being covered.
 	Known bool
+	// Generated is set by a "generated" line: it covers what a tool makes from the files around it, which serves
+	// nothing once the directory that holds it is lost, so it does not keep such a directory.
+	Generated bool
 	// versioned is set by the macros of a version: Compile matches the pattern once for each installed version.
 	versioned bool
 }
@@ -176,17 +180,23 @@ func Parse(name string, r io.Reader) (*File, error) {
 	return file, nil
 }
 
-// parseLine parses a pattern line, plain or "dir"; macros allows the macros of a version.
+// parseLine parses a pattern line, plain, "dir" or "generated"; macros allows the macros of a version.
 func parseLine(line string, macros bool) (Pattern, error) {
-	known, isKnown := strings.CutPrefix(line, knownPrefix)
-	if !isKnown {
-		return parsePattern(line, macros)
+	if known, isKnown := strings.CutPrefix(line, knownPrefix); isKnown {
+		pattern, err := parsePattern(strings.TrimSpace(known), macros)
+		pattern.Known, pattern.DirOnly = true, true
+
+		return pattern, err
 	}
 
-	pattern, err := parsePattern(strings.TrimSpace(known), macros)
-	pattern.Known, pattern.DirOnly = true, true
+	if generated, isGenerated := strings.CutPrefix(line, generatedPrefix); isGenerated {
+		pattern, err := parsePattern(strings.TrimSpace(generated), macros)
+		pattern.Generated = true
 
-	return pattern, err
+		return pattern, err
+	}
+
+	return parsePattern(line, macros)
 }
 
 // ParsePattern parses one pattern, as a plain line holds it. It takes no macros, which need the package of a header.
@@ -265,7 +275,8 @@ func parsePlain(text string) (Pattern, error) {
 	}
 
 	return Pattern{
-		Text: text, parts: parts, Line: 0, DirOnly: strings.HasSuffix(text, "/"), Known: false, versioned: false,
+		Text: text, parts: parts, Line: 0, DirOnly: strings.HasSuffix(text, "/"), Known: false, Generated: false,
+		versioned: false,
 	}, nil
 }
 
@@ -400,7 +411,8 @@ func (p Pattern) expand(condition Condition, env Env) []Pattern {
 		// original did.
 		expanded, err := parsePlain(text)
 		if err == nil {
-			expanded.Line, expanded.Known, expanded.DirOnly = p.Line, p.Known, p.DirOnly
+			expanded.Line, expanded.Known, expanded.Generated, expanded.DirOnly = p.Line, p.Known, p.Generated,
+				p.DirOnly
 			patterns = append(patterns, expanded)
 		}
 	}

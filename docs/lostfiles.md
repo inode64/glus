@@ -263,6 +263,7 @@ rules for no tree.
 /var/log/messages*
 /usr/lib*/python3.*/**/__pycache__/
 dir /var/cache                            a directory expected like a recorded one
+generated /usr/share/fonts/**/fonts.dir   made by a tool from the files around it
 [dev-db/postgresql]
 /etc/postgresql-${MAJOR}/pg_hba.conf      once for each installed version
 ```
@@ -281,6 +282,13 @@ dir /var/cache                            a directory expected like a recorded o
   directory is not reported, and what it holds is still checked. It suits
   directories such as `/var/cache` that the system creates without recording
   them.
+* A `generated` line covers what it matches as a plain line does, and says that
+  a tool makes it from the files around it, as `mkfontdir` makes `fonts.dir`
+  from the fonts of its directory: an index, a cache or compiled data, made
+  again when those files change. Such a file serves nothing once the directory
+  that holds it is lost, so it does not keep that directory from
+  [deletion](#interactive-list). Configuration and state that a program or its
+  administrator writes take a plain line, which does.
 * Leading directories without wildcards are resolved within the scanned tree
   when the rules are compiled, so `/lib/modules` also works on a merged-usr
   system. Directories with wildcards are not: write `/usr/lib*/…` rather than
@@ -403,7 +411,9 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   in it keeps the whole directory. A `dir` line does not: the directories it
   matches count as recorded only where the scan reaches them, so the
   `__pycache__` that `[dev-lang/python]` expects does not keep the
-  `/usr/lib/python3.13` that a removed Python left.
+  `/usr/lib/python3.13` that a removed Python left. Nor does a `generated`
+  line: the `fonts.dir` and `encodings.dir` of `[x11-apps/mkfontscale]` do not
+  keep a font directory that no package records any more.
 
 The deletion never follows a symbolic link and stays within the directory that
 holds the path. When it is refused, the status line tells why. Leaving the list

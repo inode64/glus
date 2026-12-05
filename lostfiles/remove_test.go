@@ -123,8 +123,9 @@ func TestRemoveRefusesWhatIsNotLost(t *testing.T) {
 }
 
 // A "dir" rule below a lost directory, as "dir /usr/**/__pycache__" in the site-packages of a removed Python, does
-// not keep it; a rule that covers a file in that directory still does.
-func TestRemoveIgnoresDirRulesBelow(t *testing.T) {
+// not keep it, and neither does a "generated" one, as the fonts.dir of a font directory that no package records; a
+// plain rule that covers a file in that directory still does, even after a "generated" one for the same file.
+func TestRemoveIgnoresDirAndGeneratedRulesBelow(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct {
@@ -133,6 +134,11 @@ func TestRemoveIgnoresDirRulesBelow(t *testing.T) {
 	}{
 		{rules: "dir /usr/**/sub\n", want: ""},
 		{rules: "dir /usr/**/sub\n/usr/**/sub/two\n", want: leftover + "/sub/two below it is expected by rule extra.conf:2"},
+		{rules: "generated /usr/**/sub/two\ngenerated /usr/share/foo/leftover/one\n", want: ""},
+		{
+			rules: "generated /usr/**/two\n" + leftover + "/sub/two\n",
+			want:  leftover + "/sub/two below it is expected by rule extra.conf:2",
+		},
 	} {
 		tree := newFixture(t)
 		cfg := tree.config(t)
