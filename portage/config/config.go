@@ -150,7 +150,7 @@ func Covers(paths []string, name string) int {
 
 	for _, covering := range paths {
 		covering = fsroot.Clean(covering)
-		if name == covering || strings.HasPrefix(name, strings.TrimSuffix(covering, "/")+"/") {
+		if fsroot.Within(name, covering) {
 			longest = max(longest, len(covering))
 		}
 	}

@@ -159,7 +159,7 @@ func (l *profileLoader) repoOf(dir string) *repo.Repo {
 	var owner *repo.Repo
 
 	for _, candidate := range l.repos.Repos() {
-		if strings.HasPrefix(dir+"/", candidate.Location+"/") &&
+		if fsroot.Within(dir, candidate.Location) &&
 			(owner == nil || len(candidate.Location) > len(owner.Location)) {
 			owner = candidate
 		}

@@ -370,7 +370,7 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 
 		// As in a scan: never a file system of a kind it does not enter, and below its root only when allowed.
 		fsType, mounted := s.mounts[dir]
-		below := dir != scanRoot && within(dir, scanRoot)
+		below := dir != scanRoot && fsroot.Within(dir, scanRoot)
 
 		if mounted && (!localFS(fsType) || (below && !s.enters(fsType))) && explanation.Mount == "" {
 			explanation.Mount, explanation.MountType = dir, fsType
@@ -387,7 +387,7 @@ func (s *Scanner) scanRootOf(name string) string {
 	best := "/"
 
 	for _, root := range s.roots(DefaultPaths()) {
-		if within(name, root) && len(root) > len(best) {
+		if fsroot.Within(name, root) && len(root) > len(best) {
 			best = root
 		}
 	}

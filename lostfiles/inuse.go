@@ -306,7 +306,7 @@ func keptPath(name string) bool {
 
 func kernelPath(name string) bool {
 	for _, prefix := range []string{procDir, "/sys", "/dev"} {
-		if name == prefix || strings.HasPrefix(name, prefix+"/") {
+		if fsroot.Within(name, prefix) {
 			return true
 		}
 	}

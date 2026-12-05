@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -166,5 +167,26 @@ func TestNewRejectsAFile(t *testing.T) {
 	root, err := fsroot.New("")
 	if err != nil || root.Dir() != "/" || root.Host("x") != "/x" {
 		t.Fatalf("New(\"\") = %v, %v", root, err)
+	}
+}
+
+func TestWithinIsTheDirectoryOrBelowIt(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name, dir string
+		within    bool
+	}{
+		{usrBin, usrBin, true},
+		{usrBin + "/ls", usrBin, true},
+		{usrBin + "/ls", path.Dir(usrBin), true},
+		{"/usr/bin2", usrBin, false},
+		{path.Dir(usrBin), usrBin, false},
+		{usrLib64, "/", true},
+		{"/", "/", true},
+	} {
+		if got := fsroot.Within(test.name, test.dir); got != test.within {
+			t.Errorf("Within(%q, %q) = %v; want %v", test.name, test.dir, got, test.within)
+		}
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
 )
@@ -88,7 +87,7 @@ func claim(root *fsroot.Root, entry Entry, target string) Flags {
 		return typeFlags(entry.Type)
 	case entry.Type == Sym && LinkTarget(root, canonical, entry.Target) == target:
 		return FlagTarget
-	case target == "/" || strings.HasPrefix(canonical, target+"/"):
+	case fsroot.Within(canonical, target):
 		return FlagParent
 	default:
 		return 0

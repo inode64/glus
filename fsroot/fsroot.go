@@ -63,6 +63,11 @@ func Clean(p string) string {
 	return path.Clean("/" + p)
 }
 
+// Within tells whether name is dir or a path below it, both clean absolute paths: every one is within "/".
+func Within(name, dir string) bool {
+	return name == dir || strings.HasPrefix(name, strings.TrimSuffix(dir, "/")+"/")
+}
+
 // Host returns the path of the running system that holds p.
 func (r *Root) Host(p string) string {
 	if r.dir == "/" {

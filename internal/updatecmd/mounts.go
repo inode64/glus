@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 const (
@@ -42,7 +44,7 @@ func sharedTrees(list string) []string {
 		}
 
 		for _, root := range []string{"/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles"} {
-			if target == root || strings.HasPrefix(target, root+"/") {
+			if fsroot.Within(target, root) {
 				shared = append(shared, target)
 
 				break
@@ -56,7 +58,7 @@ func sharedTrees(list string) []string {
 // heldBy is the first of targets that is path or a directory above it, or empty.
 func heldBy(targets []string, path string) string {
 	for _, target := range targets {
-		if path == target || strings.HasPrefix(path, target+"/") {
+		if fsroot.Within(path, target) {
 			return target
 		}
 	}
@@ -189,7 +191,7 @@ func (j *job) fsType(path string) string {
 	best := ""
 
 	for _, target := range j.mounted {
-		if (path == target || strings.HasPrefix(path, target+"/")) && len(target) > len(best) {
+		if fsroot.Within(path, target) && len(target) > len(best) {
 			best = target
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
 )
 
@@ -84,16 +85,12 @@ func (s *Scanner) roots(paths []string) []string {
 
 	kept := resolved[:0]
 	for _, root := range resolved {
-		if len(kept) == 0 || !within(root, kept[len(kept)-1]) {
+		if len(kept) == 0 || !fsroot.Within(root, kept[len(kept)-1]) {
 			kept = append(kept, root)
 		}
 	}
 
 	return kept
-}
-
-func within(name, dir string) bool {
-	return dir == "/" || name == dir || strings.HasPrefix(name, dir+"/")
 }
 
 func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {
