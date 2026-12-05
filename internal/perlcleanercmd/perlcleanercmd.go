@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -139,16 +138,21 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	cleaner := &cleaner{opts: opts, stdout: stdout, stderr: stderr}
+	cleaner := &cleaner{
+		Emerge: &cli.Emerge{
+			Stdout: stdout, Stderr: stderr, Command: "glus perl-cleaner", Program: opts.program, Env: opts.environ,
+			Pretend: opts.pretend,
+		},
+	}
 
 	// perl-cleaner goes on when the deselection or the update of the virtuals fails; glus reports it at the end.
-	status := cleaner.emerge(ctx, nil, opts.emerge, []string{"--deselect"}, plan.PerlCore)
-	status = cmp.Or(status, cleaner.emerge(ctx, nil, opts.emerge, []string{"--update", "--oneshot"}, plan.Virtuals))
+	status := cleaner.Run(ctx, nil, opts.emerge, []string{"--deselect"}, plan.PerlCore)
+	status = cmp.Or(status, cleaner.Run(ctx, nil, opts.emerge, []string{"--update", "--oneshot"}, plan.Virtuals))
 
 	if len(plan.Rebuild) == 0 {
 		status = cmp.Or(status, cli.Write(stdout, "No package needs to be built again\n", cli.ExitOK))
 	} else {
-		built := cleaner.emerge(ctx, []string{defaultsVar + "=" + strings.Join(sourceOnly(defaults), " ")},
+		built := cleaner.Run(ctx, []string{defaultsVar + "=" + strings.Join(sourceOnly(defaults), " ")},
 			sourceOnly(opts.emerge), []string{"--oneshot", "--backtrack=200", "--selective=n"}, plan.Rebuild)
 		if built != cli.ExitOK {
 			return cmp.Or(status, built)
@@ -231,53 +235,7 @@ func isShort(option string) bool {
 
 // cleaner runs the emerges of the cleaning and removes its leftovers.
 type cleaner struct {
-	opts           *options
-	stdout, stderr io.Writer
-}
-
-// emerge runs emerge with options, then action, then the targets, with environ added to its environment, and
-// returns its exit status; with no targets, it runs nothing.
-func (c *cleaner) emerge(ctx context.Context, environ, options, action, targets []string) int {
-	if len(targets) == 0 {
-		return cli.ExitOK
-	}
-
-	args := slices.Concat(options, action)
-	if c.opts.pretend {
-		args = append(args, "--pretend")
-	}
-
-	args = slices.Concat(args, []string{"--"}, targets)
-
-	status := cli.Write(c.stdout, "emerge "+strings.Join(args, " ")+"\n", cli.ExitOK)
-	if status != cli.ExitOK {
-		return status
-	}
-
-	program, err := exec.LookPath(c.opts.program)
-	if err != nil {
-		return fail(c.stderr, err, cli.ExitIncomplete)
-	}
-
-	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // emerge, as PATH finds it.
-	cmd.Env = slices.Concat(c.opts.environ, environ)
-	cmd.Stdout, cmd.Stderr = c.stdout, c.stderr
-	// emerge gets a signal of the terminal or of glus update itself, which ends its process group; a cancellation
-	// that reaches glus alone passes on to it as the SIGTERM that lets it clean up.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-
-	err = cmd.Run()
-
-	exited, ok := errors.AsType[*exec.ExitError](err)
-	if ok && exited.ExitCode() > 0 {
-		return exited.ExitCode()
-	}
-
-	if err != nil {
-		return fail(c.stderr, err, cli.ExitIncomplete)
-	}
-
-	return cli.ExitOK
+	*cli.Emerge
 }
 
 // leftovers lists the files that remain of other Perls, and removes those that Perl and its tools leave behind.
@@ -286,19 +244,19 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 		return cli.ExitOK
 	}
 
-	status := cli.Write(c.stdout, "Files that remain of other Perls, installed by hand or edited:\n", cli.ExitOK)
+	status := cli.Write(c.Stdout, "Files that remain of other Perls, installed by hand or edited:\n", cli.ExitOK)
 
 	for _, file := range files {
 		line := "  " + cli.Quote(file.Path)
 
 		switch {
 		case !file.Known:
-		case c.opts.pretend:
+		case c.Pretend:
 			line += " (known, would be removed)"
 		default:
 			err := os.Remove(root.Host(file.Path))
 			if err != nil {
-				status = cmp.Or(status, fail(c.stderr, err, exitFailed))
+				status = cmp.Or(status, fail(c.Stderr, err, exitFailed))
 
 				continue
 			}
@@ -306,7 +264,7 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 			line += " (known, removed)"
 		}
 
-		status = cmp.Or(status, cli.Write(c.stdout, line+"\n", cli.ExitOK))
+		status = cmp.Or(status, cli.Write(c.Stdout, line+"\n", cli.ExitOK))
 	}
 
 	return status

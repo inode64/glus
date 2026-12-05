@@ -8,10 +8,8 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -147,7 +145,11 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return status
 	}
 
-	return emerge(ctx, opts, targets, stdout, stderr)
+	run := &cli.Emerge{
+		Stdout: stdout, Stderr: stderr, Command: "glus revdep", Program: opts.program, Env: nil, Pretend: opts.pretend,
+	}
+
+	return run.Run(ctx, nil, opts.emerge, []string{"--oneshot", "--complete-graph=y"}, targets)
 }
 
 // report is a line for each broken file: its packages, and what it misses.
@@ -211,45 +213,6 @@ func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb
 	}
 
 	return targets, cli.Write(stderr, strings.Join(lines, ""), cli.ExitOK)
-}
-
-// emerge builds the targets again, and returns the exit status of emerge.
-func emerge(ctx context.Context, opts *options, targets []string, stdout, stderr io.Writer) int {
-	args := slices.Concat(opts.emerge, []string{"--oneshot", "--complete-graph=y"})
-	if opts.pretend {
-		args = append(args, "--pretend")
-	}
-
-	args = slices.Concat(args, []string{"--"}, targets)
-
-	status := cli.Write(stdout, "emerge "+strings.Join(args, " ")+"\n", cli.ExitOK)
-	if status != cli.ExitOK {
-		return status
-	}
-
-	program, err := exec.LookPath(opts.program)
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // emerge, as PATH finds it.
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	// emerge gets a signal of the terminal or of glus update itself, which ends its process group; a cancellation
-	// that reaches glus alone passes on to it as the SIGTERM that lets it clean up.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-
-	err = cmd.Run()
-
-	exited, ok := errors.AsType[*exec.ExitError](err)
-	if ok && exited.ExitCode() > 0 {
-		return exited.ExitCode()
-	}
-
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	return cli.ExitOK
 }
 
 func fail(stderr io.Writer, err error, code int) int {
