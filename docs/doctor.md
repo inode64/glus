@@ -33,7 +33,7 @@ directories of `/etc`, and the checks that need them say so.
 
 | Check | Needs attention when |
 | --- | --- |
-| `profile` | the profile of `/etc/portage/make.profile` is deprecated; the hint names the one that replaces it |
+| `profile` | the profile is deprecated; the hint names the one that replaces it |
 | `tree` | the main repository was synced more than 7 days ago, as its `metadata/timestamp.chk` says |
 | `update` | the last `glus update` did not succeed, or the last one that did started more than 7 days ago |
 | `news` | Gentoo news wait to be read |
@@ -52,7 +52,8 @@ A check is `skipped` when it does not apply: `update` without runs of
 `free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
 such as without a profile.
 
-`binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
+`profile` is the one of `/etc/portage/make.profile` or, as Portage still reads it without that,
+`/etc/make.profile`. `binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
 `category/`, or in `category/name/` with their build number, as
 `FEATURES=binpkg-multi-instance` keeps them, as `.gpkg.tar`, `.tbz2` or `.xpak`.
 The packages that `--buildpkg-exclude` of `EMERGE_DEFAULT_OPTS` leaves out make

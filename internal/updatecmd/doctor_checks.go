@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	makeProfile     = "/etc/portage/make.profile"
 	preservedLibs   = "/var/lib/portage/preserved_libs_registry"
 	defaultPkgdir   = "/var/cache/binpkgs"
 	timeOfDayLayout = "2006-01-02 15:04"
@@ -42,9 +41,9 @@ func found(name, state, summary, hint string, items []string) finding {
 func (d *doctor) profile() finding {
 	const name = "profile"
 
-	dir, err := d.root.Realpath(makeProfile)
+	dir, err := portageconfig.ProfileDir(d.root)
 	if err != nil {
-		return found(name, stateUnknown, "no "+makeProfile+": "+err.Error(), "", nil)
+		return found(name, stateUnknown, err.Error(), "", nil)
 	}
 
 	profile := dir

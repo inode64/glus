@@ -1,8 +1,10 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -13,7 +15,9 @@ import (
 
 const (
 	makeProfile = "/etc/portage/make.profile"
-	userProfile = "/etc/portage/profile"
+	// legacyProfile is where Portage still finds the profile when /etc/portage has none.
+	legacyProfile = "/etc/make.profile"
+	userProfile   = "/etc/portage/profile"
 	// maxProfileDepth bounds the parent chain, so a profile that is its own parent fails instead of looping.
 	maxProfileDepth = 32
 	// parentColonFormat is the profile format that allows "repo:path" parents.
@@ -22,6 +26,8 @@ const (
 
 // ErrProfile reports a profile that cannot be read.
 var ErrProfile = errors.New("invalid profile")
+
+var errNotDirectory = errors.New("not a directory")
 
 // profileNode is one directory of the profile stack.
 type profileNode struct {
@@ -32,9 +38,9 @@ type profileNode struct {
 
 // loadProfile lists the profile directories from the most general to make.profile, then /etc/portage/profile.
 func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
-	dir, err := root.Realpath(makeProfile)
+	dir, err := ProfileDir(root)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrProfile, makeProfile, err)
+		return nil, err
 	}
 
 	loader := profileLoader{root: root, repos: repos, nodes: nil}
@@ -50,6 +56,32 @@ func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
 	}
 
 	return loader.nodes, nil
+}
+
+// ProfileDir is the directory of the profile, which /etc/portage/make.profile points to or, as Portage still
+// accepts when that is no directory, /etc/make.profile.
+func ProfileDir(root *fsroot.Root) (string, error) {
+	var problem error
+
+	for _, link := range []string{makeProfile, legacyProfile} {
+		dir, err := root.Realpath(link)
+		if err == nil {
+			var info fs.FileInfo
+
+			info, err = root.Lstat(dir)
+			if err == nil && info.IsDir() {
+				return dir, nil
+			}
+
+			if err == nil {
+				err = fmt.Errorf("%s: %w", dir, errNotDirectory)
+			}
+		}
+
+		problem = cmp.Or(problem, err)
+	}
+
+	return "", fmt.Errorf("%w: %s: %w", ErrProfile, makeProfile, problem)
 }
 
 type profileLoader struct {

@@ -18,6 +18,7 @@ import (
 const (
 	healthyKernel = "6.12.9-gentoo"
 	keywordsVar   = "KEYWORDS"
+	makeProfile   = "/etc/portage/make.profile"
 )
 
 // doctorFixture is a healthy system: a profile, a repository synced two hours ago, a package with its ebuild,
@@ -189,8 +190,8 @@ func TestDoctorSaysWhatItCouldNotCheck(t *testing.T) {
 	// Without the configuration of Portage, the installed packages cannot be compared.
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitIncomplete)
-	assertContains(t, got.stdout, ": nothing needs attention\n", "\n  unknown    profile: no "+makeProfile,
-		"\n  unknown    etc-update: ", "\n  unknown    no-ebuild: ", "\n  unknown    binpkgs: ")
+	assertContains(t, got.stdout, ": nothing needs attention\n", "\n  unknown    profile: invalid profile: ",
+		makeProfile, "\n  unknown    etc-update: ", "\n  unknown    no-ebuild: ", "\n  unknown    binpkgs: ")
 }
 
 func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {

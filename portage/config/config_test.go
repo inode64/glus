@@ -2,6 +2,8 @@ package config_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -213,6 +215,33 @@ func TestProfileStack(t *testing.T) {
 
 	if got := cfg.AcceptKeywords(); !slices.Equal(got, []string{"~amd64", "x86"}) {
 		t.Errorf("ACCEPT_KEYWORDS %v; want the incremental result ~amd64 x86", got)
+	}
+}
+
+func TestProfileOfOldSystems(t *testing.T) {
+	t.Parallel()
+
+	// Portage still reads /etc/make.profile when /etc/portage/make.profile is no directory: missing, or pointing to
+	// one that is gone.
+	for name, link := range map[string]string{"missing": "", "broken": "../../var/db/repos/gone"} {
+		tree := portagetest.New(t)
+
+		err := os.Remove(filepath.Join(tree.Dir, "etc", "portage", "make.profile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if link != "" {
+			vdbtest.Link(t, tree.Dir, "/etc/portage/make.profile", link)
+		}
+
+		vdbtest.Link(t, tree.Dir, "/etc/make.profile", "../var/db/repos/gentoo/profiles/"+portagetest.Profile)
+
+		cfg := load(t, tree)
+		if got := cfg.ProfileDirs(); len(got) == 0 ||
+			got[len(got)-1] != "/var/db/repos/gentoo/profiles/"+portagetest.Profile {
+			t.Errorf("%s: profile %v; want the one of /etc/make.profile last", name, got)
+		}
 	}
 }
 
