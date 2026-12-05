@@ -154,6 +154,20 @@ func TestStrictScanReportsEverythingUnrecorded(t *testing.T) {
 	}
 }
 
+func TestScanTakesANestedPathOnce(t *testing.T) {
+	t.Parallel()
+
+	// /usr-old sorts between /usr and /usr/bin, which /usr holds all the same.
+	tree := newFixture(t)
+	vdbtest.Dir(t, tree.root.Dir(), "/usr-old")
+
+	events, _ := scan(t, tree.config(t), "/usr", "/usr-old", "/usr/bin")
+
+	if lost := slices.Compact(slices.Sorted(slices.Values(events.lost))); len(lost) != len(events.lost) {
+		t.Errorf("lost, some twice:\n%s", strings.Join(events.lost, "\n"))
+	}
+}
+
 func TestScanExplainsWhatItPrunes(t *testing.T) {
 	t.Parallel()
 

@@ -83,9 +83,11 @@ func (s *Scanner) roots(paths []string) []string {
 	slices.Sort(resolved)
 	resolved = slices.Compact(resolved)
 
+	// Sorted, a path comes after the one that holds it, but not always right after: /usr-old sorts between /usr
+	// and /usr/bin.
 	kept := resolved[:0]
 	for _, root := range resolved {
-		if len(kept) == 0 || !fsroot.Within(root, kept[len(kept)-1]) {
+		if !slices.ContainsFunc(kept, func(parent string) bool { return fsroot.Within(root, parent) }) {
 			kept = append(kept, root)
 		}
 	}
