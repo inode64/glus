@@ -124,7 +124,7 @@ func (j *job) sermoUsers(target string) int {
 func (j *job) resolveSync() {
 	j.syncSkip = ""
 
-	if j.syncWord != auto || j.set.packagesOnly {
+	if j.syncWord != auto || j.set.selective() {
 		return
 	}
 

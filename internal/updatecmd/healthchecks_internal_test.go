@@ -80,9 +80,15 @@ func TestRunsThatAreNotTheWatchedOneReportNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{
-		{planFlag}, {debugFlag}, {pretendFlag}, {"--no-healthchecks"}, {"--packages-only", "app-misc/foo"},
+		{planFlag},
+		{debugFlag},
+		{pretendFlag},
+		{"--no-healthchecks"},
+		{"--packages-only", "app-misc/foo"},
+		{rebuildFlag, rubyCategory},
 	} {
 		fix := newFixture(t, "healthchecks:\n  update: "+pingURL+"\n")
+		rubyTree(t, fix)
 
 		got := fix.run(t, append([]string{noSync, noSec, colorOff, quietFlag}, args...)...)
 		assertStatus(t, got, 0)

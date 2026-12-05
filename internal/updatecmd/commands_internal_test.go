@@ -228,7 +228,7 @@ func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
 		help := set.help("/etc/portage/glus.yml")
 		assertContains(t, help, "Usage: glus "+command+" ", "     -h, --help\n",
 			"    Configuration file: /etc/portage/glus.yml\n")
-		assertLacks(t, help, worldFlag, "--packages-only", "--fetch-attempts")
+		assertLacks(t, help, worldFlag, "--packages-only", "--rebuild", "--fetch-attempts")
 
 		if word := regexp.MustCompile(`[^$]\{\w+\}`).FindString(help); word != "" {
 			t.Errorf("the help of glus %s keeps %s:\n%s", command, word, help)

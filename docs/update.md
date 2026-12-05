@@ -18,6 +18,7 @@ glus update --plan                           # the steps and commands, run nothi
 glus update --pretend --world                # Portage in pretend mode
 glus update --world --binary only --notify always
 glus update --packages-only dev-lang/rust-bin
+glus update --rebuild "dev-ruby dev-python"   # rebuild every package of these categories
 glus update --help
 ```
 

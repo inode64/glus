@@ -301,6 +301,10 @@ func TestCheckReportsMetadataProblems(t *testing.T) {
 	if len(checker.Problems) != 2 {
 		t.Errorf("problems %v; want the missing and the stale entry", checker.Problems)
 	}
+
+	if len(results) != 1 || !results[0].Unread {
+		t.Errorf("results %+v; want the package told as unread", results)
+	}
 }
 
 func TestWorldWarning(t *testing.T) {

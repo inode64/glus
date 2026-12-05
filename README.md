@@ -310,6 +310,18 @@ those are enabled in the configuration. Locks, retries, logs and notifications
 remain active. Preview the exact scope with `--plan` or `--pretend`.
 It cannot be combined with `--system`, `--world` or `--full`.
 
+To rebuild every installed package of some categories, such as after a change
+of the Ruby or Python targets, use
+`glus update --rebuild "dev-ruby dev-python"`. glus lists the installed slots
+of each category itself, as emerge takes no wildcard, and emerge builds each
+one again from the best version it can install in it, with what the binary
+setting allows. It is a mode of its own, as `--packages-only` is, and skips the
+same steps. A slot that no repository has any more, or whose versions are all
+masked, is left out with a warning, as it would stop emerge before it builds
+anything; one whose ebuild has no metadata cache yet stays, for emerge to
+decide. `--exclude` leaves out others. A category without installed packages
+fails the run, as the mistyped name it likely is.
+
 ## Healthchecks
 
 glus reports its runs to [Healthchecks](https://healthchecks.io) checks, hosted
@@ -329,7 +341,7 @@ once it holds the lock (a run that another one keeps waiting pings nothing),
 and at the end `/STATUS` with its exit status, 0 for a success and any other for
 a failure, an interrupted run included, and its summary as the body, which the
 check keeps as the log of the ping. Runs that plan, debug or pretend,
-`--packages-only` and a `glus webapps` limited to some applications ping
+`--packages-only`, `--rebuild` and a `glus webapps` limited to some applications ping
 nothing. `--healthchecks URL` names another check for one run and
 `--no-healthchecks` turns the pings off; the variables are
 `GLUS_HEALTHCHECKS_UPDATE` … `GLUS_HEALTHCHECKS_WEBAPPS`.

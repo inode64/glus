@@ -128,7 +128,7 @@ func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
 // look up to date.
 func (j *job) startCheck(ctx context.Context) {
 	set := j.set
-	if set.healthchecks == "" || set.pretend == yes || set.packagesOnly {
+	if set.healthchecks == "" || set.pretend == yes || set.selective() {
 		return
 	}
 

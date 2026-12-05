@@ -75,14 +75,19 @@ type Result struct {
 	Deep bool
 	// NoEbuild is set when no repository has an ebuild of the slot any more.
 	NoEbuild bool
+	// Unread is set when the metadata of some ebuild of the package could not be read, which emerge regenerates:
+	// the status may be wrong, and NoEbuild may be set for a slot whose ebuild is there.
+	Unread bool
 }
 
 // Checker compares installed packages with the repositories.
 type Checker struct {
-	cfg       *config.Config
-	db        *vdb.DB
-	byCP      map[string][]vdb.Package
-	ebuilds   map[string][]candidate
+	cfg     *config.Config
+	db      *vdb.DB
+	byCP    map[string][]vdb.Package
+	ebuilds map[string][]candidate
+	// unread holds the packages with ebuilds whose metadata could not be read.
+	unread    map[string]bool
 	installed []vdb.Package
 	// Problems are the reasons an answer may be wrong, such as ebuilds without metadata.
 	Problems []string
@@ -125,7 +130,7 @@ func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
 
 	checker := &Checker{
 		cfg: cfg, db: database, byCP: map[string][]vdb.Package{}, ebuilds: map[string][]candidate{},
-		installed: installed, Problems: nil, Warnings: nil, world: nil, system: nil,
+		unread: map[string]bool{}, installed: installed, Problems: nil, Warnings: nil, world: nil, system: nil,
 	}
 
 	for _, pkg := range installed {
@@ -143,6 +148,11 @@ func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
 	}
 
 	return checker, nil
+}
+
+// Installed are the installed packages.
+func (c *Checker) Installed() []vdb.Package {
+	return c.installed
 }
 
 // Config is the configuration the checker reads.
@@ -175,6 +185,7 @@ func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result
 		for _, result := range c.checkTarget(item) {
 			key := result.CP + ":" + result.Slot + ":" + result.Status.String()
 			if !done[key] {
+				result.Unread = c.unread[result.CP]
 				done[key] = true
 
 				results = append(results, c.label(result))
@@ -393,7 +404,7 @@ func (c *Checker) notInstalled(dep atom.Dep) Result {
 func newResult(cp, slot string) Result {
 	return Result{
 		Installed: nil, Best: nil, InstalledMasks: nil, Hidden: nil, Labels: nil, CP: cp, Slot: slot,
-		Status: StatusCurrent, Deep: false, NoEbuild: false,
+		Status: StatusCurrent, Deep: false, NoEbuild: false, Unread: false,
 	}
 }
 
@@ -405,6 +416,7 @@ func (c *Checker) candidates(name string, keep func(repo.Ebuild) bool) []candida
 		ebuilds, errs := c.cfg.Repos().Ebuilds(name)
 		for _, err := range errs {
 			c.Problems = append(c.Problems, err.Error())
+			c.unread[name] = true
 		}
 
 		for _, ebuild := range ebuilds {

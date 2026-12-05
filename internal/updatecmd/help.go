@@ -72,6 +72,12 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         Update only these packages and their required dependencies.
         Skip sync, toolchain changes, hooks and general maintenance.
 
+     --rebuild <CATEGORIES>
+        Rebuild the installed packages of these categories, such as
+        "dev-ruby dev-python", and only them, each slot from the best version
+        it can install. Skip sync, toolchain changes, hooks and general
+        maintenance, as --packages-only does.
+
      -g --[no-]go, ${GLUS_GO}
         Add go lang packages for update.
         (default: {go})

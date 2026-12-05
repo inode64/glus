@@ -105,6 +105,12 @@ func (j *job) buildPlan() {
 		return
 	}
 
+	if set.rebuild {
+		j.add("Rebuild categories: "+strings.Join(fields(set.categories), " "), j.rebuildCategories)
+
+		return
+	}
+
 	if set.packagesOnly {
 		j.add("Update selected packages: "+set.packages, func() int {
 			return j.compile(append([]string{"-u", "--"}, j.packageArgs...)...)
@@ -405,7 +411,7 @@ func (j *job) compile(args ...string) int {
 	discard := commandFlags{pretendSafe: false, discard: true}
 	safe := commandFlags{pretendSafe: true, discard: false}
 
-	if !set.packagesOnly {
+	if !set.selective() {
 		status := j.run.command(discard, []string{"update_devel"}, j.updateDevel)
 		if status != 0 {
 			return status
@@ -431,7 +437,7 @@ func (j *job) compile(args ...string) int {
 	}
 
 	status := j.run.command(safe, concat([]string{emerge, "-v", "-1"}, options), nil)
-	if status != 0 || set.packagesOnly {
+	if status != 0 || set.selective() {
 		return status
 	}
 

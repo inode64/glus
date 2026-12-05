@@ -43,6 +43,9 @@ type system struct {
 	lockDir        string
 	// glus is this program, which the run calls for glus webapps.
 	glus string
+	// root is the system whose installed packages --rebuild reads, with the configuration and repositories that
+	// tell what emerge can install.
+	root string
 }
 
 func defaultSystem() *system {
@@ -71,6 +74,7 @@ func defaultSystem() *system {
 		systemd:        "/run/systemd/system",
 		lockDir:        "/run/lock",
 		glus:           thisProgram(),
+		root:           "/",
 	}
 }
 

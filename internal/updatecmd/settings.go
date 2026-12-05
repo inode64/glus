@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/healthchecks"
+	"github.com/inode64/glus/portage/atom"
 )
 
 const (
@@ -68,9 +69,11 @@ type settings struct {
 	logRotations, fetchAttempts, fetchDelay        string
 	cancelGrace, slackWebhook, notify              string
 	// healthchecks is the ping URL of the check of the command.
-	healthchecks, webapps                        string
+	healthchecks, webapps string
+	// categories are those whose installed packages --rebuild builds again.
+	categories                                   string
 	retention, rotations, attempts, delay, grace int
-	packagesOnly, dryRun                         bool
+	packagesOnly, rebuild, dryRun                bool
 }
 
 // option is a command-line option: a switch, which gets "true" or "false" from its name, or one with a word.
@@ -104,7 +107,7 @@ func newSettings(vars map[string]string) *settings {
 		cancelGrace: get("GLUS_CANCEL_GRACE", "10"), slackWebhook: get("GLUS_SLACK_WEBHOOK", ""),
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
-		packagesOnly: false, dryRun: false,
+		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
 	}
 }
 
@@ -249,6 +252,7 @@ func (s *settings) options() map[string]option {
 	}
 
 	add(true, updateOnly, func(value string) { s.packages, s.packagesOnly = value, true }, "--packages-only")
+	add(true, updateOnly, func(value string) { s.categories, s.rebuild = value, true }, "--rebuild")
 	add(false, runGroup, func(value string) {
 		s.mount = no
 		if value == yes {
@@ -366,6 +370,7 @@ func (s *settings) validate(found func(string) bool) []string {
 	}
 
 	problems = append(problems, s.packagesOnlyProblems()...)
+	problems = append(problems, s.rebuildProblems()...)
 	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, "autoonly"))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
@@ -412,6 +417,38 @@ func (s *settings) packagesOnlyProblems() []string {
 	}
 
 	return problems
+}
+
+// rebuildProblems checks that --rebuild has categories, and no other choice of packages.
+func (s *settings) rebuildProblems() []string {
+	var problems []string
+
+	if !s.rebuild {
+		return nil
+	}
+
+	categories := fields(s.categories)
+	if len(categories) == 0 {
+		problems = append(problems, "--rebuild requires at least one category")
+	}
+
+	for _, category := range categories {
+		if !atom.ValidCategory(category) {
+			problems = append(problems, "Invalid category for --rebuild: "+category+". Expected one such as dev-ruby.")
+		}
+	}
+
+	if s.packagesOnly || s.system == yes || s.world == yes || s.full == yes {
+		problems = append(problems, "--rebuild cannot be combined with --packages-only, --system, --world or --full")
+	}
+
+	return problems
+}
+
+// selective tells a run that builds only the packages that its command line names, and leaves the rest of the
+// maintenance out.
+func (s *settings) selective() bool {
+	return s.packagesOnly || s.rebuild
 }
 
 // numbers checks and converts the numeric settings.
