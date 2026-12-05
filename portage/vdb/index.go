@@ -269,7 +269,7 @@ func (x *Index) insert(name string, pkg int, flags Flags) {
 
 // insertParents records the directories above name once each: they exist because the entries below them do.
 func (x *Index) insertParents(name string, pkg int) {
-	for dir := path.Dir(name); dir != name; name, dir = dir, path.Dir(dir) {
+	for dir := parent(name); dir != name; name, dir = dir, parent(dir) {
 		hash := maphash.String(x.seed, dir)
 		if _, seen := x.parents[hash]; seen {
 			return
@@ -280,14 +280,27 @@ func (x *Index) insertParents(name string, pkg int) {
 	}
 }
 
-// noteKeepFile records the directory of a ".keep_<category>_<name>-<slot>" file that the package installed to
-// keep an otherwise empty directory: the directory belongs to the package.
-func (x *Index) noteKeepFile(name string, pkg int) {
-	installed := x.packages[pkg]
-	keep := ".keep_" + installed.CPV.Category + "_" + installed.CPV.Name + "-" + installed.Slot.Main
+// parent is the directory of the clean path name, as path.Dir gives it without cleaning it again.
+func parent(name string) string {
+	return name[:max(strings.LastIndexByte(name, '/'), 1)]
+}
 
-	if path.Base(name) == keep {
-		addFact(x.keepDirs, path.Dir(name), pkg)
+// noteKeepFile records the directory of a ".keep_<category>_<name>-<slot>" file that the package installed to
+// keep an otherwise empty directory: the directory belongs to the package. The name it must have is only spelled
+// for the few files whose name starts so.
+func (x *Index) noteKeepFile(name string, pkg int) {
+	const prefix = "/.keep_"
+
+	slash := strings.LastIndexByte(name, '/')
+	if !strings.HasPrefix(name[slash:], prefix) {
+		return
+	}
+
+	installed := x.packages[pkg]
+	keep := prefix + installed.CPV.Category + "_" + installed.CPV.Name + "-" + installed.Slot.Main
+
+	if name[slash:] == keep {
+		addFact(x.keepDirs, parent(name), pkg)
 	}
 }
 
