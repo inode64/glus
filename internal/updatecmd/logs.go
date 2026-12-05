@@ -17,10 +17,12 @@ import (
 const (
 	// lockBusy is the exit status when another run holds the lock, as EX_TEMPFAIL.
 	lockBusy = 75
-	// marker tells a run directory of glus from anything else in the log directory.
-	marker  = ".glus-run"
-	summary = "summary.txt"
-	day     = 24 * time.Hour
+	// marker tells a run directory of glus from anything else in the log directory. It holds partialRun for a run
+	// that does not bring the whole system up to date.
+	marker     = ".glus-run"
+	partialRun = "partial\n"
+	summary    = "summary.txt"
+	day        = 24 * time.Hour
 	// Signals end a run with these statuses.
 	hangupStatus    = 129
 	interruptStatus = 130
@@ -86,8 +88,13 @@ func (j *job) createLogs() int {
 		return refused
 	}
 
-	for _, name := range []string{marker, "steps.tsv", "commands.tsv"} {
-		err = errors.Join(err, appendFile(filepath.Join(logs, name), ""))
+	kind := ""
+	if j.set.partial() {
+		kind = partialRun
+	}
+
+	for name, content := range map[string]string{marker: kind, "steps.tsv": "", "commands.tsv": ""} {
+		err = errors.Join(err, appendFile(filepath.Join(logs, name), content))
 	}
 
 	if err != nil {

@@ -96,6 +96,8 @@ type runRecord struct {
 	status   string
 	duration string
 	finished bool
+	// partial tells a run that did not bring the whole system up to date.
+	partial bool
 }
 
 // commandLog is the log of a command of a run, as its .meta file tells it.
@@ -404,9 +406,11 @@ func (r runRecord) localTime() string {
 }
 
 func readRun(dir, command string, started time.Time) runRecord {
+	kind, err := os.ReadFile(filepath.Join(dir, marker)) //nolint:gosec // The marker of the run logs.
+
 	run := runRecord{
 		started: started, dir: dir, command: command, state: stateUnfinished, status: "-", duration: "-",
-		finished: false,
+		finished: false, partial: err == nil && string(kind) == partialRun,
 	}
 
 	content, err := os.ReadFile(filepath.Join(dir, summary)) //nolint:gosec // A summary of the run logs.

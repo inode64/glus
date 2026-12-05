@@ -45,6 +45,9 @@ directories of `/etc`, and the checks that need them say so.
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 
+`update` leaves out the runs that do not bring the whole system up to date:
+those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`.
+
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory, `tree` without `metadata/timestamp.chk`,
 `binpkgs` on a system that makes no binary packages, without `buildpkg` or

@@ -555,6 +555,12 @@ func (s *settings) clientsProblems() []string {
 	return append(problems, unmatched...)
 }
 
+// partial tells a run that does not bring the whole system up to date: in pretend mode, one that only downloads,
+// or a selective one.
+func (s *settings) partial() bool {
+	return s.pretend == yes || s.fetch != no || s.selective()
+}
+
 // selective tells a run that builds only the packages that its command line names, and leaves the rest of the
 // maintenance out, or that updates only the clients that it names.
 func (s *settings) selective() bool {

@@ -265,6 +265,22 @@ esac`)
 	assertContains(t, got.stdout, "\n  skipped    binpkgs: "+packages+" is not mounted; glus update mounts it\n")
 }
 
+func TestDoctorLeavesOutTheRunsThatUpdateNotEverything(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "min_free_gb: 0\n")
+	full := "run-" + time.Now().Add(-10*24*time.Hour).UTC().Format("20060102T150405Z") + "-1"
+	fix.write(t, filepath.Join("logs", full, marker), "")
+	fix.write(t, filepath.Join("logs", full, summary), "GLUS on host: success (exit 0)\n")
+
+	// Neither a run in pretend mode nor one of some packages brings the system up to date.
+	assertStatus(t, fix.run(t, "--pretend", noSync, noSec, colorOff, quietFlag), 0)
+	assertStatus(t, fix.run(t, packagesOnlyFlag, "app-misc/kept", noSync, noSec, colorOff, quietFlag), 0)
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  update: the last one started ", ", 10 days ago; glus update\n")
+}
+
 func TestDoctorRejectsWrongUsage(t *testing.T) {
 	t.Parallel()
 

@@ -128,7 +128,8 @@ func (d *doctor) lastUpdate() finding {
 	var last, success *runRecord
 
 	for index := range runs {
-		if runs[index].command == updateCommand && runs[index].state != stateRunning {
+		// A run in pretend mode, or of some packages, does not tell how up to date the system is.
+		if runs[index].command == updateCommand && runs[index].state != stateRunning && !runs[index].partial {
 			last = &runs[index]
 			if last.state == "success" {
 				success = last
