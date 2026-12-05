@@ -10,9 +10,9 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"syscall"
+
+	"github.com/inode64/glus/internal/parallel"
 )
 
 // Change is how the tree differs from a CONTENTS entry.
@@ -153,29 +153,13 @@ type entryCheck struct {
 func (db *DB) verifyEntries(ctx context.Context, entries []Entry, opts VerifyOptions) []entryCheck {
 	checks := make([]entryCheck, len(entries))
 
-	var (
-		next    atomic.Int64
-		workers sync.WaitGroup
-	)
+	parallel.Each(ctx, cap(db.reading), len(entries), func(index int) {
+		db.reading <- struct{}{}
 
-	for range min(cap(db.reading), len(entries)) {
-		workers.Go(func() {
-			for ctx.Err() == nil {
-				index := int(next.Add(1) - 1)
-				if index >= len(entries) {
-					return
-				}
+		checks[index].difference, checks[index].differs = db.verifyEntry(entries[index], opts)
 
-				db.reading <- struct{}{}
-
-				checks[index].difference, checks[index].differs = db.verifyEntry(entries[index], opts)
-
-				<-db.reading
-			}
-		})
-	}
-
-	workers.Wait()
+		<-db.reading
+	})
 
 	return checks
 }

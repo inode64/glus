@@ -2,6 +2,7 @@ package update_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -347,5 +348,34 @@ func TestStatus(t *testing.T) {
 
 	if got := update.Status(0).String(); got != "status(0)" {
 		t.Errorf("Status(0) = %q", got)
+	}
+}
+
+// BenchmarkCheck checks every installed package of a system with 500, each with four ebuilds, as glus emerge and
+// glus doctor do.
+func BenchmarkCheck(b *testing.B) {
+	tree := portagetest.New(b)
+
+	for pkg := range 500 {
+		cp := fmt.Sprintf("app-misc/package%03d", pkg)
+		tree.Installed(cp+"-1", "0", nil)
+
+		for version := 1; version <= 4; version++ {
+			tree.Ebuild(portagetest.Main, fmt.Sprintf("%s-%d", cp, version), map[string]string{keywordsVar: stable})
+		}
+	}
+
+	root := tree.Root()
+
+	for b.Loop() {
+		checker, err := update.New(b.Context(), root)
+		if err != nil {
+			b.Fatal(err)
+		}
+
+		results, err := checker.Check(b.Context(), nil, false)
+		if err != nil || len(results) != 500 || len(checker.Problems) > 0 {
+			b.Fatalf("%d results, problems %q, %v", len(results), checker.Problems, err)
+		}
 	}
 }

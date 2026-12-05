@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/repo"
@@ -111,6 +112,15 @@ type target struct {
 	deep      bool
 }
 
+// cp is the package that the target checks.
+func (t target) cp() string {
+	if t.installed != nil {
+		return t.installed.CPV.CP()
+	}
+
+	return t.dep.CP()
+}
+
 // New reads the installed packages and the configuration of the system mounted at root.
 func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
 	cfg, err := config.Load(root)
@@ -172,6 +182,8 @@ func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result
 	if deep {
 		targets = c.addDependencies(targets)
 	}
+
+	c.readEbuilds(ctx, targets)
 
 	results := []Result{}
 	done := map[string]bool{}
@@ -413,22 +425,7 @@ func newResult(cp, slot string) Result {
 func (c *Checker) candidates(name string, keep func(repo.Ebuild) bool) []candidate {
 	all, read := c.ebuilds[name]
 	if !read {
-		ebuilds, errs := c.cfg.Repos().Ebuilds(name)
-		for _, err := range errs {
-			c.Problems = append(c.Problems, err.Error())
-			c.unread[name] = true
-		}
-
-		for _, ebuild := range ebuilds {
-			if ebuild.Stale {
-				c.Problems = append(c.Problems, ebuild.CPV.String()+"::"+ebuild.Repo.Name+
-					": the metadata cache is older than the ebuild")
-			}
-
-			all = append(all, candidate{masks: c.cfg.EbuildMasks(ebuild), ebuild: ebuild})
-		}
-
-		c.ebuilds[name] = all
+		all = c.store(name, c.ebuildsOf(name))
 	}
 
 	var kept []candidate
@@ -440,6 +437,85 @@ func (c *Checker) candidates(name string, keep func(repo.Ebuild) bool) []candida
 	}
 
 	return kept
+}
+
+// readers is how many packages readEbuilds reads at once. Their reads wait on the disk or the network rather than on
+// the processor, so a system with few processors gains from more: over NFS, 16 took a quarter of the time of one,
+// and more took no less.
+const readers = 16
+
+// packageEbuilds are the ebuilds of a package with their masks, and the problems found in reading them.
+type packageEbuilds struct {
+	all      []candidate
+	problems []string
+	unread   bool
+}
+
+// readEbuilds reads the ebuilds of the targets' packages, readers at a time. They are stored in the order of the
+// targets, which keeps the problems in the order that candidates found them in.
+func (c *Checker) readEbuilds(ctx context.Context, targets []target) {
+	var names []string
+
+	listed := map[string]bool{}
+
+	for _, item := range targets {
+		name := item.cp()
+
+		_, read := c.ebuilds[name]
+		if !read && !listed[name] {
+			listed[name] = true
+
+			names = append(names, name)
+		}
+	}
+
+	read := make([]packageEbuilds, len(names))
+
+	parallel.Each(ctx, readers, len(names), func(index int) {
+		read[index] = c.ebuildsOf(names[index])
+	})
+
+	// Check stops at a done context: what is left unread is not stored as without ebuilds.
+	if ctx.Err() != nil {
+		return
+	}
+
+	for index, name := range names {
+		c.store(name, read[index])
+	}
+}
+
+// ebuildsOf reads the ebuilds of a package. It changes nothing, so that readEbuilds reads several packages at once.
+func (c *Checker) ebuildsOf(name string) packageEbuilds {
+	ebuilds, errs := c.cfg.Repos().Ebuilds(name)
+	read := packageEbuilds{all: nil, problems: nil, unread: len(errs) > 0}
+
+	for _, err := range errs {
+		read.problems = append(read.problems, err.Error())
+	}
+
+	for _, ebuild := range ebuilds {
+		if ebuild.Stale {
+			read.problems = append(read.problems, ebuild.CPV.String()+"::"+ebuild.Repo.Name+
+				": the metadata cache is older than the ebuild")
+		}
+
+		read.all = append(read.all, candidate{masks: c.cfg.EbuildMasks(ebuild), ebuild: ebuild})
+	}
+
+	return read
+}
+
+// store keeps the ebuilds of a package for candidates, and returns them.
+func (c *Checker) store(name string, read packageEbuilds) []candidate {
+	c.ebuilds[name] = read.all
+	c.Problems = append(c.Problems, read.problems...)
+
+	if read.unread {
+		c.unread[name] = true
+	}
+
+	return read.all
 }
 
 // bestVisible is the visible ebuild emerge would choose: the highest version, from the repository with the
