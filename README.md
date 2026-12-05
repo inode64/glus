@@ -249,6 +249,13 @@ told only other messages, which `messages.txt` keeps. glus reads them from the
 `summary.log` that Portage's `save_summary` module writes, which Portage's
 default `PORTAGE_ELOG_SYSTEM` includes; `PORTAGE_LOGDIR` moves it.
 
+The summaries of `glus update`, `glus sync` and `glus maintain` also tell the
+Gentoo news, which announce the changes that need a hand, such as a new profile
+or the end of a package: the title of each news item that came during the run,
+with its sync or its emerge, and how many wait to be read in all, as
+`eselect news count new` does. They read the lists of unread items that Portage
+keeps in `/var/lib/gentoo/news` for the configured repositories.
+
 Logs survive both failure and interruption. The summary is printed even with
 `--quiet`. `GLUS_LOG_ROTATIONS` / `--log-rotations` defaults to **10 runs**,
 including the current one; 0 disables the count limit. The oldest completed,

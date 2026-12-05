@@ -62,7 +62,9 @@ type job struct {
 	sys           *system
 	lock          *os.File
 	// check is the Healthchecks check that the run reports to, once it started.
-	check       *healthchecks.Check
+	check *healthchecks.Check
+	// newsBefore are the unread news when the run started.
+	newsBefore  map[string]string
 	syncWord    string
 	skipped     string
 	syncSkip    string
@@ -80,8 +82,10 @@ type job struct {
 	theirs []string
 	// elogPath is Portage's summary.log, which ended at elogOffset when the run started.
 	elogPath string
-	// messages are the lines of the summary that tell the warnings and errors of the packages.
+	// messages and news are the lines of the summary that tell the warnings and errors of the packages, and the
+	// news.
 	messages      []string
+	news          []string
 	mounts        []string
 	mounted       []string
 	unmountFailed []string

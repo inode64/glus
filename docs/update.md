@@ -115,7 +115,8 @@ with both.
   `command-standalone-*.log`, because they belong to no step.
 * The summary ends with the warnings and errors that the packages of the run
   told, and the run directory keeps all their messages in `messages.txt` (see
-  [run logs](../README.md#run-logs-and-summaries)).
+  [run logs](../README.md#run-logs-and-summaries)), then the Gentoo news that
+  came during the run and the count of those unread.
 * `--clean` removes nothing when `emerge --depclean` would remove a package
   that a service or a running program uses, and removes exactly what it
   simulated otherwise (see

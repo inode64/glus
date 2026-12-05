@@ -144,6 +144,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	}
 
 	j.messages = j.collectMessages()
+	j.news = j.newsSummary()
 	text := j.summary(state, status)
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)
@@ -195,6 +196,7 @@ func (j *job) summary(state string, status int) string {
 	}
 
 	lines = append(lines, j.messages...)
+	lines = append(lines, j.news...)
 
 	return strings.Join(lines, "\n") + "\n"
 }
