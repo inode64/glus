@@ -40,7 +40,8 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         (default: {check})
 
      --[no-]qcheck, ${GLUS_QCHECK}
-        Verify installed package integrity with qcheck.
+        Check that the files of the installed packages are as Portage
+        recorded them, with glus qcheck.
         (default: {qcheck})
 
      --[no-]webapps, ${GLUS_WEBAPPS}

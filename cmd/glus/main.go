@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
+	"github.com/inode64/glus/internal/qcheckcmd"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/internal/webappscmd"
 )
@@ -36,6 +37,7 @@ Commands:
   logs        list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles   list the files that no installed package records
   maintain    check the system and rebuild what updates broke, without updating packages
+  qcheck      check that the files of the installed packages are as Portage recorded them
   status      tell whether a run is in progress and at which step, or how the last one ended
   sync        update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update      the maintenance run: sync Portage, update the system and check it
@@ -75,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return etcupdatecmd.Run(ctx, args[1:], stdout, stderr)
 		case "lostfiles":
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
+		case "qcheck":
+			return qcheckcmd.Run(ctx, args[1:], stdout, stderr)
 		case updateCommand, "sync", "clean", "maintain":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
 		case "status":

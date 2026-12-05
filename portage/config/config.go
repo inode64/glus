@@ -143,6 +143,29 @@ func (c *Config) ConfigProtectMask() []string {
 	return c.configProtectMask
 }
 
+// Covers is the length of the longest of paths that is name or a directory above it, 0 for none. Of CONFIG_PROTECT
+// and CONFIG_PROTECT_MASK, the one that covers a path more closely decides for it, as in Portage.
+func Covers(paths []string, name string) int {
+	longest := 0
+
+	for _, covering := range paths {
+		covering = fsroot.Clean(covering)
+		if name == covering || strings.HasPrefix(name, strings.TrimSuffix(covering, "/")+"/") {
+			longest = max(longest, len(covering))
+		}
+	}
+
+	return longest
+}
+
+// Protected tells whether Portage protects name, whose CONFIG_PROTECT and CONFIG_PROTECT_MASK are protect and mask:
+// a protected path covers it, more closely than a masked one.
+func Protected(name string, protect, mask []string) bool {
+	protected := Covers(protect, name)
+
+	return protected > 0 && protected > Covers(mask, name)
+}
+
 // ProfileDirs are the directories of the profile stack, from the most general.
 func (c *Config) ProfileDirs() []string {
 	return c.profileDirs

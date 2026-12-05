@@ -28,7 +28,8 @@
 # Check the system: true or false.
 # check: true
 
-# Verify the integrity of the installed packages with qcheck: true or false.
+# Check that the files of the installed packages are as Portage recorded them,
+# with glus qcheck: true or false.
 # qcheck: false
 
 # Bring the web applications up to date with glus webapps after the updates,

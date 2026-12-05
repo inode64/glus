@@ -211,7 +211,7 @@ func (j *job) planMaintenance() {
 
 			if set.qcheck == yes {
 				j.add("Check package integrity", func() int {
-					return j.run.command(commandFlags{}, []string{"qcheck", "-B", "-P", "-v"}, nil)
+					return j.run.command(commandFlags{}, []string{j.sys.glus, "qcheck"}, nil)
 				})
 			}
 		}

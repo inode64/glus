@@ -15,6 +15,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/config"
 )
 
 // nameStart is where the name of the file starts in that of its update, after "._cfg0000_".
@@ -181,23 +182,9 @@ func (u *Updater) describe(live string, updates []string) (Update, error) {
 
 // masked tells whether CONFIG_PROTECT_MASK covers name at least as closely as CONFIG_PROTECT, as Portage decides.
 func (u *Updater) masked(name string) bool {
-	mask := longestMatch(u.mask, name)
+	mask := config.Covers(u.mask, name)
 
-	return mask > 0 && mask >= longestMatch(u.protect, name)
-}
-
-// longestMatch is the length of the longest of paths that is name or a directory above it, 0 for none.
-func longestMatch(paths []string, name string) int {
-	longest := 0
-
-	for _, protected := range paths {
-		protected = fsroot.Clean(protected)
-		if name == protected || strings.HasPrefix(name, strings.TrimSuffix(protected, "/")+"/") {
-			longest = max(longest, len(protected))
-		}
-	}
-
-	return longest
+	return mask > 0 && mask >= config.Covers(u.protect, name)
 }
 
 // liveName is the name of the file that name updates, when name is that of an update but not of a backup of one.

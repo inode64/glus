@@ -1,0 +1,266 @@
+package vdb
+
+import (
+	"context"
+	"crypto/md5" //nolint:gosec // Portage records MD5 checksums in CONTENTS; they are compared, not trusted.
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"strings"
+	"syscall"
+)
+
+// Change is how the tree differs from a CONTENTS entry.
+type Change uint8
+
+// Changes, each the first one that a check finds for an entry.
+const (
+	// Missing tells that nothing is at the path.
+	Missing Change = iota + 1
+	// WrongType tells that another kind of file is at the path, such as a directory where a file was recorded.
+	WrongType
+	// Checksum tells that the content of a file differs.
+	Checksum
+	// MTime tells that the content of a file is the recorded one, but not its modification time.
+	MTime
+	// Target tells that a symbolic link points elsewhere.
+	Target
+	// Unreadable tells that the path could not be checked.
+	Unreadable
+)
+
+// String is the word that names the change.
+func (c Change) String() string {
+	switch c {
+	case Missing:
+		return "missing"
+	case WrongType:
+		return "type"
+	case Checksum:
+		return "checksum"
+	case MTime:
+		return "mtime"
+	case Target:
+		return "target"
+	case Unreadable:
+		return "unreadable"
+	default:
+		return "unknown"
+	}
+}
+
+// Difference is a CONTENTS entry that the tree does not hold as recorded.
+type Difference struct {
+	// Found is what the tree holds instead, for messages: the kind of file, the link target or the error. It is
+	// empty for a missing path and a changed checksum or modification time.
+	Found string
+	Entry Entry
+	// Below counts, for a directory that is missing or another kind of file, the entries recorded below it, which
+	// are missing with it and have no Difference of their own.
+	Below  int
+	Change Change
+}
+
+// VerifyOptions select what Verify compares.
+type VerifyOptions struct {
+	// Skip leaves an entry unchecked, such as one below CONFIG_PROTECT, or is nil.
+	Skip func(Entry) bool
+	// NoChecksum does not read files, and NoMTime does not compare their modification times.
+	NoChecksum bool
+	NoMTime    bool
+}
+
+// Verified is what Verify found in the entries of a package.
+type Verified struct {
+	Differences []Difference
+	// Checked and Skipped count the entries, and Malformed the lines of CONTENTS that could not be read.
+	Checked   int
+	Skipped   int
+	Malformed int
+}
+
+// Verify compares the entries that pkg recorded with the tree, as qcheck does: a path must exist, with the
+// recorded kind; a file must keep its checksum and modification time, and a link its target. Unlike Portage's
+// records of a file, those of a link keep a modification time that ldconfig and such tools change when they make
+// it again, so only its target counts. A failure to read CONTENTS is an error; one to read an entry is a
+// Difference.
+func (db *DB) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Verified, error) {
+	var verified Verified
+
+	// Portage records a directory before what it holds; gone maps each recorded directory that is not one any
+	// more to its Difference.
+	gone := map[string]int{}
+
+	malformed, err := db.Contents(pkg, func(entry Entry) error {
+		err := ctx.Err()
+		if err != nil {
+			return fmt.Errorf("verify %s: %w", pkg.CPV, err)
+		}
+
+		if opts.Skip != nil && opts.Skip(entry) {
+			verified.Skipped++
+
+			return nil
+		}
+
+		verified.Checked++
+
+		if index, below := goneBelow(gone, entry.Path); below {
+			verified.Differences[index].Below++
+
+			return nil
+		}
+
+		difference, differs := db.verifyEntry(entry, opts)
+		if !differs {
+			return nil
+		}
+
+		if entry.Type == Dir && (difference.Change == Missing || difference.Change == WrongType) {
+			gone[entry.Path] = len(verified.Differences)
+		}
+
+		verified.Differences = append(verified.Differences, difference)
+
+		return nil
+	})
+	verified.Malformed = malformed
+
+	return verified, err
+}
+
+// goneBelow returns the index of the Difference of the gone directory that name is below, if any.
+func goneBelow(gone map[string]int, name string) (int, bool) {
+	if len(gone) == 0 {
+		return 0, false
+	}
+
+	for dir := path.Dir(name); dir != "/" && dir != "."; dir = path.Dir(dir) {
+		index, found := gone[dir]
+		if found {
+			return index, true
+		}
+	}
+
+	return 0, false
+}
+
+func (db *DB) verifyEntry(entry Entry, opts VerifyOptions) (Difference, bool) {
+	name := entryPath(db.root, entry)
+
+	info, err := db.root.Lstat(name)
+
+	switch {
+	// A file where a directory of the path was recorded leaves nothing at the path either.
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		return Difference{Found: "", Entry: entry, Below: 0, Change: Missing}, true
+	case err != nil:
+		return Difference{Found: err.Error(), Entry: entry, Below: 0, Change: Unreadable}, true
+	case entryType(info.Mode()) != entry.Type:
+		return Difference{Found: describeMode(info.Mode()), Entry: entry, Below: 0, Change: WrongType}, true
+	}
+
+	switch entry.Type {
+	case Obj:
+		return db.verifyFile(name, entry, info.ModTime().Unix(), opts)
+	case Sym:
+		target, err := db.root.Readlink(name)
+
+		switch {
+		case err != nil:
+			return Difference{Found: err.Error(), Entry: entry, Below: 0, Change: Unreadable}, true
+		case target != entry.Target:
+			return Difference{Found: target, Entry: entry, Below: 0, Change: Target}, true
+		}
+	case Dir, Dev, Fif:
+	}
+
+	return Difference{}, false
+}
+
+// verifyFile compares a regular file: a changed content says more than a changed time, so it alone is told.
+func (db *DB) verifyFile(name string, entry Entry, mtime int64, opts VerifyOptions) (Difference, bool) {
+	if !opts.NoChecksum {
+		sum, err := db.checksum(name)
+
+		switch {
+		case err != nil:
+			return Difference{Found: err.Error(), Entry: entry, Below: 0, Change: Unreadable}, true
+		case !strings.EqualFold(sum, entry.MD5):
+			return Difference{Found: "", Entry: entry, Below: 0, Change: Checksum}, true
+		}
+	}
+
+	if !opts.NoMTime && mtime != entry.MTime {
+		return Difference{Found: "", Entry: entry, Below: 0, Change: MTime}, true
+	}
+
+	return Difference{}, false
+}
+
+func (db *DB) checksum(name string) (string, error) {
+	file, err := db.root.Open(name)
+	if err != nil {
+		return "", err
+	}
+
+	hash := md5.New() //nolint:gosec // The checksum that Portage records.
+
+	_, err = io.Copy(hash, file)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", name, err)
+	}
+
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// entryType is the CONTENTS type of a file of mode, or 0 for a kind that CONTENTS does not record, a socket.
+func entryType(mode fs.FileMode) EntryType {
+	switch {
+	case mode.IsDir():
+		return Dir
+	case mode.IsRegular():
+		return Obj
+	case mode&fs.ModeSymlink != 0:
+		return Sym
+	case mode&fs.ModeNamedPipe != 0:
+		return Fif
+	case mode&fs.ModeDevice != 0:
+		return Dev
+	default:
+		return 0
+	}
+}
+
+// describeMode names the kind of a file of mode.
+func describeMode(mode fs.FileMode) string {
+	kind := entryType(mode)
+	if kind == 0 {
+		return "a socket"
+	}
+
+	return kind.Kind()
+}
+
+// Kind names the kind of file that the entry type records, such as "a directory".
+func (t EntryType) Kind() string {
+	switch t {
+	case Dir:
+		return "a directory"
+	case Obj:
+		return "a file"
+	case Sym:
+		return "a symbolic link"
+	case Fif:
+		return "a FIFO"
+	case Dev:
+		return "a device"
+	default:
+		return "an unknown kind of file"
+	}
+}

@@ -23,6 +23,9 @@ that other projects can use to read a Gentoo system:
 * `glus emerge`, which tells which packages `emerge --update` would install,
   every slot of each one included, from the repositories and the configuration
   without running `emerge`. See [docs/emerge.md](docs/emerge.md);
+* `glus qcheck`, which checks that the files of the installed packages are as
+  Portage recorded them, as `qcheck` does: missing files, changed contents and
+  links, leaving out configuration files. See [docs/qcheck.md](docs/qcheck.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -38,7 +41,7 @@ that other projects can use to read a Gentoo system:
 | --- | --- |
 | `github.com/inode64/glus/fsroot` | A system tree as Portage's `ROOT` sees it, with links resolved inside it |
 | `github.com/inode64/glus/portage/atom` | Package names, versions, slots and dependency atoms |
-| `github.com/inode64/glus/portage/vdb` | The installed-package database and which package records a path |
+| `github.com/inode64/glus/portage/vdb` | The installed-package database, the package of a path and whether it changed |
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
 | `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
@@ -74,8 +77,8 @@ the planned operations with `--plan`, run Portage in pretend mode with
 * Check and repair packages with missing shared-library dependencies using
   `revdep-rebuild`.
 
-* Optionally verify installed package file integrity with `qcheck`, reporting
-  packages with changed or missing files while ignoring protected configuration
+* Optionally verify installed package file integrity with `glus qcheck`,
+  reporting the changed or missing files while ignoring protected configuration
   paths.
 
 * Rebuild Perl packages and headers affected by Perl upgrades using
@@ -152,7 +155,7 @@ attempted:
     without forcing binary packages, passing the other options through
     `EMERGE_DEFAULT_OPTS` and preserving Portage's configured defaults.
     When `GLUS_QCHECK=true` or `--qcheck` is enabled, also run
-    `qcheck -B -P -v` to verify installed package file integrity.
+    `glus qcheck` to verify installed package file integrity.
 
 11. Optionally run `emerge --depclean`, clean old binary packages and distfiles
     with `eclean`, run compile hooks, reload systemd when required, and write a
@@ -352,11 +355,6 @@ when the grace time of the check ends.
   It is useful when an upgraded package breaks other software packages that are dependent
   upon the upgraded package.
 
-* **qcheck** (app-portage/portage-utils)
-
-  Optionally verifies the integrity of installed package files when
-  `GLUS_QCHECK` or `--qcheck` is enabled.
-
 * **mailx** (virtual/mta)
 
   Send mail for alerts and notifications when `GLUS_EMAIL` or `--email` is
@@ -408,7 +406,8 @@ make install
         (default: true)
 
      --[no-]qcheck, ${GLUS_QCHECK}
-        Verify installed package integrity with qcheck.
+        Check that the files of the installed packages are as Portage
+        recorded them, with glus qcheck.
         (default: false)
 
      -C --[no-]clean, ${GLUS_CLEAN}
@@ -526,7 +525,7 @@ glus update --full --debug
 glus update --plan
 ```
 
-* Run the regular checks and verify installed package file integrity with qcheck
+* Run the regular checks and verify installed package file integrity with glus qcheck
 
 ```sh
 glus update --qcheck

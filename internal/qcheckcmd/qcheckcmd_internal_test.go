@@ -1,0 +1,268 @@
+package qcheckcmd
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/md5" //nolint:gosec // The checksum that Portage records.
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	rootFlag    = "--root"
+	changedData = "app-misc/bad-1: /usr/share/bad/data: content changed\n"
+	goneDir     = "app-misc/bad-1: /usr/share/bad/gone: missing, with 2 paths recorded below it\n"
+	maskedConf  = "app-misc/bad-1: /etc/env.d/50bad: content changed\n"
+	editedConf  = "app-misc/bad-1: /etc/bad.conf: content changed\n"
+	goodData    = "/usr/share/good/data"
+)
+
+// stamp is the modification time of the recorded files.
+var stamp = time.Unix(1_700_000_000, 0) //nolint:gochecknoglobals // A fixed time shared by the tests.
+
+// recorded writes a file with content and returns the CONTENTS line that records it with the checksum of shipped.
+func recorded(t *testing.T, tree *portagetest.Tree, name, content, shipped string) string {
+	t.Helper()
+
+	tree.File(name, content)
+
+	err := os.Chtimes(filepath.Join(tree.Dir, name), stamp, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum := md5.Sum([]byte(shipped)) //nolint:gosec // The checksum that Portage records.
+
+	return fmt.Sprintf("obj %s %x %d", name, sum, stamp.Unix())
+}
+
+// system is a tree with a package as recorded and another with a changed file, a missing directory and two edited
+// configuration files, one below CONFIG_PROTECT and one below CONFIG_PROTECT_MASK.
+func system(t *testing.T) string {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File("/usr/share/portage/config/make.globals", "CONFIG_PROTECT=\"/etc\"\nCONFIG_PROTECT_MASK=\"/etc/env.d\"\n")
+
+	vdbtest.Install(t, tree.Dir, "app-misc/good-1", "0", "dir /usr/share/good",
+		recorded(t, tree, goodData, "good\n", "good\n"))
+	vdbtest.Install(t, tree.Dir, "app-misc/bad-1", "0", "dir /usr/share/bad",
+		recorded(t, tree, "/usr/share/bad/data", "changed\n", "shipped\n"),
+		"dir /usr/share/bad/gone", "obj /usr/share/bad/gone/a 0123456789abcdef0123456789abcdef 1",
+		"sym /usr/share/bad/gone/b -> a 1",
+		recorded(t, tree, "/etc/bad.conf", "edited\n", "shipped\n"),
+		recorded(t, tree, "/etc/env.d/50bad", "edited\n", "shipped\n"))
+
+	return tree.Dir
+}
+
+func TestQcheck(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	for _, test := range []struct {
+		out, summary string
+		args         []string
+		status       int
+	}{
+		{
+			args: nil, status: cli.ExitFound, out: changedData + goneDir + maskedConf,
+			summary: "8 paths of 2 packages checked, 5 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+		},
+		{
+			args: []string{"--protected"}, status: cli.ExitFound, out: changedData + goneDir + editedConf + maskedConf,
+			summary: "9 paths of 2 packages checked, 6 paths of 1 package differ",
+		},
+		// Without checksums, the files keep their recorded times.
+		{
+			args: []string{"--no-checksum"}, status: cli.ExitFound, out: goneDir,
+			summary: "8 paths of 2 packages checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+		},
+		{args: []string{"good"}, status: cli.ExitOK, out: "", summary: "2 paths of 1 package checked"},
+		{
+			args: []string{"--no-mtime", "=app-misc/bad-1", "--no-checksum"}, status: cli.ExitFound, out: goneDir,
+			summary: "6 paths of 1 package checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+		},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		status := Run(t.Context(), append([]string{rootFlag, dir}, test.args...), &stdout, &stderr)
+		if status != test.status || stdout.String() != test.out ||
+			stderr.String() != "glus qcheck: "+test.summary+"\n" {
+			t.Errorf("glus qcheck %q = %d\n%s%s\nwant %d\n%sglus qcheck: %s", test.args, status, stdout.String(),
+				stderr.String(), test.status, test.out, test.summary)
+		}
+	}
+}
+
+func TestQcheckRefuses(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	for _, test := range []struct {
+		message string
+		args    []string
+	}{
+		{args: []string{"other"}, message: "glus qcheck: no installed package matches other\n"},
+		{args: []string{">=app-misc/"}, message: "glus qcheck: package: "},
+		{args: []string{"--quick"}, message: "glus qcheck: flag provided but not defined: -quick\n\nusage: glus qcheck"},
+		{args: []string{rootFlag, filepath.Join(dir, "none")}, message: "glus qcheck: open root: "},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		status := Run(t.Context(), append([]string{rootFlag, dir}, test.args...), &stdout, &stderr)
+		if status != cli.ExitUsage || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), test.message) {
+			t.Errorf("glus qcheck %q = %d, %q, %q; want %d and %q", test.args, status, stdout.String(),
+				stderr.String(), cli.ExitUsage, test.message)
+		}
+	}
+}
+
+func TestQcheckHelp(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{"--help"}, &stdout, &stderr)
+	if status != cli.ExitOK || stdout.String() != usage || stderr.Len() != 0 {
+		t.Errorf("glus qcheck --help = %d, %q, %q", status, stdout.String(), stderr.String())
+	}
+}
+
+func TestQcheckTellsWhatItCouldNotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	dir := system(t)
+
+	err := os.Chmod(filepath.Join(dir, "usr", "share", "good", "data"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, dir, "good"}, &stdout, &stderr)
+
+	want := "glus qcheck: app-misc/good-1: open " + goodData + ": permission denied\n" +
+		"glus qcheck: 2 paths of 1 package checked; incomplete\n"
+	if status != cli.ExitIncomplete || stdout.Len() != 0 || stderr.String() != want {
+		t.Errorf("glus qcheck = %d, %q, %q; want %d and %q", status, stdout.String(), stderr.String(),
+			cli.ExitIncomplete, want)
+	}
+}
+
+func TestQcheckTellsAnInterruptionOnce(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	report := newReporter(bufio.NewWriter(&stdout), &stderr, 2)
+
+	for _, name := range []string{"app-misc/a-1", "app-misc/b-1"} {
+		cpv, err := atom.ParseCPV(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		report.add(result{
+			err: fmt.Errorf("verify %s: %w", name, context.Canceled),
+			pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}, verified: vdb.Verified{},
+		})
+	}
+
+	want := "glus qcheck: interrupted\nglus qcheck: 0 paths of 2 packages checked; incomplete\n"
+	if status := report.finish(); status != cli.ExitIncomplete || stdout.Len() != 0 || stderr.String() != want {
+		t.Errorf("finish() = %d, %q, %q; want %d and %q", status, stdout.String(), stderr.String(),
+			cli.ExitIncomplete, want)
+	}
+}
+
+func TestQcheckSummaryOfOneDifference(t *testing.T) {
+	t.Parallel()
+
+	cpv, err := atom.ParseCPV("app-misc/a-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	report := newReporter(bufio.NewWriter(&stdout), &stderr, 1)
+	report.add(result{
+		err: nil, pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""},
+		verified: vdb.Verified{
+			Differences: []vdb.Difference{{
+				Found: "", Entry: vdb.Entry{Path: "/a", Target: "", MD5: "", MTime: 1, Type: vdb.Obj}, Below: 0,
+				Change: vdb.MTime,
+			}},
+			Checked: 1, Skipped: 0, Malformed: 0,
+		},
+	})
+
+	status := report.finish()
+
+	err = report.out.Flush()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "app-misc/a-1: /a: modification time changed\n"
+	if status != cli.ExitFound || stdout.String() != want ||
+		stderr.String() != "glus qcheck: 1 path of 1 package checked, 1 path of 1 package differs\n" {
+		t.Errorf("finish() = %d, %q, %q", status, stdout.String(), stderr.String())
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		found, want string
+		entry       vdb.Entry
+		below       int
+		change      vdb.Change
+	}{
+		{
+			found: "", entry: vdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: vdb.Dir}, below: 0,
+			change: vdb.Missing, want: "missing",
+		},
+		{
+			found: "a file", entry: vdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: vdb.Dir}, below: 2,
+			change: vdb.WrongType, want: "a file, not a directory, with 2 paths recorded below it missing",
+		},
+		{
+			found: "", entry: vdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: vdb.Obj}, below: 0,
+			change: vdb.Checksum, want: "content changed",
+		},
+		{
+			found: "new\n", entry: vdb.Entry{Path: "/l", Target: "old", MD5: "", MTime: 1, Type: vdb.Sym}, below: 0,
+			change: vdb.Target, want: `links to $'new\x0a', not old`,
+		},
+		{
+			found: "open /f: permission denied", entry: vdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: vdb.Obj},
+			below: 0, change: vdb.Unreadable, want: "open /f: permission denied",
+		},
+	} {
+		difference := vdb.Difference{Found: test.found, Entry: test.entry, Below: test.below, Change: test.change}
+		if got := describe(difference); got != test.want {
+			t.Errorf("describe(%+v) = %q; want %q", difference, got, test.want)
+		}
+	}
+}

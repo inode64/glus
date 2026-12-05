@@ -137,7 +137,7 @@ glus maintain --plan
 * `glus maintain` runs the end of an update without updating packages:
   `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
   `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, `perl-cleaner`, `revdep-rebuild` (with `--check`),
-  `qcheck` (with `--qcheck`), `GLUS_AFTER_COMPILE`, `emaint world` and the check
+  `glus qcheck` (with `--qcheck`), `GLUS_AFTER_COMPILE`, `emaint world` and the check
   of systemd. It removes nothing, whatever `GLUS_CLEAN` says.
 
 Each command checks only the hooks that it runs. Its run directories are named

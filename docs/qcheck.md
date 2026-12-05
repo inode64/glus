@@ -1,0 +1,95 @@
+# glus qcheck
+
+`glus qcheck` checks that the files of the installed packages are as Portage
+recorded them, as `qcheck` of portage-utils does. When it merges a package,
+Portage records each path it installs in the package's `CONTENTS`, below
+`/var/db/pkg`: its kind, and for a file its MD5 checksum and modification time,
+for a link its target. `glus qcheck` compares each record with the system.
+
+```sh
+glus qcheck                          # every installed package
+glus qcheck openssh sys-apps/portage # these packages alone
+glus qcheck --no-checksum            # without reading the files, much faster
+glus qcheck --protected              # also the configuration files
+```
+
+## What differs
+
+Each path that differs is a line, with its package and what differs:
+
+```text
+sys-apps/foo-1.2: /usr/bin/foo: content changed
+sys-apps/foo-1.2: /usr/share/foo/foo.conf.example: modification time changed
+sys-apps/foo-1.2: /usr/lib64/libfoo.so: links to libfoo.so.2, not libfoo.so.1
+sys-apps/foo-1.2: /usr/share/foo/data: a directory, not a file
+sys-kernel/gentoo-sources-7.2.0: /usr/src/linux-7.2.0-gentoo: missing, with 101062 paths recorded below it
+```
+
+* `missing`: nothing is at the path. A missing directory stands for the paths
+  recorded below it, which are missing with it.
+* `content changed`: the checksum of the file differs. The modification time is
+  not told then.
+* `modification time changed`: the file holds what was installed, but was
+  written again, as by a tool that regenerates it.
+* `links to …, not …`: the link points elsewhere.
+* `a directory, not a file` and the like: another kind of file is at the path.
+
+A summary follows on standard error:
+
+```text
+glus qcheck: 98213 paths of 412 packages checked, 1 path of 1 package differs, 806 paths below CONFIG_PROTECT left out
+```
+
+Portage records no sizes, permissions or owners of the files, so none of them
+is checked.
+
+## Configuration files
+
+The paths below `CONFIG_PROTECT` are left out, as they are there to be edited:
+those Portage does not overwrite, but installs the new version next to, for
+`glus etc-update`. The paths below `CONFIG_PROTECT_MASK` are checked, unless a
+path of `CONFIG_PROTECT` covers them more closely, as Portage decides.
+`--protected` checks them all. This matches `qcheck -P`.
+
+## Differences that are expected
+
+Some packages install a file that their `pkg_postinst` writes again for the
+system, such as the module caches of GLib and GTK+ or the microcode images in
+`/boot`, so they appear as changed after every update. Kernel sources appear
+changed once patched, and missing once removed by hand.
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `--root DIR` | Check the system mounted at `DIR` instead of `/`. |
+| `--protected` | Also check the paths below `CONFIG_PROTECT`. |
+| `--no-checksum` | Compare no checksums, which reads no files. |
+| `--no-mtime` | Compare no modification times. |
+
+`PACKAGE` is an atom, such as `sys-apps/portage`, `portage` or
+`>=sys-apps/portage-3.0`. A name without a category matches the packages of
+that name in any category.
+
+## Exit status
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Every path is as recorded. |
+| 1 | Some paths differ. |
+| 2 | Usage or configuration errors, or an atom that matches no installed package. |
+| 3 | Incomplete: a package or a file could not be read, or the check was interrupted; standard error tells which. |
+
+## In the maintenance run
+
+`glus update --qcheck` and `glus maintain --qcheck`, or `qcheck: true` in
+`glus.yml`, run `glus qcheck` after the check of reverse dependencies; a
+difference fails the step, as `qcheck -B -P` did before.
+
+## Differences from qcheck
+
+`glus qcheck` also tells a link whose target changed and another kind of file
+at a path, which `qcheck` takes as good, and a missing FIFO, which `qcheck` does
+not check. It reads the packages in parallel, several times faster. It does not
+update `CONTENTS` (`qcheck -u`), take prelinked files into account (`-p`), or
+skip paths by a regular expression (`-s`).
