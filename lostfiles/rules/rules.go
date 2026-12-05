@@ -14,11 +14,17 @@
 //	/usr/lib*/python3.*/**/__pycache__/
 //
 //	dir /var/cache                           a directory expected like a recorded one
+//	[dev-lang/python]
+//	/usr/lib/python${MAJOR}.${MINOR}/foo     once for each installed version of the package
 //
 // A header applies to the patterns below it until the next header. Each pattern component is matched with
 // path.Match, and a "**" component matches any number of components, none included. A pattern that ends in "/"
 // matches directories only. A pattern that matches a directory covers everything below it, except a "dir" line:
 // it matches directories only, which then count as recorded, so what they hold is still checked.
+//
+// Below a header with a package, a pattern may use the macros of its version: ${PV}, the version without its
+// revision, such as 3.14.10_p1; ${MAJOR} and ${MINOR}, its first two numbers, such as 3 and 14. The pattern then
+// stands for one pattern for each installed version of the packages of the header.
 //
 // Rules only ever accept paths, so their order changes nothing but which rule an explanation names first.
 package rules
@@ -30,6 +36,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/portage/atom"
@@ -42,12 +49,19 @@ const (
 	globstar     = "**"
 	knownPrefix  = "dir "
 	maxLineBytes = 64 << 10
+	macroStart   = "${"
+	macroVersion = "${PV}"
+	macroMajor   = "${MAJOR}"
+	macroMinor   = "${MINOR}"
 )
 
 // ErrSyntax reports a rule file that does not follow the format.
 var ErrSyntax = errors.New("invalid rule")
 
-var initPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var (
+	initPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	macroPattern = regexp.MustCompile(`\$\{[^}]*\}`)
+)
 
 // File is a parsed rule file.
 type File struct {
@@ -73,6 +87,8 @@ type Pattern struct {
 	DirOnly bool
 	// Known is set by a "dir" line: the directories it matches count as recorded instead of being covered.
 	Known bool
+	// versioned is set by the macros of a version: Compile matches the pattern once for each installed version.
+	versioned bool
 }
 
 // Condition is a header: it holds when any of its terms does. The zero Condition always holds.
@@ -97,6 +113,9 @@ type Env struct {
 	// literal directories at the start of each pattern with it, so "/lib/modules" also matches on a system where
 	// /lib links to /usr/lib: scans match patterns against paths with every directory resolved.
 	RealDir func(dir string) string
+	// Versions are the installed versions of the package "category/name", without their revisions, for the patterns
+	// that use version macros. It may be nil, and then those patterns apply nowhere.
+	Versions func(cp string) []string
 	// Init is the init system, such as "openrc" or "systemd", or empty when it is unknown.
 	Init string
 }
@@ -131,7 +150,9 @@ func Parse(name string, r io.Reader) (*File, error) {
 
 			file.Sections = append(file.Sections, Section{Condition: condition, Patterns: nil})
 		default:
-			pattern, err := parseLine(line)
+			last := &file.Sections[len(file.Sections)-1]
+
+			pattern, err := parseLine(line, last.Condition.namesPackages())
 			if err != nil {
 				problems = append(problems, fmt.Errorf("%s:%d: %w", name, number, err))
 
@@ -139,7 +160,6 @@ func Parse(name string, r io.Reader) (*File, error) {
 			}
 
 			pattern.Line = number
-			last := &file.Sections[len(file.Sections)-1]
 			last.Patterns = append(last.Patterns, pattern)
 		}
 	}
@@ -156,21 +176,57 @@ func Parse(name string, r io.Reader) (*File, error) {
 	return file, nil
 }
 
-// parseLine parses a pattern line, plain or "dir".
-func parseLine(line string) (Pattern, error) {
+// parseLine parses a pattern line, plain or "dir"; macros allows the macros of a version.
+func parseLine(line string, macros bool) (Pattern, error) {
 	known, isKnown := strings.CutPrefix(line, knownPrefix)
 	if !isKnown {
-		return ParsePattern(line)
+		return parsePattern(line, macros)
 	}
 
-	pattern, err := ParsePattern(strings.TrimSpace(known))
+	pattern, err := parsePattern(strings.TrimSpace(known), macros)
 	pattern.Known, pattern.DirOnly = true, true
 
 	return pattern, err
 }
 
-// ParsePattern parses one pattern, as a plain line holds it.
+// ParsePattern parses one pattern, as a plain line holds it. It takes no macros, which need the package of a header.
 func ParsePattern(text string) (Pattern, error) {
+	return parsePattern(text, false)
+}
+
+// parsePattern parses a pattern, with the macros of a version when macros allows them. A macro is plain text to
+// path.Match, so the pattern is checked with them in it.
+func parsePattern(text string, macros bool) (Pattern, error) {
+	pattern, err := parsePlain(text)
+	if err != nil || !strings.Contains(text, macroStart) {
+		return pattern, err
+	}
+
+	if !macros {
+		return Pattern{}, fmt.Errorf(
+			"%w: %q uses a version macro, which needs a package in the header",
+			ErrSyntax,
+			text,
+		)
+	}
+
+	found := macroPattern.FindAllString(text, -1)
+	if len(found) != strings.Count(text, macroStart) ||
+		slices.ContainsFunc(found, func(macro string) bool { return !isMacro(macro) }) {
+		return Pattern{}, fmt.Errorf("%w: %q uses a macro other than %s, %s and %s", ErrSyntax, text, macroVersion,
+			macroMajor, macroMinor)
+	}
+
+	pattern.versioned = true
+
+	return pattern, nil
+}
+
+func isMacro(text string) bool {
+	return text == macroVersion || text == macroMajor || text == macroMinor
+}
+
+func parsePlain(text string) (Pattern, error) {
 	trimmed := strings.TrimSuffix(text, "/")
 
 	switch {
@@ -208,7 +264,9 @@ func ParsePattern(text string) (Pattern, error) {
 		return Pattern{}, fmt.Errorf("%w: %q matches every path", ErrSyntax, text)
 	}
 
-	return Pattern{Text: text, parts: parts, Line: 0, DirOnly: strings.HasSuffix(text, "/"), Known: false}, nil
+	return Pattern{
+		Text: text, parts: parts, Line: 0, DirOnly: strings.HasSuffix(text, "/"), Known: false, versioned: false,
+	}, nil
 }
 
 func parseHeader(line string) (Condition, error) {
@@ -284,6 +342,11 @@ func (c Condition) String() string {
 	return strings.Join(texts, " | ")
 }
 
+// namesPackages reports whether a term of the condition is an installed package, whose versions macros can use.
+func (c Condition) namesPackages() bool {
+	return slices.ContainsFunc(c.Terms, func(term Term) bool { return term.Package != "" && !term.Negated })
+}
+
 // String is the term as written in a header.
 func (t Term) String() string {
 	prefix := ""
@@ -306,6 +369,63 @@ func (t Term) holds(env Env) bool {
 	installed := env.Installed != nil && env.Installed(t.Package)
 
 	return installed != t.Negated
+}
+
+// expand returns the pattern once for each version of the installed packages of condition, with its macros
+// replaced. A version without a value for one of them, such as 18 for ${MINOR}, gives none.
+func (p Pattern) expand(condition Condition, env Env) []Pattern {
+	if env.Versions == nil {
+		return nil
+	}
+
+	var texts []string
+
+	for _, term := range condition.Terms {
+		if term.Package == "" || term.Negated || !term.holds(env) {
+			continue
+		}
+
+		for _, version := range env.Versions(term.Package) {
+			text, complete := expandMacros(p.Text, version)
+			if complete && !slices.Contains(texts, text) {
+				texts = append(texts, text)
+			}
+		}
+	}
+
+	patterns := make([]Pattern, 0, len(texts))
+
+	for _, text := range texts {
+		// A version holds no character that path.Match treats apart, so the expanded pattern parses as the
+		// original did.
+		expanded, err := parsePlain(text)
+		if err == nil {
+			expanded.Line, expanded.Known, expanded.DirOnly = p.Line, p.Known, p.DirOnly
+			patterns = append(patterns, expanded)
+		}
+	}
+
+	return patterns
+}
+
+// expandMacros replaces the macros of text with the values that version gives them, and reports whether each one
+// had a value.
+func expandMacros(text, version string) (string, bool) {
+	numbers := strings.Split(version[:len(version)-len(strings.TrimLeft(version, "0123456789."))], ".")
+	values := map[string]string{macroVersion: version, macroMajor: numbers[0], macroMinor: ""}
+
+	if len(numbers) > 1 {
+		values[macroMinor] = numbers[1]
+	}
+
+	complete := true
+	expanded := macroPattern.ReplaceAllStringFunc(text, func(macro string) string {
+		complete = complete && values[macro] != ""
+
+		return values[macro]
+	})
+
+	return expanded, complete
 }
 
 // resolved is the pattern with its leading literal directories resolved by realDir.

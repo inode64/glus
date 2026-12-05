@@ -251,6 +251,8 @@ rules for no tree.
 /var/log/messages*
 /usr/lib*/python3.*/**/__pycache__/
 dir /var/cache                            a directory expected like a recorded one
+[dev-db/postgresql]
+/etc/postgresql-${MAJOR}/pg_hba.conf      once for each installed version
 ```
 
 * A header applies to the lines below it until the next header. It holds when
@@ -271,6 +273,16 @@ dir /var/cache                            a directory expected like a recorded o
   when the rules are compiled, so `/lib/modules` also works on a merged-usr
   system. Directories with wildcards are not: write `/usr/lib*/…` rather than
   `/lib*/…` for paths that live under `/usr` on a merged-usr system.
+* Below a header with a package, a pattern may use the macros of its version:
+  `${PV}`, the version without its revision, such as `3.14.10_p1`, and
+  `${MAJOR}` and `${MINOR}`, its first two numbers, such as `3` and `14`. The
+  pattern then stands for one pattern for each installed version of the
+  packages of the header, so it covers what those versions write and not what a
+  removed one left: `[dev-lang/python]` expects
+  `/usr/**/__pycache__/*.cpython-${MAJOR}${MINOR}.*pyc`, the bytecode of the
+  installed versions alone. A version without a value for a macro, such as `18`
+  for `${MINOR}`, gives no pattern. `--list-rules` shows each pattern as the
+  versions write it, and as written when no version applies.
 * Rules only ever hide paths, so their order only changes which one an
   explanation names.
 * No pattern hides a pending configuration update (`._cfg0000_name`): it is
@@ -286,7 +298,8 @@ dir /var/cache                            a directory expected like a recorded o
 line, and exits with status 1 when one does (a directory is written with a
 trailing `/`, and one that a `dir` line expects is listed as `expected`): give it the paths that must stay
 visible, such as garbage found on other hosts, to check that a new rule hides
-none of them. With `--installed LIST` (one `category/name` per line) and
+none of them. With `--installed LIST` (one `category/name` per line, or
+`category/name-version` for the rules that use version macros) and
 `--init NAME`, conditions are evaluated for another system, without reading
 this one's package database; there `--init auto` leaves the init system
 unknown, so only `!init:…` conditions hold.

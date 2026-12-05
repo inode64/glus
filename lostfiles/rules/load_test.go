@@ -163,7 +163,7 @@ func TestShippedRulesParse(t *testing.T) {
 		t.Fatalf("shipped rules = %s", patterns(files))
 	}
 
-	set := rules.Compile(files, rules.Env{Installed: nil, RealDir: nil, Init: ""})
+	set := rules.Compile(files, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""})
 
 	rule, _, found := set.Explain("/etc/passwd", false)
 	if !found || rule.File != baseFile {

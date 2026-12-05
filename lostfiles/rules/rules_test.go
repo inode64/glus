@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -109,7 +110,12 @@ func TestParseReportsEveryBadLine(t *testing.T) {
 func TestConditionsFollowTheSystem(t *testing.T) {
 	t.Parallel()
 
-	env := rules.Env{Installed: installed("sys-process/fcron", "sys-apps/systemd"), RealDir: nil, Init: "systemd"}
+	env := rules.Env{
+		Installed: installed("sys-process/fcron", "sys-apps/systemd"),
+		RealDir:   nil,
+		Versions:  nil,
+		Init:      "systemd",
+	}
 	set := compile(t, env, sample)
 
 	active := map[string]bool{}
@@ -129,7 +135,7 @@ func TestConditionsFollowTheSystem(t *testing.T) {
 		}
 	}
 
-	none := compile(t, rules.Env{Installed: nil, RealDir: nil, Init: "openrc"}, sample)
+	none := compile(t, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: "openrc"}, sample)
 	for _, rule := range none.Rules() {
 		if rule.Pattern == "/etc/systemd/system/" && rule.Active {
 			t.Fatal("[init:systemd | !init:openrc] holds under openrc")
@@ -140,7 +146,11 @@ func TestConditionsFollowTheSystem(t *testing.T) {
 func TestExplainMatchesComponents(t *testing.T) {
 	t.Parallel()
 
-	set := compile(t, rules.Env{Installed: installed("sys-process/cronie"), RealDir: nil, Init: ""}, sample)
+	set := compile(
+		t,
+		rules.Env{Installed: installed("sys-process/cronie"), RealDir: nil, Versions: nil, Init: ""},
+		sample,
+	)
 
 	tests := []struct {
 		name, want, at string
@@ -177,7 +187,7 @@ func TestExplainMatchesComponents(t *testing.T) {
 func TestRulesNeverHidePendingUpdates(t *testing.T) {
 	t.Parallel()
 
-	set := compile(t, rules.Env{Installed: nil, RealDir: nil, Init: ""}, "/etc/x/*.conf\n/etc/y/\n")
+	set := compile(t, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""}, "/etc/x/*.conf\n/etc/y/\n")
 
 	for name, covered := range map[string]bool{
 		"/etc/x/a.conf":            true,
@@ -197,7 +207,12 @@ func TestRulesNeverHidePendingUpdates(t *testing.T) {
 func TestCursorFollowsAWalk(t *testing.T) {
 	t.Parallel()
 
-	set := compile(t, rules.Env{Installed: nil, RealDir: nil, Init: ""}, "/a/b/c\n/a/**/z/\n/d*\n", "/a/b/\n")
+	set := compile(
+		t,
+		rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""},
+		"/a/b/c\n/a/**/z/\n/d*\n",
+		"/a/b/\n",
+	)
 
 	root := set.Root()
 	if root.Empty() {
@@ -240,7 +255,7 @@ func FuzzParse(f *testing.F) {
 		}
 
 		// A parsed file compiles and explains any path without failing.
-		set := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Init: ""})
+		set := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""})
 		for _, rule := range set.Rules() {
 			set.Explain(rule.Pattern, true)
 		}
@@ -274,7 +289,7 @@ func FuzzMatchesLikePathMatch(f *testing.F) {
 			}
 		}
 
-		_, _, got := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Init: ""}).
+		_, _, got := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""}).
 			Explain(name, true)
 		if got != want {
 			t.Fatalf("pattern %q, path %q: Explain() = %v; path.Match says %v", pattern, name, got, want)
@@ -306,7 +321,7 @@ func TestKnownDirectoriesAndResolvedPrefixes(t *testing.T) {
 		return dir
 	}
 
-	set := compile(t, rules.Env{Installed: nil, RealDir: mergedUsr, Init: ""},
+	set := compile(t, rules.Env{Installed: nil, RealDir: mergedUsr, Versions: nil, Init: ""},
 		"dir /var/cache\n/lib/modules/*/build\n/lib*/x\n/var/cache/known/\n")
 
 	tests := []struct {
@@ -332,5 +347,96 @@ func TestKnownDirectoriesAndResolvedPrefixes(t *testing.T) {
 		if got != test.want {
 			t.Fatalf("Explain(%q, %v) = %q; want %q", test.name, test.isDir, got, test.want)
 		}
+	}
+}
+
+// versionsOf gives the installed versions of each package to Env.
+func versionsOf(versions map[string][]string) (func(string) bool, func(string) []string) {
+	return func(cp string) bool { return len(versions[cp]) > 0 }, func(cp string) []string { return versions[cp] }
+}
+
+func TestMacrosExpandForEachInstalledVersion(t *testing.T) {
+	t.Parallel()
+
+	const text = `[dev-lang/python | dev-lang/pypy]
+/usr/lib/python${MAJOR}.${MINOR}/foo/
+dir /usr/share/doc/python-${PV}
+[dev-db/postgresql]
+/etc/postgresql-${MAJOR}/pg_hba.conf
+/etc/postgresql-${MAJOR}.${MINOR}/old
+[app-misc/absent]
+/opt/absent-${PV}
+`
+
+	isInstalled, versions := versionsOf(map[string][]string{
+		"dev-lang/python":   {"3.13.9", "3.14.10_p1"},
+		"dev-lang/pypy":     {"3.11.7.3.20"},
+		"dev-db/postgresql": {"18"},
+	})
+	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, Init: ""}, text)
+
+	got := make([]string, 0, len(set.Rules()))
+	for _, rule := range set.Rules() {
+		got = append(got, fmt.Sprintf("%v %d %s", rule.Active, rule.Line, rule))
+	}
+
+	// 18 has no minor number, so the last postgresql line has no version to apply to.
+	want := []string{
+		"true 2 sample.conf:2: /usr/lib/python3.13/foo/",
+		"true 2 sample.conf:2: /usr/lib/python3.14/foo/",
+		"true 2 sample.conf:2: /usr/lib/python3.11/foo/",
+		"true 3 sample.conf:3: dir /usr/share/doc/python-3.13.9",
+		"true 3 sample.conf:3: dir /usr/share/doc/python-3.14.10_p1",
+		"true 3 sample.conf:3: dir /usr/share/doc/python-3.11.7.3.20",
+		"true 5 sample.conf:5: /etc/postgresql-18/pg_hba.conf",
+		"false 6 sample.conf:6: /etc/postgresql-${MAJOR}.${MINOR}/old",
+		"false 8 sample.conf:8: /opt/absent-${PV}",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rules:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	for name, want := range map[string]bool{
+		"/usr/lib/python3.14/foo/x": true, "/usr/lib/python3.12/foo/x": false, "/etc/postgresql-18/pg_hba.conf": true,
+		"/etc/postgresql-17/pg_hba.conf": false,
+	} {
+		if _, _, matched := set.Explain(name, false); matched != want {
+			t.Errorf("Explain(%s) matched = %v; want %v", name, matched, want)
+		}
+	}
+
+	// Without the versions of the system, the patterns with macros apply nowhere.
+	none := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: nil, Init: ""}, text)
+	if _, _, matched := none.Explain("/usr/lib/python3.14/foo/x", false); matched {
+		t.Error("a pattern with macros applies without versions")
+	}
+}
+
+func TestMacrosNeedAPackageHeader(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		"/opt/foo-${PV}\n",
+		"[*]\n/opt/foo-${PV}\n",
+		"[!dev-lang/python]\n/opt/foo-${MAJOR}\n",
+		"[init:openrc]\n/opt/foo-${MINOR}\n",
+		"[dev-lang/python]\n/opt/foo-${SLOT}\n",
+		"[dev-lang/python]\n/opt/foo-${PV\n",
+		"[dev-lang/python]\n/opt/foo-$PV}/${PV\n",
+	} {
+		_, err := rules.Parse("macros.conf", strings.NewReader(text))
+		if !errors.Is(err, rules.ErrSyntax) {
+			t.Errorf("Parse(%q) error = %v; want ErrSyntax", text, err)
+		}
+	}
+
+	_, err := rules.ParsePattern("/opt/foo-${PV}")
+	if !errors.Is(err, rules.ErrSyntax) {
+		t.Errorf("ParsePattern() error = %v; want ErrSyntax", err)
+	}
+
+	_, err = rules.Parse("macros.conf", strings.NewReader("[dev-lang/python | !sys-apps/systemd]\n/opt/foo-${PV}/\n"))
+	if err != nil {
+		t.Errorf("Parse() error = %v; want none below a header with a package", err)
 	}
 }

@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -159,6 +159,23 @@ func readLines(name string) ([]string, error) {
 	return lines, nil
 }
 
-func contains(list []string) func(string) bool {
-	return func(value string) bool { return slices.Contains(list, value) }
+// installedList reads the lines of an installed package list, each "category/name" or "category/name-version",
+// into what rules.Env asks: whether a package is installed, and its versions.
+func installedList(lines []string) (func(string) bool, func(string) []string) {
+	installed := map[string]bool{}
+	versions := map[string][]string{}
+
+	for _, line := range lines {
+		cpv, err := atom.ParseCPV(line)
+		if err != nil {
+			installed[line] = true
+
+			continue
+		}
+
+		installed[cpv.CP()] = true
+		versions[cpv.CP()] = append(versions[cpv.CP()], cpv.Version)
+	}
+
+	return func(cp string) bool { return installed[cp] }, func(cp string) []string { return versions[cp] }
 }

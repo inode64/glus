@@ -273,7 +273,8 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 	}
 
 	scanner.set = rules.Compile(cfg.Rules, rules.Env{
-		Installed: index.Installed, RealDir: cfg.Root.RealDir, Init: scanner.info.Init,
+		Installed: index.Installed, RealDir: cfg.Root.RealDir, Versions: installedVersions(index),
+		Init: scanner.info.Init,
 	})
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
 	scanner.notePrunedDirs()
@@ -300,6 +301,17 @@ func installedNames(index *vdb.Index) []string {
 	slices.Sort(names)
 
 	return slices.Compact(names)
+}
+
+// installedVersions gives the versions of each installed package, without their revisions, to the rules that use
+// version macros.
+func installedVersions(index *vdb.Index) func(cp string) []string {
+	versions := map[string][]string{}
+	for _, pkg := range index.Packages() {
+		versions[pkg.CPV.CP()] = append(versions[pkg.CPV.CP()], pkg.CPV.Version)
+	}
+
+	return func(cp string) []string { return versions[cp] }
 }
 
 // StatePrefixes are the directories whose subdirectories, recorded by a single package, hold that program's

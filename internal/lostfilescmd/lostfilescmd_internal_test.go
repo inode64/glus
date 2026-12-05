@@ -375,3 +375,37 @@ func TestHelpers(t *testing.T) {
 		t.Fatalf("Quote() = %q, %q", cli.Quote("a\nb'"), cli.Quote("plain name"))
 	}
 }
+
+// TestRulesTestTakesVersions checks that --installed gives the versions that the shipped Python rules use: only the
+// bytecode of an installed version is expected, and without one the rules with macros apply nowhere.
+func TestRulesTestTakesVersions(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	paths := filepath.Join(dir, "paths")
+
+	const current, old = "/usr/lib/python3.14/x/__pycache__/m.cpython-314.opt-1.pyc",
+		"/usr/lib/python3.14/x/__pycache__/m.cpython-38.pyc"
+
+	for list, want := range map[string]string{
+		"dev-lang/python-3.14.10_p1\n": "covered  " + current + "  # dev-lang/python.conf:9: ",
+		"dev-lang/python\n":            "visible  " + current + "\n",
+	} {
+		installed := filepath.Join(t.TempDir(), "installed")
+
+		for name, content := range map[string]string{paths: current + "\n" + old + "\n", installed: list} {
+			err := os.WriteFile(name, []byte(content), 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var stdout, stderr bytes.Buffer
+
+		status := run(t.Context(), []string{"--rules-test", paths, "--installed", installed}, &stdout, &stderr, "")
+		if status > cli.ExitFound || !strings.HasPrefix(stdout.String(), want) ||
+			!strings.Contains(stdout.String(), "visible  "+old+"\n") {
+			t.Errorf("--installed %q: %d\n%s%s", list, status, stdout.String(), stderr.String())
+		}
+	}
+}

@@ -70,7 +70,8 @@ Tools:
   --list-rules           list the rules and whether they apply here
   --check-rules          check the syntax of the rules
   --rules-test FILE      tell which rule covers each path listed in FILE
-  --installed FILE       with --rules-test, the installed packages (category/name per line) instead of this
+  --installed FILE       with --rules-test, the installed packages (category/name per line, or
+                         category/name-version for the rules with version macros) instead of this
                          system's; with --init auto, the init system is then unknown
 
 /etc/portage/lostfiles.yml within the tree, when it exists, sets the init system ("init: openrc"), turns
@@ -219,7 +220,10 @@ func runOffline(opts *options, out *bufio.Writer, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	set := rules.Compile(files, rules.Env{Installed: contains(installed), RealDir: nil, Init: opts.initSystem()})
+	isInstalled, versions := installedList(installed)
+	set := rules.Compile(files, rules.Env{
+		Installed: isInstalled, RealDir: nil, Versions: versions, Init: opts.initSystem(),
+	})
 
 	return rulesTest(set, opts.rulesTest, out, stderr)
 }

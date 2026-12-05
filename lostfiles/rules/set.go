@@ -59,20 +59,7 @@ func Compile(files []*File, env Env) *Set {
 			active := section.Condition.Holds(env)
 
 			for _, pattern := range section.Patterns {
-				set.rules = append(set.rules, Rule{
-					Pattern:   pattern.Text,
-					File:      file.Name,
-					Condition: section.Condition.String(),
-					Line:      pattern.Line,
-					Active:    active,
-					Known:     pattern.Known,
-				})
-				set.patterns = append(set.patterns, pattern.resolved(env.RealDir))
-
-				if active {
-					number := int32(len(set.rules) - 1) //nolint:gosec // Rule counts are far below 2^31.
-					set.start, _ = set.advance(set.start, state{rule: number, part: 0}, true)
-				}
+				set.addPattern(file.Name, section.Condition, pattern, active, env)
 			}
 		}
 	}
@@ -143,6 +130,46 @@ func (s *Set) Explain(name string, isDir bool) (Rule, string, bool) {
 	}
 
 	return Rule{}, "", false
+}
+
+// addPattern adds the rules of a pattern. A pattern with macros becomes one rule for each version that its
+// condition gives; without one, it is listed as written, inactive.
+func (s *Set) addPattern(file string, condition Condition, pattern Pattern, active bool, env Env) {
+	if !pattern.versioned {
+		s.add(file, condition, pattern, active, env.RealDir)
+
+		return
+	}
+
+	var variants []Pattern
+	if active {
+		variants = pattern.expand(condition, env)
+	}
+
+	if len(variants) == 0 {
+		s.add(file, condition, pattern, false, env.RealDir)
+	}
+
+	for _, variant := range variants {
+		s.add(file, condition, variant, true, env.RealDir)
+	}
+}
+
+func (s *Set) add(file string, condition Condition, pattern Pattern, active bool, realDir func(string) string) {
+	s.rules = append(s.rules, Rule{
+		Pattern:   pattern.Text,
+		File:      file,
+		Condition: condition.String(),
+		Line:      pattern.Line,
+		Active:    active,
+		Known:     pattern.Known,
+	})
+	s.patterns = append(s.patterns, pattern.resolved(realDir))
+
+	if active {
+		number := int32(len(s.rules) - 1) //nolint:gosec // Rule counts are far below 2^31.
+		s.start, _ = s.advance(s.start, state{rule: number, part: 0}, true)
+	}
 }
 
 // PendingUpdate reports whether name is that of a protected configuration update that Portage has not merged:
