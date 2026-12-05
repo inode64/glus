@@ -306,6 +306,15 @@ diagnostics stop immediately. Portage uses exit 1 for several different causes,
 so unclassified exit-1 failures are retried up to the configured limit. Use
 `--fetch-attempts 1` to disable retries or `--fetch-delay 0` to retry immediately.
 
+A compiler that runs out of memory dies with a message that does not say so.
+When a build fails while the OOM killer kills processes, as the `oom_kill`
+counter of `/proc/vmstat` tells, Glus says so, and the summary too. If emerge
+built packages in parallel (`--jobs` in `EMERGE_DEFAULT_OPTS` or the options),
+which compete for the memory, Glus builds once more with `--jobs=1`; otherwise
+the build stays failed. Glus leaves `MAKEOPTS` alone: one in the environment of
+emerge would override the lower `MAKEOPTS` that `package.env` gives the heaviest
+packages, where the summary points.
+
 Maintenance runs in a dedicated process group. On TERM, INT or HUP, Glus sends
 TERM to the group, waits up to the grace period, then kills remaining members.
 It preserves the logs and exits with 143, 130 or 129 respectively. Hooks should

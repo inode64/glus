@@ -143,7 +143,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 		}
 	}
 
-	j.notes = concat(j.collectMessages(), j.newsSummary(), j.staleSummary())
+	j.notes = concat(j.oomSummary(), j.collectMessages(), j.newsSummary(), j.staleSummary())
 	text := j.summary(state, status)
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)

@@ -89,7 +89,11 @@ type job struct {
 	unmountFailed []string
 	elogOffset    int64
 	active        int
-	clientsRead   bool
+	// oomKilled are the processes that the OOM killer killed during failed builds; oomRetried tells that a
+	// build ran again for them.
+	oomKilled   int
+	oomRetried  bool
+	clientsRead bool
 }
 
 // buildPlan lists the steps of the run, as glus.sh's build_plan did; the commands besides update run some of
@@ -460,7 +464,13 @@ func (j *job) compile(args ...string) int {
 		return 0
 	}
 
-	status := j.run.command(safe, concat([]string{emerge, "-v", "-1"}, options), nil)
+	build := func(extra ...string) int {
+		return j.run.command(safe, concat([]string{emerge, "-v", "-1"}, options, extra), nil)
+	}
+
+	oomBefore := j.oomKills()
+
+	status := j.buildAfterOOM(build(), oomBefore, options, build)
 	if status != 0 || set.selective() {
 		return status
 	}
