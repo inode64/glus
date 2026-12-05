@@ -50,6 +50,7 @@ const (
 	summaryTx        = "summary.txt"
 	autoOnly         = "autoonly"
 	ecleanFn         = "eclean"
+	sendmailFn       = "sendmail"
 	worldFlag        = "--world"
 )
 
@@ -66,7 +67,7 @@ func fakeProgram() string {
 func fakeNames() []string {
 	return []string{
 		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, ecleanFn, etcUpdateFn,
-		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", "mailx", glusFn,
+		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", sendmailFn, glusFn,
 	}
 }
 
@@ -115,6 +116,21 @@ type fixture struct {
 	env     []string
 }
 
+// fakeSystem names the fakes in bin and the files of dir as the programs and files that a run uses by path.
+func fakeSystem(dir, bin string, client *http.Client) *system {
+	return &system{
+		client: client, pythonExec: filepath.Join(dir, "python-exec"), etcUpdate: filepath.Join(bin, etcUpdateFn),
+		perlCleaner: filepath.Join(bin, perlFn), binutilsConfig: filepath.Join(bin, "binutils-config"),
+		gccConfig: filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
+		sendmail: filepath.Join(bin, sendmailFn), profile: filepath.Join(dir, "profile"),
+		cryptHeader: filepath.Join(dir, "crypt.h"), systemd: filepath.Join(dir, "no-systemd"),
+		lockDir: filepath.Join(dir, "no-lock-dir"), glus: filepath.Join(bin, glusFn),
+		root: filepath.Join(dir, "no-root"),
+		// The builds have room, whatever the disk of the tests has.
+		freeSpace: func(string) (float64, error) { return 1 << 40, nil },
+	}
+}
+
 func newFixture(t *testing.T, conf string) *fixture {
 	t.Helper()
 
@@ -124,16 +140,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 	client := new(http.Client)
 	client.Transport = slack
 	fix := &fixture{
-		sys: &system{
-			client: client, pythonExec: filepath.Join(dir, "python-exec"), etcUpdate: filepath.Join(bin, etcUpdateFn),
-			perlCleaner: filepath.Join(bin, perlFn), binutilsConfig: filepath.Join(bin, "binutils-config"),
-			gccConfig: filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
-			profile: filepath.Join(dir, "profile"), cryptHeader: filepath.Join(dir, "crypt.h"),
-			systemd: filepath.Join(dir, "no-systemd"), lockDir: filepath.Join(dir, "no-lock-dir"),
-			glus: filepath.Join(bin, glusFn), root: filepath.Join(dir, "no-root"),
-			// The builds have room, whatever the disk of the tests has.
-			freeSpace: func(string) (float64, error) { return 1 << 40, nil },
-		},
+		sys:   fakeSystem(dir, bin, client),
 		slack: slack, dir: dir, command: updateCommand,
 		env: []string{
 			"PATH=" + bin, "FAKES=" + dir, "HOME=" + dir, "ETCDIR=" + filepath.Join(dir, "etc"),

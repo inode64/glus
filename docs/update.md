@@ -104,8 +104,9 @@ with both.
   sends no email, as an empty `GLUS_EXCLUDE` or `GLUS_EMAIL` does, and one
   after `-b` is refused with the values it may take; `glus.sh` stopped on a
   shell error for all three.
-* The run needs neither `flock` nor `curl`: `glus update` takes the lock and
-  posts to Slack itself. The Slack request follows no redirect and uses the
+* The run needs neither `flock`, `curl` nor `mailx`: `glus update` takes the
+  lock, posts to Slack and writes the email itself, which it hands to the
+  `/usr/sbin/sendmail` of the mail transfer agent. The Slack request follows no redirect and uses the
   proxy of the environment (`https_proxy`), and the webhook stays out of every
   argument list and log, as before.
 * The lock file is created with mode 0600.

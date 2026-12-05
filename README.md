@@ -430,10 +430,10 @@ when the grace time of the check ends.
   It is useful when an upgraded package breaks other software packages that are dependent
   upon the upgraded package.
 
-* **mailx** (virtual/mta)
+* **sendmail** (virtual/mta)
 
-  Send mail for alerts and notifications when `GLUS_EMAIL` or `--email` is
-  configured.
+  The `/usr/sbin/sendmail` of the mail transfer agent, which glus hands the
+  email of the summary to when `GLUS_EMAIL` or `--email` is configured.
 
 ## Installation
 

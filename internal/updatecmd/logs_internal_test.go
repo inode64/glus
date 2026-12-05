@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -267,22 +268,20 @@ func TestEmailAndSlackGetTheResult(t *testing.T) {
 	t.Parallel()
 
 	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\nemail: admin@example.com\n")
-	fix.behave(t, "mailx", `cat >"$FAKES/mail"`)
+	fix.behave(t, sendmailFn, `cat >"$FAKES/mail"`)
 
 	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
 	assertStatus(t, got, 0)
 
 	summary := fix.runFile(t, summaryTx)
-	if fix.read(t, "mail") != summary {
-		t.Errorf("mail:\n%s", fix.read(t, "mail"))
+	if to, subject, body := readMail(t, fix.read(t, "mail")); to != "admin@example.com" ||
+		!strings.HasPrefix(subject, "GLUS result on ") || !strings.HasSuffix(subject, ": exit 0") || body != summary {
+		t.Errorf("mail to %q, %q:\n%s", to, subject, body)
 	}
 
-	mails := fix.calls(t, "mailx")
-	if len(mails) != 1 {
+	if mails := fix.calls(t, sendmailFn); !slices.Equal(mails, []string{"sendmail -i -t"}) {
 		t.Fatalf("mails %q", mails)
 	}
-
-	assertContains(t, mails[0], "mailx -s GLUS result on ", ": exit 0 admin@example.com")
 
 	if notes := fix.runFile(t, "notifications.log"); notes != "Email: sent\nSlack: sent\n" {
 		t.Errorf("notifications: %q", notes)
@@ -339,7 +338,7 @@ func TestFailedNotificationsKeepTheStatus(t *testing.T) {
 	for _, status := range []int{0, 2} {
 		fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\nemail: a@example.com\n")
 		fix.setenv("MOCK_EXIT", strconv.Itoa(status))
-		fix.behave(t, "mailx", "exit 1")
+		fix.behave(t, sendmailFn, "exit 1")
 		fix.slack.reply = "invalid_token"
 
 		got := fix.run(t, noSync, noSec, colorOff, quietFlag)

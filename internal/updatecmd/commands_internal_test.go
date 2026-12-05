@@ -188,7 +188,9 @@ func TestEachCommandKeepsItsOwnLogsAndNamesItself(t *testing.T) {
 
 	fix := commandFixture(t, updateCommand,
 		"log_rotations: 1\nemail: admin@example.com\nnotify: always\n")
-	fix.behave(t, "mailx", `cat >/dev/null`)
+	// The fakes have no grep: the shell picks the subjects out.
+	fix.behave(t, sendmailFn,
+		`while IFS= read -r line; do case $line in "Subject: "*) echo "$line" >>"$FAKES/subjects";; esac; done`)
 
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
 
@@ -209,13 +211,13 @@ func TestEachCommandKeepsItsOwnLogsAndNamesItself(t *testing.T) {
 		}
 	}
 
-	mails := fix.calls(t, "mailx")
-	if len(mails) != 3 {
-		t.Fatalf("want three mails, got %v", mails)
+	subjects := strings.Split(strings.TrimSuffix(fix.read(t, "subjects"), "\n"), "\n")
+	if len(subjects) != 3 {
+		t.Fatalf("want three mails, got %q", subjects)
 	}
 
-	assertContains(t, mails[0], "mailx -s GLUS result on ")
-	assertContains(t, mails[2], "mailx -s GLUS sync result on ")
+	assertContains(t, subjects[0], "Subject: GLUS result on ")
+	assertContains(t, subjects[2], "Subject: GLUS sync result on ")
 }
 
 func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {

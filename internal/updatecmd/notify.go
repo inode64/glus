@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/inode64/glus/internal/healthchecks"
 )
@@ -62,18 +66,51 @@ func (j *job) notify(ctx context.Context, status int) {
 	}
 }
 
-// mail sends the summary to GLUS_EMAIL with mailx.
+// mail hands the summary, addressed to GLUS_EMAIL, to the MTA's sendmail. With -t it takes the recipient from the
+// message: an address that starts with a dash cannot become an option.
 func (j *job) mail(summaryFile string, status int) bool {
-	summaryText, err := os.Open(summaryFile) //nolint:gosec // The summary of this run.
+	summaryText, err := os.ReadFile(summaryFile) //nolint:gosec // The summary of this run.
 	if err != nil {
 		return false
 	}
 
-	code := j.run.exec([]string{
-		"mailx", "-s", j.set.title() + " result on " + hostName() + ": exit " + strconv.Itoa(status), j.set.email,
-	}, summaryText, j.run.out, j.run.errOut)
+	subject := j.set.title() + " result on " + hostName() + ": exit " + strconv.Itoa(status)
 
-	return summaryText.Close() == nil && code == 0
+	message, err := mailMessage(j.set.email, subject, summaryText, time.Now())
+	if err != nil {
+		return false
+	}
+
+	return j.run.exec([]string{j.sys.sendmail, "-i", "-t"}, bytes.NewReader(message), j.run.out, j.run.errOut) == 0
+}
+
+// mailMessage is the email of body for sendmail, which adds the sender and the Message-ID, as it did for mailx.
+// Quoted-printable keeps the lines of the summary however long they are, and their bytes however they are encoded.
+func mailMessage(recipient, subject string, body []byte, date time.Time) ([]byte, error) {
+	var text strings.Builder
+
+	encoder := quotedprintable.NewWriter(&text)
+
+	_, err := encoder.Write(body)
+	if err == nil {
+		err = encoder.Close()
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("encode the mail: %w", err)
+	}
+
+	headers := []string{
+		"To: " + recipient,
+		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
+		"Date: " + date.Format(time.RFC1123Z),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=utf-8",
+		"Content-Transfer-Encoding: quoted-printable",
+	}
+
+	// The encoder ends its lines with CRLF, as SMTP does; sendmail takes them ended as the system ends them.
+	return []byte(strings.Join(headers, "\n") + "\n\n" + strings.ReplaceAll(text.String(), "\r\n", "\n")), nil
 }
 
 // postSlack sends the head of the summary to the Slack webhook, once: without retries, a message cannot arrive

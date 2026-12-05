@@ -39,10 +39,12 @@ type system struct {
 	binutilsConfig string
 	gccConfig      string
 	envUpdate      string
-	profile        string
-	cryptHeader    string
-	systemd        string
-	lockDir        string
+	// sendmail is the MTA's, which takes the email of the summary.
+	sendmail    string
+	profile     string
+	cryptHeader string
+	systemd     string
+	lockDir     string
 	// glus is this program, which the run calls for glus webapps.
 	glus string
 	// root is the system whose installed packages --rebuild reads, with the configuration and repositories that
@@ -71,6 +73,7 @@ func defaultSystem() *system {
 		binutilsConfig: "/usr/bin/binutils-config",
 		gccConfig:      "/usr/bin/gcc-config",
 		envUpdate:      "/usr/sbin/env-update",
+		sendmail:       "/usr/sbin/sendmail",
 		profile:        "/etc/profile",
 		cryptHeader:    "/usr/include/crypt.h",
 		systemd:        "/run/systemd/system",
