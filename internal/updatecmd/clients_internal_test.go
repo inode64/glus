@@ -22,7 +22,7 @@ const (
 		"  client_mounted: /usr/local/sbin/mounted\n  client_finish: /usr/local/sbin/finish\n"
 	toolchain   = "emerge --color n -u1K --keep-going sys-libs/glibc sys-devel/gcc:14"
 	clientWorld = "emerge --color n -uKDN world --complete-graph=y --keep-going"
-	revdepCheck = "revdep-rebuild -v -i -p"
+	revdepCheck = "glus revdep --list"
 	simulation  = "emerge --color n --with-bdeps=n --pretend --depclean"
 	// selected is what the fake emerge selects for depclean, here and on the clients.
 	selected = "All selected packages: =app-misc/old-1 =app-misc/svc-1"
@@ -49,7 +49,7 @@ case "$*" in
 "find /var/db/pkg "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
 "findmnt "*) printf '/usr/portage\n/home\n' ;;
 "mountpoint "* | "command -v sermoctl") exit 1 ;;
-"revdep-rebuild "*) printf 'Your system is consistent\n' ;;
+"glus revdep "*) printf 'Your system is consistent\n' ;;
 "emerge "*"--pretend --depclean") printf '%s\n' "`+selected+`" ;;
 esac`)
 
@@ -314,12 +314,12 @@ func TestABrokenClientStopsTheOthers(t *testing.T) {
 	t.Parallel()
 
 	fix := clientsFixture(t, clientsCommand, twoClients)
-	fix.write(t, "client.sh", `[ "$dest $*" != "`+vm1+` `+revdepCheck+`" ] || { echo 'Broken files'; exit 0; }`)
+	fix.write(t, "client.sh", `[ "$dest $*" != "`+vm1+` `+revdepCheck+`" ] || { echo 'Broken files'; exit 1; }`)
 
 	got := fix.run(t, colorOff, quietFlag)
 	assertStatus(t, got, refused)
-	assertContains(t, got.stderr, vm1+": revdep-rebuild finds broken libraries",
-		"Not updated, as revdep-rebuild found broken libraries: "+vm2)
+	assertContains(t, got.stderr, vm1+": glus revdep finds broken libraries",
+		"Not updated, as glus revdep found broken libraries: "+vm2)
 
 	if remote(t, fix, vm2) != nil {
 		t.Errorf("updated %s", vm2)

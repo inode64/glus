@@ -13,9 +13,10 @@ glus clients --pretend       # what each client would install, change nothing
 glus clients --clients-clean # and remove what nothing needs from each
 ```
 
-The clients run no glus and build nothing: they need `emerge`, `rsync` for the
-copy of the configuration, and the POSIX tools that the check of what is in use
-runs (`sh`, `awk`, `readlink` and `find`; those of BusyBox do). They install the
+The clients build nothing: they need `emerge`, `glus` for the check of their
+libraries with `glus revdep`, `rsync` for the copy of the configuration, and
+the POSIX tools that the check of what is in use runs (`sh`, `awk`, `readlink`
+and `find`; those of BusyBox do). They install the
 packages from the trees of the host, which their `fstab` mounts, over NFS or
 Sermo.
 
@@ -89,7 +90,7 @@ For each client, in the order of `glus.yml`:
 9. `emerge -uKDN world --complete-graph=y --keep-going`.
 10. With `clients_clean`, and only after a world that went, the removal of the
     packages that nothing needs, with `--with-bdeps=n`, as below.
-11. `revdep-rebuild -v -i -p`. A client where it does not find the system
+11. `glus revdep --list`. A client where it does not find the system
     consistent stops the update of the clients after it, which would get the
     same packages.
 12. What step 5 mounted is unmounted, also after a failure, and then

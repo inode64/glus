@@ -14,13 +14,10 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
-
-// consistent is what revdep-rebuild writes when every installed file finds the libraries it links to. With
-// --pretend it exits with 0 when it finds broken ones too: it returns the status of the emerge that would fix them.
-const consistent = "Your system is consistent"
 
 // clientResult is how the update of a client ended.
 type clientResult int
@@ -28,7 +25,7 @@ type clientResult int
 const (
 	clientUpdated clientResult = iota
 	clientFailed
-	// clientBroken is a client where revdep-rebuild finds broken libraries: the clients after it would get the
+	// clientBroken is a client where glus revdep finds broken libraries: the clients after it would get the
 	// same packages.
 	clientBroken
 )
@@ -38,7 +35,7 @@ const (
 var destinationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._%+-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
 
 // updateClients installs the binary packages of this system on its clients, one after another. A client that
-// fails does not stop the others, but one that revdep-rebuild finds broken does: the next ones would get the same
+// fails does not stop the others, but one that glus revdep finds broken does: the next ones would get the same
 // packages.
 func (j *job) updateClients() int {
 	set := j.set
@@ -85,7 +82,7 @@ func (j *job) updateClients() int {
 	j.run.error("Clients with errors: " + strings.Join(failed, " "))
 
 	if len(left) > 0 {
-		j.run.error("Not updated, as revdep-rebuild found broken libraries: " + strings.Join(left, " "))
+		j.run.error("Not updated, as glus revdep found broken libraries: " + strings.Join(left, " "))
 	}
 
 	return refused
@@ -113,8 +110,7 @@ func (j *job) updateClient(host machine, slot string) clientResult {
 		failed = true
 	}
 
-	// After a world that failed too: --keep-going may have left something half done. revdep-rebuild needs the
-	// trees, which are still mounted.
+	// After a world that failed too: --keep-going may have left something half done.
 	sound := j.consistent(host)
 
 	if !j.releaseClient(host, mounted, sermo) || j.clientHook(host, clientFinish) != 0 {
@@ -123,7 +119,7 @@ func (j *job) updateClient(host machine, slot string) clientResult {
 
 	switch {
 	case !sound:
-		j.run.error(host.destination + ": revdep-rebuild finds broken libraries")
+		j.run.error(host.destination + ": glus revdep finds broken libraries")
 
 		return clientBroken
 	case failed:
@@ -285,19 +281,19 @@ func (j *job) clientEmerge(host machine, args ...string) int {
 		host.argv("emerge", concat(j.colorArgs, j.pretendArgs, args)...), nil)
 }
 
-// consistent tells whether revdep-rebuild finds every library that the files of the client link to. A plan, which
-// runs nothing, has nothing to find.
+// consistent tells whether glus revdep, which the client must have, finds every library that the files of the
+// client link to. A plan, which runs nothing, has nothing to find.
 func (j *job) consistent(host machine) bool {
 	var report bytes.Buffer
 
-	args := host.argv("revdep-rebuild", "-v", "-i", "-p")
+	args := host.argv("glus", "revdep", "--list")
 	status := j.run.command(commandFlags{pretendSafe: true, discard: false}, args, func(out io.Writer) int {
 		both := io.MultiWriter(out, &report)
 
 		return j.run.exec(args, nil, both, both)
 	})
 
-	return j.run.dryRun || j.run.debug || status == 0 && strings.Contains(report.String(), consistent)
+	return j.run.dryRun || j.run.debug || status == 0 && strings.Contains(report.String(), revdepcmd.Consistent)
 }
 
 // clientHook runs a hook of glus.yml on the client. The hooks change the client, so a pretend run skips them.
