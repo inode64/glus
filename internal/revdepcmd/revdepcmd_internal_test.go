@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/revdep"
 	"github.com/inode64/glus/portage/revdep/revdeptest"
@@ -48,14 +49,7 @@ func newFixture(t *testing.T, status string) *fixture {
 	dir := t.TempDir()
 	fix := &fixture{tree: tree, opts: nil, called: filepath.Join(dir, "called")}
 
-	program := filepath.Join(dir, "emerge")
-
-	script := "#!/bin/sh\necho \"$@\" >" + fix.called + "\nexit " + status + "\n"
-
-	err := os.WriteFile(program, []byte(script), 0o700) //nolint:gosec // The fake must run.
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+fix.called+"\nexit "+status)
 
 	fix.opts = &options{
 		root: tree.Dir, search: revdep.Options{SearchDirs: "", SearchDirsMask: "", LibraryMask: ""}, program: program,

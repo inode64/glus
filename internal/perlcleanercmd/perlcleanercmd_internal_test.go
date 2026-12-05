@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -59,8 +60,8 @@ func newFixture(t *testing.T, fails, script string) *fixture {
 
 	dir := t.TempDir()
 	fix := &fixture{tree: tree, opts: nil, called: filepath.Join(dir, "called")}
-	perl := writeProgram(t, dir, "perl", script)
-	emerge := writeProgram(t, dir, "emerge", `printf '%s|%s\n' "$EMERGE_DEFAULT_OPTS" "$*" >>`+fix.called+`
+	perl := fakeprogram.Write(t, dir, "perl", script)
+	emerge := fakeprogram.Write(t, dir, "emerge", `printf '%s|%s\n' "$EMERGE_DEFAULT_OPTS" "$*" >>`+fix.called+`
 case "$*" in *`+fails+`*) exit 7 ;; esac`)
 
 	fix.opts = &options{
@@ -69,19 +70,6 @@ case "$*" in *`+fails+`*) exit 7 ;; esac`)
 	}
 
 	return fix
-}
-
-func writeProgram(t *testing.T, dir, name, script string) string {
-	t.Helper()
-
-	program := filepath.Join(dir, name)
-
-	err := os.WriteFile(program, []byte("#!/bin/sh\n"+script+"\n"), 0o700) //nolint:gosec // The fake must run.
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return program
 }
 
 // perl5_44 is a perl script that tells of Perl 5.44.

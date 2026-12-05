@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/portage/eclean/ecleantest"
 	"github.com/inode64/glus/portage/portagetest"
 )
@@ -48,13 +49,7 @@ func newFixture(t *testing.T, emaintStatus string) *fixture {
 
 	dir := t.TempDir()
 	fix := &fixture{tree: tree, opts: nil, called: filepath.Join(dir, "called")}
-	program := filepath.Join(dir, "emaint")
-	script := "#!/bin/sh\necho \"$@\" >" + fix.called + "\nexit " + emaintStatus + "\n"
-
-	err := os.WriteFile(program, []byte(script), 0o700) //nolint:gosec // The fake must run.
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := fakeprogram.Write(t, dir, "emaint", "echo \"$@\" >"+fix.called+"\nexit "+emaintStatus)
 
 	fix.opts = &options{
 		root: tree.Dir, exclude: "", what: "", reindex: []string{program, "binhost", "--fix"}, pretend: false,
