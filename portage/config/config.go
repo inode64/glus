@@ -105,6 +105,23 @@ func Load(root *fsroot.Root) (*Config, error) {
 	return cfg, nil
 }
 
+// Vars reads the variables of make.globals and make.conf within root, the latter winning. Unlike Load, it reads no
+// profile, so it needs neither a profile nor a repository: it suits the variables that profiles leave to the
+// system, such as DISTDIR and PKGDIR. A missing file sets nothing.
+func Vars(root *fsroot.Root) (map[string]string, error) {
+	globals, err := readVars(root, makeGlobals, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	conf, err := readConf(root, globals)
+	if err != nil {
+		return nil, err
+	}
+
+	return merge(globals, conf), nil
+}
+
 // Repos are the configured repositories.
 func (c *Config) Repos() *repo.Set {
 	return c.repos

@@ -21,7 +21,9 @@ type Rule struct {
 	Pattern   string
 	File      string
 	Condition string
-	Line      int
+	// Line is the line of the pattern in File, or 0 for a rule that comes from no line, such as one that a Portage
+	// variable gives.
+	Line int
 	// Active tells whether the condition of the rule holds on the system the set was compiled for.
 	Active bool
 	// Known marks a "dir" rule: the directories it matches count as recorded instead of being covered.
@@ -248,12 +250,18 @@ func (s *Set) advance(states []state, from state, isDir bool) ([]state, bool) {
 	return states, isDir || !pattern.DirOnly
 }
 
-// String is the rule as "file:line: pattern", with "dir " before the pattern of a "dir" rule.
+// String is the rule as "file:line: pattern", or "file: pattern" for a rule without a line, with "dir " before
+// the pattern of a "dir" rule.
 func (r Rule) String() string {
 	prefix := ""
 	if r.Known {
 		prefix = knownPrefix
 	}
 
-	return r.File + ":" + strconv.Itoa(r.Line) + ": " + prefix + r.Pattern
+	origin := r.File
+	if r.Line > 0 {
+		origin += ":" + strconv.Itoa(r.Line)
+	}
+
+	return origin + ": " + prefix + r.Pattern
 }

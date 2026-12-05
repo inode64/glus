@@ -187,7 +187,7 @@ func TestSettingsFileOfTheTree(t *testing.T) {
 			want: "active   [*] " + settingsFile + ":3: " + stray + "\n", args: []string{listRulesFlag},
 			status: cli.ExitOK,
 		},
-		{want: "123 rule files are valid\n", args: []string{"--check-rules"}, status: cli.ExitOK},
+		{want: "122 rule files are valid\n", args: []string{"--check-rules"}, status: cli.ExitOK},
 	}
 
 	for _, test := range tests {

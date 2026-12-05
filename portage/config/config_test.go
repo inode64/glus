@@ -6,9 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -155,6 +157,34 @@ func TestVarsRejectBrokenFiles(t *testing.T) {
 		if !errors.Is(err, config.ErrSyntax) {
 			t.Errorf("Load(%q): %v; want ErrSyntax", content, err)
 		}
+
+		_, err = config.Vars(tree.Root())
+		if !errors.Is(err, config.ErrSyntax) {
+			t.Errorf("Vars(%q): %v; want ErrSyntax", content, err)
+		}
+	}
+}
+
+func TestVarsNeedNoProfile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/usr/share/portage/config/make.globals",
+		"DISTDIR=\"/var/cache/distfiles\"\nPKGDIR=\"/var/cache/binpkgs\"\n")
+	vdbtest.File(t, dir, makeConf, "PORTDIR=\"/usr/portage\"\nDISTDIR=\"${PORTDIR}/distfiles\"\n")
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vars, err := config.Vars(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if vars["DISTDIR"] != "/usr/portage/distfiles" || vars["PKGDIR"] != "/var/cache/binpkgs" {
+		t.Errorf("DISTDIR %q, PKGDIR %q; want make.conf over make.globals", vars["DISTDIR"], vars["PKGDIR"])
 	}
 }
 

@@ -3,8 +3,8 @@
 `glus lostfiles` lists the files of a Gentoo system that no installed package
 records and no rule expects: leftovers of removed packages, files copied by
 hand, configuration backups and other clutter. A scan only reads: besides the
-package database and the configuration it needs, such as `/etc/passwd` and the
-`tmpfiles.d` files, it never opens a regular file. Nothing is deleted but from
+package database and the configuration it needs, such as `/etc/passwd`,
+Portage's `make.conf` and the `tmpfiles.d` files, it never opens a regular file. Nothing is deleted but from
 the [interactive list](#interactive-list), one path at a time, after a
 confirmation.
 
@@ -180,10 +180,48 @@ Rules come from these places, in this order:
    `--no-default-rules` leaves the shipped files out;
 3. files given with `-E FILE` (or `--excludeconfig FILE`), in order;
 4. single patterns given with `-e PATTERN`;
-5. the `exclude` list of the [settings file](#settings-file).
+5. the [directories of Portage](#portage-directories) that the configuration of
+   the scanned tree sets;
+6. the `exclude` list of the [settings file](#settings-file).
 
 `--list-rules` lists them all and tells which apply to the system;
 `--check-rules` checks their syntax.
+
+### Portage directories
+
+The directories that variables of Portage name are expected only where the
+configuration of the scanned tree puts them, so one that the system no longer
+uses, such as an old `/var/cache/distfiles` after `DISTDIR` moved, is reported.
+The rules come from the values that `make.globals` and `make.conf` give the
+variables, as `emerge` reads them but without the environment of the scan
+(profiles do not set them), and from the repositories of `repos.conf`. Where a
+variable is empty, Portage's own default applies. The rules apply when
+`sys-apps/portage` is installed, and that of `CCACHE_DIR` when
+`dev-util/ccache` is:
+
+| Source | Default | Expected |
+| --- | --- | --- |
+| each repository of `repos.conf`, `PORTDIR` and `PORTDIR_OVERLAY` | | its location |
+| `DISTDIR`, `PKGDIR`, `RPMDIR`, `PORTAGE_DEPCACHEDIR` | | the directory |
+| `PORTAGE_LOGDIR`, or `PORT_LOGDIR`, its older name | `/var/log/portage`, `elog/` alone | the directory |
+| `EMERGE_LOG_DIR` | `/var/log` | `emerge.log`, `emerge-fetch.log` and their rotations, as `emerge*` |
+| `PORTAGE_TMPDIR` | | its `portage` subdirectory, where Portage builds |
+| `CCACHE_DIR` | `$PORTAGE_TMPDIR/ccache` | the directory |
+
+`make.globals` sets `DISTDIR`, `PKGDIR`, `RPMDIR` and `PORTAGE_TMPDIR`, and
+`PORTAGE_DEPCACHEDIR` defaults to `/var/cache/edb/dep`, which
+`10-portage.conf` expects with the rest of `/var/cache/edb`. Without a log
+directory Portage keeps no build log, and elog saves its messages in
+`/var/log/portage/elog`.
+
+`--list-rules`, `--explain` and `--rules-test` name each rule after its
+source, as `DISTDIR: /srv/distfiles/` or
+`repository gentoo: /var/db/repos/gentoo/`. A variable that is not an absolute
+path, and a repository whose location does not exist, give no rule. A
+`make.conf` or `repos.conf` that cannot be read stops the command with exit
+status 2. `--no-default-rules` leaves these rules out with the shipped files,
+and so do `--check-rules` and `--rules-test` with `--installed`, which check
+rules for no tree.
 
 ### Format
 

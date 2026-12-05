@@ -30,7 +30,7 @@ Scope and rules:
                          one that /etc/portage/lostfiles.yml names, else auto
   --config-dir DIR       also read the rule files below DIR within the tree, which add to the shipped ones
                          (default /etc/portage/lostfiles.rules)
-  --no-default-rules     leave out the rules shipped with glus
+  --no-default-rules     leave out the rules shipped with glus and those of the tree's Portage directories
   -e PATTERN             also accept the paths PATTERN matches (repeatable)
   -E, --excludeconfig FILE
                          also read the rule file FILE (repeatable)
@@ -399,8 +399,11 @@ func appendTo(list *[]string) func(string) error {
 }
 
 // loadRules reads the settings and the rules of the tree at --root; root is nil for the tools that read no package
-// database. The settings' exclusions load last.
+// database, which leave out the directories of the tree's Portage configuration too. The settings' exclusions load
+// last.
 func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
+	withPortage := root != nil && !opts.noDefaults
+
 	if root == nil {
 		empty, err := fsroot.New(opts.root)
 		if err != nil {
@@ -426,6 +429,15 @@ func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("rules: %w", err)
+	}
+
+	if withPortage {
+		portage, err := portageRules(root)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, portage...)
 	}
 
 	if excludes := opts.settings.rules(); excludes != nil {

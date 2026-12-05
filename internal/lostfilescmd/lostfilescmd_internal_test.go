@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	rootFlag    = "--root"
-	explainFlag = "--explain"
+	rootFlag       = "--root"
+	explainFlag    = "--explain"
+	noDefaultsFlag = "--no-default-rules"
 	// otherTree is a system mounted elsewhere, whose processes are not those of the running system.
 	otherTree = "/mnt/gentoo"
 )
@@ -41,7 +42,7 @@ func runTree(t *testing.T, args ...string) result {
 		t.Fatal(err)
 	}
 
-	args = append([]string{rootFlag, dir, "--no-default-rules", "-E", rules}, args...)
+	args = append([]string{rootFlag, dir, noDefaultsFlag, "-E", rules}, args...)
 
 	var stdout, stderr bytes.Buffer
 
@@ -308,7 +309,7 @@ func TestTmpfilesEntriesAreExplained(t *testing.T) {
 	} {
 		var stdout, stderr bytes.Buffer
 
-		args := append([]string{rootFlag, dir, "--no-default-rules", explainFlag, "/var/log/bar.log"}, test.options...)
+		args := append([]string{rootFlag, dir, noDefaultsFlag, explainFlag, "/var/log/bar.log"}, test.options...)
 		status := run(t.Context(), args, &stdout, &stderr, mountinfo)
 
 		if status != test.status || !strings.Contains(stdout.String(), test.want) {
