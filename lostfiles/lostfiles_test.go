@@ -168,6 +168,19 @@ func TestScanTakesANestedPathOnce(t *testing.T) {
 	}
 }
 
+func TestScanOfAPathBelowAPrunedDirectoryReportsNothing(t *testing.T) {
+	t.Parallel()
+
+	// /var/lib/foo is the state directory of app-misc/foo: what is below it is not lost, however it is scanned.
+	tree := newFixture(t)
+	vdbtest.File(t, tree.root.Dir(), "/var/lib/foo/cache/item", "i\n")
+
+	events, _ := scan(t, tree.config(t), "/var/lib/foo/cache")
+	if len(events.lost) > 0 {
+		t.Errorf("lost below a pruned directory:\n%s", strings.Join(events.lost, "\n"))
+	}
+}
+
 func TestScanExplainsWhatItPrunes(t *testing.T) {
 	t.Parallel()
 

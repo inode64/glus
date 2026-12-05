@@ -123,16 +123,39 @@ func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {
 
 		cursor, rule, matched = cursor.Child(name, true)
 		if matched && !rule.Known {
-			info, err := s.cfg.Root.Lstat(root)
-			if err != nil {
-				return run.fail(root, err)
-			}
-
-			return s.hide(ctx, run, root, fs.FileInfoToDirEntry(info), "rule "+rule.String())
+			return s.hideRoot(ctx, run, root, "rule "+rule.String())
 		}
 	}
 
+	// A scan from above would not enter a pruned directory: neither does one of a path at or below it.
+	if reason, pruned := s.prunedAt(root); pruned {
+		return s.hideRoot(ctx, run, root, reason)
+	}
+
 	return s.walkDir(ctx, run, root, cursor)
+}
+
+// hideRoot prunes root, a path that a scan is given, for reason.
+func (s *Scanner) hideRoot(ctx context.Context, run *scan, root, reason string) error {
+	info, err := s.cfg.Root.Lstat(root)
+	if err != nil {
+		return run.fail(root, err)
+	}
+
+	return s.hide(ctx, run, root, fs.FileInfoToDirEntry(info), reason)
+}
+
+// prunedAt tells why name, or a directory above it, is pruned.
+func (s *Scanner) prunedAt(name string) (string, bool) {
+	for dir := name; ; dir = path.Dir(dir) {
+		if reason, pruned := s.pruned[dir]; pruned {
+			return reason, true
+		}
+
+		if dir == "/" {
+			return "", false
+		}
+	}
 }
 
 func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rules.Cursor) error {
