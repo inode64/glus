@@ -3,6 +3,7 @@ package vdb_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -269,5 +270,54 @@ func claimName(flags vdb.Flags) string {
 		return "dir"
 	default:
 		return "obj"
+	}
+}
+
+// BenchmarkBuildIndex indexes 400 packages of 300 entries each, below directories reached through links as on a
+// merged-usr system, as glus lostfiles does before it scans.
+func BenchmarkBuildIndex(b *testing.B) {
+	dir := b.TempDir()
+	vdbtest.Dir(b, dir, "/usr/bin")
+	vdbtest.Dir(b, dir, "/usr/lib64")
+	vdbtest.Link(b, dir, "/bin", "usr/bin")
+	vdbtest.Link(b, dir, "/lib64", "usr/lib64")
+
+	for pkg := range 400 {
+		share := fmt.Sprintf("/usr/share/package%03d", pkg)
+		contents := make([]string, 0, 305)
+		contents = append(
+			contents,
+			"dir /usr",
+			"dir /usr/share",
+			"dir "+share,
+			fmt.Sprintf("obj /bin/tool%03d 0 1", pkg),
+			fmt.Sprintf("sym /lib64/libpackage%03d.so -> libpackage%03d.so.1 1", pkg, pkg),
+		)
+
+		for sub := range 10 {
+			contents = append(contents, fmt.Sprintf("dir %s/sub%d", share, sub))
+			for file := range 29 {
+				contents = append(contents, fmt.Sprintf("obj %s/sub%d/file%02d 0 1", share, sub, file))
+			}
+		}
+
+		vdbtest.Install(b, dir, fmt.Sprintf("app-misc/package%03d-1", pkg), "0", contents...)
+	}
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	for b.Loop() {
+		_, err = vdb.BuildIndex(b.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
+		if err != nil {
+			b.Fatal(err)
+		}
 	}
 }

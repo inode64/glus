@@ -190,3 +190,19 @@ func TestWithinIsTheDirectoryOrBelowIt(t *testing.T) {
 		}
 	}
 }
+
+// FuzzClean checks that Clean, which returns clean paths as they are, spells every path as path.Clean does.
+func FuzzClean(f *testing.F) {
+	for _, seed := range []string{
+		"", "/", "//", "/.", "/..", ".", "..", "a", "/a", "/a/", "/a//b", "/a/./b", "/a/../b", "/a/.", "/a/..",
+		"/a/.b", "/a/..b", "/a/b.", "/a/b..", "/.a", "/..a", "a/../b", usrBin, usrLib64 + "/", "/usr/./lib64",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, name string) {
+		if got, want := fsroot.Clean(name), path.Clean("/"+name); got != want {
+			t.Errorf("Clean(%q) = %q; want %q", name, got, want)
+		}
+	})
+}

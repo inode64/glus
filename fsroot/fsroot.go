@@ -58,9 +58,26 @@ func (r *Root) Dir() string {
 	return r.dir
 }
 
-// Clean returns p as a clean absolute path within the tree.
+// Clean returns p as a clean absolute path within the tree. The paths of CONTENTS are clean already: they are
+// returned as they are, for path.Clean would copy each of them, byte by byte, to give it back the same.
 func Clean(p string) string {
+	if isClean(p) {
+		return p
+	}
+
 	return path.Clean("/" + p)
+}
+
+// isClean tells whether path.Clean leaves the absolute path name as it is: it has no doubled slash, no "." or ".."
+// element and no slash at the end, but for "/". strings.Contains finds them faster than a walk of the elements.
+func isClean(name string) bool {
+	if name == "/" {
+		return true
+	}
+
+	return strings.HasPrefix(name, "/") && !strings.HasSuffix(name, "/") && !strings.Contains(name, "//") &&
+		!strings.Contains(name, "/./") && !strings.HasSuffix(name, "/.") &&
+		!strings.Contains(name, "/../") && !strings.HasSuffix(name, "/..")
 }
 
 // Within tells whether name is dir or a path below it, both clean absolute paths: every one is within "/".
