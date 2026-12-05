@@ -92,22 +92,26 @@ type item struct {
 
 // question waits for "y" before it runs an action.
 type question struct {
-	run  func(ctx context.Context) string
+	// run takes the redraw of the key that answers, to show what it does as it goes.
+	run  func(ctx context.Context, redraw func()) string
 	text string
 }
 
 // browser is the interactive list: a cursor over the lost paths, their order, and what has been done to them. Ages
 // count from now, the time of the scan.
 type browser struct {
-	now        time.Time
-	actions    actions
-	pending    *question
-	page       *page
-	editor     *tui.Editor
-	root       string
-	status     string
-	items      []item
-	cursor     int
+	now     time.Time
+	actions actions
+	pending *question
+	page    *page
+	editor  *tui.Editor
+	root    string
+	status  string
+	items   []item
+	cursor  int
+	// anchor is the path where a selection with Shift started, or -1 without one: the selection runs from it to the
+	// cursor.
+	anchor     int
 	offset     int
 	removed    int
 	excluded   int
@@ -125,6 +129,8 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 	case b.pending != nil:
 		pending := b.pending
 		b.pending = nil
+		// The selection stays shown while the question waits; the answer ends it.
+		b.anchor = -1
 
 		if key != "y" && key != "Y" {
 			b.status = "cancelled"
@@ -160,6 +166,17 @@ func (b *browser) View(rows, columns int) []string {
 
 // command acts on a key of the list itself, and reports whether the list should close.
 func (b *browser) command(ctx context.Context, key string, rows int, redraw func()) bool {
+	if move, shifted := unshifted(key); shifted {
+		b.extend(move, rows)
+
+		return false
+	}
+
+	// Any other key than d ends a selection, as if Shift were released: d deletes it first.
+	if key != "d" && key != tui.KeyDelete {
+		b.unselect()
+	}
+
 	switch key {
 	case "q", tui.KeyEscape, tui.KeyInterrupt:
 		return true
@@ -227,6 +244,7 @@ func (b *browser) listView(rows, columns int) []string {
 	header += "  root " + b.root
 
 	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain, tui.Fit(b.columnNames(), columns)}
+	first, last := b.selection()
 
 	for row := range listRows {
 		index := b.offset + row
@@ -234,7 +252,8 @@ func (b *browser) listView(rows, columns int) []string {
 		switch {
 		case index >= len(b.items):
 			lines = append(lines, "")
-		case index == b.cursor:
+		// The selected paths show as the cursor does; without a selection, that is the cursor alone.
+		case index >= first && index <= last:
 			text := tui.Fit(b.line(b.items[index]), columns)
 			lines = append(lines, tui.Reverse+lineColor(b.items[index].event)+text+
 				strings.Repeat(" ", columns-utf8.RuneCountInString(text))+tui.Plain)
@@ -410,6 +429,8 @@ func (b *browser) showHelp() {
 		{"Home End g G", "go to the first or the last path"},
 		{"Enter", "edit the file, when it is text"},
 		{"d Delete", "delete the path and all below it; after a y, unless c stopped it"},
+		{"Shift ↑ ↓", "select the paths the cursor passes; also with PgUp PgDn Home End"},
+		{"", "d deletes the selected paths, and another key unselects them"},
 		{"c", "ask before each deletion, or stop asking, until the list closes"},
 		{"x", "exclude the path in " + settingsFile},
 		{"X", "exclude the directory that holds the path, after a y"},
@@ -528,12 +549,19 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 		return
 	}
 
+	first, last := b.selection()
+	if last > first {
+		b.removeMany(ctx, first, last, redraw)
+
+		return
+	}
+
 	event := current.event
 	what := describeRemoval(event)
 
 	removal := &question{
 		text: "delete " + displayName(event) + " (" + what + ")",
-		run: func(ctx context.Context) string {
+		run: func(ctx context.Context, _ func()) string {
 			err := b.actions.remove(ctx, event)
 			if err != nil {
 				return "not deleted: " + err.Error()
@@ -547,14 +575,175 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 		},
 	}
 
+	b.remove(ctx, removal, "Delete "+displayName(event)+" ("+what+")?", redraw)
+}
+
+// removeMany deletes the selected paths from first to last, one after the other: each is checked as a deletion of
+// one path, and a refused one stays on the list.
+func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()) {
+	events := make([]lostfiles.Event, 0, last-first+1)
+
+	var total int64
+
+	for _, entry := range b.items[first : last+1] {
+		events = append(events, entry.event)
+		total += bytesOf(entry.event)
+	}
+
+	what := countPaths(len(events)) + ", " + cli.Human(total) + " in all"
+
+	removal := &question{
+		text: "delete " + what,
+		run: func(ctx context.Context, redraw func()) string {
+			deleted, refused := b.removeEach(ctx, events, redraw)
+			// The path after the deleted ones takes the place of the first.
+			b.cursor = max(min(first, len(b.items)-1), 0)
+
+			return deletedSummary(deleted, len(events), refused)
+		},
+	}
+
+	b.remove(
+		ctx,
+		removal,
+		"Delete the "+strconv.Itoa(len(events))+" selected paths, "+cli.Human(total)+" in all?",
+		redraw,
+	)
+}
+
+// removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted and why it
+// did not delete the others. It stops when ctx ends.
+func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []string) {
+	var (
+		deleted int
+		refused []string
+	)
+
+	for index, event := range events {
+		if ctx.Err() != nil {
+			break
+		}
+
+		b.status = fmt.Sprintf("working: delete %d of %d, %s", index+1, len(events), displayName(event))
+
+		redraw()
+
+		err := b.actions.remove(ctx, event)
+		if err != nil {
+			refused = append(refused, err.Error())
+
+			continue
+		}
+
+		deleted++
+		b.removed++
+		b.freed += bytesOf(event)
+		b.drop(event.Path)
+	}
+
+	return deleted, refused
+}
+
+// deletedSummary tells how many of count paths were deleted, and why the first refused one was not.
+func deletedSummary(deleted, count int, refused []string) string {
+	if deleted == count {
+		return "deleted " + countPaths(count)
+	}
+
+	text := fmt.Sprintf("deleted %d of %d paths", deleted, count)
+
+	switch len(refused) {
+	case 0:
+	case 1:
+		text += "; not deleted: " + refused[0]
+	default:
+		text += fmt.Sprintf("; not deleted: %s (and %d more)", refused[0], len(refused)-1)
+	}
+
+	return text
+}
+
+// remove runs a deletion at once when the list does not ask, or asks prompt and waits for a "y".
+func (b *browser) remove(ctx context.Context, removal *question, prompt string, redraw func()) {
 	if !b.confirm {
+		b.anchor = -1
 		b.perform(ctx, removal, redraw)
 
 		return
 	}
 
 	b.pending = removal
-	b.status = tui.Bold + "Delete " + displayName(event) + " (" + what + ")? y/N" + tui.Plain
+	b.status = tui.Bold + prompt + " y/N" + tui.Plain
+}
+
+// extend moves the cursor by move, a key without Shift, and selects the paths from where the selection started to
+// the cursor.
+func (b *browser) extend(move string, rows int) {
+	if len(b.items) == 0 {
+		return
+	}
+
+	if b.anchor < 0 {
+		b.anchor = b.cursor
+	}
+
+	b.move(move, rows)
+
+	first, last := b.selection()
+
+	var total int64
+	for _, entry := range b.items[first : last+1] {
+		total += bytesOf(entry.event)
+	}
+
+	b.status = countPaths(last-first+1) + " selected, " + cli.Human(total) +
+		": d deletes them, another key unselects them"
+}
+
+// unselect ends a selection, and the status line that counts it.
+func (b *browser) unselect() {
+	if b.anchor >= 0 {
+		b.anchor = -1
+		b.status = ""
+	}
+}
+
+// selection is the first and the last index of the selected paths; without a selection, the cursor's.
+func (b *browser) selection() (int, int) {
+	if b.anchor < 0 {
+		return b.cursor, b.cursor
+	}
+
+	return min(b.anchor, b.cursor), max(b.anchor, b.cursor)
+}
+
+// unshifted is the move of a key with Shift, which selects the paths that the cursor passes.
+func unshifted(key string) (string, bool) {
+	switch key {
+	case tui.KeyShiftUp:
+		return tui.KeyUp, true
+	case tui.KeyShiftDown:
+		return tui.KeyDown, true
+	case tui.KeyShiftPageUp:
+		return tui.KeyPageUp, true
+	case tui.KeyShiftPageDown:
+		return tui.KeyPageDown, true
+	case tui.KeyShiftHome:
+		return tui.KeyHome, true
+	case tui.KeyShiftEnd:
+		return tui.KeyEnd, true
+	default:
+		return "", false
+	}
+}
+
+// countPaths is "1 path" or "N paths".
+func countPaths(count int) string {
+	if count == 1 {
+		return "1 path"
+	}
+
+	return strconv.Itoa(count) + " paths"
 }
 
 // perform runs the action of a question, after redrawing the screen to tell that it runs.
@@ -563,7 +752,7 @@ func (b *browser) perform(ctx context.Context, action *question, redraw func()) 
 
 	redraw()
 
-	b.status = action.run(ctx)
+	b.status = action.run(ctx, redraw)
 }
 
 // exclude adds the selected path, or the directory that holds it, to the settings file. The directory affects
@@ -584,7 +773,7 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 		pattern = strings.TrimSuffix(pattern, "/") + "/"
 	}
 
-	run := func(context.Context) string {
+	run := func(context.Context, func()) string {
 		added, err := b.actions.exclude(pattern)
 
 		switch {
@@ -600,7 +789,7 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 	}
 
 	if !directory {
-		b.status = run(ctx)
+		b.status = run(ctx, nil)
 
 		return
 	}

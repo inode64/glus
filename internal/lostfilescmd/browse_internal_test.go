@@ -592,6 +592,128 @@ func TestListDeletesAtOnce(t *testing.T) {
 	}
 }
 
+// reversed are the lines of the list that show as the cursor does.
+func reversed(list *browser) []int {
+	var lines []int
+
+	for index, line := range list.View(rows, columns) {
+		if index > 0 && strings.HasPrefix(line, tui.Reverse) {
+			lines = append(lines, index)
+		}
+	}
+
+	return lines
+}
+
+func TestListSelectsWithShift(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	list.actions = &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+
+	// From /etc/fifo down to /usr/bin/stray: three paths, which show as the cursor does.
+	press(t, list, tui.KeyShiftDown, tui.KeyShiftDown)
+
+	if list.status != "3 paths selected, 1: d deletes them, another key unselects them" ||
+		!slices.Equal(reversed(list), []int{2, 3, 4}) {
+		t.Fatalf("after Shift-↓ twice: %q, reversed lines %v", list.status, reversed(list))
+	}
+
+	// Back up with Shift, the selection shrinks; a key without Shift ends it.
+	press(t, list, tui.KeyShiftUp)
+
+	if !slices.Equal(reversed(list), []int{2, 3}) {
+		t.Fatalf("after Shift-↑: reversed lines %v", reversed(list))
+	}
+
+	press(t, list, "j")
+
+	if list.anchor != -1 || list.status != "" || !slices.Equal(reversed(list), []int{4}) {
+		t.Fatalf("after j: anchor %d, %q, reversed lines %v", list.anchor, list.status, reversed(list))
+	}
+
+	// Shift with a page, Home and End; sorting ends the selection too.
+	press(t, list, tui.KeyShiftPageDown)
+
+	if first, last := list.selection(); first != 2 || last != 6 {
+		t.Fatalf("after Shift-PgDn the selection is %d-%d", first, last)
+	}
+
+	press(t, list, tui.KeyShiftEnd, tui.KeyShiftHome)
+
+	if first, last := list.selection(); first != 0 || last != 2 || list.status[:7] != "3 paths" {
+		t.Fatalf("after Shift-End and Shift-Home the selection is %d-%d: %q", first, last, list.status)
+	}
+
+	press(t, list, "s")
+
+	if list.anchor != -1 || !strings.HasPrefix(list.status, "sorted by size") {
+		t.Fatalf("after s: anchor %d, %q", list.anchor, list.status)
+	}
+}
+
+func TestListDeletesTheSelection(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: kernelBuild, removed: nil, excluded: nil}
+	list.actions = actions
+
+	// From /usr/bin/\xffname a page down, to the kernel tree, which is refused: d asks once for the five paths.
+	press(t, list, "j", "j", "j", tui.KeyShiftPageDown, "d")
+
+	if list.pending == nil || !strings.Contains(list.status, "Delete the 5 selected paths, ") ||
+		!slices.Equal(reversed(list), []int{2, 3, 4, 5}) {
+		t.Fatalf("d did not ask, or the selection is not shown: %q, reversed lines %v", list.status, reversed(list))
+	}
+
+	drawn := 0
+
+	if list.Handle(t.Context(), "y", rows, func() { drawn++ }) || drawn != 6 {
+		t.Fatalf("y closed the list, or did not show each deletion (%d)", drawn)
+	}
+
+	want := []string{oddName, oldModules, pendingEntry, leftover}
+	if !slices.Equal(actions.removed, want) || list.removed != 4 || list.anchor != -1 ||
+		list.status != "deleted 4 of 5 paths; not deleted: "+errRefused.Error() {
+		t.Fatalf("after y: removed %q (%d), %q", actions.removed, list.removed, list.status)
+	}
+
+	// The kernel tree, left on the list, takes the place of the first deleted path.
+	if list.items[list.cursor].event.Path != kernelBuild {
+		t.Fatalf("cursor on %s", list.items[list.cursor].event.Path)
+	}
+}
+
+func TestListAsksForTheSelection(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+	list.actions = actions
+
+	// A selection that n cancels is gone; one of a single path asks as d alone does.
+	press(t, list, "j", tui.KeyShiftDown, "d", "n")
+
+	if list.anchor != -1 || list.status != "cancelled" || actions.removed != nil {
+		t.Fatalf("after n: anchor %d, %q, removed %q", list.anchor, list.status, actions.removed)
+	}
+
+	press(t, list, tui.KeyHome, tui.KeyShiftUp, "d")
+
+	if !strings.Contains(list.status, "Delete "+fifoEntry+" (special)? y/N") {
+		t.Fatalf("a selection of one path: %q", list.status)
+	}
+
+	// When the list does not ask, d deletes the selection at once.
+	press(t, list, "n", "c", tui.KeyShiftDown, "d")
+
+	if list.pending != nil || list.status != "deleted 2 paths" ||
+		!slices.Equal(actions.removed, []string{fifoEntry, dangling}) {
+		t.Fatalf("at once: %q, removed %q", list.status, actions.removed)
+	}
+}
+
 func TestListSwitchesTheQuestion(t *testing.T) {
 	t.Parallel()
 
@@ -657,7 +779,7 @@ func TestListShowsTheKeys(t *testing.T) {
 	// The keys scroll; the last ones are those of the editor.
 	press(t, list, "?", tui.KeyEnd)
 
-	if screen := list.View(rows, columns); screen[rows-2] != "19-22 of 22" ||
+	if screen := list.View(rows, columns); screen[rows-2] != "21-24 of 24" ||
 		!strings.HasPrefix(screen[rows-3], "Esc Ctrl-C     leave the editor") {
 		t.Fatalf("after End: %q", screen)
 	}

@@ -56,7 +56,8 @@ Output:
                          exclude it or its directory in /etc/portage/lostfiles.yml (x, X), with permissions,
                          owner, size, date and age; n, s, t and o sort it by path, size, date or owner, and
                          the same key again reverses the order; Enter edits a text file, c turns the question
-                         before a deletion on or off, and ? lists every key
+                         before a deletion on or off, Shift with a move selects paths for d to delete them all,
+                         and ? lists every key
   --confirm-delete       with --interactive, ask for a "y" before each deletion; by default as
                          /etc/portage/lostfiles.yml says, else it asks, and --confirm-delete=false
                          deletes at once

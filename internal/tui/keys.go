@@ -7,24 +7,31 @@ import (
 
 // The keys DecodeKeys names; any other key is the character it types.
 const (
-	KeyUp        = "up"
-	KeyDown      = "down"
-	KeyLeft      = "left"
-	KeyRight     = "right"
-	KeyPageUp    = "pgup"
-	KeyPageDown  = "pgdn"
-	KeyHome      = "home"
-	KeyEnd       = "end"
-	KeyDelete    = "delete"
-	KeyEnter     = "enter"
-	KeyTab       = "tab"
-	KeyBacktab   = "backtab"
-	KeyEscape    = "esc"
-	KeyBackspace = "backspace"
-	KeyHelp      = "f1"
-	KeyInterrupt = "ctrl-c"
-	KeyRedraw    = "ctrl-l"
-	KeySave      = "ctrl-s"
+	KeyUp       = "up"
+	KeyDown     = "down"
+	KeyLeft     = "left"
+	KeyRight    = "right"
+	KeyPageUp   = "pgup"
+	KeyPageDown = "pgdn"
+	KeyHome     = "home"
+	KeyEnd      = "end"
+	// KeyShiftUp and the five keys after it are the moves with Shift.
+	KeyShiftUp       = "shift-up"
+	KeyShiftDown     = "shift-down"
+	KeyShiftPageUp   = "shift-pgup"
+	KeyShiftPageDown = "shift-pgdn"
+	KeyShiftHome     = "shift-home"
+	KeyShiftEnd      = "shift-end"
+	KeyDelete        = "delete"
+	KeyEnter         = "enter"
+	KeyTab           = "tab"
+	KeyBacktab       = "backtab"
+	KeyEscape        = "esc"
+	KeyBackspace     = "backspace"
+	KeyHelp          = "f1"
+	KeyInterrupt     = "ctrl-c"
+	KeyRedraw        = "ctrl-l"
+	KeySave          = "ctrl-s"
 )
 
 // DecodeKeys names the keys that one read from the terminal holds.
@@ -35,6 +42,11 @@ func DecodeKeys(data []byte) []string {
 		"\x1b[5~": KeyPageUp, "\x1b[6~": KeyPageDown, "\x1b[3~": KeyDelete,
 		"\x1b[H": KeyHome, "\x1b[F": KeyEnd, "\x1bOH": KeyHome, "\x1bOF": KeyEnd,
 		"\x1b[1~": KeyHome, "\x1b[4~": KeyEnd, "\x1b[7~": KeyHome, "\x1b[8~": KeyEnd,
+		// The moves with Shift, as xterm and rxvt send them.
+		"\x1b[1;2A": KeyShiftUp, "\x1b[1;2B": KeyShiftDown, "\x1b[5;2~": KeyShiftPageUp, "\x1b[6;2~": KeyShiftPageDown,
+		"\x1b[1;2H": KeyShiftHome, "\x1b[1;2F": KeyShiftEnd,
+		"\x1b[a": KeyShiftUp, "\x1b[b": KeyShiftDown, "\x1b[5$": KeyShiftPageUp, "\x1b[6$": KeyShiftPageDown,
+		"\x1b[7$": KeyShiftHome, "\x1b[8$": KeyShiftEnd,
 		// F1 of xterm, of the VT220 and of the Linux console.
 		"\x1bOP": KeyHelp, "\x1b[11~": KeyHelp, "\x1b[[A": KeyHelp,
 	}

@@ -378,11 +378,21 @@ keep the order by path, and the cursor stays on its path when the order changes.
 | `Enter` | Edit the file, when it is text: see [the editor](#editor). |
 | `d`, `Delete` | Delete the path, a directory with everything below it, after a `y` unless the question is off. |
 | `c` | Turn the question before a deletion on or off, until the list closes; the key line says which. |
+| `Shift` and a move | Select the paths that the cursor passes, for `d` to delete them all; see below. |
 | `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
 | `X` | Exclude the directory that holds the path, after a `y`. |
 | `p` | List the packages that use the directory, or the directory that holds the path. |
 | `?`, `h`, `F1` | List every key, those of the editor too; the same key, `q` or `Esc` go back. |
 | `q`, `Esc`, `Ctrl-C` | Leave the list. |
+
+`Shift` with `↑`, `↓`, `PgUp`, `PgDn`, `Home` or `End` selects the paths from
+the one where the cursor was to the one it reaches, and the status line counts
+them and their size. `d` then deletes them all, after one `y` unless the
+question is off, one after the other: each is checked as the deletion of a
+single path, a refused one stays on the list, and the status line tells how many
+went and why the first refused one did not. Any other key unselects them, as if
+`Shift` were released. The Linux console sends no `Shift` with the arrows, and
+some terminals keep `Shift` with `PgUp` and `PgDn` to scroll their own history.
 
 An exclusion adds the path as a pattern that matches it alone, its wildcard
 characters escaped and with a trailing `/` for a directory, and keeps the rest
