@@ -239,10 +239,22 @@ func (j *job) mountClient(host machine) ([]string, bool, bool) {
 	return mounted, sermo, done
 }
 
-// releaseClient unmounts what mountClient mounted, and tells whether all of it went.
+// clientMount are trees mounted on a client.
+type clientMount struct {
+	host    machine
+	mounted []string
+	sermo   bool
+}
+
+// releaseClient unmounts what mountClient mounted, and tells whether all of it went. A signal refuses the unmounts:
+// what it leaves mounted waits for the end of the run, which runs commands again.
 func (j *job) releaseClient(host machine, mounted []string, sermo bool) bool {
 	left := j.releaseOn(host, mounted, sermo)
-	if len(left) > 0 {
+
+	switch {
+	case len(left) > 0 && j.run.isStopped():
+		j.clientMounts = append(j.clientMounts, clientMount{host: host, mounted: left, sermo: sermo})
+	case len(left) > 0:
 		j.run.error(host.destination + ": still mounted: " + strings.Join(left, " "))
 	}
 

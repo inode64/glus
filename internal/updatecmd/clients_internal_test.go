@@ -1,9 +1,12 @@
 package updatecmd
 
 import (
+	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -102,6 +105,44 @@ func TestClientsGetTheBinaryPackagesOfTheHost(t *testing.T) {
 	// The clients clean nothing unless glus.yml says so, and nothing runs here but the copy.
 	assertLacks(t, fix.read(t, "remote"), "--depclean")
 	assertLacks(t, allCalls(t, fix), "emerge")
+}
+
+func TestASignalUnmountsTheTreesOfTheClient(t *testing.T) {
+	t.Parallel()
+
+	fix := clientsFixture(t, clientsCommand, twoClients)
+	fix.write(t, "client.sh", `case "$*" in
+"`+clientWorld+`") sleep 60 & echo "$!" >"$FAKES/child.pid"; wait ;;
+esac`)
+
+	signals := make(chan os.Signal, 1)
+	done := make(chan outcome, 1)
+
+	go func() { done <- fix.runWith(t, signals, colorOff) }()
+
+	waitForChild(t, fix)
+
+	signals <- syscall.SIGTERM
+
+	var got outcome
+
+	select {
+	case got = <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run did not stop")
+	}
+
+	assertStatus(t, got, 143)
+
+	// The client does not keep the trees of this host mounted, and the next one does not start.
+	commands := remote(t, fix, vm1)
+	if len(commands) == 0 || commands[len(commands)-1] != "umount /usr/portage" {
+		t.Errorf("%s ran\n%s\nwant the trees unmounted last", vm1, strings.Join(commands, "\n"))
+	}
+
+	if commands := remote(t, fix, vm2); len(commands) > 0 {
+		t.Errorf("%s ran %q", vm2, commands)
+	}
 }
 
 func TestClientsChooseAmongThoseOfGlusYml(t *testing.T) {

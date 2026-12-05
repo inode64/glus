@@ -107,12 +107,20 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 	return mounted, true
 }
 
-// releaseMounts unmounts what the run mounted, the other way round, and tells whether all of it went. With Sermo,
-// the mount stays while other users hold it.
+// releaseMounts unmounts what the run mounted, the other way round, and tells whether all of it went: first what
+// a signal left mounted on a client, then here. With Sermo, the mount stays while other users hold it.
 func (j *job) releaseMounts() bool {
-	failed := j.releaseOn(here(), j.mounted, j.hasSermo())
+	var failed []string
+
+	for _, client := range j.clientMounts {
+		for _, target := range j.releaseOn(client.host, client.mounted, client.sermo) {
+			failed = append(failed, client.host.destination+":"+target)
+		}
+	}
+
+	failed = append(failed, j.releaseOn(here(), j.mounted, j.hasSermo())...)
 	j.unmountFailed = append(j.unmountFailed, failed...)
-	j.mounted = nil
+	j.mounted, j.clientMounts = nil, nil
 
 	return len(failed) == 0
 }

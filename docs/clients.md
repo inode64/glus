@@ -93,7 +93,9 @@ For each client, in the order of `glus.yml`:
     consistent stops the update of the clients after it, which would get the
     same packages.
 12. What step 5 mounted is unmounted, also after a failure, and then
-    `client_finish` runs.
+    `client_finish` runs. A signal stops the update, and the end of the run
+    unmounts it; what stays mounted is listed as `Still mounted:`, as
+    `client:path`, in the summary.
 
 A client that fails does not stop the others. The summary names the clients
 with errors, and those that a broken one left out, and the run fails.
