@@ -388,7 +388,10 @@ A deletion deletes nothing unless all of these hold when the `y` comes:
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, a mount point or on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file
-  in it keeps the whole directory.
+  in it keeps the whole directory. A `dir` line does not: the directories it
+  matches count as recorded only where the scan reaches them, so the
+  `__pycache__` that `[dev-lang/python]` expects does not keep the
+  `/usr/lib/python3.13` that a removed Python left.
 
 The deletion never follows a symbolic link and stays within the directory that
 holds the path. When it is refused, the status line tells why. Leaving the list

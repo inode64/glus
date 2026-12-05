@@ -122,6 +122,46 @@ func TestRemoveRefusesWhatIsNotLost(t *testing.T) {
 	}
 }
 
+// A "dir" rule below a lost directory, as "dir /usr/**/__pycache__" in the site-packages of a removed Python, does
+// not keep it; a rule that covers a file in that directory still does.
+func TestRemoveIgnoresDirRulesBelow(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		rules string
+		want  string
+	}{
+		{rules: "dir /usr/**/sub\n", want: ""},
+		{rules: "dir /usr/**/sub\n/usr/**/sub/two\n", want: leftover + "/sub/two below it is expected by rule extra.conf:2"},
+	} {
+		tree := newFixture(t)
+		cfg := tree.config(t)
+
+		extra, err := rules.Parse("extra.conf", strings.NewReader(test.rules))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cfg.Rules = append(cfg.Rules, extra)
+		scanner, seen := lostInfo(t, cfg)
+
+		if seen[leftover] == nil {
+			t.Fatalf("rules %q: the scan did not report %s", test.rules, leftover)
+		}
+
+		err = scanner.Remove(t.Context(), leftover, seen[leftover])
+
+		switch {
+		case test.want == "" && (err != nil || exists(t, tree.root, leftover)):
+			t.Errorf("rules %q: Remove(%s) = %v; want it gone", test.rules, leftover, err)
+		case test.want != "" && (!errors.Is(err, lostfiles.ErrNotLost) || !strings.Contains(err.Error(), test.want)):
+			t.Errorf("rules %q: Remove(%s) = %v; want ErrNotLost with %q", test.rules, leftover, err, test.want)
+		case test.want != "" && !exists(t, tree.root, leftover+"/sub/two"):
+			t.Errorf("rules %q: the refused directory lost a file", test.rules)
+		}
+	}
+}
+
 func TestRemoveRefusesMountsBelow(t *testing.T) {
 	t.Parallel()
 
