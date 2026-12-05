@@ -386,6 +386,30 @@ func TestUserMaskCancelsProfileMask(t *testing.T) {
 	}
 }
 
+func TestUserMaskRemovalKeepsOtherRepositories(t *testing.T) {
+	t.Parallel()
+
+	// The overlay inherits the main repository's mask as "app-misc/foo::overlay". A removal that names a
+	// repository drops that repository's mask alone, as Portage's stack_lists ignores the repository only for a
+	// removal without one.
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+	tree.Ebuild(overlay, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+	tree.File("/var/db/repos/gentoo/profiles/package.mask", "app-misc/foo\n")
+	tree.File("/etc/portage/package.mask", "-app-misc/foo::gentoo\n")
+
+	cfg := load(t, tree)
+	if got := masks(t, cfg, "app-misc/foo-1", portagetest.Main); got != "" {
+		t.Errorf("gentoo: %q; want the mask removed", got)
+	}
+
+	want := "package.mask (app-misc/foo::overlay in /var/db/repos/gentoo/profiles/package.mask)"
+	if got := masks(t, cfg, "app-misc/foo-1", overlay); got != want {
+		t.Errorf("overlay: %q; want %q", got, want)
+	}
+}
+
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 

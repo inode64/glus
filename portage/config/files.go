@@ -101,7 +101,8 @@ func withoutComment(text string) string {
 }
 
 // stack joins incremental lists as Portage's stack_lists does: "-*" drops what came before, "-item" drops an
-// item, and an item already present is not added again. With ignoreRepo, "-atom" also drops "atom::repo".
+// item, and an item already present is not added again. With ignoreRepo, "-atom" also drops "atom::repo", but
+// "-atom::repo" drops that one alone.
 func stack(lists [][]line, ignoreRepo bool) []line {
 	var stacked []line
 
@@ -113,7 +114,8 @@ func stack(lists [][]line, ignoreRepo bool) []line {
 			case strings.HasPrefix(item.text, "-"):
 				removed := item.text[1:]
 				stacked = deleteLines(stacked, func(kept line) bool {
-					return kept.text == removed || (ignoreRepo && withoutRepo(kept.text) == withoutRepo(removed))
+					return kept.text == removed ||
+						(ignoreRepo && !strings.Contains(removed, "::") && withoutRepo(kept.text) == removed)
 				})
 			case !containsLine(stacked, item.text):
 				stacked = append(stacked, item)
