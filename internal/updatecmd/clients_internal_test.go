@@ -449,6 +449,24 @@ func TestTheHostKeepsThePackagesOfItsClients(t *testing.T) {
 	}
 }
 
+func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
+	t.Parallel()
+
+	// eclean reads /etc/eclean/packages.exclude only without -e: the exclusions of the system go into the file.
+	fix := localDepclean(t, twoClients, "")
+	root := t.TempDir()
+	vdbtest.Install(t, root, "app-misc/both-1", "0")
+	vdbtest.File(t, root, "/etc/eclean/packages.exclude", "# kept\napp-misc/mine")
+	fix.sys.root = root
+	fix.behave(t, ecleanFn, `[ "$3" != -e ] || cat "$4" >>"$FAKES/excluded"`)
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+	if excluded := fix.read(t, "excluded"); excluded != "# kept\napp-misc/mine\napp-misc/theirs\n" {
+		t.Errorf("excluded %q", excluded)
+	}
+}
+
 func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 	t.Parallel()
 

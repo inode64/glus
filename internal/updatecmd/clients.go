@@ -3,7 +3,10 @@ package updatecmd
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -372,6 +375,9 @@ func parseInstalled(dir string) (atom.CPV, error) {
 	return atom.ParsePF(category, filepath.Base(dir))
 }
 
+// ecleanExclude is the file of the packages that eclean packages keeps.
+const ecleanExclude = "etc/eclean/packages.exclude"
+
 // cleanBinaries removes the binary packages that no installed version needs, but those of the packages that only
 // the clients have: without them, there would be nothing to update or install them with.
 func (j *job) cleanBinaries() int {
@@ -401,6 +407,13 @@ func (j *job) cleanBinaries() int {
 
 	only := slices.DeleteFunc(slices.Clone(theirs), func(cp string) bool { return slices.Contains(ours, cp) })
 
+	text, err := j.ecleanExclusions(only)
+	if err != nil {
+		j.run.error("Binary packages kept: " + err.Error())
+
+		return refused
+	}
+
 	exclusions, err := os.CreateTemp("", "glus-eclean-*")
 	if err != nil {
 		j.run.error("Binary packages kept: " + err.Error())
@@ -415,7 +428,7 @@ func (j *job) cleanBinaries() int {
 		}
 	}()
 
-	_, err = exclusions.WriteString(strings.Join(append(only, ""), "\n"))
+	_, err = exclusions.WriteString(text)
 	if closeErr := exclusions.Close(); err == nil {
 		err = closeErr
 	}
@@ -428,6 +441,22 @@ func (j *job) cleanBinaries() int {
 
 	return j.run.command(commandFlags{pretendSafe: true, discard: false},
 		append(args, "-e", exclusions.Name(), "packages"), nil)
+}
+
+// ecleanExclusions is the exclusion file of eclean packages that keeps the packages only: the exclusions of the
+// system first, which eclean no longer reads with -e.
+func (j *job) ecleanExclusions(only []string) (string, error) {
+	own, err := os.ReadFile(filepath.Join(j.sys.root, ecleanExclude))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%w", err)
+	}
+
+	text := string(own)
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+
+	return text + strings.Join(append(only, ""), "\n"), nil
 }
 
 // installedHere are the packages, as category/name, that this system has installed.
