@@ -26,7 +26,8 @@ Builds again what a Perl update leaves behind, as perl-cleaner --all of Gentoo d
 perl-core packages from the world file, as only the Perl virtuals should pull them in, and updates the installed Perl
 virtuals. It then builds again from source, with emerge --oneshot, the slots of the packages that installed Perl
 modules for another Perl, or programs and libraries that need another libperl. Last, it lists the files that remain
-in the directories of other Perls, and removes those that Perl and its tools are known to leave behind.
+in the directories of other Perls, and removes those that Perl and its tools are known to leave behind. Without
+perl in the PATH, there is nothing to clean.
 
 Options:
   -p, --pretend    show what emerge would do, with emerge --pretend, and remove nothing
@@ -120,6 +121,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	}
 
 	perl, err := installedPerl(ctx, opts.perl)
+	if errors.Is(err, exec.ErrNotFound) {
+		return cli.Write(stdout, "Perl is not installed: nothing to clean\n", cli.ExitOK)
+	}
+
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}

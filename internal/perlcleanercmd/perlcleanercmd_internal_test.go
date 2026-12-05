@@ -291,6 +291,22 @@ func TestPerlMustTellOfItself(t *testing.T) {
 	}
 }
 
+func TestWithoutPerlThereIsNothingToClean(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "never", perl5_44)
+	fix.opts.perl = []string{"glus-test-perl-that-is-not-installed"}
+
+	got := fix.run(t)
+	if got.status != cli.ExitOK || got.stdout != "Perl is not installed: nothing to clean\n" || got.stderr != "" {
+		t.Errorf("glus perl-cleaner = %+v", got)
+	}
+
+	if calls := fix.calls(t); len(calls) != 0 || !fix.exists(ioctl) {
+		t.Errorf("emerge calls %q, leftover removed %t", calls, !fix.exists(ioctl))
+	}
+}
+
 func TestSourceOnlyLeavesOutTheOptionsOfBinaryPackages(t *testing.T) {
 	t.Parallel()
 

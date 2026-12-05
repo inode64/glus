@@ -17,7 +17,8 @@ run pretends or installs binary packages only.
 
 ## What it does
 
-It asks `perl` its version, its `archname` and its `osname`, and then:
+It asks `perl` its version, its `archname` and its `osname`; without `perl` in
+the `PATH`, there is nothing to clean, and it says so. Then it:
 
 1. removes the installed `perl-core` packages from the world file with `emerge
    --deselect`: only the Perl virtuals should pull them in;
@@ -71,6 +72,8 @@ first emerge that failed.
 * It always does what `perl-cleaner --all` does; the other modes, such as
   `--allmodules`, `--reallyall`, `--force` and `--dont-delete-leftovers`, and
   the package managers other than Portage are not offered.
+* Without `perl`, it exits with 0, where `perl-cleaner` fails: glus does not
+  need Perl, and a system without it has nothing to clean.
 * When the deselection or the update of the virtuals fails, it goes on as
   `perl-cleaner` does, but exits with the status of that emerge.
 * With `--pretend`, emerge shows what the deselection and the update of the
