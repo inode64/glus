@@ -276,6 +276,48 @@ func TestRemoveRefusesADirectoryOnAnotherDevice(t *testing.T) {
 	}
 }
 
+func TestRemoveTakesThePathsOfTheScan(t *testing.T) {
+	t.Parallel()
+
+	// /var/lib/docker, a local file system of its own, scanned alone: a scan enters a path it is given.
+	tree := newFixture(t)
+	junk := "/var/lib/docker/junk"
+	vdbtest.File(t, tree.root.Dir(), junk, "j\n")
+
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
+		"41 22 0:51 / " + tree.root.Dir() + "/var/lib/docker rw - ext4 /dev/sde1 rw\n"
+
+	err := os.WriteFile(mountinfo, []byte(table), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := tree.config(t)
+	cfg.MountInfo = mountinfo
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]fs.FileInfo{}
+
+	_, err = scanner.Scan(t.Context(), []string{"/var/lib/docker"}, func(event lostfiles.Event) error {
+		seen[event.Path] = event.Info
+
+		return nil
+	})
+	if err != nil || seen[junk] == nil {
+		t.Fatalf("Scan() = %v, saw %v; want %s", err, seen, junk)
+	}
+
+	err = scanner.Remove(t.Context(), junk, seen[junk])
+	if err != nil || exists(t, tree.root, junk) {
+		t.Errorf("Remove(%s) = %v; want it gone, as the scan reported it", junk, err)
+	}
+}
+
 func TestRemoveRefusesChanges(t *testing.T) {
 	t.Parallel()
 

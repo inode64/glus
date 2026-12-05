@@ -225,7 +225,10 @@ type Scanner struct {
 	// unusedSources are recorded kernel source trees that no installed kernel builds from.
 	unusedSources map[string]struct{}
 	// known are paths a scan takes as recorded, with the reason.
-	known       map[string]string
+	known map[string]string
+	// scanned are the roots of the last scan, by which Explain and Remove judge the mounts below them; before a
+	// scan, those of a default one.
+	scanned     []string
 	users       map[uint32]struct{}
 	groups      map[uint32]struct{}
 	fingerprint string
@@ -258,6 +261,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		pruned:        map[string]string{},
 		unusedSources: map[string]struct{}{},
 		known:         map[string]string{},
+		scanned:       nil,
 		users:         readIDs(cfg.Root, "/etc/passwd"),
 		groups:        readIDs(cfg.Root, "/etc/group"),
 		fingerprint:   fingerprint,
@@ -335,7 +339,7 @@ func (s *Scanner) Rules() *rules.Set {
 	return s.set
 }
 
-// Explain tells why a scan reports name or not.
+// Explain tells why the last scan, or a default one before any, reports name or not.
 func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error) {
 	canonical := vdb.Canonical(s.cfg.Root, name)
 
@@ -413,11 +417,16 @@ func (s *Scanner) explainAbove(explanation *Explanation, isDir bool) {
 	}
 }
 
-// scanRootOf is the root of a default scan that holds name, or "/" when none does.
+// scanRootOf is the root of the last scan, or of a default one before any, that holds name, or "/" when none does.
 func (s *Scanner) scanRootOf(name string) string {
 	best := "/"
 
-	for _, root := range s.roots(DefaultPaths()) {
+	roots := s.scanned
+	if roots == nil {
+		roots = s.roots(DefaultPaths())
+	}
+
+	for _, root := range roots {
 		if fsroot.Within(name, root) && len(root) > len(best) {
 			best = root
 		}

@@ -46,8 +46,9 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	}
 
 	run := &scan{sink: sink, summary: &summary, open: s.open, reportPruned: s.cfg.ReportPruned}
+	s.scanned = s.roots(paths)
 
-	for _, root := range s.roots(paths) {
+	for _, root := range s.scanned {
 		err := s.scanRoot(ctx, run, root)
 		if err != nil {
 			summary.Incomplete = append(summary.Incomplete, "interrupted")
