@@ -20,6 +20,11 @@ that other projects can use to read a Gentoo system:
 * `glus status` and `glus logs`, which tell whether a run is in progress and at
   which step, and list the runs with their summaries and the output of their
   commands. See [docs/update.md](docs/update.md#following-the-runs);
+* `glus doctor`, which tells what the system needs without changing anything:
+  a deprecated profile, a tree or an update that is too old, unread news,
+  pending configuration updates and preserved libraries, packages without
+  ebuild or without binary package, services to restart, a pending reboot and
+  too little free space, as text or JSON. See [docs/doctor.md](docs/doctor.md);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
@@ -605,8 +610,8 @@ glus update --qcheck
 
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean` and `glus maintain`, `glus status` and `glus logs`, which follow
-their runs, and `glus lostfiles`, `glus emerge`, `glus etc-update` and
-`glus webapps`. Build it with `make build`; it lands in `bin/glus`.
+their runs, `glus doctor`, and `glus lostfiles`, `glus emerge`,
+`glus etc-update` and `glus webapps`. Build it with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 

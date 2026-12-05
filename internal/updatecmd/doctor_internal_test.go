@@ -1,0 +1,238 @@
+package updatecmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	healthyKernel = "6.12.9-gentoo"
+	keywordsVar   = "KEYWORDS"
+)
+
+// doctorFixture is a healthy system: a profile, a repository synced two hours ago, a package with its ebuild,
+// its kernel the newest one, and room for the builds. glus doctor reads FEATURES, PKGDIR, DISTDIR,
+// PORTAGE_TMPDIR and EMERGE_DEFAULT_OPTS from portage-vars, one line each.
+func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/kept-1", keywordsStable)
+	tree.Installed("app-misc/kept-1", "0", nil)
+	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
+		time.Now().Add(-2*time.Hour).Format(time.RFC1123Z)+"\n")
+	tree.File("/proc/sys/kernel/osrelease", healthyKernel+"\n")
+	tree.File("/boot/vmlinuz-"+healthyKernel, "")
+
+	fix := newFixture(t, conf)
+	fix.sys.root = tree.Dir
+	fix.write(t, "portage-vars", "sandbox\n\n\n\n\n")
+	fix.behave(t, "portageq", `[ "$1" = envvar ] && cat "$FAKES/portage-vars"`)
+
+	return fix, tree
+}
+
+// keywordsStable are the metadata of an ebuild that the profile of portagetest accepts.
+var keywordsStable = map[string]string{keywordsVar: "amd64"} //nolint:gochecknoglobals // Read only.
+
+func (f *fixture) doctor(t *testing.T, args ...string) outcome {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := runDoctor(context.Background(), args, f.env, &stdout, &stderr, f.sys)
+
+	return outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "GLUS doctor on ", ": nothing needs attention\n",
+		"\n  ok         profile: "+portagetest.Profile+"\n",
+		"\n  ok         tree: gentoo synced ", ", 2 hours ago\n",
+		"\n  skipped    update: no run of glus update in "+filepath.Join(fix.dir, "logs")+"\n",
+		"\n  ok         news: none unread\n",
+		"\n  ok         etc-update: no configuration updates pending\n",
+		"\n  ok         preserved-libs: none\n",
+		"\n  ok         no-ebuild: every installed package has its ebuild\n",
+		"\n  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients\n",
+		"\n  ok         restart: no process runs replaced files\n",
+		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
+		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
+}
+
+// sick breaks every check of the system of fix.
+func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
+	t.Helper()
+
+	root.File(filepath.Join(portagetest.MainLocation, "profiles", portagetest.Profile, "deprecated"),
+		"default/linux/amd64/23.0\n\nPlease migrate.\n")
+	root.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
+		time.Now().Add(-10*24*time.Hour).Format(time.RFC1123Z)+"\n")
+	root.File(filepath.Join(newsDir, "news-gentoo.unread"), "2026-01-01-something\n")
+	root.File("/etc/portage/make.conf", "CONFIG_PROTECT=\"/etc\"\n")
+	root.File("/etc/foo.conf", "old\n")
+	root.File("/etc/._cfg0000_foo.conf", "new\n")
+	root.File(preservedLibs, `{"dev-libs/old:0": ["dev-libs/old-1", "12", ["/usr/lib64/libold.so.1"]]}`)
+	root.Installed("app-misc/gone-1", "0", nil)
+	root.Ebuild(portagetest.Main, "app-misc/other-2", keywordsStable)
+	root.Installed("app-misc/other-2", "0", nil)
+	root.Ebuild(portagetest.Main, "virtual/libc-1", keywordsStable)
+	root.Installed("virtual/libc-1", "0", nil)
+	root.File("/proc/120/stat", "120 (nginx) S 1 120 120 0\n")
+	root.File("/proc/120/cgroup", "0::/openrc.nginx\n")
+	root.File(
+		"/proc/120/maps",
+		"7f2a1c000000-7f2a1c021000 r-xp 00000000 08:01 1234   /usr/lib64/libssl.so.3 (deleted)\n",
+	)
+	root.File("/boot/vmlinuz-6.12.10-gentoo", "")
+
+	// The last update failed.
+	run := filepath.Join("logs", "run-20261201T030000Z-42")
+	fix.write(t, filepath.Join(run, marker), "")
+	fix.write(t, filepath.Join(run, summary), "GLUS on host: failed (exit 1)\nDuration: 10s\n")
+
+	// The binary packages of kept-1, and of other-2 with its build; virtual/* makes none.
+	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
+	fix.write(t, "packages/app-misc/other/other-2-1.gpkg.tar", "")
+	fix.write(t, "packages/Packages", "")
+	fix.write(t, "portage-vars", "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
+		filepath.Join(fix.dir, "distfiles")+"\n\n--jobs=2 --buildpkg-exclude virtual/* sys-kernel/*-sources --quiet\n")
+	fix.write(t, "distfiles/.keep", "")
+
+	fix.sys.freeSpace = func(path string) (float64, error) {
+		if path == filepath.Join(fix.dir, "distfiles") {
+			return gib, nil
+		}
+
+		return 100 * gib, nil
+	}
+}
+
+func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
+	t.Parallel()
+
+	fix, root := doctorFixture(t, "")
+	sick(t, fix, root)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, ": 11 checks need attention\n",
+		"\n  attention  profile: "+portagetest.Profile+" is deprecated; eselect profile set default/linux/amd64/23.0\n",
+		"\n  attention  tree: gentoo synced ", ", 10 days ago; glus sync\n",
+		"\n  attention  update: the last one, started ", ", ended failed (exit 1); glus logs update\n",
+		"\n  attention  news: 1 unread; eselect news read\n",
+		"\n  attention  etc-update: 1 file with updates pending; glus etc-update\n               /etc/foo.conf\n",
+		"\n  attention  preserved-libs: 1 file kept; emerge @preserved-rebuild\n"+
+			"               /usr/lib64/libold.so.1 (dev-libs/old-1)\n",
+		"\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; replace or remove them\n"+
+			"               app-misc/gone-1\n",
+		"\n  attention  binpkgs: 1 package without binary package in "+filepath.Join(fix.dir, "packages")+
+			"; emerge --oneshot --buildpkg with them\n               =app-misc/gone-1\n",
+		"\n  attention  restart: 1 service runs replaced files; restart them\n               nginx\n",
+		"\n  attention  kernel: Reboot pending: the kernel "+healthyKernel+" runs, and 6.12.10-gentoo is installed; "+
+			"reboot\n",
+		"\n  attention  free-space: below min_free_gb, 2 GiB; free some space\n               "+
+			filepath.Join(fix.dir, "distfiles")+" (DISTDIR): 1.0 GiB\n")
+
+	// --json gives the same, as one object.
+	got = fix.doctor(t, "--json")
+	assertStatus(t, got, cli.ExitFound)
+
+	var report doctorReport
+
+	err := json.Unmarshal([]byte(got.stdout), &report)
+	if err != nil {
+		t.Fatalf("%v: %s", err, got.stdout)
+	}
+
+	names := make([]string, 0, len(report.Checks))
+	for _, check := range report.Checks {
+		names = append(names, check.Name)
+	}
+
+	want := []string{
+		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "no-ebuild", "binpkgs", "restart",
+		"kernel", "free-space",
+	}
+	if report.Attention != 11 || report.Host == "" || !slices.Equal(names, want) ||
+		!slices.Equal(report.Checks[7].Items, []string{"=app-misc/gone-1"}) {
+		t.Errorf("report %+v", report)
+	}
+}
+
+func TestDoctorSaysWhatItCouldNotCheck(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "clients: [client.example.org]\n")
+
+	err := os.Remove(filepath.Join(fix.sys.root, makeProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Without the configuration of Portage, the installed packages cannot be compared.
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, ": nothing needs attention\n", "\n  unknown    profile: no "+makeProfile,
+		"\n  unknown    etc-update: ", "\n  unknown    no-ebuild: ", "\n  unknown    binpkgs: ")
+}
+
+func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "min_free_gb: 0\n")
+
+	for name, content := range map[string]string{
+		"run-20260101T030000Z-1":  "GLUS on host: success (exit 0)\n",
+		"run-20260102T030000Z-2":  "GLUS on host: success (exit 0)\n",
+		"sync-20261205T030000Z-3": "GLUS sync on host: failed (exit 1)\n",
+	} {
+		fix.write(t, filepath.Join("logs", name, marker), "")
+		fix.write(t, filepath.Join("logs", name, summary), content)
+	}
+
+	got := fix.doctor(t, "--log-dir", filepath.Join(fix.dir, "logs"))
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "\n  attention  update: the last one started 2026-01-02 ", " days ago; glus update\n",
+		"\n  skipped    free-space: min_free_gb is 0\n")
+}
+
+func TestDoctorRejectsWrongUsage(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+
+	got := fix.doctor(t, "extra")
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "glus doctor: unexpected argument extra\n\nusage: glus doctor")
+
+	got = fix.doctor(t, "--help")
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "usage: glus doctor [--json] [--log-dir DIR]")
+
+	fix.setenv("GLUS_MIN_FREE_GB", "lots")
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "glus doctor: Invalid GLUS_MIN_FREE_GB")
+
+	if strings.Contains(got.stdout, "GLUS doctor") {
+		t.Errorf("checked: %s", got.stdout)
+	}
+}

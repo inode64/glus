@@ -212,7 +212,7 @@ func locate(command, usage string, args, env []string, stdout, stderr io.Writer,
 
 	vars := variables(env)
 
-	conf, _, err := loadConf(valueOr(vars, "ETCDIR", "/etc"), vars, func(text string) {
+	conf, _, err := loadConf(etcDir(vars), vars, func(text string) {
 		say(stderr, "glus "+command+": "+text+"\n")
 	})
 	if err != nil {

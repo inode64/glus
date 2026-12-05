@@ -38,37 +38,20 @@ func (j *job) addSpaceCheck() {
 // min_free_gb: a build that fills it fails midway, maybe after hours, and leaves the rest of the run undone.
 func (j *job) checkSpace() int {
 	features, _ := j.portageVar("FEATURES", io.Discard)
-	packages := slices.ContainsFunc(strings.Fields(features), func(feature string) bool {
-		return feature == "buildpkg" || feature == "buildsyspkg"
-	})
-
-	var free, low []string
+	values := map[string]string{}
 
 	for _, dir := range buildDirs() {
-		if dir.packages && !packages {
-			continue
+		if !dir.packages || buildsPackages(features) {
+			value, status := j.portageVar(dir.name, io.Discard)
+			if status == 0 {
+				values[dir.name] = value
+			}
 		}
+	}
 
-		value, status := j.portageVar(dir.name, io.Discard)
-		if status != 0 || value == "" {
-			value = filepath.Join(j.sys.root, dir.fallback)
-		}
-
-		path := existing(filepath.Join(value, dir.below))
-
-		bytes, err := j.sys.freeSpace(path)
-		if err != nil {
-			j.run.warn("Unable to read the free space of " + path + ": " + err.Error())
-
-			continue
-		}
-
-		word := path + " (" + dir.name + "): " + strconv.FormatFloat(bytes/gib, 'f', 1, 64) + " GiB"
-		free = append(free, word)
-
-		if bytes < float64(j.set.minFreeGB)*gib {
-			low = append(low, word)
-		}
+	free, low, problems := spaceOf(j.sys, values, buildsPackages(features), j.set.minFreeGB)
+	for _, problem := range problems {
+		j.run.warn(problem)
 	}
 
 	if len(low) > 0 {
@@ -83,6 +66,49 @@ func (j *job) checkSpace() int {
 	}
 
 	return 0
+}
+
+// buildsPackages tells whether the builds make binary packages, with the FEATURES of Portage.
+func buildsPackages(features string) bool {
+	return slices.ContainsFunc(strings.Fields(features), func(feature string) bool {
+		return feature == "buildpkg" || feature == "buildsyspkg"
+	})
+}
+
+// spaceOf reads the free space of the filesystems that the builds write to, where values, the variables of
+// Portage, put them, or Portage's defaults within the root of sys, and PKGDIR only when the builds make packages.
+// It returns how much each one has, those below minimum GiB, and what could not be read.
+func spaceOf(sys *system, values map[string]string, packages bool, minimum int) ([]string, []string, []string) {
+	var free, low, problems []string
+
+	for _, dir := range buildDirs() {
+		if dir.packages && !packages {
+			continue
+		}
+
+		value := values[dir.name]
+		if value == "" {
+			value = filepath.Join(sys.root, dir.fallback)
+		}
+
+		path := existing(filepath.Join(value, dir.below))
+
+		bytes, err := sys.freeSpace(path)
+		if err != nil {
+			problems = append(problems, "Unable to read the free space of "+path+": "+err.Error())
+
+			continue
+		}
+
+		word := path + " (" + dir.name + "): " + strconv.FormatFloat(bytes/gib, 'f', 1, 64) + " GiB"
+		free = append(free, word)
+
+		if bytes < float64(minimum)*gib {
+			low = append(low, word)
+		}
+	}
+
+	return free, low, problems
 }
 
 // existing is path, or its nearest parent that exists, as Portage creates the directories that it writes to.

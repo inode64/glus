@@ -1,0 +1,70 @@
+# glus doctor
+
+`glus doctor` tells what a Gentoo system needs, without changing anything: the
+things that an unattended host lets pile up, each on a line, with what to do
+about it.
+
+```sh
+glus doctor                    # a line for each check
+glus doctor --json             # one JSON object, for monitoring
+glus doctor --log-dir /srv/log # the runs of glus update kept elsewhere
+```
+
+```text
+GLUS doctor on host: 3 checks need attention
+  ok         profile: default/linux/amd64/23.0
+  ok         tree: gentoo synced 2026-12-05 09:31, 4 hours ago
+  attention  update: the last one, started 2026-12-04 03:10:00 CET, ended failed (exit 1); glus logs update
+  attention  news: 2 unread; eselect news read
+  ok         etc-update: no configuration updates pending
+  ok         preserved-libs: none
+  ok         no-ebuild: every installed package has its ebuild
+  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients
+  attention  restart: 1 service runs replaced files; restart them
+               sshd (bash, sshd-session)
+  ok         kernel: 6.12.58-gentoo runs, the newest installed
+  ok         free-space: /var/tmp/portage (PORTAGE_TMPDIR): 18.4 GiB, /var/cache/distfiles (DISTDIR): 71.1 GiB
+```
+
+Run it as root: a user reads neither the processes of the others nor some
+directories of `/etc`, and the checks that need them say so.
+
+## Checks
+
+| Check | Needs attention when |
+| --- | --- |
+| `profile` | the profile of `/etc/portage/make.profile` is deprecated; the hint names the one that replaces it |
+| `tree` | the main repository was synced more than 7 days ago, as its `metadata/timestamp.chk` says |
+| `update` | the last `glus update` did not succeed, or the last one that did started more than 7 days ago |
+| `news` | Gentoo news wait to be read |
+| `etc-update` | Portage set aside updates of configuration files |
+| `preserved-libs` | Portage keeps libraries for the programs that still link them |
+| `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
+| `binpkgs` | installed packages have no binary package in `PKGDIR` |
+| `restart` | services or processes run programs or libraries that were replaced |
+| `kernel` | a newer kernel is installed, or the modules of the running one are gone |
+| `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
+
+A check is `skipped` when it does not apply: `update` without runs of
+`glus update` in the log directory, `tree` without `metadata/timestamp.chk`,
+`binpkgs` on a system that makes no binary packages, without `buildpkg` or
+`buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, and
+`free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
+such as without a profile.
+
+`binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
+`category/`, or in `category/name/` with their build number, as
+`FEATURES=binpkg-multi-instance` keeps them, as `.gpkg.tar`, `.tbz2` or `.xpak`.
+The packages that `--buildpkg-exclude` of `EMERGE_DEFAULT_OPTS` leaves out make
+no binary package, and do not count. `restart`, `kernel` and `free-space` are
+those that end the summary of `glus update` (see
+[run logs](../README.md#run-logs-and-summaries)).
+
+The text names up to 20 items of each check; `--json` gives them all:
+
+```json
+{"host":"host","checks":[{"name":"news","state":"attention","summary":"2 unread","hint":"eselect news read"}],"attention":1}
+```
+
+Exit status: 0 nothing needs attention, 1 something does, 2 usage errors, 3
+nothing needs attention but a check could not be done.

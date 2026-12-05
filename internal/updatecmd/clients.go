@@ -211,7 +211,7 @@ func (j *job) copyEtc(host machine) int {
 		args = append(args, "--exclude="+path)
 	}
 
-	etc := filepath.Join(valueOr(j.set.vars, "ETCDIR", "/etc"), "portage")
+	etc := filepath.Join(etcDir(j.set.vars), "portage")
 
 	return j.run.command(commandFlags{pretendSafe: true, discard: false},
 		append(args, etc+"/", host.destination+":/etc/portage/"), nil)

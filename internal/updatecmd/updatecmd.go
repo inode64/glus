@@ -98,7 +98,7 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 
 	vars := variables(env)
 
-	conf, file, err := loadConf(valueOr(vars, "ETCDIR", "/etc"), vars, func(text string) {
+	conf, file, err := loadConf(etcDir(vars), vars, func(text string) {
 		say(stderr, "[WARN] "+text+"\n")
 	})
 	if err != nil {
@@ -278,10 +278,12 @@ func fields(list string) []string {
 	return strings.FieldsFunc(list, func(char rune) bool { return char == ' ' || char == '\t' || char == '\n' })
 }
 
-func valueOr(vars map[string]string, name, fallback string) string {
-	value, found := vars[name]
+// etcDir is where glus.yml and Portage's configuration are, in portage/: ETCDIR, even empty when it is set, or
+// /etc.
+func etcDir(vars map[string]string) string {
+	value, found := vars["ETCDIR"]
 	if !found {
-		return fallback
+		return "/etc"
 	}
 
 	return value

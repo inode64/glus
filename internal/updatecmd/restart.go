@@ -19,31 +19,11 @@ func (j *job) staleSummary() []string {
 		return nil
 	}
 
-	var (
-		lines  []string
-		others []string
-	)
+	var lines []string
 
-	// The commands of each service, as a service of OpenRC also holds what it started, such as the shells of
-	// sshd's sessions, which its restart does not replace.
-	services := map[string][]string{}
-
-	for _, process := range stale.Processes(j.sys.root) {
-		switch {
-		case process.Service == "":
-			others = append(others, strconv.Itoa(process.PID)+" ("+process.Name+")")
-		case !slices.Contains(services[process.Service], process.Name):
-			services[process.Service] = append(services[process.Service], process.Name)
-		}
-	}
-
+	services, others := staleWords(j.sys.root)
 	if len(services) > 0 {
-		words := make([]string, 0, len(services))
-		for _, name := range slices.Sorted(maps.Keys(services)) {
-			words = append(words, serviceWord(name, services[name]))
-		}
-
-		lines = append(lines, "Services that run replaced files, to restart: "+strings.Join(words, ", "))
+		lines = append(lines, "Services that run replaced files, to restart: "+strings.Join(services, ", "))
 	}
 
 	if len(others) > 0 {
@@ -57,6 +37,32 @@ func (j *job) staleSummary() []string {
 	}
 
 	return append(lines, kernelSummary(stale.ReadKernel(j.sys.root))...)
+}
+
+// staleWords name the services of the system at root that run replaced files, with their commands, and the other
+// processes that do, by PID.
+func staleWords(root string) ([]string, []string) {
+	var others []string
+
+	// The commands of each service, as a service of OpenRC also holds what it started, such as the shells of
+	// sshd's sessions, which its restart does not replace.
+	services := map[string][]string{}
+
+	for _, process := range stale.Processes(root) {
+		switch {
+		case process.Service == "":
+			others = append(others, strconv.Itoa(process.PID)+" ("+process.Name+")")
+		case !slices.Contains(services[process.Service], process.Name):
+			services[process.Service] = append(services[process.Service], process.Name)
+		}
+	}
+
+	words := make([]string, 0, len(services))
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		words = append(words, serviceWord(name, services[name]))
+	}
+
+	return words, others
 }
 
 // serviceWord names a service with its commands, unless its only one is named as the service.
