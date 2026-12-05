@@ -206,6 +206,26 @@ func TestCheckTargets(t *testing.T) {
 	}
 }
 
+func TestNameWithoutCategoryIsTheWholeName(t *testing.T) {
+	t.Parallel()
+
+	// A name that extends another one with a dash names its own package, not a version of the shorter one, as
+	// emerge's cpv_expand looks the name up whole.
+	tree := portagetest.New(t)
+	tree.Installed("dev-lang/python-3.12.4", "3.12", nil)
+	tree.Installed("dev-lang/python-exec-2.4.10", "2", nil)
+	tree.Ebuild(portagetest.Main, "dev-lang/python-exec-2.4.10", map[string]string{"SLOT": "2", keywordsVar: stable})
+
+	want := []string{"current dev-lang/python-exec:2 2.4.10 -> 2.4.10::gentoo"}
+
+	for _, arg := range []string{"python-exec", ">=python-exec-2.4", "python-exec:2"} {
+		_, results := check(t, tree, false, arg)
+		if got := describeAll(results); !slices.Equal(got, want) {
+			t.Errorf("%s: %q; want python-exec alone", arg, got)
+		}
+	}
+}
+
 func TestCheckRejectsUnknownTargets(t *testing.T) {
 	t.Parallel()
 

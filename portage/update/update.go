@@ -267,7 +267,8 @@ func (c *Checker) resolveArg(arg string) ([]atom.Dep, error) {
 	return []atom.Dep{dep}, nil
 }
 
-// qualify adds the category to a package name, as emerge does, from the installed packages.
+// qualify adds the category to a package name, as emerge does, from the installed packages: one whose name is the
+// whole name of the atom, so "python-exec" is not a version of "python".
 func (c *Checker) qualify(arg string) (string, error) {
 	prefix, name := "", arg
 
@@ -281,11 +282,15 @@ func (c *Checker) qualify(arg string) (string, error) {
 
 	var categories []string
 
-	for cp := range c.byCP {
-		category, pkgName, _ := strings.Cut(cp, "/")
-		if strings.HasPrefix(name, pkgName) &&
-			(len(name) == len(pkgName) || strings.ContainsAny(name[len(pkgName):len(pkgName)+1], "-:[")) {
-			categories = append(categories, category+"/"+pkgName)
+	for installed := range c.byCP {
+		category, pkgName, _ := strings.Cut(installed, "/")
+		if !strings.HasPrefix(name, pkgName) {
+			continue
+		}
+
+		dep, err := atom.ParseDep(prefix+category+"/"+name, atom.DepOptions{Wildcards: false, Blockers: false})
+		if err == nil && dep.Name == pkgName {
+			categories = append(categories, installed)
 		}
 	}
 
