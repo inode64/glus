@@ -150,7 +150,7 @@ func exitStatus(err error) (int, error) {
 	return 0, nil
 }
 
-// ownerOf is the account that owns name, with its groups.
+// ownerOf is the account that owns name, with its primary group and the others.
 func ownerOf(name string) (*account, error) {
 	info, err := os.Stat(name)
 	if err != nil {
@@ -165,6 +165,12 @@ func ownerOf(name string) (*account, error) {
 	found, err := user.LookupId(strconv.FormatUint(uint64(stat.Uid), 10))
 	if err != nil {
 		return nil, fmt.Errorf("%w: the owner of %s: %w", errCopy, name, err)
+	}
+
+	// The owner's primary group, not the file's, which may be one the owner is not in.
+	gid, err := strconv.ParseUint(found.Gid, 10, 32)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the group of %s: %w", errCopy, found.Username, err)
 	}
 
 	ids, err := found.GroupIds()
@@ -183,7 +189,7 @@ func ownerOf(name string) (*account, error) {
 		groups = append(groups, uint32(number))
 	}
 
-	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: stat.Uid, gid: stat.Gid}, nil
+	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: stat.Uid, gid: uint32(gid)}, nil
 }
 
 // userName is the name of the user uid, or uid itself when it is already a name.

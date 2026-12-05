@@ -446,6 +446,35 @@ func TestHostExecutor(t *testing.T) {
 	}
 }
 
+func TestOwnerRunsWithItsOwnGroup(t *testing.T) {
+	t.Parallel()
+
+	groups, err := os.Getgroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := slices.IndexFunc(groups, func(gid int) bool { return gid != os.Getgid() })
+	if other < 0 {
+		t.Skip("the user has no group besides its own")
+	}
+
+	// The file's group is another one of the owner's: the commands still run with the owner's primary group, as
+	// they would when the owner ran them.
+	file := filepath.Join(t.TempDir(), "config.php")
+	vdbtest.File(t, filepath.Dir(file), "/config.php", "")
+
+	err = os.Chown(file, -1, groups[other])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	owner, err := ownerOf(file)
+	if err != nil || int(owner.gid) != os.Getgid() {
+		t.Errorf("owner = %+v, %v; want gid %d", owner, err, os.Getgid())
+	}
+}
+
 const checkPath = "the-check-of-the-webapps"
 
 // pingServer stands for Healthchecks: it answers status and keeps the pings, as "PATH\nBODY".
