@@ -141,7 +141,7 @@ func TestStrictScanReportsEverythingUnrecorded(t *testing.T) {
 	events, _ := scan(t, cfg, "/usr/bin", "/usr/lib", "/var/lib", "/var/spool")
 
 	want := []string{
-		"broken /usr/bin/dangling",
+		danglingLost,
 		"symlink /usr/bin/eselected",
 		"file /usr/bin/stray",
 		"file /usr/bin/\xffname",
@@ -681,7 +681,7 @@ func TestAcceptOpenTakesWhatServicesHoldAsRecorded(t *testing.T) {
 	events, _ := scan(t, services(t))
 
 	want := []string{
-		"broken /usr/bin/dangling",
+		danglingLost,
 		"file /usr/bin/\xffname",
 		"dir /usr/lib/modules/5.0.0-old",
 		"file /usr/share/foo/._cfg0000_a b.txt [config_protect_pending]",

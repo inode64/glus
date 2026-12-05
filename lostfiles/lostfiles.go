@@ -24,6 +24,7 @@ import (
 )
 
 const (
+	etcDir         = "/etc"
 	baselayout     = "sys-apps/baselayout"
 	systemdPackage = "sys-apps/systemd"
 	// initSystemd names systemd as rule headers and Info.Init do.
@@ -74,6 +75,12 @@ const (
 	// HintInUse marks a lost path that a running process holds open, or a lost directory with such a path below:
 	// Event.OpenBy tells which. Only with Config.InUse.
 	HintInUse = "in_use"
+	// HintRecorded marks a broken link that an installed package records: the package installed it broken, or the
+	// target went away.
+	HintRecorded = "recorded"
+	// HintExpected marks a broken link that a rule or a policy expects, such as the link that enables a service
+	// that is no longer installed.
+	HintExpected = "expected"
 )
 
 // Config sets up a Scanner.
@@ -188,6 +195,8 @@ type Explanation struct {
 	// Mount is the mount point that a scan would not enter, of file system type MountType, or empty.
 	Mount     string
 	MountType string
+	// Target is the target of a link as written.
+	Target string
 	// Owners are the packages that record the path or a link to it, or that record paths below it.
 	Owners []vdb.Ownership
 	// OpenBy are the processes that hold the path open, or a path below it, with Config.InUse.
@@ -196,6 +205,11 @@ type Explanation struct {
 	Rule    rules.Rule
 	Exists  bool
 	Covered bool
+	// Broken tells that the path is a link whose target does not exist.
+	Broken bool
+	// linkSearched tells that a scan looks for broken links where the path is: no rule or policy hides a directory
+	// above it, or the one that does is below LinkDirs.
+	linkSearched bool
 }
 
 // Scanner finds lost paths in one tree. It reads the package database once, when it is created.
@@ -296,7 +310,7 @@ func StatePrefixes() []string {
 
 // DefaultPaths are the roots of a scan when none are given.
 func DefaultPaths() []string {
-	return []string{"/bin", "/etc", "/lib", "/lib32", "/lib64", "/opt", "/sbin", "/usr", "/var"}
+	return []string{"/bin", etcDir, "/lib", "/lib32", "/lib64", "/opt", "/sbin", "/usr", "/var"}
 }
 
 // Info describes the system the scanner reads.
@@ -320,6 +334,8 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 		exists, isDir = true, info.IsDir()
 	}
 
+	target, broken := s.brokenLink(canonical, info)
+
 	owners, err := vdb.FindOwners(ctx, s.db, canonical)
 	if err != nil {
 		return Explanation{}, err
@@ -328,8 +344,8 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 	rule, ruleAt, covered := s.set.Explain(canonical, isDir)
 	explanation := Explanation{
 		Path: canonical, RuleAt: ruleAt, Pruned: "", PrunedAt: "", Expected: s.known[canonical], Mount: "",
-		MountType: "", Owners: owners,
-		OpenBy: s.open.held(canonical, isDir), Rule: rule, Exists: exists, Covered: covered,
+		MountType: "", Target: target, Owners: owners, OpenBy: s.open.held(canonical, isDir), Rule: rule,
+		Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
 	}
 
 	scanRoot := s.scanRootOf(canonical)

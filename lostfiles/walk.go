@@ -123,7 +123,12 @@ func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {
 
 		cursor, rule, matched = cursor.Child(name, true)
 		if matched && !rule.Known {
-			return run.prune(root, "rule "+rule.String())
+			info, err := s.cfg.Root.Lstat(root)
+			if err != nil {
+				return run.fail(root, err)
+			}
+
+			return s.hide(ctx, run, root, fs.FileInfoToDirEntry(info), "rule "+rule.String())
 		}
 	}
 
@@ -164,11 +169,11 @@ func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.Di
 
 	child, rule, matched := cursor.Child(entry.Name(), isDir)
 	if matched && !rule.Known {
-		return run.prune(name, "rule "+rule.String())
+		return s.hide(ctx, run, name, entry, "rule "+rule.String())
 	}
 
 	if reason, pruned := s.pruned[name]; pruned && isDir {
-		return run.prune(name, reason)
+		return s.hide(ctx, run, name, entry, reason)
 	}
 
 	_, owned := s.index.Lookup(name)
@@ -179,6 +184,13 @@ func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.Di
 	case !owned:
 		return s.lost(ctx, run, name, entry, child)
 	case !isDir:
+		// A link that a package records, or that tmpfiles.d or a service vouches for, is still reported broken.
+		if entry.Type()&fs.ModeSymlink != 0 {
+			_, err := s.reportBroken(run, name, entry)
+
+			return err
+		}
+
 		return nil
 	case s.isUnusedSource(name):
 		return s.lostBuild(ctx, run, name, entry)
@@ -221,16 +233,31 @@ func (s *Scanner) lostBuild(ctx context.Context, run *scan, tree string, entry f
 
 // descend enters a directory, unless the mount table is unknown and the directory is on another device.
 func (s *Scanner) descend(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
-	if !s.info.MountsKnown && !s.cfg.CrossMounts {
-		parent, parentErr := s.cfg.Root.Lstat(path.Dir(name))
-		info, err := entry.Info()
-
-		if parentErr == nil && err == nil && device(info) != device(parent) {
-			return run.skip(name, "unknown")
-		}
+	if s.otherDevice(name, entry) {
+		return run.skip(name, "unknown")
 	}
 
 	return s.walkDir(ctx, run, name, cursor)
+}
+
+// otherDevice reports a directory that a scan does not enter, when the mount table is unknown, because it is on
+// another device than its parent.
+func (s *Scanner) otherDevice(name string, entry fs.DirEntry) bool {
+	if s.info.MountsKnown || s.cfg.CrossMounts {
+		return false
+	}
+
+	parent, err := s.cfg.Root.Lstat(path.Dir(name))
+	if err != nil {
+		return false
+	}
+
+	info, err := entry.Info()
+	if err != nil {
+		return false
+	}
+
+	return device(info) != device(parent)
 }
 
 func (s *Scanner) lost(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {

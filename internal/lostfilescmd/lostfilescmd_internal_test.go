@@ -218,6 +218,11 @@ func TestTools(t *testing.T) {
 		t.Fatalf("--explain stray: %d\n%s%s", got.status, got.stdout, got.stderr)
 	}
 
+	got = runTree(t, explainFlag, "/usr/bin/dangling")
+	if got.status != cli.ExitFound || !strings.Contains(got.stdout, "broken link to: missing\n") {
+		t.Fatalf("--explain dangling: %d\n%s%s", got.status, got.stdout, got.stderr)
+	}
+
 	// A "dir" rule makes the directory itself count as recorded.
 	got = runTree(t, explainFlag, "/var/cache")
 	if got.status != cli.ExitOK || !strings.HasSuffix(got.stdout, "verdict: not reported\n") {

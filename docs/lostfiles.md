@@ -44,6 +44,24 @@ A scan walks the directories that packages record. For each entry:
 Paths are matched with every directory resolved within the scanned tree, so on
 a merged-usr system `/bin/foo` is checked as `/usr/bin/foo`.
 
+### Broken links
+
+A link whose target does not exist is reported as `broken` even when a package
+records it, a rule covers it or a policy expects it, with the hint `recorded`
+or `expected`: the link that enables a service that is no longer installed, an
+`/usr/src/linux` whose sources are gone, or a link that a package installs
+broken. Below `/etc`, `/lib/modules` and `/usr/lib/modules` a scan also enters
+the directories that rules and policies hide, and looks there for broken links
+alone, such as those in `/etc/systemd/system/*.wants` or the `build` link of
+the modules of a kernel whose sources were removed. Elsewhere it does not enter
+them: such directories, as `/var/www` or a database, can hold far more than a
+scan reads otherwise.
+
+`/dev`, `/proc`, `/run` and `/sys` hold what the running system creates, so in
+a tree that is not the running system, scanned with `--root`, a link into them
+that a package records or a rule or a policy expects, such as `/var/lock` to
+`/run/lock`, is not reported.
+
 ### Mounts
 
 The mount table is read before any entry is touched: opening an automount
@@ -261,6 +279,9 @@ dir /var/cache                            a directory expected like a recorded o
 * No pattern hides a pending configuration update (`._cfg0000_name`): it is
   reported until `etc-update` or `dispatch-conf` merges it. A rule that covers
   its directory still does.
+* No pattern hides a [broken link](#broken-links) that it names. A rule that
+  covers its directory hides it only outside `/etc`, `/lib/modules` and
+  `/usr/lib/modules`.
 
 ### Testing rules
 
@@ -329,7 +350,9 @@ A deletion deletes nothing unless all of these hold when the `y` comes:
   scan read;
 * the path is the file the scan saw, not another one put in its place nor,
   for a regular file, one written since;
-* the path is still lost, as `--explain` tells;
+* the path is still lost, as `--explain` tells, and no package records it: a
+  broken link that a package records is the package's to fix, and reinstalling
+  it puts the link back;
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, a mount point or on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file
@@ -367,6 +390,8 @@ Hints:
 * `config_protect_pending`: a `._cfg0000_` update that `etc-update` or
   `dispatch-conf` has not merged yet;
 * `orphan_keepfile`: a `.keep_` file that no installed package records;
+* `recorded`: a [broken link](#broken-links) that an installed package records;
+* `expected`: a [broken link](#broken-links) that a rule or a policy expects;
 * `unknown_owner`: a user or group that `/etc/passwd` or `/etc/group` of the
   tree does not define;
 * `kernel_build_outputs`: see [Policies](#policies);

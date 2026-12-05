@@ -1,0 +1,167 @@
+package lostfiles
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+
+	"github.com/inode64/glus/fsroot"
+)
+
+// linkDirs are where a scan looks for broken links in the directories that rules and policies hide: the
+// configuration, as the links that enable a service that is no longer installed, and the modules of kernels, whose
+// build link outlives the kernel sources. Elsewhere such directories, as /var/www or a database, can hold far more
+// than a scan reads otherwise.
+func linkDirs() []string {
+	return []string{etcDir, "/lib/modules", "/usr/lib/modules"}
+}
+
+// runtimeDirs are where the running system mounts what it creates at boot.
+func runtimeDirs() []string {
+	return []string{"/dev", "/proc", "/run", "/sys"}
+}
+
+// searchesLinks reports whether a scan looks for broken links in dir, a directory that a rule or a policy hides.
+func searchesLinks(dir string) bool {
+	for _, prefix := range linkDirs() {
+		if within(dir, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// brokenTarget reads the link name and tells whether its target is missing. In a tree that is not the running
+// system, a target below runtimeDirs is unknown, so such a link is not broken.
+func (s *Scanner) brokenTarget(name string) (string, bool) {
+	target, err := s.cfg.Root.Readlink(name)
+	if err != nil {
+		return "", false
+	}
+
+	_, err = s.cfg.Root.Realpath(name)
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fsroot.ErrLoop) {
+		return target, false
+	}
+
+	if s.cfg.Root.Dir() != "/" {
+		absolute := target
+		if !path.IsAbs(target) {
+			absolute = path.Join(path.Dir(name), target)
+		}
+
+		for _, dir := range runtimeDirs() {
+			if within(path.Clean(absolute), dir) {
+				return target, false
+			}
+		}
+	}
+
+	return target, true
+}
+
+// brokenLink tells, for name as info describes it, the target of a link and whether it is broken.
+func (s *Scanner) brokenLink(name string, info fs.FileInfo) (string, bool) {
+	if info == nil || info.Mode()&fs.ModeSymlink == 0 {
+		return "", false
+	}
+
+	return s.brokenTarget(name)
+}
+
+// linksSearched reports whether a scan looks for broken links at name: it stops at the highest directory above
+// name that a rule or a policy hides, and searches that directory for broken links only below linkDirs.
+func (s *Scanner) linksSearched(name string) bool {
+	hiddenAt := ""
+
+	for dir := path.Dir(name); dir != name; name, dir = dir, path.Dir(dir) {
+		_, pruned := s.pruned[dir]
+		if rule, ruleAt, covered := s.set.Explain(dir, true); pruned || (covered && !rule.Known && ruleAt == dir) {
+			hiddenAt = dir
+		}
+	}
+
+	return hiddenAt == "" || searchesLinks(hiddenAt)
+}
+
+// hide prunes name, which a rule or a policy hides with everything below it. A broken link is reported all the
+// same, and a directory below linkDirs is searched for broken links.
+func (s *Scanner) hide(ctx context.Context, run *scan, name string, entry fs.DirEntry, reason string) error {
+	if entry.Type()&fs.ModeSymlink != 0 {
+		reported, err := s.reportBroken(run, name, entry)
+		if reported || err != nil {
+			return err
+		}
+	}
+
+	err := run.prune(name, reason)
+	if err != nil || !entry.IsDir() || !searchesLinks(name) {
+		return err
+	}
+
+	return s.searchLinks(ctx, run, name)
+}
+
+// searchLinks reports the broken links below dir, a directory that a rule or a policy hides. Like a scan, it does
+// not enter the mounts that a scan does not enter.
+func (s *Scanner) searchLinks(ctx context.Context, run *scan, dir string) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("scan %s: %w", dir, err)
+	}
+
+	entries, err := s.cfg.Root.ReadDir(dir)
+	if err != nil {
+		return run.fail(dir, err)
+	}
+
+	for _, entry := range entries {
+		name := path.Join(dir, entry.Name())
+		run.summary.Visited++
+
+		if fsType, mounted := s.mounts[name]; mounted && !s.enters(fsType) {
+			continue
+		}
+
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			_, err = s.reportBroken(run, name, entry)
+		case entry.IsDir() && !s.otherDevice(name, entry):
+			err = s.searchLinks(ctx, run, name)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// reportBroken reports name, a link that a package records or that a rule or a policy expects, when it is broken.
+func (s *Scanner) reportBroken(run *scan, name string, entry fs.DirEntry) (bool, error) {
+	target, broken := s.brokenTarget(name)
+	if !broken {
+		return false, nil
+	}
+
+	info, err := entry.Info()
+	if err != nil {
+		return true, run.fail(name, err)
+	}
+
+	hints := s.hints(name, info)
+	if _, recorded := s.index.Lookup(name); recorded {
+		hints = append(hints, HintRecorded)
+	} else {
+		hints = append(hints, HintExpected)
+	}
+
+	return true, run.lost(Event{
+		Info: info, Err: nil, Dir: nil, Path: name, Target: target, Reason: "", Hints: hints, OpenBy: nil,
+		Kind: EventLost, Type: TypeBroken,
+	})
+}

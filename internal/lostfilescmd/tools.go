@@ -28,6 +28,10 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 		lines = append(lines, "exists: no")
 	}
 
+	if explanation.Broken {
+		lines = append(lines, "broken link to: "+cli.Quote(explanation.Target))
+	}
+
 	for _, owner := range explanation.Owners {
 		lines = append(lines, "recorded by: "+owner.Package.CPV.String()+" ("+claim(owner)+")")
 	}

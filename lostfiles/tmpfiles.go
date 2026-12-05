@@ -257,7 +257,7 @@ func specifier(letter byte) string {
 	case 'C':
 		return "/var/cache"
 	case 'E':
-		return "/etc"
+		return etcDir
 	case 'L':
 		return "/var/log"
 	case 'S':

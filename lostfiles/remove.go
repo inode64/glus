@@ -20,10 +20,19 @@ var (
 	ErrNotLost = errors.New("not lost")
 )
 
-// Lost tells whether a scan reports the path.
+// Lost tells whether a scan reports the path: one that nothing records or expects, or a broken link where the scan
+// looks for them, even one that a package records or a rule or a policy expects.
 func (e Explanation) Lost() bool {
+	if !e.Exists || e.Mount != "" {
+		return false
+	}
+
+	if e.Broken && e.linkSearched {
+		return true
+	}
+
 	// A rule covers the path itself when it is a "dir" one, which makes the directory count as recorded.
-	return e.Exists && len(e.Owners) == 0 && e.Pruned == "" && e.Expected == "" && e.Mount == "" && !e.Covered
+	return len(e.Owners) == 0 && e.Pruned == "" && e.Expected == "" && !e.Covered
 }
 
 // Remove deletes name, a lost path that a scan reported with info: a file, a link, a special file, or a directory
@@ -32,7 +41,8 @@ func (e Explanation) Lost() bool {
 //   - no merge is in progress (ErrBusy), and the package database is the one New read (ErrChanged);
 //   - name is still the file the scan saw, not another one put in its place nor, for a regular file, one written
 //     since (ErrChanged);
-//   - name is still lost, as Explain tells (ErrNotLost);
+//   - name is still lost, as Explain tells, and no package records it, as one may record a broken link
+//     (ErrNotLost);
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, a mount point or on another file system (ErrNotLost): the scan reports a directory without
 //     looking inside.
@@ -77,7 +87,8 @@ func (s *Scanner) stillLost(ctx context.Context, name string) error {
 		return err
 	case !explanation.Exists || explanation.Path != name:
 		return fmt.Errorf("%s: %w", name, ErrChanged)
-	case !explanation.Lost():
+	// A broken link that a package records is the package's to fix: reinstalling it puts the link back.
+	case !explanation.Lost() || len(explanation.Owners) > 0:
 		return fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
 	default:
 		return nil
