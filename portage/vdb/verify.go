@@ -278,21 +278,3 @@ func describeMode(mode fs.FileMode) string {
 
 	return kind.Kind()
 }
-
-// Kind names the kind of file that the entry type records, such as "a directory".
-func (t EntryType) Kind() string {
-	switch t {
-	case Dir:
-		return "a directory"
-	case Obj:
-		return "a file"
-	case Sym:
-		return "a symbolic link"
-	case Fif:
-		return "a FIFO"
-	case Dev:
-		return "a device"
-	default:
-		return "an unknown kind of file"
-	}
-}

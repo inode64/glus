@@ -47,19 +47,33 @@ type Entry struct {
 
 // String is the keyword of the entry type.
 func (t EntryType) String() string {
+	keyword, _ := t.names()
+
+	return keyword
+}
+
+// Kind names the kind of file that the entry type records, such as "a directory".
+func (t EntryType) Kind() string {
+	_, kind := t.names()
+
+	return kind
+}
+
+// names are the keyword of the entry type and the kind of file that it records.
+func (t EntryType) names() (string, string) {
 	switch t {
 	case Dir:
-		return "dir"
+		return "dir", "a directory"
 	case Obj:
-		return "obj"
+		return "obj", "a file"
 	case Sym:
-		return "sym"
+		return "sym", "a symbolic link"
 	case Dev:
-		return "dev"
+		return "dev", "a device"
 	case Fif:
-		return "fif"
+		return "fif", "a FIFO"
 	default:
-		return "unknown"
+		return "unknown", "an unknown kind of file"
 	}
 }
 
