@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"io"
 	"maps"
 	"os"
@@ -96,9 +95,7 @@ func Doctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer, sys *system) int {
-	flags := flag.NewFlagSet("glus doctor", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus doctor")
 	asJSON := flags.Bool("json", false, "")
 	logDir := flags.String("log-dir", "", "")
 

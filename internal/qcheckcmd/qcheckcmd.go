@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"runtime"
@@ -79,9 +78,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	opts := options{root: "/", packages: nil, protected: false, noChecksum: false, noMTime: false, noRules: false}
 
-	flags := flag.NewFlagSet("glus qcheck", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus qcheck")
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.protected, "protected", false, "")

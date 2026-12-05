@@ -227,9 +227,7 @@ func runOffline(opts *options, out *bufio.Writer, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	var opts options
 
-	flags := flag.NewFlagSet("glus lostfiles", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus lostfiles")
 
 	defineFlags(flags, &opts)
 

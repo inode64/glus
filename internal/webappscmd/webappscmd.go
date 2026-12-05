@@ -198,9 +198,7 @@ func pinged(stderr io.Writer, which string, err error) {
 func parse(args []string) (options, error) {
 	var opts options
 
-	flags := flag.NewFlagSet("glus webapps", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus webapps")
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")

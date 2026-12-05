@@ -33,6 +33,16 @@ func Write(out io.Writer, text string, status int) int {
 	return status
 }
 
+// Flags is a flag set for the command, which returns its errors and writes nothing: the command answers them, with
+// Usage.
+func Flags(command string) *flag.FlagSet {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.Usage = func() {}
+
+	return flags
+}
+
 // Usage answers a command line that the command could not parse: with its usage on stdout for --help, else with
 // the error and the usage on stderr.
 func Usage(stdout, stderr io.Writer, command, usage string, err error) int {

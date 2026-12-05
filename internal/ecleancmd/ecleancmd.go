@@ -4,7 +4,6 @@ package ecleancmd
 import (
 	"context"
 	"errors"
-	"flag"
 	"io"
 	"os/exec"
 	"syscall"
@@ -68,9 +67,7 @@ func parse(args []string) (*options, error) {
 	opts := new(options)
 	opts.reindex = []string{"emaint", "binhost", "--fix"}
 
-	flags := flag.NewFlagSet("glus eclean", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus eclean")
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")

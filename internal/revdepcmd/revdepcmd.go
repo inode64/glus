@@ -3,7 +3,6 @@ package revdepcmd
 
 import (
 	"context"
-	"flag"
 	"io"
 	"maps"
 	"os"
@@ -71,9 +70,7 @@ func parse(args []string) (*options, error) {
 	opts := new(options)
 	opts.program = "emerge"
 
-	flags := flag.NewFlagSet("glus revdep", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus revdep")
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")

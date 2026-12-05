@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"path"
@@ -86,9 +85,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	opts := options{console: nil, root: "/", paths: nil, preen: false, list: false, noAutomerge: false}
 
-	flags := flag.NewFlagSet("glus etc-update", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus etc-update")
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.noAutomerge, "no-automerge", false, "")

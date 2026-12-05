@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -83,9 +82,7 @@ func parse(args []string) (*options, error) {
 		root: "", perl: []string{"perl", "-e", perlInfo}, program: "emerge", emerge: nil, environ: nil, pretend: false,
 	}
 
-	flags := flag.NewFlagSet("glus perl-cleaner", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus perl-cleaner")
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")

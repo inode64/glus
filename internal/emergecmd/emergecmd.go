@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"slices"
@@ -163,9 +162,7 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 func parse(args []string) (*options, error) {
 	opts := options{root: "/", targets: nil, deep: false, verbose: false, json: false, check: false}
 
-	flags := flag.NewFlagSet("glus emerge", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus emerge")
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.json, "json", false, "")

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -198,9 +197,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 // and logs, and returns them with the arguments. Without them, the command is over with the status returned.
 func locate(command, usage string, args, env []string, stdout, stderr io.Writer, sys *system,
 ) (*places, []string, int) {
-	flags := flag.NewFlagSet("glus "+command, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	flags.Usage = func() {}
+	flags := cli.Flags("glus " + command)
 	logDir := flags.String("log-dir", "", "")
 
 	err := flags.Parse(args)
