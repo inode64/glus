@@ -138,35 +138,6 @@ func TestSimulationsDoNotSelectTheToolchain(t *testing.T) {
 	}
 }
 
-func TestPerlKeepsThePortageDefaults(t *testing.T) {
-	t.Parallel()
-
-	for _, test := range []struct {
-		portageq, want, fails string
-		status                int
-	}{
-		{"printf -- '--load-average=4 --jobs=3\\n'", "--load-average=4 --jobs=3 -v --fail-clean=y --color n " +
-			"--exclude=app-test/pkg --jobs=2 --usepkg=n\n", "", 0},
-		{"printf '\\n'; exit 1", " -v --fail-clean=y --color n --exclude=app-test/pkg --jobs=2 --usepkg=n\n", "", 0},
-		{"exit 42", "", "Unable to read Portage default options for perl-cleaner", 42},
-	} {
-		fix := newFixture(t, "")
-		fix.setenv("EMERGE_OPTS", "--jobs=2 --usepkg=n")
-		fix.setenv("EMERGE_DEFAULT_OPTS", "original")
-		fix.behave(t, "portageq", `[ "$*" = "envvar EMERGE_DEFAULT_OPTS" ] || exit 1; `+test.portageq)
-		fix.behave(t, perlFn, `printf '%s\n' "$EMERGE_DEFAULT_OPTS" >"$FAKES/perl"`)
-
-		got := fix.run(t, noSync, noSec, colorOff, quietFlag, "--exclude", "app-test/pkg", "--binary", yes)
-		assertStatus(t, got, test.status)
-
-		if perl := fix.read(t, "perl"); perl != test.want {
-			t.Errorf("%+v: perl-cleaner got %q", test, perl)
-		}
-
-		assertContains(t, got.stderr, test.fails)
-	}
-}
-
 func TestBinaryOnlyRunsSkipPerl(t *testing.T) {
 	t.Parallel()
 
@@ -191,7 +162,7 @@ func TestBinaryOnlyRunsSkipPerl(t *testing.T) {
 		}
 
 		assertContains(t, fix.runFile(t, summaryTx), "Binary-only policy")
-		assertLacks(t, fix.runFile(t, "commands.tsv"), perlFn)
+		assertLacks(t, fix.runFile(t, "commands.tsv"), perlCall)
 
 		if calls := fix.calls(t, "portageq"); slices.Contains(calls, "portageq envvar EMERGE_DEFAULT_OPTS") {
 			t.Errorf("%s: calls %q", mode, calls)

@@ -124,7 +124,7 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 		set.enableDryRun()
 	}
 
-	search := getenv(env, "PATH")
+	search := searchPath(env)
 
 	problems := set.validate(func(name string) bool { return commandExists(name, search) })
 	if len(problems) > 0 {
@@ -171,8 +171,6 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		job.pretendArgs, job.emaintArgs = []string{"-p"}, []string{"--check"}
 	}
 
-	// Each exclusion stays one argument: perl-cleaner and revdep-rebuild split their emerge options, and an atom
-	// on its own would become a target.
 	for _, atom := range fields(set.exclude) {
 		job.excludeArgs = append(job.excludeArgs, "--exclude="+atom)
 	}

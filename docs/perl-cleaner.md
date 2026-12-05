@@ -1,0 +1,83 @@
+# glus perl-cleaner
+
+`glus perl-cleaner` builds again what an update of Perl leaves behind, as
+`perl-cleaner --all` of Gentoo does. Perl keeps its modules in directories
+named after its version, such as `/usr/lib64/perl5/vendor_perl/5.44`: after an
+update to another version, the new Perl does not find the modules that the
+packages installed for the old one.
+
+```sh
+glus perl-cleaner                 # build again, and remove the known leftovers
+glus perl-cleaner -p              # what emerge would do: emerge --pretend
+glus perl-cleaner -- --jobs=2     # emerge gets the options after --
+```
+
+`glus update` and `glus maintain` run it after `@preserved-rebuild`, unless the
+run pretends or installs binary packages only.
+
+## What it does
+
+It asks `perl` its version, its `archname` and its `osname`, and then:
+
+1. removes the installed `perl-core` packages from the world file with `emerge
+   --deselect`: only the Perl virtuals should pull them in;
+2. updates the installed Perl virtuals, `virtual/perl-*`, with `emerge --update
+   --oneshot`;
+3. builds again from source, with `emerge --oneshot --backtrack=200
+   --selective=n`, the slot of each package that installed a Perl module for
+   another Perl, or a program or library that needs another `libperl`. A Perl
+   module is a file below `/usr/share/perl5` or `/usr/lib*/perl5`; it is for
+   another Perl when its path lacks the version of this one, or names its
+   architecture with another `archname`. The programs and libraries are the ELF
+   files below the `bin`, `sbin` and `lib*` directories, but for the debug
+   information of `/usr/lib/debug`. With a `perl-core` package, it builds its
+   virtual too. Perl itself, `dev-lang/perl`, and `sys-devel/libperl` are left
+   out. A package without a slot is built again at its version;
+4. lists the files that remain in the directories of other Perls, two levels
+   below those of the modules, such as `vendor_perl/5.42`, and removes those
+   that Perl and its tools are known to leave behind, such as the headers that
+   `h2ph` converts (`sys/ioctl.ph`). The others were installed by hand, or
+   edited, and stay.
+
+Each `emerge` is a line before it runs:
+
+```text
+emerge -v --deselect -- perl-core/File-Temp
+emerge -v --update --oneshot -- virtual/perl-File-Temp
+emerge -v --oneshot --backtrack=200 --selective=n -- dev-perl/XML-Parser:0
+Files that remain of other Perls, installed by hand or edited:
+  /usr/lib64/perl5/vendor_perl/5.42/Local.pm
+  /usr/lib64/perl5/vendor_perl/5.42/asm/ioctl.ph (known, removed)
+```
+
+The builds are from source: they leave out the options of binary packages,
+those of `EMERGE_DEFAULT_OPTS` and those after `--`. Those are the letters `g`,
+`G`, `k` and `K` of the short options, `--getbinpkg`, `--getbinpkgonly`,
+`--usepkg` and `--usepkgonly`. `EMERGE_DEFAULT_OPTS` is that of the environment,
+else that of `make.conf`.
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `-p`, `--pretend` | Show what emerge would do, with `emerge --pretend`, and remove nothing. |
+
+Exit status: 0 done; 1 a file could not be removed; 2 usage errors; 3
+incomplete: the system or Perl could not be read; otherwise, the status of the
+first emerge that failed.
+
+## Differences from perl-cleaner
+
+* It always does what `perl-cleaner --all` does; the other modes, such as
+  `--allmodules`, `--reallyall`, `--force` and `--dont-delete-leftovers`, and
+  the package managers other than Portage are not offered.
+* When the deselection or the update of the virtuals fails, it goes on as
+  `perl-cleaner` does, but exits with the status of that emerge.
+* With `--pretend`, emerge shows what the deselection and the update of the
+  virtuals would do, where `perl-cleaner` only prints their commands.
+* The build leaves out the options of binary packages after `--` too, as
+  `glus update` gave them to `perl-cleaner` in `EMERGE_DEFAULT_OPTS`.
+* It reads the ELF files itself instead of through `scanelf`, and the whole
+  path of each file, where `perl-cleaner` cuts it at its first space.
+* A package whose `SLOT` file is empty is built again at its version, where
+  `perl-cleaner` would name an empty slot.

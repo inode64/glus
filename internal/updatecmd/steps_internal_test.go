@@ -143,8 +143,9 @@ func TestPerlFollowsTheBinaryModeThatApplies(t *testing.T) {
 		}
 
 		if !test.skipped {
-			perl := commandWith(t, got.stdout, perlFn)
-			assertContains(t, perl, "--exclude=app-test/pkg", "--jobs=2", " "+fix.sys.perlCleaner+" --all ")
+			perl := commandWith(t, got.stdout, perlCall)
+			assertContains(t, perl, fix.sys.glus+" perl-cleaner -- -v --fail-clean=y --color n "+
+				"--exclude=app-test/pkg --jobs=2 ")
 			assertLacks(t, perl, " -k", " -K")
 		}
 
@@ -186,8 +187,8 @@ func TestRebuildersShareTheOptionsOfTheRun(t *testing.T) {
 	got = fix.run(t, planFlag, colorOff, "--exclude", "sys-kernel/gentoo* sys-kernel/bliss-kernel-bin")
 	assertStatus(t, got, 0)
 
-	// perl-cleaner splits the options again, and glus revdep passes them on: each exclusion must stay one word.
-	for _, tool := range []string{perlFn, revdepCall} {
+	// glus perl-cleaner and glus revdep get the exclusions of the run.
+	for _, tool := range []string{perlCall, revdepCall} {
 		assertContains(t, commandWith(t, got.stdout, tool), "--exclude=sys-kernel/gentoo\\*",
 			"--exclude=sys-kernel/bliss-kernel-bin")
 	}
@@ -234,7 +235,7 @@ func TestFetchOnlyDownloads(t *testing.T) {
 		}
 	}
 
-	if calls := fix.calls(t, "etc-update", "binutils-config", perlFn, glusFn); len(calls) > 0 {
+	if calls := fix.calls(t, "etc-update", "binutils-config", glusFn); len(calls) > 0 {
 		t.Errorf("a download changed the system: %q", calls)
 	}
 }
@@ -270,7 +271,7 @@ func TestTargetedRunRunsTheSelectedPackagesAlone(t *testing.T) {
 			t.Errorf("commands %q", commands)
 		}
 
-		if calls := fix.calls(t, "emaint", "binutils-config", perlFn, glusFn); len(calls) > 0 {
+		if calls := fix.calls(t, "emaint", "binutils-config", glusFn); len(calls) > 0 {
 			t.Errorf("calls %q", calls)
 		}
 	}

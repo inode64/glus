@@ -41,6 +41,10 @@ that other projects can use to read a Gentoo system:
 * `glus eclean`, which removes the distfiles and the binary packages that the
   installed packages no longer need, as `eclean --deep` does. See
   [docs/eclean.md](docs/eclean.md);
+* `glus perl-cleaner`, which builds again the packages that installed Perl
+  modules for another Perl, or link to another `libperl`, after an update of
+  Perl, as `perl-cleaner --all` does, and removes the files that the old Perl
+  is known to leave behind. See [docs/perl-cleaner.md](docs/perl-cleaner.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -97,7 +101,7 @@ the planned operations with `--plan`, run Portage in pretend mode with
   paths.
 
 * Rebuild Perl packages and headers affected by Perl upgrades using
-  `perl-cleaner`.
+  `glus perl-cleaner`.
 
 * Rebuild preserved packages, repair Portage merge metadata, and check the
   world file with `emaint`.
@@ -171,9 +175,9 @@ attempted:
     to find and repair binaries linked against missing or updated libraries.
     Perl maintenance is skipped in effective binary-only mode (`only`, or
     `autoonly` when binary packages are available), with the reason included
-    in the final summary. Modes that allow source builds run `perl-cleaner --all`
-    without forcing binary packages, passing the other options through
-    `EMERGE_DEFAULT_OPTS` and preserving Portage's configured defaults.
+    in the final summary. Modes that allow source builds run
+    `glus perl-cleaner`, which builds from source without the binary package
+    options of the run or of Portage's configured defaults.
     When `GLUS_QCHECK=true` or `--qcheck` is enabled, also run
     `glus qcheck` to verify installed package file integrity.
 
@@ -424,10 +428,6 @@ without changing the exit status; a run that never ends makes its check alert
 when the grace time of the check ends.
 
 ## Prerequisites
-
-* **perl-cleaner** (app-admin/perl-cleaner)
-
-  Find & rebuild packages and Perl header files broken due to a perl upgrade.
 
 * **sendmail** (virtual/mta)
 

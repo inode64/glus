@@ -39,7 +39,7 @@ func allCalls(t *testing.T, fix *fixture) string {
 	t.Helper()
 
 	return strings.Join(
-		fix.calls(t, "emaint", emergeFn, hookFn, etcUpdateFn, perlFn, glusFn), "\n",
+		fix.calls(t, "emaint", emergeFn, hookFn, etcUpdateFn, glusFn), "\n",
 	)
 }
 
@@ -88,7 +88,7 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 			command: maintainCommand, args: []string{"--qcheck"},
 			want: []string{
 				"hook before-compile\netc-update --automode -5 /etc/portage\n" + webappsCall +
-					"\nemerge --color n @preserved-rebuild\n" + perlFn + " --all\n" + revdepCall +
+					"\nemerge --color n @preserved-rebuild\n" + perlCall + " -- -v --fail-clean=y --color n\n" + revdepCall +
 					" -- -v --fail-clean y --color n\n" + glusFn + " qcheck\nhook after-compile\nemaint --fix world",
 			},
 			// The clean key of glus.yml is update's: glus maintain removes nothing.

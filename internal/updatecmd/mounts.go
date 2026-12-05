@@ -144,7 +144,7 @@ func (j *job) releaseOn(host machine, mounted []string, sermo bool) []string {
 }
 
 func (j *job) hasSermo() bool {
-	search := getenv(j.run.env, "PATH")
+	search := searchPath(j.run.env)
 	_, err := lookPath(sermoctl, search)
 
 	return err == nil

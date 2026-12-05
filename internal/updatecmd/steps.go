@@ -578,7 +578,7 @@ func (j *job) updateDevel(out io.Writer) int {
 		)
 	}
 
-	search := getenv(j.run.env, "PATH")
+	search := searchPath(j.run.env)
 	_, err := lookPath("eselect", search)
 
 	merge := func() int { return j.runTo(out, "etc-update", "--automode", "-5", "/etc/python-exec") }
@@ -700,35 +700,16 @@ func (j *job) updateSystem() int {
 	return j.compile("-u", "system")
 }
 
-// rebuildPerl rebuilds the Perl modules after a Perl update with perl-cleaner, which builds from source: a run
-// that only installs binary packages skips it.
+// rebuildPerl builds again, with glus perl-cleaner, what a Perl update leaves behind. It builds from source: a run
+// that only installs binary packages skips it, and the others leave their binary policy out.
 func (j *job) rebuildPerl() int {
 	if len(j.binaryArgs) > 0 && j.binaryArgs[0] == "-K" {
 		return j.skip("Binary-only policy prevents rebuilding Perl packages from source")
 	}
 
-	defaults := getenv(j.run.env, "EMERGE_DEFAULT_OPTS")
-
-	if !j.run.dryRun && j.set.debug != yes {
-		var status int
-
-		defaults, status = j.portageVar("EMERGE_DEFAULT_OPTS", j.run.errOut)
-		// portageq exits with 1 and writes nothing for a variable that is not set.
-		if status != 0 && (status != 1 || defaults != "") {
-			j.run.error("Unable to read Portage default options for perl-cleaner")
-
-			return status
-		}
-	}
-
-	// perl-cleaner manages its own builds from source: the run's binary policy is left out, make.conf's defaults
-	// are kept and the run's options come after them.
-	options := concat(j.colorArgs, j.excludeArgs, j.emergeOpts, j.pretendArgs)
-
-	return j.run.command(commandFlags{}, []string{
-		envProgram, "EMERGE_DEFAULT_OPTS=" + defaults + " -v --fail-clean=y " + strings.Join(options, " "),
-		j.sys.perlCleaner, "--all",
-	}, nil)
+	return j.run.command(commandFlags{},
+		concat([]string{j.sys.glus, "perl-cleaner", "--", "-v", "--fail-clean=y"}, j.colorArgs, j.excludeArgs,
+			j.emergeOpts), nil)
 }
 
 // rebuildDependencies builds again, with glus revdep, the packages whose programs and libraries need a library that

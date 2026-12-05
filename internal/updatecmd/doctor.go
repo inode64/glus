@@ -258,7 +258,7 @@ func portageVars(ctx context.Context, env []string, names ...string) map[string]
 // runOutput runs program, found in the PATH of env, with args, and returns what it writes and whether it
 // succeeded.
 func runOutput(ctx context.Context, env []string, program string, args ...string) (string, bool) {
-	found, err := lookPath(program, getenv(env, "PATH"))
+	found, err := lookPath(program, searchPath(env))
 	if err != nil {
 		return "", false
 	}

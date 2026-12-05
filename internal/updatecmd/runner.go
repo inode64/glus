@@ -219,7 +219,7 @@ func (r *runner) finish(log string, args []string, status, seconds int) {
 // exec runs args and returns their exit status as a shell reports it. Output that cannot be written fails a
 // command that succeeded, as a tee that fails does.
 func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	program, err := lookPath(args[0], getenv(r.env, "PATH"))
+	program, err := lookPath(args[0], searchPath(r.env))
 	if err != nil {
 		say(stderr, "glus: "+args[0]+": command not found\n")
 

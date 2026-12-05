@@ -45,7 +45,7 @@ const (
 	revdepFn         = "revdep-rebuild"
 	revdepCall       = glusFn + " revdep"
 	envUpdateFn      = "env-update"
-	perlFn           = "perl-cleaner"
+	perlCall         = glusFn + " perl-cleaner"
 	glusFn           = "glus"
 	etcUpdateFn      = "etc-update"
 	summaryTx        = "summary.txt"
@@ -68,7 +68,7 @@ func fakeProgram() string {
 func fakeNames() []string {
 	return []string{
 		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, etcUpdateFn,
-		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", sendmailFn, glusFn,
+		"binutils-config", "gcc-config", envUpdateFn, "systemctl", sendmailFn, glusFn,
 	}
 }
 
@@ -121,8 +121,8 @@ type fixture struct {
 func fakeSystem(dir, bin string, client *http.Client) *system {
 	return &system{
 		client: client, pythonExec: filepath.Join(dir, "python-exec"), etcUpdate: filepath.Join(bin, etcUpdateFn),
-		perlCleaner: filepath.Join(bin, perlFn), binutilsConfig: filepath.Join(bin, "binutils-config"),
-		gccConfig: filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
+		binutilsConfig: filepath.Join(bin, "binutils-config"),
+		gccConfig:      filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
 		sendmail: filepath.Join(bin, sendmailFn), profile: filepath.Join(dir, "profile"),
 		cryptHeader: filepath.Join(dir, "crypt.h"), systemd: filepath.Join(dir, "no-systemd"),
 		lockDir: filepath.Join(dir, "no-lock-dir"), glus: filepath.Join(bin, glusFn),

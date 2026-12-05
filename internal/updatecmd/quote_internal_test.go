@@ -50,7 +50,7 @@ func TestCommandLabelNamesTheProgram(t *testing.T) {
 		"/x/emerge --fetchonly":                          fetchLabel,
 		"emerge -v -1 -f":                                fetchLabel,
 		"emerge -v -1 x":                                 emergeFn,
-		"env A=1 B=2 /usr/sbin/perl-cleaner --all":       perlFn,
+		"env A=1 B=2 /usr/bin/hook --all":                hookProgram,
 		"/usr/bin/env A=1":                               envProgram,
 		"revdep-rebuild -i":                              revdepFn,
 	} {

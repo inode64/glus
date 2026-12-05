@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
+	"github.com/inode64/glus/internal/perlcleanercmd"
 	"github.com/inode64/glus/internal/qcheckcmd"
 	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/internal/updatecmd"
@@ -33,21 +34,22 @@ usage: glus COMMAND [options]
        glus ` + versionFlag + ` | ` + helpFlag + `
 
 Commands:
-  clean       remove the packages that nothing needs and the archives no package uses
-  clients     install the binary packages of this host on its clients over SSH
-  doctor      tell what the system needs, without changing anything
-  eclean      remove the distfiles or the binary packages that no installed package needs
-  emerge      tell which packages emerge --update would update, without running emerge
-  etc-update  review and merge the configuration updates that Portage sets aside
-  logs        list the runs of update, sync, clean and maintain, with their summaries and logs
-  lostfiles   list the files that no installed package records
-  maintain    check the system and rebuild what updates broke, without updating packages
-  qcheck      check that the files of the installed packages are as Portage recorded them
-  revdep      rebuild the packages whose programs and libraries need a library that is gone
-  status      tell whether a run is in progress and at which step, or how the last one ended
-  sync        update the Portage repositories as the maintenance run does, with its hooks, lock and logs
-  update      the maintenance run: sync Portage, update the system and check it
-  webapps     upgrade the copies of web applications and run what each one needs after an update
+  clean         remove the packages that nothing needs and the archives no package uses
+  clients       install the binary packages of this host on its clients over SSH
+  doctor        tell what the system needs, without changing anything
+  eclean        remove the distfiles or the binary packages that no installed package needs
+  emerge        tell which packages emerge --update would update, without running emerge
+  etc-update    review and merge the configuration updates that Portage sets aside
+  logs          list the runs of update, sync, clean and maintain, with their summaries and logs
+  lostfiles     list the files that no installed package records
+  maintain      check the system and rebuild what updates broke, without updating packages
+  perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
+  qcheck        check that the files of the installed packages are as Portage recorded them
+  revdep        rebuild the packages whose programs and libraries need a library that is gone
+  status        tell whether a run is in progress and at which step, or how the last one ended
+  sync          update the Portage repositories as the maintenance run does, with its hooks, lock and logs
+  update        the maintenance run: sync Portage, update the system and check it
+  webapps       upgrade the copies of web applications and run what each one needs after an update
 `
 
 func main() {
@@ -80,9 +82,17 @@ type command func(ctx context.Context, args []string, stdout, stderr io.Writer) 
 // commands are the glus commands, by name, but the runs of glus update.
 func commands() map[string]command {
 	return map[string]command{
-		"doctor": updatecmd.Doctor, "eclean": ecleancmd.Run, "emerge": emergecmd.Run, "etc-update": etcupdatecmd.Run,
-		"logs": updatecmd.Logs, "lostfiles": lostfilescmd.Run, "qcheck": qcheckcmd.Run, "revdep": revdepcmd.Run,
-		"status": updatecmd.Status, "webapps": webappscmd.Run,
+		"doctor":       updatecmd.Doctor,
+		"eclean":       ecleancmd.Run,
+		"emerge":       emergecmd.Run,
+		"etc-update":   etcupdatecmd.Run,
+		"logs":         updatecmd.Logs,
+		"lostfiles":    lostfilescmd.Run,
+		"perl-cleaner": perlcleanercmd.Run,
+		"qcheck":       qcheckcmd.Run,
+		"revdep":       revdepcmd.Run,
+		"status":       updatecmd.Status,
+		"webapps":      webappscmd.Run,
 	}
 }
 

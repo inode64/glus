@@ -35,7 +35,6 @@ type system struct {
 	freeSpace      func(path string) (float64, error)
 	pythonExec     string
 	etcUpdate      string
-	perlCleaner    string
 	binutilsConfig string
 	gccConfig      string
 	envUpdate      string
@@ -69,7 +68,6 @@ func defaultSystem() *system {
 		client:         client,
 		pythonExec:     "/usr/lib/python-exec",
 		etcUpdate:      "/usr/sbin/etc-update",
-		perlCleaner:    "/usr/sbin/perl-cleaner",
 		binutilsConfig: "/usr/bin/binutils-config",
 		gccConfig:      "/usr/bin/gcc-config",
 		envUpdate:      "/usr/sbin/env-update",
@@ -111,10 +109,10 @@ func lookPath(name, search string) (string, error) {
 	return "", errNotFound
 }
 
-// getenv is the value of name in env.
-func getenv(env []string, name string) string {
+// searchPath is the PATH of env.
+func searchPath(env []string) string {
 	for _, entry := range env {
-		if key, value, _ := strings.Cut(entry, "="); key == name {
+		if key, value, _ := strings.Cut(entry, "="); key == "PATH" {
 			return value
 		}
 	}

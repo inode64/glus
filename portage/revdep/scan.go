@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 // object is a program or library: an ELF file.
@@ -40,7 +42,7 @@ func (s *search) scan(ctx context.Context, names []string) ([]object, error) {
 	for range runtime.GOMAXPROCS(0) {
 		group.Go(func() {
 			for index := int(next.Add(1) - 1); index < len(names) && ctx.Err() == nil; index = int(next.Add(1) - 1) {
-				objects[index], read[index] = s.readObject(names[index])
+				objects[index], read[index] = readObject(s.root, names[index])
 			}
 		})
 	}
@@ -63,10 +65,18 @@ func (s *search) scan(ctx context.Context, names []string) ([]object, error) {
 	return found, nil
 }
 
+// Linkage reads the soname of the ELF program or library at name of root, else the base name of its path, and the
+// libraries that it needs; ok is false for a file that is not one, or cannot be read.
+func Linkage(root *fsroot.Root, name string) (string, []string, bool) {
+	found, ok := readObject(root, name)
+
+	return found.soname, found.needed, ok
+}
+
 // readObject reads the class, the soname and the needed libraries of the ELF file at name; ok is false for a file
 // that is not one, or cannot be read.
-func (s *search) readObject(name string) (object, bool) {
-	file, err := s.root.Open(name)
+func readObject(root *fsroot.Root, name string) (object, bool) {
+	file, err := root.Open(name)
 	if err != nil {
 		return object{path: "", soname: "", needed: nil, class: elf.ELFCLASSNONE}, false
 	}
