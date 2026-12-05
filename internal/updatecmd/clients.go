@@ -35,14 +35,6 @@ const (
 
 // destinationPattern is an SSH destination that rsync can take as host:path: a host name or an address, with a
 // user.
-var (
-	// ecleanPackage and ecleanCategory are the lines that eclean's exclusion file takes for a package and for a
-	// category.
-	ecleanPackage  = regexp.MustCompile(`^[-a-zA-Z0-9_]+/[-a-zA-Z0-9_]+$`)
-	ecleanCategory = regexp.MustCompile(`^[a-zA-Z0-9]+-[a-zA-Z0-9]+$`)
-	errEcleanName  = errors.New("eclean cannot name the package, or its category, to keep it")
-)
-
 var destinationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._%+-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
 
 // updateClients installs the binary packages of this system on its clients, one after another. A client that
@@ -383,13 +375,13 @@ func parseInstalled(dir string) (atom.CPV, error) {
 	return atom.ParsePF(category, filepath.Base(dir))
 }
 
-// ecleanExclude is the file of the packages that eclean packages keeps.
+// ecleanExclude is the file of the packages that glus eclean packages keeps.
 const ecleanExclude = "etc/eclean/packages.exclude"
 
 // cleanBinaries removes the binary packages that no installed version needs, but those of the packages that only
 // the clients have: without them, there would be nothing to update or install them with.
 func (j *job) cleanBinaries() int {
-	args := concat([]string{"eclean", "-C", "-d"}, j.pretendArgs)
+	args := concat([]string{j.sys.glus, "eclean"}, j.pretendArgs)
 	if len(fields(j.set.clients)) == 0 {
 		return j.run.command(commandFlags{pretendSafe: true, discard: false}, append(args, "packages"), nil)
 	}
@@ -451,8 +443,8 @@ func (j *job) cleanBinaries() int {
 		append(args, "-e", exclusions.Name(), "packages"), nil)
 }
 
-// ecleanExclusions is the exclusion file of eclean packages that keeps the packages only: the exclusions of the
-// system first, which eclean no longer reads with -e.
+// ecleanExclusions is the exclusion file of glus eclean packages that keeps the packages only: the exclusions of
+// the system first, which glus eclean no longer reads with -e.
 func (j *job) ecleanExclusions(only []string) (string, error) {
 	own, err := os.ReadFile(filepath.Join(j.sys.root, ecleanExclude))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -464,24 +456,7 @@ func (j *job) ecleanExclusions(only []string) (string, error) {
 		text += "\n"
 	}
 
-	lines := make([]string, 0, len(only))
-
-	for _, name := range only {
-		category, _, _ := strings.Cut(name, "/")
-
-		switch {
-		case ecleanPackage.MatchString(name):
-			lines = append(lines, name)
-		case ecleanCategory.MatchString(category):
-			// eclean takes the line of a name with other characters, such as dev-libs/libsigc++, for a pattern of
-			// file names, which keeps no binary package: its category keeps it, with the rest of the category.
-			lines = append(lines, category)
-		default:
-			return "", fmt.Errorf("%w: %s", errEcleanName, name)
-		}
-	}
-
-	return text + strings.Join(append(slices.Compact(lines), ""), "\n"), nil
+	return text + strings.Join(append(only, ""), "\n"), nil
 }
 
 // installedHere are the packages, as category/name, that this system has installed.

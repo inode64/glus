@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -341,5 +344,44 @@ func BenchmarkBuildIndex(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestEnvironmentReadsTheValuesAsPortageDoes(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+	vdbtest.Install(t, root.Dir(), "app-misc/live-9999", "0", "dir /opt")
+	vdbtest.Environment(t, root.Dir(), "app-misc/live-9999")
+
+	pkg := vdb.Package{
+		CPV: atom.CPV{Category: "app-misc", Name: "live", Version: "9999", Revision: ""},
+		Slot: atom.Slot{
+			Main: "0", Sub: "",
+		},
+		Repo: "",
+	}
+
+	got, err := database.Environment(pkg, "SRC_URI", "DESCRIPTION", "EVCS_STORE_DIRS", "PATH", "UNSET")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		"SRC_URI": "https://example.org/gone-1.tar.gz\n" +
+			"\tdoc? ( https://example.org/manual.pdf -> gone-manual-1.pdf )",
+		"DESCRIPTION":     `A \"quoted\"` + "\nword",
+		"EVCS_STORE_DIRS": `([0]="/var/cache/distfiles/git3-src/example_live.git")`,
+		"PATH":            "/usr/bin:/bin",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("Environment() = %q; want %q", got, want)
+	}
+
+	pkg.CPV.Name = "absent"
+
+	_, err = database.Environment(pkg, "SRC_URI")
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Environment() of a package without one = %v; want %v", err, fs.ErrNotExist)
 	}
 }

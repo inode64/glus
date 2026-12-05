@@ -23,7 +23,6 @@ import (
 )
 
 const (
-	kibibyte  = 1024
 	day       = 24 * time.Hour
 	month     = 30 * day
 	year      = 365 * day
@@ -276,7 +275,7 @@ func (o *output) size(event lostfiles.Event) string {
 		return strconv.FormatInt(bytes, 10)
 	}
 
-	return human(bytes)
+	return cli.Human(bytes)
 }
 
 func (o *output) when(event lostfiles.Event) string {
@@ -338,7 +337,7 @@ func summaryText(summary lostfiles.Summary, elapsed time.Duration) string {
 	}
 
 	return fmt.Sprintf("lost: %s (%s); visited %d, covered %d, skipped mounts %d, unreadable %d, in %s",
-		strings.Join(counts, ", "), human(summary.Bytes), summary.Visited, summary.Pruned, summary.Skipped,
+		strings.Join(counts, ", "), cli.Human(summary.Bytes), summary.Visited, summary.Pruned, summary.Skipped,
 		summary.Errors, elapsed.Round(time.Millisecond))
 }
 
@@ -454,22 +453,6 @@ func (o *output) note(text string) error {
 	}
 
 	return nil
-}
-
-func human(bytes int64) string {
-	if bytes < kibibyte {
-		return strconv.FormatInt(bytes, 10)
-	}
-
-	value := float64(bytes)
-	unit := 0
-
-	for value >= kibibyte && unit < len("KMGTPE") {
-		value /= kibibyte
-		unit++
-	}
-
-	return strconv.FormatFloat(value, 'f', 1, 64) + string("KMGTPE"[unit-1])
 }
 
 // modifiedOf is the time of the last change of a lost path: for a directory, of anything below it.

@@ -143,7 +143,7 @@ the others; its `--help` lists them.
 ```sh
 glus sync                   # sync Portage where GLUS_SYNC lets it
 glus sync -S                # sync even where GLUS_SYNC=false or the tree is shared
-glus clean --pretend        # what depclean and eclean would remove
+glus clean --pretend        # what depclean and glus eclean would remove
 glus maintain --qcheck      # rebuild what updates broke, and check the packages
 glus maintain --plan
 ```
@@ -153,9 +153,9 @@ glus maintain --plan
   it when the gentoo repository is on a network file system; `-S` syncs anyway.
 * `glus clean` runs `emerge --depclean`, unless it would remove a package in
   use (see [docs/clients.md](clients.md#removing-unused-packages)), then
-  `eclean distfiles`, and `eclean packages` when the host uses binary packages
-  (`--binary`) or has clients, as `glus update --clean` does. It builds nothing
-  and runs no hook.
+  `glus eclean distfiles`, and `glus eclean packages` when the host uses binary
+  packages (`--binary`) or has clients, as `glus update --clean` does. It
+  builds nothing and runs no hook.
 * `glus clients` installs the binary packages of the host on its clients; see
   [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:

@@ -145,10 +145,9 @@ Otherwise it removes what it simulated, and only that:
 
 On a host with clients, the removal leaves out every package that a client has
 installed (`--exclude=category/name`), since the host builds it for them, and
-`eclean packages` keeps the binary packages of the packages that only the
-clients have (`eclean -e`), after those of `/etc/eclean/packages.exclude`,
-which `eclean -e` would no longer read. A package whose name `eclean` does not
-take, such as `dev-libs/libsigc++`, is kept by its category, with the rest of
-the category. The packages of each client are read before the host is
+`glus eclean packages` keeps the binary packages of the packages that only the
+clients have (`glus eclean -e`), after those of
+`/etc/eclean/packages.exclude`, which `-e` would no longer read; see
+[eclean.md](eclean.md). The packages of each client are read before the host is
 cleaned: a client that cannot tell them stops the cleaning, and nothing is
 removed.

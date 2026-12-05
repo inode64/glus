@@ -50,7 +50,7 @@ const (
 	etcUpdateFn      = "etc-update"
 	summaryTx        = "summary.txt"
 	autoOnly         = "autoonly"
-	ecleanFn         = "eclean"
+	ecleanCall       = glusFn + " eclean"
 	sendmailFn       = "sendmail"
 	worldFlag        = "--world"
 )
@@ -67,7 +67,7 @@ func fakeProgram() string {
 // fakeNames are the programs that every test fakes.
 func fakeNames() []string {
 	return []string{
-		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, ecleanFn, etcUpdateFn,
+		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, etcUpdateFn,
 		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", sendmailFn, glusFn,
 	}
 }

@@ -270,7 +270,7 @@ func TestTargetedRunRunsTheSelectedPackagesAlone(t *testing.T) {
 			t.Errorf("commands %q", commands)
 		}
 
-		if calls := fix.calls(t, "emaint", "binutils-config", perlFn, ecleanFn); len(calls) > 0 {
+		if calls := fix.calls(t, "emaint", "binutils-config", perlFn, glusFn); len(calls) > 0 {
 			t.Errorf("calls %q", calls)
 		}
 	}
@@ -432,8 +432,8 @@ func TestSettingsCannotRunCode(t *testing.T) {
 }
 
 const (
-	cleanDistfiles = "eclean -C -d distfiles"
-	cleanPackages  = "eclean -C -d packages"
+	cleanDistfiles = ecleanCall + " distfiles"
+	cleanPackages  = ecleanCall + " packages"
 )
 
 func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
@@ -454,7 +454,7 @@ func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 		},
 		{
 			mode: pretendFlag, binary: false, lack: []string{cleanDistfiles},
-			want: []string{"eclean -C -d -p distfiles"},
+			want: []string{ecleanCall + " -p distfiles"},
 		},
 	} {
 		fix := newFixture(t, "")
@@ -471,7 +471,7 @@ func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 
 		assertStatus(t, fix.run(t, args...), 0)
 
-		calls := strings.Join(fix.calls(t, emergeFn, ecleanFn), "\n")
+		calls := strings.Join(fix.calls(t, emergeFn, glusFn), "\n")
 		assertContains(t, calls, test.want...)
 		assertLacks(t, calls, test.lack...)
 	}

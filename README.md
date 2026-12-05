@@ -38,6 +38,9 @@ that other projects can use to read a Gentoo system:
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again. See [docs/revdep.md](docs/revdep.md);
+* `glus eclean`, which removes the distfiles and the binary packages that the
+  installed packages no longer need, as `eclean --deep` does. See
+  [docs/eclean.md](docs/eclean.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -177,8 +180,8 @@ attempted:
 11. Optionally run `emerge --depclean`, unless it would remove a package that a
     service or a running program uses (see
     [docs/clients.md](docs/clients.md#removing-unused-packages)), clean old
-    binary packages and distfiles with `eclean`, run compile hooks, install the
-    binary packages on the clients of `GLUS_CLIENTS` (see
+    binary packages and distfiles with `glus eclean`, run compile hooks, install
+    the binary packages on the clients of `GLUS_CLIENTS` (see
     [docs/clients.md](docs/clients.md)), reload systemd when required, and write
     a final summary. Optionally send that summary by email, Slack, or both, and
     report the run to a Healthchecks check.
@@ -425,11 +428,6 @@ when the grace time of the check ends.
 * **perl-cleaner** (app-admin/perl-cleaner)
 
   Find & rebuild packages and Perl header files broken due to a perl upgrade.
-
-* **eclean** (app-portage/gentoolkit)
-
-  Removes the source archives and binary packages that no installed version
-  needs, when `GLUS_CLEAN` or `--clean` is set.
 
 * **sendmail** (virtual/mta)
 

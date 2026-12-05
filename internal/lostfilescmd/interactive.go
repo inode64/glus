@@ -75,7 +75,7 @@ func browse(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root, 
 		return fail(stderr, cmp.Or(err, closeErr), cli.ExitIncomplete)
 	}
 
-	text := fmt.Sprintf("deleted %d paths (%s), excluded %d, %d lost paths left", list.removed, human(list.freed),
+	text := fmt.Sprintf("deleted %d paths (%s), excluded %d, %d lost paths left", list.removed, cli.Human(list.freed),
 		list.excluded, len(list.items))
 	if cli.Write(stderr, "glus lostfiles: "+text+"\n", cli.ExitOK) != cli.ExitOK {
 		return cli.ExitIncomplete

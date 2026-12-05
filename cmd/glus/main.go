@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/ecleancmd"
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
@@ -35,6 +36,7 @@ Commands:
   clean       remove the packages that nothing needs and the archives no package uses
   clients     install the binary packages of this host on its clients over SSH
   doctor      tell what the system needs, without changing anything
+  eclean      remove the distfiles or the binary packages that no installed package needs
   emerge      tell which packages emerge --update would update, without running emerge
   etc-update  review and merge the configuration updates that Portage sets aside
   logs        list the runs of update, sync, clean and maintain, with their summaries and logs
@@ -72,29 +74,28 @@ func commandLine(argv []string) []string {
 	return argv[1:]
 }
 
+// command is a glus command: it runs with the arguments after its name and returns the exit status.
+type command func(ctx context.Context, args []string, stdout, stderr io.Writer) int
+
+// commands are the glus commands, by name, but the runs of glus update.
+func commands() map[string]command {
+	return map[string]command{
+		"doctor": updatecmd.Doctor, "eclean": ecleancmd.Run, "emerge": emergecmd.Run, "etc-update": etcupdatecmd.Run,
+		"logs": updatecmd.Logs, "lostfiles": lostfilescmd.Run, "qcheck": qcheckcmd.Run, "revdep": revdepcmd.Run,
+		"status": updatecmd.Status, "webapps": webappscmd.Run,
+	}
+}
+
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
+		found, ok := commands()[args[0]]
+		if ok {
+			return found(ctx, args[1:], stdout, stderr)
+		}
+
 		switch args[0] {
-		case "emerge":
-			return emergecmd.Run(ctx, args[1:], stdout, stderr)
-		case "etc-update":
-			return etcupdatecmd.Run(ctx, args[1:], stdout, stderr)
-		case "lostfiles":
-			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
-		case "qcheck":
-			return qcheckcmd.Run(ctx, args[1:], stdout, stderr)
-		case "revdep":
-			return revdepcmd.Run(ctx, args[1:], stdout, stderr)
 		case updateCommand, "sync", "clean", "maintain", "clients":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
-		case "status":
-			return updatecmd.Status(ctx, args[1:], stdout, stderr)
-		case "doctor":
-			return updatecmd.Doctor(ctx, args[1:], stdout, stderr)
-		case "logs":
-			return updatecmd.Logs(ctx, args[1:], stdout, stderr)
-		case "webapps":
-			return webappscmd.Run(ctx, args[1:], stdout, stderr)
 		}
 	}
 

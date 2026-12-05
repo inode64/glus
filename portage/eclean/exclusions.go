@@ -1,0 +1,188 @@
+package eclean
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/repo"
+)
+
+// ConfDir holds the exclusion files of the system: distfiles.exclude and packages.exclude.
+const ConfDir = "/etc/eclean"
+
+var (
+	// categoryLine is a line of an exclusion file that keeps a category, with or without "/*".
+	categoryLine = regexp.MustCompile(`^([a-zA-Z0-9]+-[a-zA-Z0-9]+)(?:/\*)?$`)
+	// packageDir is the name of the directory of a package in a repository.
+	packageDir = regexp.MustCompile(`^\w[-+\w]*$`)
+	// distfileName splits the name of a package out of the name of a distfile, as eclean does to keep the distfiles
+	// of the packages that the exclusions keep and nothing fetches any more: by the first of its patterns that
+	// matches, in order. The "A-z" of eclean spans the underscore too.
+	distfileName = regexp.MustCompile(`^(?:([-a-zA-Z_0-9+]+)-\d+\S+|([-a-zA-Z_]+)_\d+\S+|([-a-zA-Z_]+)\d\d+\S+|` +
+		`([-a-zA-Z_0-9]+)-default\S+|([-a-zA-Z_0-9]+)_\d\S+|([-a-zA-Z_0-9+.]+)-\d+\S+|([-a-zA-Z_0-9+.]+).\d+\S+)`)
+)
+
+// Exclusions are what an exclusion file of eclean keeps from the cleaning.
+type Exclusions struct {
+	categories map[string]struct{}
+	packages   map[string]struct{}
+	// unless are packages of the kept categories that are cleaned all the same.
+	unless map[string]struct{}
+	// files match, from their start, the names of the distfiles kept.
+	files []*regexp.Regexp
+}
+
+// ParseExclusions reads the lines of an exclusion file: a category, with or without "/*"; a package,
+// "category/name", or "!category/name" for one of a kept category that is cleaned all the same; else a regular
+// expression that keeps the distfiles whose names it matches from their start. Blank lines and those that start
+// with # say nothing.
+func ParseExclusions(text string) *Exclusions {
+	excl := &Exclusions{
+		categories: map[string]struct{}{}, packages: map[string]struct{}{}, unless: map[string]struct{}{}, files: nil,
+	}
+
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+
+		match := categoryLine.FindStringSubmatch(line)
+		name, unless := strings.CutPrefix(line, "!")
+		_, _, err := atom.ParseCP(name)
+
+		switch {
+		case line == "" || strings.HasPrefix(line, "#"):
+		case match != nil:
+			excl.categories[match[1]] = struct{}{}
+		case err == nil && unless:
+			excl.unless[name] = struct{}{}
+		case err == nil:
+			excl.packages[name] = struct{}{}
+		default:
+			excl.files = append(excl.files, filePattern(line))
+		}
+	}
+
+	return excl
+}
+
+// ReadExclusions reads the exclusion file name of the host, or, when name is empty, the exclusion file of the
+// system for what, distfiles or packages, if it has one.
+func ReadExclusions(root *fsroot.Root, name, what string) (*Exclusions, error) {
+	var (
+		data []byte
+		err  error
+	)
+
+	if name != "" {
+		data, err = os.ReadFile(name) //nolint:gosec // The operator names the exclusion file on the command line.
+	} else {
+		data, err = root.ReadFile(path.Join(ConfDir, what+".exclude"))
+		if errors.Is(err, fs.ErrNotExist) {
+			data, err = nil, nil
+		}
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("read the exclusions: %w", err)
+	}
+
+	return ParseExclusions(string(data)), nil
+}
+
+// Keeps tells whether the exclusions keep the package name, category/name, by itself or by its category.
+func (e *Exclusions) Keeps(name string) bool {
+	if _, unless := e.unless[name]; unless {
+		return false
+	}
+
+	category, _, _ := strings.Cut(name, "/")
+	_, kept := e.packages[name]
+	_, keptCategory := e.categories[category]
+
+	return kept || keptCategory
+}
+
+// keepsFile tells whether a pattern keeps the distfile name.
+func (e *Exclusions) keepsFile(name string) bool {
+	for _, pattern := range e.files {
+		if pattern.MatchString(name) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// keptPackages are the packages, category/name, that the exclusions keep among those of the repositories, and the
+// names of the packages that they name or whose categories they keep, those named with "!" too, as in eclean.
+func (e *Exclusions) keptPackages(root *fsroot.Root, repos *repo.Set) (map[string]struct{}, map[string]struct{}) {
+	kept := maps.Clone(e.packages)
+	for category := range e.categories {
+		for _, item := range repos.Repos() {
+			addPackagesOf(root, item.Location, category, kept)
+		}
+	}
+
+	names := map[string]struct{}{}
+
+	for cp := range kept {
+		_, name, _ := strings.Cut(cp, "/")
+		names[name] = struct{}{}
+	}
+
+	for cp := range e.unless {
+		delete(kept, cp)
+	}
+
+	return kept, names
+}
+
+// addPackagesOf adds to packages those of category in the repository at location, as category/name.
+func addPackagesOf(root *fsroot.Root, location, category string, packages map[string]struct{}) {
+	entries, err := root.ReadDir(path.Join(location, category))
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() && packageDir.MatchString(entry.Name()) {
+			packages[category+"/"+entry.Name()] = struct{}{}
+		}
+	}
+}
+
+// keptByName tells whether the distfile name looks like one of the packages names.
+func keptByName(name string, names map[string]struct{}) bool {
+	match := distfileName.FindStringSubmatch(name)
+	if match == nil {
+		return false
+	}
+
+	for _, pkg := range match[1:] {
+		if pkg != "" {
+			_, kept := names[pkg]
+
+			return kept
+		}
+	}
+
+	return false
+}
+
+// filePattern is the line of an exclusion file as a pattern of file names that matches from their start; a line
+// that is not a regular expression stands for itself.
+func filePattern(line string) *regexp.Regexp {
+	pattern, err := regexp.Compile("^(?:" + line + ")")
+	if err != nil {
+		return regexp.MustCompile("^" + regexp.QuoteMeta(line))
+	}
+
+	return pattern
+}

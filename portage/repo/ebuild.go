@@ -27,6 +27,8 @@ type Ebuild struct {
 	EAPI    string
 	License string
 	Repo    *Repo
+	// SrcURI is SRC_URI as the cache holds it, with its USE conditionals: what the ebuild may fetch.
+	SrcURI string
 	// Keywords are the entries of KEYWORDS, such as "amd64" and "~arm64".
 	Keywords []string
 	// Stale is set when the only cache entry was written for another content of the ebuild.
@@ -144,6 +146,6 @@ func newEbuild(repo *Repo, cpv atom.CPV, values map[string]string, stale bool) (
 
 	return Ebuild{
 		Repo: repo, Keywords: strings.Fields(values["KEYWORDS"]), EAPI: eapi, License: values["LICENSE"],
-		Slot: slot, CPV: cpv, Stale: stale,
+		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"],
 	}, nil
 }

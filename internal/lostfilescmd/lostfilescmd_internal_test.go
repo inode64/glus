@@ -366,8 +366,8 @@ func TestHelpers(t *testing.T) {
 	t.Parallel()
 
 	for size, want := range map[int64]string{0: "0", 1023: "1023", 1024: "1.0K", 5 << 20: "5.0M"} {
-		if got := human(size); got != want {
-			t.Fatalf("human(%d) = %q; want %q", size, got, want)
+		if got := cli.Human(size); got != want {
+			t.Fatalf("cli.Human(%d) = %q; want %q", size, got, want)
 		}
 	}
 

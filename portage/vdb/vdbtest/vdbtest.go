@@ -2,6 +2,7 @@
 package vdbtest
 
 import (
+	_ "embed"
 	"os"
 	"path"
 	"path/filepath"
@@ -11,6 +12,25 @@ import (
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
+
+// environment is the environment that Environment saves, compressed as Portage saves it. It sets DESCRIPTION over
+// two lines, with escaped quotes; EVCS_STORE_DIRS, the checkout /var/cache/distfiles/git3-src/example_live.git;
+// SRC_URI, gone-1.tar.gz and, renamed, gone-manual-1.pdf; and a SRC_URI in a function, which sets nothing.
+//
+//go:embed testdata/environment.bz2
+var environment []byte
+
+// Environment saves for cpv, installed in the tree at dir, the environment that Portage would have saved.
+func Environment(tb testing.TB, dir, cpv string) {
+	tb.Helper()
+
+	parsed, err := atom.ParseCPV(cpv)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	File(tb, dir, path.Join(vdb.DatabaseDir, parsed.Category, parsed.PF(), "environment.bz2"), string(environment))
+}
 
 // Install records cpv as installed in the tree at dir, with its SLOT and the given CONTENTS lines.
 func Install(tb testing.TB, dir, cpv, slot string, contents ...string) {

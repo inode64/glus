@@ -436,13 +436,13 @@ func TestTheHostKeepsThePackagesOfItsClients(t *testing.T) {
 	root := t.TempDir()
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
 	fix.sys.root = root
-	fix.behave(t, ecleanFn, `[ "$3" != -e ] || cat "$4" >>"$FAKES/excluded"`)
+	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 
 	calls := allCalls(t, fix)
 	assertContains(t, calls, "emerge --color n --exclude=app-misc/both --exclude=app-misc/theirs --pretend --depclean",
-		"\neclean -C -d -e ")
+		"\n"+ecleanCall+" -e ")
 	// The binary packages of what only the clients have stay: the host keeps those it has installed.
 	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\n" {
 		t.Errorf("excluded %q", excluded)
@@ -452,13 +452,14 @@ func TestTheHostKeepsThePackagesOfItsClients(t *testing.T) {
 func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
 	t.Parallel()
 
-	// eclean reads /etc/eclean/packages.exclude only without -e: the exclusions of the system go into the file.
+	// glus eclean reads /etc/eclean/packages.exclude only without -e: the exclusions of the system go into the
+	// file.
 	fix := localDepclean(t, twoClients, "")
 	root := t.TempDir()
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
 	vdbtest.File(t, root, "/etc/eclean/packages.exclude", "# kept\napp-misc/mine")
 	fix.sys.root = root
-	fix.behave(t, ecleanFn, `[ "$3" != -e ] || cat "$4" >>"$FAKES/excluded"`)
+	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 
@@ -467,11 +468,11 @@ func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
 	}
 }
 
-func TestTheHostKeepsThePackagesThatEcleanCannotName(t *testing.T) {
+func TestTheHostKeepsThePackagesWhateverTheirNames(t *testing.T) {
 	t.Parallel()
 
-	// eclean takes dev-libs/libsigc++ for a pattern of file names, which keeps no binary package: its category
-	// keeps it.
+	// eclean took dev-libs/libsigc++ for a pattern of file names, which keeps no binary package; glus eclean keeps
+	// the package.
 	fix := localDepclean(t, twoClients, "")
 	root := t.TempDir()
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
@@ -479,11 +480,11 @@ func TestTheHostKeepsThePackagesThatEcleanCannotName(t *testing.T) {
 	fix.write(t, "client.sh", `case "$*" in
 "find /var/db/pkg "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
 esac`)
-	fix.behave(t, ecleanFn, `[ "$3" != -e ] || cat "$4" >>"$FAKES/excluded"`)
+	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 
-	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\ndev-libs\n" {
+	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\ndev-libs/libsigc++\n" {
 		t.Errorf("excluded %q", excluded)
 	}
 }

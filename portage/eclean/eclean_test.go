@@ -1,0 +1,277 @@
+package eclean_test
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/eclean"
+	"github.com/inode64/glus/portage/eclean/ecleantest"
+	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	srcURI    = "SRC_URI"
+	buildTime = "BUILD_TIME"
+	category  = "CATEGORY"
+	appMisc   = "app-misc"
+	devUtil   = "dev-util"
+	distdir   = "/var/cache/distfiles"
+	pkgdir    = "/var/cache/binpkgs"
+	// exclusions keep a package, a category but for one of its packages, and the distfiles named like oldname.
+	exclusions = "# kept\napp-misc/kept\ndev-util/*\n!dev-util/spare\n^oldname\n"
+)
+
+// system is a tree with installed packages, ebuilds of them and of others, and the settings of the cleaning.
+func system(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/make.conf", "DISTDIR=\""+distdir+"\"\nPKGDIR=\""+pkgdir+"\"\n")
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{
+		srcURI: "https://example.org/foo-1.tar.gz doc? ( https://example.org/doc.pdf -> foo-1-doc.pdf )",
+	})
+	tree.Ebuild(portagetest.Main, "app-misc/foo-2", map[string]string{srcURI: "https://example.org/foo-2.tar.gz"})
+	tree.Ebuild(portagetest.Main, "app-misc/kept-2", map[string]string{srcURI: "mirror://example/kept-2.zip"})
+	tree.Ebuild(portagetest.Main, "dev-util/tool-3", map[string]string{srcURI: "https://example.org/tool-3.tgz"})
+	tree.Ebuild(portagetest.Main, "dev-util/spare-1", map[string]string{srcURI: "https://example.org/spare-1.tar"})
+	tree.Installed("app-misc/foo-1", "0", map[string]string{buildTime: "100"})
+	// A live package that no repository has any more: its environment tells what it fetched, and its checkout.
+	tree.Installed("app-misc/gone-9999", "0", map[string]string{"PROPERTIES": "live test_network"})
+	vdbtest.Environment(t, tree.Dir, "app-misc/gone-9999")
+
+	return tree
+}
+
+func open(t *testing.T, tree *portagetest.Tree) *eclean.System {
+	t.Helper()
+
+	sys, err := eclean.Open(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sys
+}
+
+func describe(files []eclean.File) []string {
+	described := make([]string, 0, len(files))
+	for _, file := range files {
+		described = append(described, fmt.Sprintf("%s %d %t", file.Path(), file.Size, file.Directory))
+	}
+
+	return described
+}
+
+func TestDistfilesAreThoseThatNothingFetches(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	for _, name := range []string{
+		"foo-1.tar.gz", "foo-1-doc.pdf", "foo-2.tar.gz", "gone-1.tar.gz", "gone-manual-1.pdf", "kept-2.zip",
+		"kept-0.9.zip", "tool-3.tgz", "spare-1.tar", "oldname-1.0.tar.gz", "sub/file",
+		"git3-src/example_live.git/HEAD", "git3-src/old.git/HEAD", "git3-src/old.git/objects/pack",
+	} {
+		tree.File(path.Join(distdir, name), "12345")
+	}
+
+	vdbtest.Link(t, tree.Dir, path.Join(distdir, "link.tar.gz"), "foo-2.tar.gz")
+
+	files, err := open(t, tree).Distfiles(t.Context(), eclean.ParseExclusions(exclusions))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Its category keeps dev-util/spare but for "!": eclean keeps spare-1.tar all the same, as it looks like a
+	// distfile of a package of the category. kept-0.9.zip looks like one of app-misc/kept, which nothing fetches.
+	want := []string{distdir + "/foo-2.tar.gz 5 false", distdir + "/git3-src/old.git 10 true"}
+	if got := describe(files); !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
+
+func TestDistfilesWithoutExclusionsKeepOnlyWhatIsFetched(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File(path.Join(distdir, "foo-1.tar.gz"), "1")
+	tree.File(path.Join(distdir, "kept-2.zip"), "1")
+	tree.File(path.Join(distdir, "oldname-1.0.tar.gz"), "1")
+
+	files, err := open(t, tree).Distfiles(t.Context(), eclean.ParseExclusions(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{distdir + "/kept-2.zip 1 false", distdir + "/oldname-1.0.tar.gz 1 false"}
+	if got := describe(files); !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
+
+func TestTheCleaningNeedsItsDirectories(t *testing.T) {
+	t.Parallel()
+
+	for _, conf := range []string{"", "DISTDIR=\"/\"\nPKGDIR=\"binpkgs\"\n"} {
+		tree := portagetest.New(t)
+		tree.File("/etc/portage/make.conf", conf)
+		tree.File("/stray.tar.gz", "1")
+		sys := open(t, tree)
+
+		files, err := sys.Distfiles(t.Context(), eclean.ParseExclusions(""))
+		if err == nil || !strings.Contains(err.Error(), "DISTDIR names no directory") {
+			t.Errorf("%q: Distfiles() = %q, %v", conf, describe(files), err)
+		}
+
+		files, _, err = sys.Packages(t.Context(), eclean.ParseExclusions(""))
+		if err == nil || !strings.Contains(err.Error(), "PKGDIR names no directory") {
+			t.Errorf("%q: Packages() = %q, %v", conf, describe(files), err)
+		}
+	}
+}
+
+func TestDistfilesWithoutDistdirAreNone(t *testing.T) {
+	t.Parallel()
+
+	files, err := open(t, system(t)).Distfiles(t.Context(), eclean.ParseExclusions(""))
+	if err != nil || len(files) != 0 {
+		t.Errorf("Distfiles() = %q, %v; want none", describe(files), err)
+	}
+}
+
+// binpkg writes a binary package at name below PKGDIR, last changed at mtime.
+func binpkg(t *testing.T, tree *portagetest.Tree, name string, content []byte, mtime int64) {
+	t.Helper()
+
+	tree.File(path.Join(pkgdir, name), string(content))
+
+	when := time.Unix(mtime, 0)
+
+	err := os.Chtimes(filepath.Join(tree.Dir, pkgdir, name), when, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// indexEntry is the entry of the index of PKGDIR for a package of size bytes, changed at mtime.
+func indexEntry(cpv, name, built string, size int, mtime int64) string {
+	return "BUILD_TIME: " + built + "\nCPV: " + cpv + "\nMTIME: " + strconv.FormatInt(mtime, 10) + "\nPATH: " +
+		name + "\nSIZE: " + strconv.Itoa(size) + "\n"
+}
+
+func TestPackagesAreThoseThatAreNotTheInstalledBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	installed := ecleantest.Xpak(map[string]string{category: appMisc, "PF": "foo-1", buildTime: "100"})
+	other := ecleantest.Xpak(map[string]string{
+		category: appMisc, "PF": "foo-1", buildTime: "50", "BUILD_ID": "2",
+	})
+
+	binpkg(t, tree, "app-misc/foo-1.tbz2", installed, 1000)
+	binpkg(t, tree, "app-misc/foo/foo-1-2.xpak", other, 1000)
+	tree.File("/usr/lib/debug/.tarball/app-misc/foo/foo-1-2-debug.tar.xz", "debug")
+	binpkg(t, tree, "app-misc/kept-1.tbz2", ecleantest.Xpak(map[string]string{category: appMisc, "PF": "kept-1"}),
+		1000)
+	binpkg(t, tree, "dev-util/tool-3.tbz2", ecleantest.Xpak(map[string]string{category: devUtil, "PF": "tool-3"}),
+		1000)
+	binpkg(t, tree, "dev-util/spare-1.tbz2",
+		ecleantest.Xpak(map[string]string{category: devUtil, "PF": "spare-1"}), 1000)
+	// The index describes what is not in the xpak format: Portage trusts it for a file of that size and time.
+	binpkg(t, tree, "app-misc/old-1.tbz2", []byte("trusted"), 2000)
+	binpkg(t, tree, "app-misc/stale-1.tbz2", []byte("broken"), 2000)
+	binpkg(t, tree, "app-misc/new/new-1-1.gpkg.tar", []byte("compressed metadata"), 2000)
+	tree.File(path.Join(pkgdir, "Packages"), "PACKAGES: 2\nVERSION: 0\n\n"+
+		indexEntry("app-misc/old-1", "app-misc/old-1.tbz2", "1", len("trusted"), 2000)+"\n"+
+		indexEntry("app-misc/stale-1", "app-misc/stale-1.tbz2", "1", len("other size"), 2000))
+
+	files, warnings, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(exclusions))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		pkgdir + "/app-misc/foo/foo-1-2.xpak " + strconv.Itoa(len(other)) + " false",
+		"/usr/lib/debug/.tarball/app-misc/foo/foo-1-2-debug.tar.xz 5 false",
+		pkgdir + "/app-misc/old-1.tbz2 7 false",
+		pkgdir + "/app-misc/stale-1.tbz2 6 false",
+		pkgdir + "/dev-util/spare-1.tbz2 " + strconv.Itoa(len(ecleantest.Xpak(map[string]string{
+			category: devUtil, "PF": "spare-1",
+		}))) + " false",
+	}
+	if got := describe(files); !slices.Equal(got, want) {
+		t.Errorf("Packages() =\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	wantWarnings := []string{
+		pkgdir + "/app-misc/new/new-1-1.gpkg.tar kept: the index does not describe it; emaint binhost --fix adds it",
+		pkgdir + "/app-misc/stale-1.tbz2 is not a valid binary package: no metadata in the xpak format",
+	}
+	if !slices.Equal(warnings, wantWarnings) {
+		t.Errorf("Packages() warnings = %q; want %q", warnings, wantWarnings)
+	}
+}
+
+func TestRemoveTakesTheEmptyDirectoryOfAPackageToo(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File(path.Join(pkgdir, "app-misc/foo/foo-1-1.xpak"), "1")
+	tree.File(path.Join(pkgdir, "app-misc/foo/foo-1-2.xpak"), "2")
+	tree.File(path.Join(distdir, "git3-src/old.git/objects/pack"), "pack")
+
+	sys := open(t, tree)
+	for _, file := range []eclean.File{
+		{Base: pkgdir, Name: "app-misc/foo/foo-1-1.xpak", Size: 1, Directory: false},
+		{Base: distdir, Name: "git3-src/old.git", Size: 4, Directory: true},
+	} {
+		err := sys.Remove(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assertExists(t, tree.Root(), path.Join(pkgdir, "app-misc/foo/foo-1-2.xpak"), true)
+	assertExists(t, tree.Root(), path.Join(pkgdir, "app-misc/foo/foo-1-1.xpak"), false)
+	assertExists(t, tree.Root(), path.Join(distdir, "git3-src/old.git"), false)
+	assertExists(t, tree.Root(), path.Join(distdir, "git3-src"), true)
+
+	err := sys.Remove(eclean.File{Base: pkgdir, Name: "app-misc/foo/foo-1-2.xpak", Size: 1, Directory: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertExists(t, tree.Root(), path.Join(pkgdir, "app-misc/foo"), false)
+	assertExists(t, tree.Root(), path.Join(pkgdir, appMisc), true)
+}
+
+func assertExists(t *testing.T, root *fsroot.Root, name string, want bool) {
+	t.Helper()
+
+	_, err := root.Lstat(name)
+	if exists := err == nil; exists != want {
+		t.Errorf("%s exists: %t; want %t", name, exists, want)
+	}
+}
+
+func TestExclusionsKeepPackagesAndCategories(t *testing.T) {
+	t.Parallel()
+
+	excl := eclean.ParseExclusions(exclusions + "dev-libs/libsigc++\nsys-apps\n")
+	for cp, want := range map[string]bool{
+		"app-misc/kept": true, "app-misc/foo": false, "dev-util/tool": true, "dev-util/spare": false,
+		"dev-libs/libsigc++": true, "sys-apps/portage": true, "oldname/x": false,
+	} {
+		if got := excl.Keeps(cp); got != want {
+			t.Errorf("Keeps(%q) = %t; want %t", cp, got, want)
+		}
+	}
+}

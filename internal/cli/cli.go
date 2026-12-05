@@ -8,6 +8,9 @@ import (
 	"unicode/utf8"
 )
 
+// kibibyte is the step between the units of Human.
+const kibibyte = 1024
+
 // Exit statuses. 2 matches glus.sh, which reserved it for invocation errors.
 const (
 	ExitOK = 0
@@ -79,4 +82,22 @@ func hexByte(value byte) string {
 	}
 
 	return text
+}
+
+// Human is a size in bytes as people read it: bytes below a kibibyte, else in the largest binary unit, K, M, G, T,
+// P or E, with a decimal.
+func Human(bytes int64) string {
+	if bytes < kibibyte {
+		return strconv.FormatInt(bytes, 10)
+	}
+
+	value := float64(bytes)
+	unit := 0
+
+	for value >= kibibyte && unit < len("KMGTPE") {
+		value /= kibibyte
+		unit++
+	}
+
+	return strconv.FormatFloat(value, 'f', 1, 64) + string("KMGTPE"[unit-1])
 }

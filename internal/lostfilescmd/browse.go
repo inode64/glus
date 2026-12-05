@@ -171,9 +171,9 @@ func (b *browser) View(rows, columns int) []string {
 		total += bytesOf(entry.event)
 	}
 
-	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), human(total))
+	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), cli.Human(total))
 	if b.removed > 0 || b.excluded > 0 {
-		header += fmt.Sprintf("  deleted %d (%s)  excluded %d", b.removed, human(b.freed), b.excluded)
+		header += fmt.Sprintf("  deleted %d (%s)  excluded %d", b.removed, cli.Human(b.freed), b.excluded)
 	}
 
 	// The root goes last: a long one is what the width of the terminal cuts, not the counts.
@@ -467,7 +467,7 @@ func (b *browser) line(entry item) string {
 	size := "-"
 
 	if event.Dir != nil || event.Type == lostfiles.TypeFile {
-		size = human(bytesOf(event))
+		size = cli.Human(bytesOf(event))
 	}
 
 	modified := modifiedOf(event)
@@ -523,9 +523,9 @@ func describeRemoval(event lostfiles.Event) string {
 
 	switch {
 	case event.Dir != nil:
-		text += ", " + strconv.Itoa(event.Dir.Entries) + " entries, " + human(event.Dir.Bytes)
+		text += ", " + strconv.Itoa(event.Dir.Entries) + " entries, " + cli.Human(event.Dir.Bytes)
 	case event.Type == lostfiles.TypeFile:
-		text += ", " + human(event.Info.Size())
+		text += ", " + cli.Human(event.Info.Size())
 	}
 
 	if len(event.OpenBy) > 0 {

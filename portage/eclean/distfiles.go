@@ -1,0 +1,174 @@
+package eclean
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/portage/repo"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// gitCheckouts is the directory of DISTDIR that holds the checkouts of git-r3.
+const gitCheckouts = "git3-src"
+
+// Distfiles are the files of DISTDIR that no installed package fetches, nor any version of a package that excl
+// keeps, and the checkouts of its git3-src that no installed live package keeps, as eclean --deep distfiles finds
+// them. A file that a pattern of excl names, or that looks like one of a package that excl keeps, stays.
+func (s *System) Distfiles(ctx context.Context, excl *Exclusions) ([]File, error) {
+	distdir, err := s.dir("DISTDIR")
+	if err != nil {
+		return nil, err
+	}
+
+	entries, err := s.root.ReadDir(distdir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("list the distfiles: %w", err)
+	}
+
+	fetched, names, err := s.fetched(ctx, excl)
+	if err != nil {
+		return nil, err
+	}
+
+	var unneeded []File
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.Type().IsRegular() || excl.keepsFile(name) || keptByName(name, names) {
+			continue
+		}
+
+		info, err := entry.Info()
+		if _, needed := fetched[name]; needed || err != nil {
+			continue
+		}
+
+		unneeded = append(unneeded, File{Base: distdir, Name: name, Size: freed(info), Directory: false})
+	}
+
+	return append(unneeded, s.oldCheckouts(distdir)...), nil
+}
+
+// fetched are the names of the distfiles that the installed packages fetch, and all the versions of the packages
+// that excl keeps; and the names of those packages.
+func (s *System) fetched(ctx context.Context, excl *Exclusions) (map[string]struct{}, map[string]struct{}, error) {
+	files := map[string]struct{}{}
+	ebuilds := map[string][]repo.Ebuild{}
+
+	for _, pkg := range s.installed {
+		err := ctx.Err()
+		if err != nil {
+			return nil, nil, fmt.Errorf("find the distfiles: %w", err)
+		}
+
+		addDistfiles(files, s.installedSrcURI(pkg, ebuilds))
+	}
+
+	kept, names := excl.keptPackages(s.root, s.repos)
+	for cp := range kept {
+		for _, ebuild := range s.ebuilds(cp, ebuilds) {
+			addDistfiles(files, ebuild.SrcURI)
+		}
+	}
+
+	return files, names, nil
+}
+
+// installedSrcURI is the SRC_URI of an installed package: that of its ebuild in the repository of highest
+// priority that has one, else that of the environment that Portage saved when it installed it.
+func (s *System) installedSrcURI(pkg vdb.Package, ebuilds map[string][]repo.Ebuild) string {
+	for _, ebuild := range s.ebuilds(pkg.CPV.CP(), ebuilds) {
+		if ebuild.CPV == pkg.CPV {
+			return ebuild.SrcURI
+		}
+	}
+
+	values, err := s.db.Environment(pkg, "SRC_URI")
+	if err != nil {
+		return ""
+	}
+
+	return values["SRC_URI"]
+}
+
+// ebuilds are those of cp in every repository, which read reads once.
+func (s *System) ebuilds(cp string, read map[string][]repo.Ebuild) []repo.Ebuild {
+	found, ok := read[cp]
+	if !ok {
+		// An ebuild without metadata fetches what the environment of its installed version says, as with none.
+		found, _ = s.repos.Ebuilds(cp)
+		read[cp] = found
+	}
+
+	return found
+}
+
+// addDistfiles adds to files the names of those that srcURI fetches: the name after "->", else the last part of
+// the URI. The words of USE conditionals add names of no file.
+func addDistfiles(files map[string]struct{}, srcURI string) {
+	words := strings.Fields(srcURI)
+	for index := 0; index < len(words); index++ {
+		name := words[index]
+		if index+2 < len(words) && words[index+1] == "->" {
+			name = words[index+2]
+			index += 2
+		}
+
+		files[name[strings.LastIndex(name, "/")+1:]] = struct{}{}
+	}
+}
+
+// oldCheckouts are the checkouts of DISTDIR/git3-src that no installed live package keeps.
+func (s *System) oldCheckouts(distdir string) []File {
+	entries, err := s.root.ReadDir(path.Join(distdir, gitCheckouts))
+	if err != nil {
+		return nil
+	}
+
+	kept := s.liveCheckouts()
+
+	var old []File
+
+	for _, entry := range entries {
+		name := path.Join(gitCheckouts, entry.Name())
+		if _, live := kept[path.Join(distdir, name)]; entry.IsDir() && !live {
+			old = append(old, File{
+				Base: distdir, Name: name, Size: s.treeSize(path.Join(distdir, name)), Directory: true,
+			})
+		}
+	}
+
+	return old
+}
+
+// liveCheckouts are the checkouts that the installed live packages keep: their EVCS_STORE_DIRS.
+func (s *System) liveCheckouts() map[string]struct{} {
+	kept := map[string]struct{}{}
+
+	for _, pkg := range s.installed {
+		if !slices.Contains(strings.Fields(s.db.Var(pkg, "PROPERTIES")), "live") {
+			continue
+		}
+
+		values, err := s.db.Environment(pkg, "EVCS_STORE_DIRS")
+		if err != nil {
+			continue
+		}
+
+		// A bash array: ([0]="/path" [1]="/path").
+		for word := range strings.FieldsSeq(strings.Trim(values["EVCS_STORE_DIRS"], "()")) {
+			kept[strings.Trim(word[strings.LastIndex(word, "=")+1:], `"`)] = struct{}{}
+		}
+	}
+
+	return kept
+}
