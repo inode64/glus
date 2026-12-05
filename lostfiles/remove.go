@@ -168,6 +168,16 @@ func (s *Scanner) checkBelow(ctx context.Context, parent *os.Root, dir string, i
 		return fmt.Errorf("%s: %w: it is a mount point", dir, ErrNotLost)
 	}
 
+	// Without a mount table, or with one that misses it, a mount point is on another device than its parent.
+	above, err := parent.Lstat(".")
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+
+	if device(above) != device(info) {
+		return fmt.Errorf("%s: %w: it is on another file system than %s", dir, ErrNotLost, path.Dir(dir))
+	}
+
 	tree, err := parent.OpenRoot(path.Base(dir))
 	if err != nil {
 		return fmt.Errorf("remove %s: %w", dir, err)

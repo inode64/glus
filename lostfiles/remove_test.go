@@ -4,8 +4,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -196,6 +198,81 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 	err = scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, leftover+"/sub/two") {
 		t.Errorf("Remove() = %v; want the mount below it refused", err)
+	}
+}
+
+// namespaceTest names the test that runs again in a namespace of its own.
+const namespaceTest = "GLUS_TEST_NAMESPACE"
+
+// inNamespace runs the test again as root of new user and mount namespaces, where it can mount file systems, and
+// tells whether this is that run. It skips the test where such namespaces are not allowed.
+func inNamespace(t *testing.T) bool {
+	t.Helper()
+
+	if os.Getenv(namespaceTest) == t.Name() {
+		return true
+	}
+
+	args := []string{"-test.run=^" + t.Name() + "$", "-test.v"}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], args...) //nolint:gosec // The test binary runs this test.
+	cmd.Env = append(os.Environ(), namespaceTest+"="+t.Name())
+	cmd.SysProcAttr = new(syscall.SysProcAttr)
+	cmd.SysProcAttr.Cloneflags = syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS
+	cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}
+	cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}
+
+	out, err := cmd.CombinedOutput()
+
+	var exited *exec.ExitError
+
+	switch {
+	case errors.As(err, &exited):
+		t.Fatalf("in a namespace: %v\n%s", err, out)
+	case err != nil:
+		t.Skipf("no user and mount namespaces: %v", err)
+	}
+
+	return false
+}
+
+func TestRemoveRefusesADirectoryOnAnotherDevice(t *testing.T) {
+	t.Parallel()
+
+	if !inNamespace(t) {
+		return
+	}
+
+	// Without a mount table, as in a chroot without /proc, the device tells the mount point.
+	tree := newFixture(t)
+	cfg := tree.config(t)
+	cfg.MountInfo = filepath.Join(t.TempDir(), "missing")
+
+	err := syscall.Mount("tmpfs", tree.root.Host(leftover), "tmpfs", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		unmountErr := syscall.Unmount(tree.root.Host(leftover), 0)
+		if unmountErr != nil {
+			t.Error(unmountErr)
+		}
+	})
+	vdbtest.File(t, tree.root.Dir(), leftover+"/two", "2\n")
+
+	scanner, seen := lostInfo(t, cfg)
+	if _, reported := seen[leftover]; reported {
+		t.Errorf("%s, on another device, reported lost", leftover)
+	}
+
+	info, err := tree.root.Lstat(leftover)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = scanner.Remove(t.Context(), leftover, info)
+	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, leftover+"/two") {
+		t.Errorf("Remove() = %v; want the other device refused", err)
 	}
 }
 

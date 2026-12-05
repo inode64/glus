@@ -258,6 +258,11 @@ func (s *Scanner) otherDevice(name string, entry fs.DirEntry) bool {
 }
 
 func (s *Scanner) lost(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
+	// A mount point that the mount table would have told: what is mounted there is not lost.
+	if entry.IsDir() && s.otherDevice(name, entry) {
+		return run.skip(name, "unknown")
+	}
+
 	info, err := entry.Info()
 	if err != nil {
 		return run.fail(name, err)
