@@ -85,6 +85,39 @@ func TestLoadLegacyAndEmpty(t *testing.T) {
 	}
 }
 
+func TestPORTDIRMovesTheMainRepository(t *testing.T) {
+	t.Parallel()
+
+	// repos.conf, as eselect repository writes it, puts the main repository where it is not; PORTDIR of make.conf,
+	// where it is, wins in Portage.
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/repos.conf/eselect-repo.conf", "[gentoo]\nlocation = /var/db/repos/missing\n")
+
+	set, err := repo.Load(tree.Root(), map[string]string{"PORTDIR": portagetest.MainLocation})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	main := set.Get(portagetest.Main)
+	if set.Main != portagetest.Main || main == nil || main.Location != portagetest.MainLocation ||
+		len(set.Repos()) != 1 {
+		t.Errorf("main repository %q, %+v of %v; want %s at %s", set.Main, main, names(set.Repos()),
+			portagetest.Main, portagetest.MainLocation)
+	}
+
+	// A PORTDIR that gives no name is the main repository too.
+	tree.File("/srv/tree/metadata/layout.conf", "masters =\n")
+
+	set, err = repo.Load(tree.Root(), map[string]string{"PORTDIR": "/srv/tree"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if main = set.Get(portagetest.Main); set.Main != portagetest.Main || main == nil || main.Location != "/srv/tree" {
+		t.Errorf("main repository %q, %+v; want %s at /srv/tree", set.Main, main, portagetest.Main)
+	}
+}
+
 func TestEbuildsReadTheMetadataCaches(t *testing.T) {
 	t.Parallel()
 

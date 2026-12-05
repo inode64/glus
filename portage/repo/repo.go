@@ -72,16 +72,16 @@ func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
 		}
 	}
 
-	addLegacy(vars, sections, &order)
+	mainSection := ""
+	if defaults, found := sections[defaultSect]; found {
+		mainSection = defaults.values["main-repo"]
+	}
+
+	addLegacy(root, vars, mainSection, sections, &order)
 
 	set := &Set{
 		root: root, byName: map[string]*Repo{}, Main: "", repos: nil,
 		depCacheDir: cmp.Or(vars["PORTAGE_DEPCACHEDIR"], DefaultDepCacheDir),
-	}
-
-	mainSection := ""
-	if defaults, found := sections[defaultSect]; found {
-		mainSection = defaults.values["main-repo"]
 	}
 
 	for _, name := range order {
@@ -99,30 +99,71 @@ func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
 	return set, nil
 }
 
-// addLegacy adds the repositories of PORTDIR and PORTDIR_OVERLAY that repos.conf does not name.
-func addLegacy(vars map[string]string, sections map[string]*section, order *[]string) {
-	locations := map[string]bool{}
-	for _, sect := range sections {
-		locations[sect.values["location"]] = true
-	}
+// addLegacy adds the repositories of PORTDIR and PORTDIR_OVERLAY. As in Portage, each one moves the repository of
+// repos.conf with its name, PORTDIR the main repository when it gives none, and the others are added: the PORTDIR
+// of make.conf wins over the location that repos.conf gives the main repository.
+func addLegacy(root *fsroot.Root, vars map[string]string, mainSection string, sections map[string]*section,
+	order *[]string,
+) {
+	named, locations := namedSections(root, sections, *order)
 
 	for position, location := range append([]string{vars["PORTDIR"]}, strings.Fields(vars["PORTDIR_OVERLAY"])...) {
-		if location == "" || locations[location] {
+		if location == "" {
 			continue
 		}
 
-		// As in Portage, each overlay of PORTDIR_OVERLAY wins over the ones before it.
-		name := "legacy-" + strconv.Itoa(position)
-		values := map[string]string{"location": location}
-
-		if position > 0 {
-			values["priority"] = strconv.Itoa(position - 1)
+		fallback := ""
+		if position == 0 {
+			fallback = mainSection
 		}
 
-		sections[name] = &section{name: name, values: values}
-		*order = append(*order, name)
+		sect := named[nameAt(root, location, fallback)]
+		if sect == nil {
+			if locations[location] {
+				continue
+			}
+
+			name := "legacy-" + strconv.Itoa(position)
+			sect = &section{name: name, values: map[string]string{}}
+			sections[name] = sect
+			*order = append(*order, name)
+		}
+
+		sect.values["location"] = location
 		locations[location] = true
+
+		// As in Portage, each overlay of PORTDIR_OVERLAY wins over the ones before it, whatever their names, unless
+		// repos.conf gives its priority.
+		if _, given := sect.values["priority"]; !given && position > 0 {
+			sect.values["priority"] = strconv.Itoa(position - 1)
+		}
 	}
+}
+
+// namedSections are the sections with a location, by the name of their repository, the first one for each name,
+// and the locations that they give.
+func namedSections(root *fsroot.Root, sections map[string]*section, order []string) (map[string]*section,
+	map[string]bool,
+) {
+	named := map[string]*section{}
+	locations := map[string]bool{}
+
+	for _, name := range order {
+		sect := sections[name]
+		if sect == nil || sect.values["location"] == "" {
+			continue
+		}
+
+		location := sect.values["location"]
+
+		locations[location] = true
+
+		if key := nameAt(root, location, name); named[key] == nil {
+			named[key] = sect
+		}
+	}
+
+	return named, locations
 }
 
 // Repos are the repositories, from the highest priority to the lowest.
@@ -146,7 +187,7 @@ func (s *Set) add(sect *section, isMain bool) {
 	}
 
 	layout := readKeyValues(s.root, path.Join(location, "metadata", "layout.conf"))
-	name := cmp.Or(firstLine(s.root, path.Join(location, "profiles", "repo_name")), layout["repo-name"], sect.name)
+	name := nameAt(s.root, location, sect.name)
 
 	priority, err := strconv.Atoi(sect.values["priority"])
 	if err != nil {
@@ -283,6 +324,13 @@ func readKeyValues(root *fsroot.Root, name string) map[string]string {
 	}
 
 	return values
+}
+
+// nameAt is the name that the repository at location gives itself, or fallback.
+func nameAt(root *fsroot.Root, location, fallback string) string {
+	layout := readKeyValues(root, path.Join(location, "metadata", "layout.conf"))
+
+	return cmp.Or(firstLine(root, path.Join(location, "profiles", "repo_name")), layout["repo-name"], fallback)
 }
 
 func firstLine(root *fsroot.Root, name string) string {
