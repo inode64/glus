@@ -70,13 +70,11 @@ variables, such as `EMERGE_OPTS`, and expands `$VAR`, `${VAR}`, `${VAR-word}`,
 `${VAR:-word}`, `${VAR+word}` and `${VAR:+word}` as the shell does within double
 quotes, with the environment of `glus`, the keys and the variables above.
 
-The file is a subset of YAML: keys, one value per line, quoted or not, lists
-with one item per line and the sections `hooks`, `healthchecks` and
-`environment`. A line that
-other YAML readers could read otherwise, such as a tab, a flow list `[…]`, an
-anchor or an unquoted value with a colon and a space, an unknown key, any other
-expansion, or a value that holds a command substitution, `$(…)` or backquotes,
-stops the run with exit status 2 and errors that name the file and each line.
+The file is YAML: keys with a value or a list of values, and the sections
+`hooks`, `healthchecks` and `environment`, whose keys take one value each. An
+error in it, a key set twice, an unknown key, any other expansion, or a value
+that holds a command substitution, `$(…)` or backquotes, stops the run with
+exit status 2 and errors that name the file and each line.
 
 As with `glus.sh`, the settings reach the commands of the run, except
 `GLUS_SLACK_WEBHOOK` and the `GLUS_HEALTHCHECKS_*` ping URLs: neither the builds

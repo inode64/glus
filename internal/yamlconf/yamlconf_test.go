@@ -31,6 +31,9 @@ section:
   key: value
   other: "x: y"
 nothing: {}
+flow: [four, 'five']
+anchored: &name six
+alias: *name
 `+"crlf: yes\r\n")
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +57,10 @@ nothing: {}
 			scalar("key", "value", 17), scalar("other", "x: y", 18),
 		}},
 		{Key: "nothing", Value: "", Items: nil, Fields: nil, Line: 19, Kind: yamlconf.Section},
-		scalar("crlf", "yes", 20),
+		{Key: "flow", Value: "", Fields: nil, Line: 20, Kind: yamlconf.List, Items: []yamlconf.Item{
+			{Value: "four", Line: 20}, {Value: "five", Line: 20},
+		}},
+		scalar("anchored", "six", 21), scalar("alias", "six", 22), scalar("crlf", "yes", 23),
 	}
 
 	if !reflect.DeepEqual(got, want) {
@@ -62,36 +68,34 @@ nothing: {}
 	}
 }
 
-func TestParseRejectsWhatOtherReadersMayReadOtherwise(t *testing.T) {
+func TestParseWithoutKeys(t *testing.T) {
 	t.Parallel()
 
-	const outsideList = "a list item outside a list"
+	for _, text := range []string{"", "# Only a comment.\n", "---\n", "~\n"} {
+		got, err := yamlconf.Parse("test.yml", text)
+		if err != nil || got != nil {
+			t.Errorf("Parse(%q) = %v, %v; want no keys", text, got, err)
+		}
+	}
+}
+
+func TestParseRejectsWhatNoSettingHolds(t *testing.T) {
+	t.Parallel()
 
 	for text, want := range map[string]string{
-		"a: 1\na: 2\n":           "test.yml:2: invalid settings: a is set twice",
-		"s:\n  k: 1\n  k: 2\n":   "test.yml:3: invalid settings: k of s is set twice",
-		"a:\t1\n":                "a tab; use spaces",
-		"a: [1, 2]\n":            "write what a holds below it",
-		"a: {k: v}\n":            "write what a holds below it",
-		"- 1\n":                  outsideList,
-		"a: 1\n  - 2\n":          outsideList,
-		"a: ~\n  - 2\n":          outsideList,
-		"s:\n  k: 1\n  - 2\n":    outsideList,
-		"l:\n  - 1\n  k: 2\n":    "only list items and the keys of a section may be indented",
-		"l:\n  - 1\n    - 2\n":   "the items of l do not line up",
-		"s:\n  k: 1\n    j: 2\n": "the keys of s do not line up",
-		"s:\n  k:\n    j: 2\n":   "the keys of s do not line up",
-		"a\n":                    `"a" is not a "key: value" line`,
-		"a:b\n":                  `"a:b" is not a "key: value" line`,
-		"'a': b\n":               "is not a \"key: value\" line",
-		"a: *ref\n":              `quote "*ref"`,
-		"a: b: c\n":              `quote "b: c"`,
-		"a: |\n":                 `quote "|"`,
-		"a: 'b\n":                "lacks its closing quote",
-		"a: \"\\n\"\n":           "use single quotes",
-		"a: 'b' c\n":             `" c" follows a quoted value`,
-		"a: 'b'# c\n":            `"# c" follows a quoted value`,
-		"a: 1\n---\n":            `"---" is not a "key: value" line`,
+		"a: 1\na: 2\n":            "test.yml:2: invalid settings: a is set twice",
+		"s:\n  k: 1\n  k: 2\n":    "test.yml:3: invalid settings: k of s is set twice",
+		"s:\n  k:\n    j: 2\n":    "test.yml:3: invalid settings: k of s holds more than one value",
+		"s: {k: [1]}\n":           "test.yml:1: invalid settings: k of s holds more than one value",
+		"l:\n  - 1\n  - [2]\n":    "test.yml:3: invalid settings: an item of l holds more than one value",
+		"? [a]\n: b\n":            "test.yml:1: invalid settings: a key that is not a name",
+		"- 1\n":                   "test.yml:1: invalid settings: the settings are keys with their values",
+		"a: 1\n---\nb: 2\n":       "invalid settings: a second document",
+		"a: b: c\n":               "test.yml:1: invalid settings: mapping values are not allowed",
+		"init: auto\n\t- /a\n":    "test.yml:2: invalid settings: found a tab character",
+		"a: *undefined\n":         "test.yml:1: invalid settings: unknown anchor",
+		"a: 'not closed\nb: c\n":  "test.yml:",
+		"l:\n  - 1\n - 2\nk: v\n": "test.yml:",
 	} {
 		_, err := yamlconf.Parse("test.yml", text)
 		if !errors.Is(err, yamlconf.ErrInvalid) || !strings.Contains(err.Error(), want) {
@@ -100,12 +104,12 @@ func TestParseRejectsWhatOtherReadersMayReadOtherwise(t *testing.T) {
 	}
 }
 
-func TestParseReportsEveryLine(t *testing.T) {
+func TestParseReportsEveryProblem(t *testing.T) {
 	t.Parallel()
 
-	_, err := yamlconf.Parse("test.yml", "a\nb: 1\nc\n")
-	if err == nil || !strings.Contains(err.Error(), "test.yml:1: ") || !strings.Contains(err.Error(), "test.yml:3: ") {
-		t.Fatalf("Parse = %v; want errors on lines 1 and 3", err)
+	_, err := yamlconf.Parse("test.yml", "a: 1\na: 2\nl:\n  - [x]\n")
+	if err == nil || !strings.Contains(err.Error(), "test.yml:2: ") || !strings.Contains(err.Error(), "test.yml:4: ") {
+		t.Fatalf("Parse = %v; want errors on lines 2 and 4", err)
 	}
 }
 

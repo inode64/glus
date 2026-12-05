@@ -115,7 +115,7 @@ func TestDefinitionsRejected(t *testing.T) {
 		"scalar as list":  {nextcloudYML, "step:\n  - major\n", "step takes one value"},
 		"service":         {nextcloudYML, "services:\n  - ../x\n", `"../x" is not the name of a service`},
 		"empty command":   {nextcloudYML, "before:\n  - ''\n", "an empty item"},
-		"not yaml subset": {nextcloudYML, "after: [one]\n", ""},
+		"not yaml":        {nextcloudYML, "after: [one\n", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

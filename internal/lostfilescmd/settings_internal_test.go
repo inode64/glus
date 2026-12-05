@@ -21,7 +21,7 @@ const (
 	journal       = "/var/log/journal/system.journal"
 	initFlag      = "--init"
 	listRulesFlag = "--list-rules"
-	outsideList   = "outside a list"
+	keysAndValues = "the settings are keys with their values"
 	onePerLine    = "one per line"
 )
 
@@ -95,25 +95,21 @@ func TestParseSettingsRejects(t *testing.T) {
 		"init: openrc\ninit: systemd\n":     ":2: invalid settings: init is set twice",
 		"exlude:\n":                         `unknown key "exlude"`,
 		"exclude: /srv\n":                   onePerLine,
-		"exclude: [/srv]\n":                 onePerLine,
-		"- /srv\n":                          outsideList,
-		"init: auto\n  - /srv\n":            outsideList,
+		"- /srv\n":                          keysAndValues,
+		"init: auto\n  - /srv\n":            `init takes auto, openrc or systemd, not "auto - /srv"`,
 		"exclude:\n  - relative\n":          `:2: invalid settings: invalid rule: "relative" is not absolute`,
 		"exclude:\n  -\n":                   `"" is not absolute`,
-		"exclude:\n  - *.bak\n":             `quote "*.bak"`,
-		"exclude:\n  - /a: b\n":             `quote "/a: b"`,
-		"exclude:\n  - '/a\n":               "lacks its closing quote",
-		"exclude:\n  - \"/a\\tb\"\n":        "use single quotes",
-		"exclude:\n  - '/a'b\n":             `"b" follows a quoted value`,
-		"init: auto\n\t- /a\n":              "a tab; use spaces",
-		"init:\tauto\n":                     "a tab; use spaces",
-		"exclude: ~\n  - /a\n":              outsideList,
-		"exclude:\n  - /a\n    - /b\n":      ":3: invalid settings: the items of exclude do not line up",
-		"exclude:\n  - /a\n- /b\n":          "do not line up",
+		"exclude:\n  - *.bak\n":             "unknown anchor",
+		"exclude:\n  - /a: b\n":             ":2: invalid settings: an item of exclude holds more than one value",
+		"exclude:\n  - '/a\n":               "unexpected end of stream",
+		"exclude:\n  - '/a'b\n":             ":2: invalid settings: did not find expected",
+		"init: auto\n\t- /a\n":              ":2: invalid settings: found a tab character",
+		"exclude: ~\n  - /a\n":              onePerLine,
+		"exclude:\n  - /a\n- /b\n":          ":3: invalid settings: did not find expected key",
 		"exclude:\n  nested: 1\n":           onePerLine,
-		"init\n":                            `"init" is not a "key: value" line`,
-		"init:auto\n":                       `"init:auto" is not a "key: value" line`,
-		"exclude:\n  - /a\n---\n":           `"---" is not a "key: value" line`,
+		"init\n":                            keysAndValues,
+		"init:auto\n":                       keysAndValues,
+		"exclude:\n  - /a\n---\n":           ":3: invalid settings: a second document",
 		"init: openrc\nexclude:\n  - rel\n": ":3:",
 		"accept_open: yes\n":                ":1: invalid settings: accept_open takes true or false",
 		"accept_open: True\n":               "accept_open takes true or false",
@@ -365,6 +361,29 @@ func TestAddExclusion(t *testing.T) {
 	after, err := root.ReadFile(settingsFile)
 	if err != nil || string(after) != want {
 		t.Errorf("refused exclusions changed the settings: %q, %v", after, err)
+	}
+}
+
+// The items are added one per line, so a list written as [...] would lose its own: it is left alone.
+func TestAddExclusionLeavesAFlowList(t *testing.T) {
+	t.Parallel()
+
+	dir, _ := lostfilestest.Tree(t)
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	flow := "exclude: [/srv/a, /srv/b]\n"
+	vdbtest.File(t, dir, settingsFile, flow)
+
+	_, err = addExclusion(root, "/srv/y")
+	content, readErr := root.ReadFile(settingsFile)
+
+	if !errors.Is(err, errSettings) || readErr != nil || string(content) != flow {
+		t.Errorf("addExclusion() on a [...] list = %v, settings %q, %v; want an error and the file unchanged", err,
+			content, readErr)
 	}
 }
 

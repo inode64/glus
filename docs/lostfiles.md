@@ -119,15 +119,12 @@ exclude:
   with `--root /`. The settings of a tree mounted elsewhere describe a system
   that is not running there, so they do not turn it on. `--accept-open=false`
   turns it off for one scan, and `--strict` too.
-* `exclude` lists patterns with the syntax of [rules](#format), one per line
-  after a dash, all with the same indentation; `-e` adds more. `--explain` and
-  `--list-rules` name them as `/etc/portage/lostfiles.yml:LINE`.
-* The file is read as YAML, but only this subset: these keys, values on one
-  line, plain or quoted (`'…'`, or `"…"` with the escapes `\\`, `\"` and
-  `\/`), comments after a space, and no tabs. Anything else, an unknown or
-  repeated key included, stops the command with exit status 2 and names the
-  line, rather than applying a value that another YAML reader would read
-  differently.
+* `exclude` lists patterns with the syntax of [rules](#format); `-e` adds
+  more. `--explain` and `--list-rules` name them as
+  `/etc/portage/lostfiles.yml:LINE`.
+* The file is YAML. An error in it, an unknown or repeated key, or a value
+  that its key does not take, such as a list under `init`, stops the command
+  with exit status 2 and names the line.
 
 ## Policies
 
@@ -340,9 +337,10 @@ keep the order by path, and the cursor stays on its path when the order changes.
 
 An exclusion adds the path as a pattern that matches it alone, its wildcard
 characters escaped and with a trailing `/` for a directory, and keeps the rest
-of the settings file as it is. A name that YAML cannot hold, with bytes that
-are not UTF-8 or with control characters, belongs in a
-[rule file](#rules) instead.
+of the settings file as it is. It adds to a list written one item per line
+after a dash, and leaves a list written as `[…]` unchanged, with an error. A
+name that YAML cannot hold, with bytes that are not UTF-8 or with control
+characters, belongs in a [rule file](#rules) instead.
 
 A deletion deletes nothing unless all of these hold when the `y` comes:
 

@@ -96,8 +96,8 @@ The commands get `WEBAPP_NAME`, the application; `WEBAPP_DIR`, the directory of
 the copy; `WEBAPP_HOST`, its host; and `WEBAPP_FROM` and `WEBAPP_TO`, the
 version before and after, in their environment. A file with only comments is a
 valid definition: `webapp-config -U` is all that its application needs. The
-file is read as `glus.yml` is, a subset of YAML; a key or value that it does
-not read stops the run with exit status 2 before anything runs.
+file is YAML, read as `glus.yml` is; a key or value that it does not take
+stops the run with exit status 2 before anything runs.
 
 The services are those of OpenRC (`rc-service`), or of systemd (`systemctl`)
 where systemd booted the system.
