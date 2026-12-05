@@ -93,24 +93,28 @@ func (r *runner) info(text string) {
 // killed worker stopped writing; the end of the run writes again after resume.
 func (r *runner) infoTo(out io.Writer, text string) {
 	if !r.quiet && !r.isStopped() {
-		say(out, r.colors.reset+"["+r.colors.green+"INFO"+r.colors.reset+"] "+text+"\n")
+		say(out, r.tagged(r.colors.green, "INFO", text))
 	}
 }
 
 func (r *runner) warn(text string) {
-	if r.isStopped() {
-		return
-	}
-
-	say(r.errOut, r.colors.reset+"["+r.colors.yellow+"WARN"+r.colors.reset+"] "+text+"\n")
+	r.complain(r.colors.yellow, "WARN", text)
 }
 
 func (r *runner) error(text string) {
-	if r.isStopped() {
-		return
-	}
+	r.complain(r.colors.red, "ERROR", text)
+}
 
-	say(r.errOut, r.colors.reset+"["+r.colors.red+"ERROR"+r.colors.reset+"] "+text+"\n")
+// complain writes a problem, tagged with label in color, to the error output, unless the run was cancelled.
+func (r *runner) complain(color, label, text string) {
+	if !r.isStopped() {
+		say(r.errOut, r.tagged(color, label, text))
+	}
+}
+
+// tagged is the line of a message: text after label in color.
+func (r *runner) tagged(color, label, text string) string {
+	return r.colors.reset + "[" + color + label + r.colors.reset + "] " + text + "\n"
 }
 
 // command runs args, or internal when it is set, as glus.sh's "command" did, and returns their exit status. A
