@@ -3,6 +3,7 @@ package fsroot_test
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -146,6 +147,63 @@ func TestReadsGoThroughTheTree(t *testing.T) {
 
 	if root.Dir() == "/" || fsroot.Clean("a/../b") != "/b" {
 		t.Fatalf("Dir() = %q, Clean() = %q", root.Dir(), fsroot.Clean("a/../b"))
+	}
+}
+
+func TestFilesAreTheRegularFilesBelowADirectory(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	for _, name := range []string{"/usr/bin/sh", "/usr/lib64/libc.so.6", "/usr/lib64/locked/hidden"} {
+		err := os.MkdirAll(path.Dir(root.Host(name)), 0o700)
+		if err == nil {
+			err = os.WriteFile(root.Host(name), []byte("x"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := os.Symlink("sh", root.Host("/usr/bin/bash"))
+	if err == nil {
+		err = os.Chmod(root.Host("/usr/lib64/locked"), 0)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		err := os.Chmod(root.Host("/usr/lib64/locked"), 0o700) //nolint:gosec // The test removes its directory.
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	// /bin is a link to usr/bin, which resolves within the tree; /usr follows neither /usr/bin/bash nor what
+	// cannot be read.
+	found := map[string]int64{}
+	for name, info := range root.Files("/bin") {
+		found["/bin "+name] = info.Size()
+	}
+
+	for name := range root.Files("/usr") {
+		found["/usr "+name] = 0
+	}
+
+	want := map[string]int64{"/bin sh": 1, "/usr bin/sh": 0, "/usr lib64/libc.so.6": 0}
+	if os.Geteuid() == 0 {
+		want["/usr lib64/locked/hidden"] = 0
+	}
+
+	if !maps.Equal(found, want) {
+		t.Errorf("Files = %v; want %v", found, want)
+	}
+
+	for range root.Files("/usr") {
+		break
 	}
 }
 

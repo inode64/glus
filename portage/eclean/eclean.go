@@ -139,27 +139,8 @@ func freed(info fs.FileInfo) int64 {
 func (s *System) treeSize(dir string) int64 {
 	var size int64
 
-	pending := []string{dir}
-	for len(pending) > 0 {
-		current := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-
-		entries, err := s.root.ReadDir(current)
-		if err != nil {
-			continue
-		}
-
-		for _, entry := range entries {
-			info, err := entry.Info()
-
-			switch {
-			case err != nil:
-			case entry.IsDir():
-				pending = append(pending, path.Join(current, entry.Name()))
-			case info.Mode().IsRegular():
-				size += info.Size()
-			}
-		}
+	for _, info := range s.root.Files(dir) {
+		size += info.Size()
 	}
 
 	return size

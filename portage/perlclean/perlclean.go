@@ -198,27 +198,11 @@ func filesBelow(root *fsroot.Root, dir string) []Leftover {
 
 	known := strings.Fields(knownLeftovers)
 
-	for pending := []string{dir}; len(pending) > 0; {
-		current := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-
-		entries, err := root.ReadDir(current)
-		if err != nil {
-			continue
-		}
-
-		for _, entry := range entries {
-			name := path.Join(current, entry.Name())
-
-			switch {
-			case entry.IsDir():
-				pending = append(pending, name)
-			case entry.Type().IsRegular():
-				found = append(found, Leftover{Path: name, Known: slices.ContainsFunc(known, func(end string) bool {
-					return strings.HasSuffix(name, end)
-				})})
-			}
-		}
+	for name := range root.Files(dir) {
+		name = path.Join(dir, name)
+		found = append(found, Leftover{Path: name, Known: slices.ContainsFunc(known, func(end string) bool {
+			return strings.HasSuffix(name, end)
+		})})
 	}
 
 	return found

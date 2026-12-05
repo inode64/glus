@@ -91,41 +91,28 @@ func (b binpkg) isBuildOf(built map[atom.CPV]string) bool {
 // binaryFiles are the binary packages below pkgdir, sorted by their paths below it, without following links to
 // directories.
 func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, error) {
+	// Without PKGDIR there is nothing to clean; a directory below it that cannot be read is left out.
+	_, err := s.root.ReadDir(pkgdir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("find the binary packages: %w", err)
+	}
+
 	var found []binaryFile
 
-	for pending := []string{"."}; len(pending) > 0; {
-		err := ctx.Err()
+	for name, info := range s.root.Files(pkgdir) {
+		err = ctx.Err()
 		if err != nil {
 			return nil, fmt.Errorf("find the binary packages: %w", err)
 		}
 
-		dir := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-
-		entries, err := s.root.ReadDir(path.Join(pkgdir, dir))
-
-		switch {
-		case err == nil:
-		case dir == "." && !errors.Is(err, fs.ErrNotExist):
-			return nil, fmt.Errorf("find the binary packages: %w", err)
-		default:
-			// Without PKGDIR there is nothing to clean; a directory below it that cannot be read is left out.
-			continue
-		}
-
-		for _, entry := range entries {
-			name := path.Join(dir, entry.Name())
-			info, err := entry.Info()
-
-			switch {
-			case err != nil:
-			case entry.IsDir():
-				pending = append(pending, name)
-			case info.Mode().IsRegular() && isBinary(name):
-				found = append(found, binaryFile{
-					name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: freed(info),
-				})
-			}
+		if isBinary(name) {
+			found = append(found, binaryFile{
+				name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: freed(info),
+			})
 		}
 	}
 

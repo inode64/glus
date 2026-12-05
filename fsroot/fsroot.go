@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path"
 	"path/filepath"
@@ -164,6 +165,35 @@ func (r *Root) Readlink(name string) (string, error) {
 	target, err := os.Readlink(r.Host(resolved))
 
 	return target, treeError("readlink", name, err)
+}
+
+// Files are the regular files below the directory dir, by their names relative to it, with their descriptions. It
+// follows no link below dir, and leaves out the directories that it cannot read.
+func (r *Root) Files(dir string) iter.Seq2[string, fs.FileInfo] {
+	return func(yield func(string, fs.FileInfo) bool) {
+		for pending := []string{"."}; len(pending) > 0; {
+			current := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+
+			entries, err := r.ReadDir(path.Join(dir, current))
+			if err != nil {
+				continue
+			}
+
+			for _, entry := range entries {
+				name := path.Join(current, entry.Name())
+				info, err := entry.Info()
+
+				switch {
+				case err != nil:
+				case entry.IsDir():
+					pending = append(pending, name)
+				case info.Mode().IsRegular() && !yield(name, info):
+					return
+				}
+			}
+		}
+	}
 }
 
 // treeError names the path within the tree, not on the running system, so messages read the same for any root.
