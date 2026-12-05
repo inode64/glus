@@ -48,6 +48,10 @@ jobs:
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/versions.mk') }}
       - name: Install pinned analysis tools
         run: make tools
+      # Ubuntu lets AppArmor refuse the mounts of an unprivileged user namespace, and the lostfiles tests that
+      # mount in one would skip.
+      - name: Allow mounts in unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Check the Go module and supporting files
         run: make check
 

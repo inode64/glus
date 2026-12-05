@@ -205,7 +205,8 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 const namespaceTest = "GLUS_TEST_NAMESPACE"
 
 // inNamespace runs the test again as root of new user and mount namespaces, where it can mount file systems, and
-// tells whether this is that run. It skips the test where such namespaces are not allowed.
+// tells whether this is that run. It skips the test where such namespaces are not allowed, or the run in them
+// skipped it.
 func inNamespace(t *testing.T) bool {
 	t.Helper()
 
@@ -230,6 +231,8 @@ func inNamespace(t *testing.T) bool {
 		t.Fatalf("in a namespace: %v\n%s", err, out)
 	case err != nil:
 		t.Skipf("no user and mount namespaces: %v", err)
+	case strings.Contains(string(out), "--- SKIP: "+t.Name()):
+		t.Skipf("in a namespace: %s", out)
 	}
 
 	return false
@@ -248,6 +251,11 @@ func TestRemoveRefusesADirectoryOnAnotherDevice(t *testing.T) {
 	cfg.MountInfo = filepath.Join(t.TempDir(), "missing")
 
 	err := syscall.Mount("tmpfs", tree.root.Host(leftover), "tmpfs", 0, "")
+	// Ubuntu lets an unprivileged user create the namespaces, and then AppArmor refuses the mount.
+	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		t.Skipf("no mounts in the namespace: %v", err)
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
