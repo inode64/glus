@@ -82,12 +82,17 @@ func claim(root *fsroot.Root, entry Entry, target string) Flags {
 	raw := fsroot.Clean(entry.Path)
 	canonical := entryPath(root, entry)
 
+	linked := ""
+	if entry.Type == Sym {
+		linked = LinkTarget(root, canonical, entry.Target)
+	}
+
 	switch {
 	case raw == target || canonical == target:
 		return typeFlags(entry.Type)
-	case entry.Type == Sym && LinkTarget(root, canonical, entry.Target) == target:
+	case linked == target:
 		return FlagTarget
-	case fsroot.Within(canonical, target):
+	case fsroot.Within(canonical, target) || (linked != "" && fsroot.Within(linked, target)):
 		return FlagParent
 	default:
 		return 0

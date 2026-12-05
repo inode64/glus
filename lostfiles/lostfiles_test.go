@@ -181,6 +181,22 @@ func TestScanOfAPathBelowAPrunedDirectoryReportsNothing(t *testing.T) {
 	}
 }
 
+func TestScanEntersTheDirectoriesAboveALinkTarget(t *testing.T) {
+	t.Parallel()
+
+	// A package links to a program that it does not record: the directories that hold it are entered, and only
+	// what else they hold is lost.
+	tree := newFixture(t)
+	vdbtest.Install(t, tree.root.Dir(), "app-misc/vendor-1", "0", "sym /usr/bin/vendor -> /opt/vendor/bin/run 1")
+	vdbtest.File(t, tree.root.Dir(), "/opt/vendor/bin/run", "#!/bin/sh\n")
+	vdbtest.File(t, tree.root.Dir(), "/opt/vendor/extra", "x\n")
+
+	events, _ := scan(t, tree.config(t), "/opt")
+	if want := []string{"file /opt/vendor/extra"}; !slices.Equal(events.lost, want) {
+		t.Errorf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestScanExplainsWhatItPrunes(t *testing.T) {
 	t.Parallel()
 

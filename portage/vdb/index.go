@@ -24,7 +24,7 @@ const (
 	FlagFif
 	// FlagTarget marks the target of a sym entry.
 	FlagTarget
-	// FlagParent marks a directory above an entry that no entry names itself.
+	// FlagParent marks a directory above an entry, or above the target of a sym entry, that no entry names itself.
 	FlagParent
 )
 
@@ -250,7 +250,10 @@ func (x *Index) add(pkg int, entry Entry) {
 
 	switch entry.Type {
 	case Sym:
-		x.insert(LinkTarget(x.root, canonical, entry.Target), pkg, FlagTarget)
+		// The directories that hold the target exist for the link too.
+		target := LinkTarget(x.root, canonical, entry.Target)
+		x.insert(target, pkg, FlagTarget)
+		x.insertParents(target, pkg)
 	case Obj:
 		x.noteKeepFile(canonical, pkg)
 	case Dir:
