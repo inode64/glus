@@ -162,6 +162,43 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	}
 }
 
+func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
+	t.Parallel()
+
+	// The mount table names the directory that the link leads to.
+	tree := newFixture(t)
+	link := filepath.Join(t.TempDir(), "root")
+
+	err := os.Symlink(tree.root.Dir(), link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
+		"40 22 0:50 / " + tree.root.Dir() + leftover + "/sub rw - ext4 /dev/sdd1 rw\n"
+
+	err = os.WriteFile(mountinfo, []byte(table), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := tree.config(t)
+	cfg.MountInfo = mountinfo
+
+	cfg.Root, err = fsroot.New(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	scanner, seen := lostInfo(t, cfg)
+
+	err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, leftover+"/sub/two") {
+		t.Errorf("Remove() = %v; want the mount below it refused", err)
+	}
+}
+
 func TestRemoveRefusesChanges(t *testing.T) {
 	t.Parallel()
 

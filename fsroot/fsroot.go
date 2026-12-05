@@ -41,6 +41,12 @@ func New(dir string) (*Root, error) {
 		return nil, fmt.Errorf("resolve root %s: %w", dir, err)
 	}
 
+	// The mount table names the directory itself: a root reached through a link would match none of its mounts.
+	abs, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, fmt.Errorf("open root: %w", err)
+	}
+
 	info, err := os.Stat(abs)
 	if err != nil {
 		return nil, fmt.Errorf("open root: %w", err)
@@ -53,7 +59,7 @@ func New(dir string) (*Root, error) {
 	return &Root{dirs: map[string]string{}, dir: abs, mu: sync.Mutex{}}, nil
 }
 
-// Dir is the directory of the running system where the tree is mounted.
+// Dir is the directory of the running system where the tree is mounted, its links resolved.
 func (r *Root) Dir() string {
 	return r.dir
 }
