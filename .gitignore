@@ -7,7 +7,6 @@
 *.out
 /coverage.*
 *.coverprofile
-__pycache__/
 
 # Go workspace file
 go.work

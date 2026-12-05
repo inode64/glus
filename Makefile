@@ -36,13 +36,13 @@ include tools/versions.mk
 
 .PHONY: install uninstall
 .PHONY: check check-static check-security tools tools-go tools-python tools-node
-.PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-python lint-workflows yaml markdown
+.PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
-.PHONY: build test test-go test-scripts fuzz
+.PHONY: build test fuzz
 
 check: check-static check-security build test
 
-check-static: lint-config modules fmt-check lint nilaway deadcode lint-python lint-workflows yaml markdown
+check-static: lint-config modules fmt-check lint nilaway deadcode lint-workflows yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
@@ -60,7 +60,7 @@ tools-go:
 tools-python:
 	$(PYTHON) -m venv "$(TOOLS_VENV)"
 	"$(TOOLS_VENV)/bin/python" -m pip install --disable-pip-version-check \
-		yamllint==$(YAMLLINT_VERSION) ruff==$(RUFF_VERSION) mypy==$(MYPY_VERSION)
+		yamllint==$(YAMLLINT_VERSION)
 
 tools-node:
 	npm install --prefix "$(CURDIR)/bin/node" --no-audit --no-fund --save-exact markdownlint-cli@$(MARKDOWNLINT_VERSION)
@@ -103,10 +103,6 @@ deadcode:
 		deadcode -filter '^github\.com/inode64/glus/(cmd|internal)/' ./cmd/glus >> "$$output"; \
 		cat "$$output"; test ! -s "$$output"
 
-lint-python:
-	ruff check scripts
-	mypy --cache-dir "$(CURDIR)/bin/mypy-cache" scripts
-
 lint-workflows:
 	actionlint
 
@@ -130,23 +126,22 @@ publication-check:
 			exit 1; \
 		fi
 
-# The repository is public: no tracked file may name a host or address of the operator's fleet.
+# The repository is public: no file may name a host, client or address of the operator's fleet. The scan has to
+# know the fleet, so it lives in the operator's private repository next to this checkout, which also installs it as a
+# pre-push hook; without it, as in CI, the scan is skipped.
+PRIVACY_CHECK ?= ../herramientas-proyectos/comprobar-privacidad.py
 privacy-check:
-	$(PYTHON) scripts/privacy_check.py
+	@if [ -f "$(PRIVACY_CHECK)" ]; then $(PYTHON) "$(PRIVACY_CHECK)" .; \
+		else echo "privacy-check: no $(PRIVACY_CHECK); fleet-name scan skipped"; fi
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(GO_LDFLAGS)' -o "$(BUILD_DIR)/glus" ./cmd/glus
 
-test: test-go test-scripts
-
-test-go:
+test:
 	mkdir -p "$(BUILD_DIR)"
 	$(GO) test -race -shuffle=on -count=1 -timeout=5m -covermode=atomic -coverpkg=./... \
 		-coverprofile="$(BUILD_DIR)/coverage.out" ./...
 	$(GO) tool cover -func="$(BUILD_DIR)/coverage.out"
-
-test-scripts:
-	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py'
 
 # Example: make fuzz FUZZ_PACKAGE=./portage/vdb FUZZ_TARGET=FuzzParseContentsLine
 FUZZ_TIME ?= 30s

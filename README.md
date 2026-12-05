@@ -546,10 +546,10 @@ make tools
 make check
 ```
 
-`make check` lints, tests and scans the Go module, the helper scripts, the
-GitHub workflows, YAML and Markdown, and looks for secrets in the tree and in
-the Git history.
+`make check` lints, tests and scans the Go module, the GitHub workflows, YAML
+and Markdown, and looks for secrets in the tree and in the Git history.
 `make privacy-check` also rejects files that name a host, client or address of
-the operator's inventory (`GLUS_PRIVACY_INVENTORY`, by default `../conf/hosts`);
-without an inventory, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…
+the operator's fleet, with the operator's private scanner
+(`PRIVACY_CHECK`, by default `../herramientas-proyectos/comprobar-privacidad.py`);
+without it, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…
 FUZZ_TARGET=…` fuzzes one of the parsers, as CI does for each of them.
