@@ -27,12 +27,7 @@ func tellsNews(command string) bool {
 // with the location of their repository. A system whose configuration cannot be read has none: the news only
 // inform, and emerge reports such a configuration.
 func unreadNews(root *fsroot.Root) map[string]string {
-	vars, err := portageconfig.Vars(root)
-	if err != nil {
-		return nil
-	}
-
-	repos, err := repo.Load(root, vars)
+	repos, err := repositories(root)
 	if err != nil {
 		return nil
 	}
@@ -53,6 +48,17 @@ func unreadNews(root *fsroot.Root) map[string]string {
 	}
 
 	return items
+}
+
+// repositories are the repositories of the system at root, as repos.conf and make.conf configure them: unlike the
+// rest of Portage's configuration, they need no profile.
+func repositories(root *fsroot.Root) (*repo.Set, error) {
+	vars, err := portageconfig.Vars(root)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.Load(root, vars)
 }
 
 // markNews notes the unread news when the run starts, to tell those that it brings.

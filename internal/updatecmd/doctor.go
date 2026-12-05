@@ -16,7 +16,6 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
-	portageconfig "github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/update"
 )
@@ -78,7 +77,10 @@ type doctor struct {
 	checkErr error
 	// portage are the variables of Portage's configuration that portageq tells, or nil.
 	portage map[string]string
-	logDir  string
+	// main is the main repository, or nil, and mainProblem why there is none.
+	main        *repo.Repo
+	mainProblem string
+	logDir      string
 	// away is the shared tree that holds the main repository, which glus update mounts and is not mounted: below it
 	// is no tree, or an old one.
 	away string
@@ -173,8 +175,10 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
 		portage: portageVars(ctx, env, "FEATURES", "PKGDIR", "DISTDIR", "PORTAGE_TMPDIR", "EMERGE_DEFAULT_OPTS"),
-		env:     env, locked: false, away: "", unmounted: nil,
+		env:     env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
 	}
+
+	examined.main, examined.mainProblem = mainRepository(root)
 
 	holder, err := lockHolder(procLocks, lockPath(sys, vars))
 	examined.locked = err == nil && holder != 0
@@ -204,27 +208,28 @@ func unmountedTrees(ctx context.Context, env []string) []string {
 	return unmounted
 }
 
+// mainRepository is the main repository of the system at root, or why there is none.
+func mainRepository(root *fsroot.Root) (*repo.Repo, string) {
+	repos, err := repositories(root)
+	if err != nil {
+		return nil, err.Error()
+	}
+
+	main := repos.Get(repos.Main)
+	if main == nil {
+		return nil, "no main repository"
+	}
+
+	return main, ""
+}
+
 // awayTree is the tree of unmounted that holds the main repository, or empty.
 func (d *doctor) awayTree() string {
-	if len(d.unmounted) == 0 {
+	if d.main == nil {
 		return ""
 	}
 
-	vars, err := portageconfig.Vars(d.root)
-	if err != nil {
-		return ""
-	}
-
-	repos, err := repo.Load(d.root, vars)
-	if err != nil {
-		return ""
-	}
-
-	if main := repos.Get(repos.Main); main != nil {
-		return heldBy(d.unmounted, main.Location)
-	}
-
-	return ""
+	return heldBy(d.unmounted, d.main.Location)
 }
 
 // notMounted is the finding of a check that reads the tree, which is not mounted.

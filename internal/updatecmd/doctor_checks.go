@@ -18,7 +18,6 @@ import (
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
-	"github.com/inode64/glus/portage/repo"
 )
 
 const (
@@ -78,19 +77,9 @@ func (d *doctor) tree(ctx context.Context) finding {
 		return d.notMounted(name)
 	}
 
-	vars, err := portageconfig.Vars(d.root)
-	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
-	}
-
-	repos, err := repo.Load(d.root, vars)
-	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
-	}
-
-	main := repos.Get(repos.Main)
+	main := d.main
 	if main == nil {
-		return found(name, stateUnknown, "no main repository", "", nil)
+		return found(name, stateUnknown, d.mainProblem, "", nil)
 	}
 
 	stamp := path.Join(main.Location, "metadata", "timestamp.chk")
@@ -110,7 +99,7 @@ func (d *doctor) tree(ctx context.Context) finding {
 	// The time of the host, which its administrator reads.
 	local := synced.Local() //nolint:gosmopolitan // Not a translation.
 
-	summary := repos.Main + " synced " + local.Format(timeOfDayLayout) + ", " + ago(time.Since(synced))
+	summary := main.Name + " synced " + local.Format(timeOfDayLayout) + ", " + ago(time.Since(synced))
 	if time.Since(synced) > staleAge {
 		hint := "glus sync"
 
