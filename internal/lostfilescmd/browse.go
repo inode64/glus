@@ -24,8 +24,9 @@ const (
 	ownerWidth  = 17
 	sizeWidth   = 7
 	ageWidth    = 4
-	keyHelp     = "↑↓ PgUp PgDn Home End: move  d: delete  x X: exclude path, directory  " +
+	keyHelp     = "↑↓ PgUp PgDn: move  d: delete  x X: exclude path, dir  p: packages  " +
 		"n s t o: sort by path, size, date, owner  q: quit"
+	packagesHelp = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
 )
 
 // column is what the list is sorted by.
@@ -54,6 +55,15 @@ type actions interface {
 	remove(ctx context.Context, event lostfiles.Event) error
 	// exclude adds a pattern to the settings file, and reports false when it is already there.
 	exclude(pattern string) (bool, error)
+	// packages are the installed packages that record a directory, a link to it or a path below it.
+	packages(ctx context.Context, dir string) ([]string, error)
+}
+
+// packageList is the list of the packages that use a directory, shown in place of the lost paths.
+type packageList struct {
+	dir    string
+	names  []string
+	offset int
 }
 
 // item is a lost path of the list, with its owner as names.
@@ -74,6 +84,7 @@ type browser struct {
 	now        time.Time
 	actions    actions
 	pending    *question
+	packages   *packageList
 	root       string
 	status     string
 	items      []item
@@ -108,6 +119,10 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 		return false
 	}
 
+	if b.packages != nil {
+		return b.handlePackages(key, rows)
+	}
+
 	switch key {
 	case "q", tui.KeyEscape, tui.KeyInterrupt:
 		return true
@@ -117,6 +132,8 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 		b.exclude(ctx, false)
 	case "X":
 		b.exclude(ctx, true)
+	case "p":
+		b.showPackages(ctx, redraw)
 	case "n":
 		b.order(byPath)
 	case "s":
@@ -134,7 +151,11 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 
 // View draws the screen, rows lines of at most columns characters.
 func (b *browser) View(rows, columns int) []string {
-	listRows := max(rows-headerLines-footerLines, 1)
+	if b.packages != nil {
+		return b.packagesView(rows, columns)
+	}
+
+	listRows := pageRows(rows)
 
 	switch {
 	case b.cursor < b.offset:
@@ -168,9 +189,16 @@ func (b *browser) View(rows, columns int) []string {
 			lines = append(lines, "")
 		case index == b.cursor:
 			text := tui.Fit(b.line(b.items[index]), columns)
-			lines = append(lines, tui.Reverse+text+strings.Repeat(" ", columns-utf8.RuneCountInString(text))+tui.Plain)
+			lines = append(lines, tui.Reverse+lineColor(b.items[index].event)+text+
+				strings.Repeat(" ", columns-utf8.RuneCountInString(text))+tui.Plain)
 		default:
-			lines = append(lines, tui.Fit(b.line(b.items[index]), columns))
+			// The colour goes around the fitted text, so that it neither counts in the width nor gets cut.
+			text := tui.Fit(b.line(b.items[index]), columns)
+			if color := lineColor(b.items[index].event); color != "" {
+				text = color + text + tui.Plain
+			}
+
+			lines = append(lines, text)
 		}
 	}
 
@@ -220,24 +248,109 @@ func (b *browser) sort() {
 }
 
 func (b *browser) move(key string, rows int) {
-	page := max(rows-headerLines-footerLines, 1)
+	b.cursor = moved(key, b.cursor, len(b.items), pageRows(rows))
+}
 
+// moved is a position after key, in a list of count lines that shows page of them at once.
+func moved(key string, position, count, page int) int {
 	switch key {
 	case tui.KeyUp, "k":
-		b.cursor--
+		position--
 	case tui.KeyDown, "j":
-		b.cursor++
+		position++
 	case tui.KeyPageUp:
-		b.cursor -= page
+		position -= page
 	case tui.KeyPageDown:
-		b.cursor += page
+		position += page
 	case tui.KeyHome, "g":
-		b.cursor = 0
+		position = 0
 	case tui.KeyEnd, "G":
-		b.cursor = len(b.items) - 1
+		position = count - 1
 	}
 
-	b.cursor = max(min(b.cursor, len(b.items)-1), 0)
+	return max(min(position, count-1), 0)
+}
+
+// pageRows is the number of lines of a list on a screen of rows lines.
+func pageRows(rows int) int {
+	return max(rows-headerLines-footerLines, 1)
+}
+
+// showPackages lists the packages that use the selected directory, or the directory that holds the selected path:
+// those whose files keep a lost file company tell where it may come from, and none uses a lost directory. Every
+// CONTENTS is read, so the screen says so first.
+func (b *browser) showPackages(ctx context.Context, redraw func()) {
+	current := b.selected()
+	if current == nil {
+		return
+	}
+
+	dir := current.event.Path
+	if current.event.Type != lostfiles.TypeDir {
+		dir = path.Dir(dir)
+	}
+
+	b.status = "working: packages that use " + dirName(dir)
+
+	redraw()
+
+	names, err := b.actions.packages(ctx, dir)
+
+	switch {
+	case err != nil:
+		b.status = "packages not read: " + err.Error()
+	case len(names) == 0:
+		b.status = "no package uses " + dirName(dir)
+	default:
+		b.status = ""
+		b.packages = &packageList{dir: dir, names: names, offset: 0}
+	}
+}
+
+// handlePackages acts on a key while the packages are shown: it scrolls them, or goes back to the lost paths.
+func (b *browser) handlePackages(key string, rows int) bool {
+	switch key {
+	case tui.KeyInterrupt:
+		return true
+	case "p", "q", tui.KeyEscape:
+		b.packages = nil
+	default:
+		b.packages.offset = moved(key, b.packages.offset, len(b.packages.names), pageRows(rows))
+	}
+
+	return false
+}
+
+// packagesView draws the packages that use a directory, a page of them from the offset.
+func (b *browser) packagesView(rows, columns int) []string {
+	list := b.packages
+	page := pageRows(rows)
+	list.offset = max(min(list.offset, len(list.names)-page), 0)
+
+	header := fmt.Sprintf("glus lostfiles  %d packages use %s", len(list.names), dirName(list.dir))
+	if len(list.names) == 1 {
+		header = "glus lostfiles  1 package uses " + dirName(list.dir)
+	}
+
+	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain, tui.Fit("package", columns)}
+
+	for row := range page {
+		line := ""
+		if index := list.offset + row; index < len(list.names) {
+			line = tui.Fit(list.names[index], columns)
+		}
+
+		lines = append(lines, line)
+	}
+
+	shown := fmt.Sprintf("%d-%d of %d", list.offset+1, min(list.offset+page, len(list.names)), len(list.names))
+
+	return append(lines, tui.Fit(shown, columns), tui.Fit(packagesHelp, columns))
+}
+
+// dirName writes a directory as the list does, with a trailing "/".
+func dirName(dir string) string {
+	return cli.Quote(strings.TrimSuffix(dir, "/") + "/")
 }
 
 // selected is the item under the cursor, or nil when the list is empty.
@@ -375,11 +488,33 @@ func (b *browser) line(entry item) string {
 		text += " -> " + cli.Quote(event.Target)
 	}
 
-	if len(event.Hints) > 0 {
-		text += "  # " + strings.Join(event.Hints, ", ")
+	// The mode of every link reads lrwxrwxrwx: the note tells a broken one where its colour does not show.
+	notes := event.Hints
+	if event.Type == lostfiles.TypeBroken {
+		notes = slices.Concat([]string{event.Type.String()}, notes)
+	}
+
+	if len(notes) > 0 {
+		text += "  # " + strings.Join(notes, ", ")
 	}
 
 	return text
+}
+
+// lineColor is the colour of the line of a lost path that needs a look, or "": red for a broken link, and yellow for
+// what deleting would not settle or would harm: a pending configuration update, which etc-update merges, a path that
+// a process holds open, and one whose owner the tree does not define. Its note after "#" says the same in words.
+func lineColor(event lostfiles.Event) string {
+	switch {
+	case event.Type == lostfiles.TypeBroken:
+		return tui.Red
+	case slices.ContainsFunc(event.Hints, func(hint string) bool {
+		return hint == lostfiles.HintConfigPending || hint == lostfiles.HintInUse || hint == lostfiles.HintUnknownOwner
+	}):
+		return tui.Yellow
+	default:
+		return ""
+	}
 }
 
 // describeRemoval tells what a deletion removes.

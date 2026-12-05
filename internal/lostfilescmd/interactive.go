@@ -30,6 +30,21 @@ func (a systemActions) exclude(pattern string) (bool, error) {
 	return addExclusion(a.root, pattern)
 }
 
+// packages are those that --explain names as recording dir.
+func (a systemActions) packages(ctx context.Context, dir string) ([]string, error) {
+	explanation, err := a.scanner.Explain(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(explanation.Owners))
+	for _, owner := range explanation.Owners {
+		names = append(names, owner.Package.CPV.String())
+	}
+
+	return names, nil
+}
+
 // browse scans, then lists the lost paths on the terminal, where they can be deleted or excluded.
 func browse(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root, opts *options, stderr io.Writer,
 	actions actions,
@@ -83,8 +98,20 @@ func collect(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root,
 	notes := &output{now: time.Now(), out: bufio.NewWriter(io.Discard), stderr: stderr, opts: opts, mu: sync.Mutex{}}
 	// The scan sends the paths in path order, the first order of the list.
 	list := &browser{
-		now: notes.now, actions: nil, pending: nil, root: opts.root, status: "", items: nil, cursor: 0, offset: 0,
-		removed: 0, excluded: 0, freed: 0, sortBy: byPath, descending: false,
+		now:        notes.now,
+		actions:    nil,
+		pending:    nil,
+		packages:   nil,
+		root:       opts.root,
+		status:     "",
+		items:      nil,
+		cursor:     0,
+		offset:     0,
+		removed:    0,
+		excluded:   0,
+		freed:      0,
+		sortBy:     byPath,
+		descending: false,
 	}
 
 	summary, err := scanner.Scan(ctx, opts.paths, func(event lostfiles.Event) error {

@@ -313,8 +313,16 @@ unknown, so only `!init:…` conditions hold.
 line as `ls -l` shows them: permissions, owner and group (named by the scanned
 tree's `/etc/passwd` and `/etc/group`), size (of everything a lost directory
 holds), date of the last change, its age as `--age` prints it (`5m`, `3h`,
-`12d`, `3mo`, `2y`) and path. It draws on `/dev/tty`, so it needs a terminal,
-and writes nothing to standard output.
+`12d`, `3mo`, `2y`) and path. A link is followed by its target, and a line
+ends in notes after `#`: `broken` for a [broken link](#broken-links), then the
+[hints](#json-lines). It draws on `/dev/tty`, so it needs a terminal, and
+writes nothing to standard output.
+
+Colours single out the paths to look at, and their notes say the same in
+words: red for a broken link, and yellow for what deleting would not settle or
+could harm, a pending configuration update (`config_protect_pending`, which
+`etc-update` merges), a path that a process holds open (`in_use`) and one whose
+owner the tree does not define (`unknown_owner`).
 
 A line of column names heads the list, with an arrow on the column it is sorted
 by: at first the path, in the order a walk of the tree gives (a directory's
@@ -333,6 +341,7 @@ keep the order by path, and the cursor stays on its path when the order changes.
 | `d`, `Delete` | Delete the path, a directory with everything below it, after a `y`. |
 | `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
 | `X` | Exclude the directory that holds the path, after a `y`. |
+| `p` | List the packages that use the directory, or the directory that holds the path. |
 | `q`, `Esc`, `Ctrl-C` | Leave the list. |
 
 An exclusion adds the path as a pattern that matches it alone, its wildcard
@@ -341,6 +350,14 @@ of the settings file as it is. It adds to a list written one item per line
 after a dash, and leaves a list written as `[…]` unchanged, with an error. A
 name that YAML cannot hold, with bytes that are not UTF-8 or with control
 characters, belongs in a [rule file](#rules) instead.
+
+`p` lists the installed packages that use a directory, the selected one or the
+one that holds the selected file or link: those that record it, a link to it or
+a path below it, as `--explain` names them. The packages whose files keep a lost
+file company tell where it may come from; no package uses a lost directory, and
+the status line says so. It reads the `CONTENTS` of every package, so it takes a moment. The keys
+that move through the lost paths scroll the packages, and `p`, `q` or `Esc` go
+back to the lost paths.
 
 A deletion deletes nothing unless all of these hold when the `y` comes:
 

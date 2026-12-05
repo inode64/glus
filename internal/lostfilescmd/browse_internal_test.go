@@ -39,11 +39,12 @@ const (
 
 var errRefused = errors.New("refused")
 
-// fakeActions records what the list asks for, and fails the paths of refuse.
+// fakeActions records what the list asks for, and fails the paths of refuse. packagesOf are those of each directory.
 type fakeActions struct {
-	refuse   string
-	removed  []string
-	excluded []string
+	packagesOf map[string][]string
+	refuse     string
+	removed    []string
+	excluded   []string
 }
 
 func (f *fakeActions) remove(_ context.Context, event lostfiles.Event) error {
@@ -60,6 +61,14 @@ func (f *fakeActions) exclude(pattern string) (bool, error) {
 	f.excluded = append(f.excluded, pattern)
 
 	return true, nil
+}
+
+func (f *fakeActions) packages(_ context.Context, dir string) ([]string, error) {
+	if dir == f.refuse {
+		return nil, errRefused
+	}
+
+	return f.packagesOf[dir], nil
 }
 
 // fixtureList scans the fixture tree into a list, as --interactive does.
@@ -161,6 +170,12 @@ func TestListShowsTheLostPaths(t *testing.T) {
 		}
 	}
 
+	// A broken link is red, and its note says why; the stray file above has no colour.
+	if !strings.HasPrefix(screen[3], tui.Red) ||
+		!strings.HasSuffix(screen[3], dangling+" -> missing  # broken"+tui.Plain) {
+		t.Errorf("line 3 %q; want %s red and marked broken", screen[3], dangling)
+	}
+
 	press(t, list, tui.KeyEnd)
 
 	screen = list.View(rows, columns)
@@ -170,10 +185,120 @@ func TestListShowsTheLostPaths(t *testing.T) {
 
 	// A narrow terminal cuts the lines instead of wrapping them.
 	for _, text := range list.View(rows, 30) {
-		text = strings.TrimSuffix(strings.TrimPrefix(text, tui.Reverse), tui.Plain)
+		text = unstyled(text)
 		if utf8.RuneCountInString(text) > 30 {
 			t.Errorf("line of %d characters: %q", utf8.RuneCountInString(text), text)
 		}
+	}
+}
+
+// unstyled is a line of the list without the escape sequences around it: the cursor's and the colour of its path.
+func unstyled(line string) string {
+	for _, style := range []string{tui.Reverse, tui.Red, tui.Yellow} {
+		line = strings.TrimPrefix(line, style)
+	}
+
+	return strings.TrimSuffix(line, tui.Plain)
+}
+
+func TestLineColor(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		want  string
+		hints []string
+		kind  lostfiles.Type
+	}{
+		{hints: nil, kind: lostfiles.TypeBroken, want: tui.Red},
+		{hints: []string{lostfiles.HintRecorded}, kind: lostfiles.TypeBroken, want: tui.Red},
+		{hints: []string{lostfiles.HintConfigPending}, kind: lostfiles.TypeFile, want: tui.Yellow},
+		{hints: []string{lostfiles.HintOrphanKeepFile, lostfiles.HintInUse}, kind: lostfiles.TypeDir, want: tui.Yellow},
+		{hints: []string{lostfiles.HintUnknownOwner}, kind: lostfiles.TypeFile, want: tui.Yellow},
+		{hints: []string{lostfiles.HintOrphanKeepFile}, kind: lostfiles.TypeFile, want: ""},
+		{hints: nil, kind: lostfiles.TypeSymlink, want: ""},
+	} {
+		event := lostfiles.Event{
+			Info: nil, Err: nil, Dir: nil, Path: "", Target: "", Reason: "", Hints: test.hints, OpenBy: nil,
+			Kind: lostfiles.EventLost, Type: test.kind,
+		}
+		if got := lineColor(event); got != test.want {
+			t.Errorf("lineColor(%v, %v) = %q; want %q", test.kind, test.hints, got, test.want)
+		}
+	}
+}
+
+func TestListShowsThePackagesOfTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	names := []string{"app-misc/a-1", "app-misc/b-2", "app-misc/c-3", "app-misc/d-4", "app-misc/e-5"}
+	list.actions = &fakeActions{packagesOf: map[string][]string{"/etc": names}, refuse: "", removed: nil, excluded: nil}
+
+	// The first path is /etc/fifo. The packages take a while to read, so the screen says so first.
+	var working string
+
+	list.Handle(t.Context(), "p", rows, func() { working = list.status })
+
+	if working != "working: packages that use /etc/" {
+		t.Errorf("status while reading %q", working)
+	}
+
+	want := []string{
+		tui.Reverse + "glus lostfiles  5 packages use /etc/" + tui.Plain, "package", names[0], names[1], names[2],
+		names[3], "1-4 of 5", packagesHelp,
+	}
+	if screen := list.View(rows, columns); !slices.Equal(screen, want) {
+		t.Errorf("screen\n%q\nwant\n%q", screen, want)
+	}
+
+	press(t, list, tui.KeyEnd, tui.KeyUp, tui.KeyDown)
+
+	if screen := list.View(rows, columns); screen[2] != names[1] || screen[rows-2] != "2-5 of 5" {
+		t.Errorf("after End the last page is not shown: %q", screen)
+	}
+
+	// Back to the lost paths, on the same path; Ctrl-C leaves the list from the packages too.
+	press(t, list, "q")
+
+	if screen := list.View(rows, columns); list.packages != nil || !strings.Contains(screen[2], fifoEntry) {
+		t.Errorf("q did not go back to the lost paths: %q", screen)
+	}
+
+	press(t, list, "p")
+
+	if !list.Handle(t.Context(), tui.KeyInterrupt, rows, func() {}) {
+		t.Error("Ctrl-C did not close the list")
+	}
+}
+
+func TestListShowsNoPackages(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	packagesOf := map[string][]string{"/var/cache": {"app-misc/cache-1"}}
+	list.actions = &fakeActions{packagesOf: packagesOf, refuse: "/usr/bin", removed: nil, excluded: nil}
+
+	press(t, list, "p")
+
+	if list.packages != nil || list.status != "no package uses /etc/" {
+		t.Errorf("packages %v, status %q", list.packages, list.status)
+	}
+
+	// The last path is the lost directory /var/cache/old/: the packages are those of the directory itself, not of
+	// /var/cache, which holds it.
+	press(t, list, tui.KeyEnd, "p")
+
+	if list.packages != nil || list.status != "no package uses "+cacheOld+"/" {
+		t.Errorf("packages %v, status %q", list.packages, list.status)
+	}
+
+	press(t, list, tui.KeyHome)
+
+	// /usr/bin/dangling, whose packages cannot be read.
+	press(t, list, "j", "p")
+
+	if list.packages != nil || list.status != "packages not read: "+errRefused.Error() {
+		t.Errorf("packages %v, status %q", list.packages, list.status)
 	}
 }
 
@@ -360,7 +485,7 @@ func TestListDeletesAfterAYes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{refuse: cacheOld, removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil}
 	list.actions = actions
 
 	// Down to /usr/share/foo/leftover, the seventh path.
@@ -401,7 +526,7 @@ func TestListExcludes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t, "--expand")
-	actions := &fakeActions{refuse: "", removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil}
 	list.actions = actions
 
 	// /usr/bin/dangling, a file: excluded at once.
@@ -452,6 +577,18 @@ func TestLiteralPattern(t *testing.T) {
 }
 
 // TestInteractiveDeletesAndExcludesForReal runs --interactive on the fixture tree with the real actions.
+func TestSystemActionsPackages(t *testing.T) {
+	t.Parallel()
+
+	_, root, scanner := fixtureList(t)
+
+	// bash records /bin, which is /usr/bin, and baselayout the link /bin to it.
+	names, err := systemActions{scanner: scanner, root: root}.packages(t.Context(), "/usr/bin")
+	if err != nil || !slices.Equal(names, []string{"app-shells/bash-5.2_p37", "sys-apps/baselayout-2.18"}) {
+		t.Errorf("packages of /usr/bin = %q, %v", names, err)
+	}
+}
+
 func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 	t.Parallel()
 
@@ -539,7 +676,14 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	status := browse(t.Context(), scanner, root, opts, &stderr, &fakeActions{refuse: "", removed: nil, excluded: nil})
+	status := browse(
+		t.Context(),
+		scanner,
+		root,
+		opts,
+		&stderr,
+		&fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil},
+	)
 	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "--interactive needs a terminal") ||
 		stdout.Len() > 0 {
 		t.Errorf("browse without a terminal = %d, %q", status, stderr.String())
