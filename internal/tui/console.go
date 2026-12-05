@@ -11,7 +11,8 @@ import (
 	"os/signal"
 	"slices"
 	"syscall"
-	"unsafe"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -47,7 +48,7 @@ type Model interface {
 // TTY is the controlling terminal, which a list uses even when standard output goes elsewhere.
 type TTY struct {
 	file  *os.File
-	saved syscall.Termios
+	saved *term.State
 }
 
 // Open opens the controlling terminal.
@@ -57,14 +58,20 @@ func Open() (*TTY, error) {
 		return nil, fmt.Errorf("%w: %w", ErrNoTerminal, err)
 	}
 
-	term := &TTY{file: file, saved: syscall.Termios{}} //nolint:exhaustruct // Filled by ioctl below.
+	tty := &TTY{file: file, saved: nil}
 
-	err = term.ioctl(syscall.TCGETS, unsafe.Pointer(&term.saved)) //nolint:gosec // ioctl takes the structure's address.
+	err = tty.control(func(fd int) error {
+		var stateErr error
+
+		tty.saved, stateErr = term.GetState(fd)
+
+		return stateErr //nolint:wrapcheck // control wraps it.
+	})
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("%w: %w", ErrNoTerminal, err), file.Close())
 	}
 
-	return term, nil
+	return tty, nil
 }
 
 // Read reads what the keys send.
@@ -90,16 +97,11 @@ func (t *TTY) Write(data []byte) (int, error) {
 // Start takes the terminal over.
 func (t *TTY) Start() error {
 	// As cfmakeraw: bytes as typed, no echo, no signals from ^C, no output processing.
-	raw := t.saved
-	raw.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP | syscall.INLCR | syscall.IGNCR |
-		syscall.ICRNL | syscall.IXON
-	raw.Oflag &^= syscall.OPOST
-	raw.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
-	raw.Cflag &^= syscall.CSIZE | syscall.PARENB
-	raw.Cflag |= syscall.CS8
-	raw.Cc[syscall.VMIN], raw.Cc[syscall.VTIME] = 1, 0
+	err := t.control(func(fd int) error {
+		_, rawErr := term.MakeRaw(fd)
 
-	err := t.ioctl(syscall.TCSETS, unsafe.Pointer(&raw)) //nolint:gosec // ioctl takes the structure's address.
+		return rawErr //nolint:wrapcheck // control wraps it.
+	})
 	if err != nil {
 		return err
 	}
@@ -114,56 +116,60 @@ func (t *TTY) Start() error {
 
 // Size is the number of rows and columns of the terminal.
 func (t *TTY) Size() (int, int) {
-	var window struct{ rows, columns, width, height uint16 }
+	var rows, columns int
 
-	err := t.ioctl(syscall.TIOCGWINSZ, unsafe.Pointer(&window)) //nolint:gosec // ioctl takes the structure's address.
-	if err != nil || window.rows == 0 || window.columns == 0 {
+	err := t.control(func(fd int) error {
+		var sizeErr error
+
+		columns, rows, sizeErr = term.GetSize(fd)
+
+		return sizeErr //nolint:wrapcheck // control wraps it.
+	})
+	if err != nil || rows == 0 || columns == 0 {
 		return defaultRows, defaultColumns
 	}
 
-	return int(window.rows), int(window.columns)
+	return rows, columns
 }
 
 // Close gives the terminal back as it was.
 func (t *TTY) Close() error {
 	_, writeErr := io.WriteString(t, leaveScreen)
-	setErr := t.ioctl(syscall.TCSETS, unsafe.Pointer(&t.saved)) //nolint:gosec // ioctl takes the structure's address.
+	setErr := t.control(func(fd int) error {
+		return term.Restore(fd, t.saved)
+	})
 
 	return errors.Join(writeErr, setErr, t.file.Close())
 }
 
-// ioctl runs a terminal request through the file's descriptor without making it blocking, so that close stops a
-// pending read.
-func (t *TTY) ioctl(request uintptr, argument unsafe.Pointer) error {
+// control runs a terminal request on the file's descriptor without making it blocking, as Fd would, so that close
+// stops a pending read.
+func (t *TTY) control(request func(fd int) error) error {
 	conn, err := t.file.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
 	}
 
-	var errno syscall.Errno
+	var requestErr error
 
-	err = conn.Control(func(fd uintptr) {
-		_, _, errno = syscall.Syscall(syscall.SYS_IOCTL, fd, request, uintptr(argument))
-	})
+	err = conn.Control(func(fd uintptr) { requestErr = request(int(fd)) })
 
-	switch {
-	case err != nil:
+	err = errors.Join(err, requestErr)
+	if err != nil {
 		return fmt.Errorf("terminal: %w", err)
-	case errno != 0:
-		return fmt.Errorf("terminal: %w", errno)
-	default:
-		return nil
 	}
+
+	return nil
 }
 
-// Run shows list on term until a key closes it or ctx ends, redrawing it after each key and resize.
-func Run(ctx context.Context, list Model, term Console) error {
+// Run shows list on console until a key closes it or ctx ends, redrawing it after each key and resize.
+func Run(ctx context.Context, list Model, console Console) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	keys := make(chan []byte)
 
-	go readKeys(ctx, term, keys)
+	go readKeys(ctx, console, keys)
 
 	resized := make(chan os.Signal, 1)
 	signal.Notify(resized, syscall.SIGWINCH)
@@ -174,8 +180,8 @@ func Run(ctx context.Context, list Model, term Console) error {
 
 	redraw := func() {
 		if drawErr == nil {
-			rows, columns := term.Size()
-			drawErr = Draw(term, list.View(rows, columns))
+			rows, columns := console.Size()
+			drawErr = Draw(console, list.View(rows, columns))
 		}
 	}
 
@@ -191,7 +197,7 @@ func Run(ctx context.Context, list Model, term Console) error {
 			return nil
 		case <-resized:
 		case data, open := <-keys:
-			if !open || pressKeys(ctx, list, term, data, redraw) {
+			if !open || pressKeys(ctx, list, console, data, redraw) {
 				return drawErr
 			}
 		}
@@ -199,9 +205,9 @@ func Run(ctx context.Context, list Model, term Console) error {
 }
 
 // pressKeys hands the keys of one read to the list, and reports whether one closed it.
-func pressKeys(ctx context.Context, list Model, term Console, data []byte, redraw func()) bool {
+func pressKeys(ctx context.Context, list Model, console Console, data []byte, redraw func()) bool {
 	for _, key := range DecodeKeys(data) {
-		rows, _ := term.Size()
+		rows, _ := console.Size()
 		if list.Handle(ctx, key, rows, redraw) {
 			return true
 		}
@@ -210,14 +216,14 @@ func pressKeys(ctx context.Context, list Model, term Console, data []byte, redra
 	return false
 }
 
-// readKeys passes what term reads to keys until a read fails or ctx ends; then it closes keys.
-func readKeys(ctx context.Context, term io.Reader, keys chan<- []byte) {
+// readKeys passes what console reads to keys until a read fails or ctx ends; then it closes keys.
+func readKeys(ctx context.Context, console io.Reader, keys chan<- []byte) {
 	defer close(keys)
 
 	buffer := make([]byte, readBuffer)
 
 	for {
-		count, err := term.Read(buffer)
+		count, err := console.Read(buffer)
 		if err != nil {
 			return
 		}

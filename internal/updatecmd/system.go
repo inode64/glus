@@ -11,7 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -152,10 +153,5 @@ func isTerminal(writer io.Writer) bool {
 		return false
 	}
 
-	var state syscall.Termios
-
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TCGETS,
-		uintptr(unsafe.Pointer(&state))) //nolint:gosec // ioctl takes the structure's address.
-
-	return errno == 0
+	return term.IsTerminal(int(file.Fd()))
 }
