@@ -102,9 +102,14 @@ func (u *Updater) search(ctx context.Context, start string, pending map[string][
 		}
 	}
 
-	dir := u.root.RealDir(path.Dir(start))
+	// Resolved in the root: a link that is missing there may lead to a directory of the host when read as it is.
+	dir, err := u.root.Realpath(path.Dir(start))
 
-	entries, err := u.root.ReadDir(dir)
+	var entries []fs.DirEntry
+	if err == nil {
+		entries, err = u.root.ReadDir(dir)
+	}
+
 	if err != nil {
 		// No directory, no file to protect in it.
 		if !errors.Is(err, fs.ErrNotExist) {

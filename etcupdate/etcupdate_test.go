@@ -156,6 +156,21 @@ func TestFindBelowPaths(t *testing.T) {
 	}
 }
 
+func TestFindStaysInTheRoot(t *testing.T) {
+	t.Parallel()
+
+	// /etc/app links to a directory that is missing below the root but exists on the host: what is there is not of
+	// the system at the root.
+	dir, _, updater := tree(t)
+	outside := t.TempDir()
+	vdbtest.File(t, outside, "/._cfg0000_app.conf", newLine)
+	vdbtest.Link(t, dir, "/etc/app", outside)
+
+	if found := find(t, updater, "/etc/app/app.conf"); len(found) > 0 {
+		t.Errorf("updates through a link out of the root: %v", found)
+	}
+}
+
 func TestFindSkipsWhatIsNotAFile(t *testing.T) {
 	t.Parallel()
 
