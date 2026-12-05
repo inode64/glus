@@ -103,16 +103,12 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 	logDir := flags.String("log-dir", "", "")
 
 	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return cli.Write(stdout, doctorUsage, cli.ExitOK)
-	}
-
 	if err == nil && flags.NArg() > 0 {
 		err = errors.New("unexpected argument " + flags.Arg(0)) //nolint:err113 // Told once, never compared.
 	}
 
 	if err != nil {
-		return cli.Write(stderr, "glus doctor: "+err.Error()+"\n\n"+doctorUsage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus doctor", doctorUsage, err)
 	}
 
 	examined, problem := newDoctor(ctx, env, stderr, sys, *logDir)

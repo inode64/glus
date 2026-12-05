@@ -69,12 +69,8 @@ type options struct {
 // Run runs "glus perl-cleaner" with args, the arguments after the command name, and returns the exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return cli.Write(stdout, usage, cli.ExitOK)
-	}
-
 	if err != nil {
-		return cli.Write(stderr, "glus perl-cleaner: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus perl-cleaner", usage, err)
 	}
 
 	opts.environ = os.Environ()

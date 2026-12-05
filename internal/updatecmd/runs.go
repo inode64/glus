@@ -204,12 +204,8 @@ func locate(command, usage string, args, env []string, stdout, stderr io.Writer,
 	logDir := flags.String("log-dir", "", "")
 
 	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return nil, nil, cli.Write(stdout, usage, cli.ExitOK)
-	}
-
 	if err != nil {
-		return nil, nil, cli.Write(stderr, "glus "+command+": "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+		return nil, nil, cli.Usage(stdout, stderr, "glus "+command, usage, err)
 	}
 
 	vars := variables(env)

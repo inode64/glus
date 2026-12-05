@@ -142,12 +142,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // run takes the mount table to read, so tests can describe the mounts of a fixture tree.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, mountInfo string) int {
 	opts, err := parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return cli.Write(stdout, usage, cli.ExitOK)
-	}
-
 	if err != nil {
-		return cli.Write(stderr, "glus lostfiles: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus lostfiles", usage, err)
 	}
 
 	opts.mountInfo = mountInfo

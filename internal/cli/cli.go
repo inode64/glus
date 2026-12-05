@@ -2,6 +2,8 @@
 package cli
 
 import (
+	"errors"
+	"flag"
 	"io"
 	"strconv"
 	"strings"
@@ -29,6 +31,16 @@ func Write(out io.Writer, text string, status int) int {
 	}
 
 	return status
+}
+
+// Usage answers a command line that the command could not parse: with its usage on stdout for --help, else with
+// the error and the usage on stderr.
+func Usage(stdout, stderr io.Writer, command, usage string, err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return Write(stdout, usage, ExitOK)
+	}
+
+	return Write(stderr, command+": "+err.Error()+"\n\n"+usage, ExitUsage)
 }
 
 // Plural is count with the word of one, or of many.

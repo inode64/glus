@@ -60,12 +60,8 @@ type options struct {
 // Run runs "glus etc-update" with args, the arguments after the command name, and returns the exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return cli.Write(stdout, usage, cli.ExitOK)
-	}
-
 	if err != nil {
-		return cli.Write(stderr, "glus etc-update: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus etc-update", usage, err)
 	}
 
 	opts.console = func() (tui.Console, error) {
