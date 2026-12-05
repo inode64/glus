@@ -41,6 +41,10 @@ func found(name, state, summary, hint string, items []string) finding {
 func (d *doctor) profile() finding {
 	const name = "profile"
 
+	if d.away != "" {
+		return d.notMounted(name)
+	}
+
 	dir, err := portageconfig.ProfileDir(d.root)
 	if err != nil {
 		return found(name, stateUnknown, err.Error(), "", nil)
@@ -66,8 +70,12 @@ func (d *doctor) profile() finding {
 }
 
 // tree tells how long ago the main repository was synced, as its metadata/timestamp.chk says.
-func (d *doctor) tree() finding {
+func (d *doctor) tree(ctx context.Context) finding {
 	const name = "tree"
+
+	if d.away != "" {
+		return d.notMounted(name)
+	}
 
 	vars, err := portageconfig.Vars(d.root)
 	if err != nil {
@@ -103,7 +111,16 @@ func (d *doctor) tree() finding {
 
 	summary := repos.Main + " synced " + local.Format(timeOfDayLayout) + ", " + ago(time.Since(synced))
 	if time.Since(synced) > staleAge {
-		return found(name, stateAttention, summary, "glus sync", nil)
+		hint := "glus sync"
+
+		// glus update does not sync a shared tree either.
+		fsType, _ := runOutput(ctx, d.env, "findmnt", "--noheadings", "--output", "FSTYPE", "--first-only",
+			"--target", main.Location)
+		if networkFS(strings.TrimSpace(fsType)) {
+			hint = "the host that shares it syncs it"
+		}
+
+		return found(name, stateAttention, summary, hint, nil)
 	}
 
 	return found(name, stateOK, summary, "", nil)
@@ -160,6 +177,10 @@ func (d *doctor) news() finding {
 // etcUpdates tells the configuration files with updates that Portage set aside.
 func (d *doctor) etcUpdates(ctx context.Context) finding {
 	const name = "etc-update"
+
+	if d.away != "" {
+		return d.notMounted(name)
+	}
 
 	if d.checker == nil {
 		return found(name, stateUnknown, d.checkErr.Error(), "", nil)
@@ -245,6 +266,10 @@ func (d *doctor) preservedLibs() finding {
 func (d *doctor) noEbuild(ctx context.Context) finding {
 	const name = "no-ebuild"
 
+	if d.away != "" {
+		return d.notMounted(name)
+	}
+
 	if d.checker == nil {
 		return found(name, stateUnknown, d.checkErr.Error(), "", nil)
 	}
@@ -283,6 +308,10 @@ func (d *doctor) binaryPackages() finding {
 
 	if !buildsPackages(d.portage["FEATURES"]) && d.set.clients == "" {
 		return found(name, stateSkipped, "no binary packages made: no buildpkg in FEATURES, and no clients", "", nil)
+	}
+
+	if d.away != "" {
+		return d.notMounted(name)
 	}
 
 	if d.checker == nil {
@@ -435,7 +464,8 @@ func (d *doctor) freeSpace() finding {
 		return found(name, stateSkipped, "min_free_gb is 0", "", nil)
 	}
 
-	free, low, problems := spaceOf(d.sys, d.portage, buildsPackages(d.portage["FEATURES"]), d.set.minFreeGB)
+	free, low, problems := spaceOf(d.sys, d.portage, buildsPackages(d.portage["FEATURES"]), d.set.minFreeGB,
+		d.unmounted)
 
 	switch {
 	case len(low) > 0:

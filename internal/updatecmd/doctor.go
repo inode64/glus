@@ -16,6 +16,8 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	portageconfig "github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/update"
 )
 
@@ -77,8 +79,13 @@ type doctor struct {
 	// portage are the variables of Portage's configuration that portageq tells, or nil.
 	portage map[string]string
 	logDir  string
-	env     []string
-	locked  bool
+	// away is the shared tree that holds the main repository, which glus update mounts and is not mounted: below it
+	// is no tree, or an old one.
+	away string
+	env  []string
+	// unmounted are the shared trees that glus update mounts and are not mounted.
+	unmounted []string
+	locked    bool
 }
 
 // Doctor runs "glus doctor" with args, the arguments after the command name, and returns the exit status.
@@ -166,31 +173,71 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
 		portage: portageVars(ctx, env, "FEATURES", "PKGDIR", "DISTDIR", "PORTAGE_TMPDIR", "EMERGE_DEFAULT_OPTS"),
-		env:     env, locked: false,
+		env:     env, locked: false, away: "", unmounted: nil,
 	}
 
 	holder, err := lockHolder(procLocks, lockPath(sys, vars))
 	examined.locked = err == nil && holder != 0
+
+	if set.mount == auto {
+		examined.unmounted = unmountedTrees(ctx, env)
+		examined.away = examined.awayTree()
+	}
 
 	examined.checker, examined.checkErr = update.New(ctx, root)
 
 	return examined, ""
 }
 
-// portageVars are the variables of Portage's configuration names, as portageq tells them, or nil when it cannot.
-func portageVars(ctx context.Context, env []string, names ...string) map[string]string {
-	program, err := lookPath(portageqProgram, getenv(env, "PATH"))
-	if err != nil {
-		return nil
+// unmountedTrees are the shared trees of fstab, which glus update mounts while it runs, that are not mounted.
+func unmountedTrees(ctx context.Context, env []string) []string {
+	list, _ := runOutput(ctx, env, "findmnt", "--noheadings", "--output", "TARGET", "--fstab", "--raw")
+
+	var unmounted []string
+
+	for _, target := range sharedTrees(list) {
+		if _, mounted := runOutput(ctx, env, "mountpoint", "-q", "--", target); !mounted {
+			unmounted = append(unmounted, target)
+		}
 	}
 
-	command := exec.CommandContext(ctx, program, append([]string{"envvar"}, names...)...) //nolint:gosec // portageq.
-	command.Env = env
+	return unmounted
+}
 
+// awayTree is the tree of unmounted that holds the main repository, or empty.
+func (d *doctor) awayTree() string {
+	if len(d.unmounted) == 0 {
+		return ""
+	}
+
+	vars, err := portageconfig.Vars(d.root)
+	if err != nil {
+		return ""
+	}
+
+	repos, err := repo.Load(d.root, vars)
+	if err != nil {
+		return ""
+	}
+
+	if main := repos.Get(repos.Main); main != nil {
+		return heldBy(d.unmounted, main.Location)
+	}
+
+	return ""
+}
+
+// notMounted is the finding of a check that reads the tree, which is not mounted.
+func (d *doctor) notMounted(name string) finding {
+	return found(name, stateSkipped, d.away+" is not mounted; glus update mounts it", "", nil)
+}
+
+// portageVars are the variables of Portage's configuration names, as portageq tells them, or nil when it cannot.
+func portageVars(ctx context.Context, env []string, names ...string) map[string]string {
 	// portageq exits with 1 when a variable is not set, and writes an empty line for it.
-	output, _ := command.Output() //nolint:errcheck // Each variable has its line, or the output is short.
+	output, _ := runOutput(ctx, env, portageqProgram, append([]string{"envvar"}, names...)...)
 
-	lines := strings.Split(strings.TrimSuffix(string(output), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
 	if len(lines) != len(names) {
 		return nil
 	}
@@ -203,10 +250,26 @@ func portageVars(ctx context.Context, env []string, names ...string) map[string]
 	return values
 }
 
+// runOutput runs program, found in the PATH of env, with args, and returns what it writes and whether it
+// succeeded.
+func runOutput(ctx context.Context, env []string, program string, args ...string) (string, bool) {
+	found, err := lookPath(program, getenv(env, "PATH"))
+	if err != nil {
+		return "", false
+	}
+
+	command := exec.CommandContext(ctx, found, args...) //nolint:gosec // The tools of the system.
+	command.Env = env
+
+	output, err := command.Output()
+
+	return string(output), err == nil
+}
+
 // checks are the checks of the system, in the order that the report gives them.
 func (d *doctor) checks(ctx context.Context) []finding {
 	return []finding{
-		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.noEbuild(ctx),
+		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.noEbuild(ctx),
 		d.binaryPackages(), d.restart(), d.kernel(), d.freeSpace(),
 	}
 }

@@ -53,6 +53,17 @@ func sharedTrees(list string) []string {
 	return shared
 }
 
+// heldBy is the first of targets that is path or a directory above it, or empty.
+func heldBy(targets []string, path string) string {
+	for _, target := range targets {
+		if path == target || strings.HasPrefix(path, target+"/") {
+			return target
+		}
+	}
+
+	return ""
+}
+
 // mountPortage mounts the shared trees that are not mounted. With Sermo, its reference count shares a mount that
 // other users of Sermo hold; a mount made outside Sermo is left alone.
 func (j *job) mountPortage() int {

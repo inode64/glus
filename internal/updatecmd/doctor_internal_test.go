@@ -214,6 +214,40 @@ func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {
 		"\n  skipped    free-space: min_free_gb is 0\n")
 }
 
+func TestDoctorLeavesATreeThatIsNotMountedAlone(t *testing.T) {
+	t.Parallel()
+
+	// A client of a tree shared over NFS, which fstab lists with noauto and glus update mounts while it runs.
+	fix, tree := doctorFixture(t, "")
+	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
+		time.Now().Add(-10*24*time.Hour).Format(time.RFC1123Z)+"\n")
+	fix.write(t, "portage-vars", "sandbox\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
+	fix.behave(t, "findmnt", `case "$*" in
+*'--output TARGET'*) printf '%s\n' /home `+portagetest.MainLocation+` ;;
+*'--output FSTYPE'*) printf 'nfs\n' ;;
+esac`)
+
+	// Below the mount point is no tree, or an old one.
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitOK)
+
+	for _, name := range []string{"profile", "tree", "etc-update", "no-ebuild"} {
+		assertContains(t, got.stdout,
+			"\n  skipped    "+name+": "+portagetest.MainLocation+" is not mounted; glus update mounts it\n")
+	}
+
+	assertContains(t, got.stdout, " GiB, "+portagetest.MainLocation+"/distfiles (DISTDIR): not mounted\n")
+
+	// Mounted, the tree is the one of the host that shares it, which syncs it.
+	fix.write(t, "mounted", portagetest.MainLocation+"\n")
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "\n  ok         profile: "+portagetest.Profile+"\n",
+		"\n  attention  tree: gentoo synced ", ", 10 days ago; the host that shares it syncs it\n")
+	assertLacks(t, got.stdout, "not mounted")
+}
+
 func TestDoctorRejectsWrongUsage(t *testing.T) {
 	t.Parallel()
 

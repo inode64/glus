@@ -52,6 +52,13 @@ A check is `skipped` when it does not apply: `update` without runs of
 `free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
 such as without a profile.
 
+On a system whose tree another host shares, listed in fstab for glus update to
+mount while it runs (`mount: auto`), the checks that read the tree, `profile`,
+`tree`, `etc-update`, `no-ebuild` and `binpkgs`, are `skipped` while it is not
+mounted: below the mount point is no tree, or an old one. `free-space` leaves
+out the directories below it, and a shared tree that is too old asks for the
+host that shares it, which syncs it.
+
 `profile` is the one of `/etc/portage/make.profile` or, as Portage still reads it without that,
 `/etc/make.profile`. `binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
 `category/`, or in `category/name/` with their build number, as

@@ -49,7 +49,7 @@ func (j *job) checkSpace() int {
 		}
 	}
 
-	free, low, problems := spaceOf(j.sys, values, buildsPackages(features), j.set.minFreeGB)
+	free, low, problems := spaceOf(j.sys, values, buildsPackages(features), j.set.minFreeGB, nil)
 	for _, problem := range problems {
 		j.run.warn(problem)
 	}
@@ -77,8 +77,11 @@ func buildsPackages(features string) bool {
 
 // spaceOf reads the free space of the filesystems that the builds write to, where values, the variables of
 // Portage, put them, or Portage's defaults within the root of sys, and PKGDIR only when the builds make packages.
+// A directory below one of unmounted, which glus update mounts first, is not read: below it is another filesystem.
 // It returns how much each one has, those below minimum GiB, and what could not be read.
-func spaceOf(sys *system, values map[string]string, packages bool, minimum int) ([]string, []string, []string) {
+func spaceOf(sys *system, values map[string]string, packages bool, minimum int, unmounted []string) ([]string,
+	[]string, []string,
+) {
 	var free, low, problems []string
 
 	for _, dir := range buildDirs() {
@@ -89,6 +92,12 @@ func spaceOf(sys *system, values map[string]string, packages bool, minimum int) 
 		value := values[dir.name]
 		if value == "" {
 			value = filepath.Join(sys.root, dir.fallback)
+		}
+
+		if heldBy(unmounted, value) != "" {
+			free = append(free, filepath.Join(value, dir.below)+" ("+dir.name+"): not mounted")
+
+			continue
 		}
 
 		path := existing(filepath.Join(value, dir.below))
