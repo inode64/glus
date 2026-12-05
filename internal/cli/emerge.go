@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"os/exec"
@@ -10,6 +11,24 @@ import (
 	"strings"
 	"syscall"
 )
+
+// ErrEmergeArguments reports words before -- that are not options.
+var ErrEmergeArguments = errors.New("the options of emerge go after --")
+
+// EmergeArgs parses args with flags, and returns the options of emerge that follow -- after those of the command.
+func EmergeArgs(flags *flag.FlagSet, args []string) ([]string, error) {
+	err := flags.Parse(args)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+	}
+
+	rest := flags.Args()
+	if len(rest) > 0 && (len(args) == len(rest) || args[len(args)-len(rest)-1] != "--") {
+		return nil, ErrEmergeArguments
+	}
+
+	return rest, nil
+}
 
 // Emerge runs emerge for a command of glus.
 type Emerge struct {

@@ -207,7 +207,7 @@ func TestParse(t *testing.T) {
 		{nil, []string{"-p", "--", "-v", "--color", "n"}, []string{"-v", "--color", "n"}, true, false},
 		{nil, []string{"--root", "/mnt"}, []string{}, false, true},
 		{nil, []string{"--list"}, []string{}, false, true},
-		{errArguments, []string{"-p", "app-misc/foo"}, nil, false, false},
+		{cli.ErrEmergeArguments, []string{"-p", "app-misc/foo"}, nil, false, false},
 		{flag.ErrHelp, []string{"--help"}, nil, false, false},
 	} {
 		opts, err := parse(test.args)

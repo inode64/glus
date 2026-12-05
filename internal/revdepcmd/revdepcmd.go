@@ -42,9 +42,6 @@ Exit status: 0 nothing is broken, or emerge built it again; 1 with --list, somet
 3 incomplete: the system could not be read; else the status of emerge.
 `
 
-// errArguments reports words before -- that are not options.
-var errArguments = errors.New("the options of emerge go after --")
-
 type options struct {
 	root   string
 	search revdep.Options
@@ -89,17 +86,13 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.list, "list", false, "")
 	flags.StringVar(&opts.root, "root", "", "")
 
-	err := flags.Parse(args)
+	emerge, err := cli.EmergeArgs(flags, args)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		return nil, err
 	}
 
-	rest := flags.Args()
-	if len(rest) > 0 && (len(args) == len(rest) || args[len(args)-len(rest)-1] != "--") {
-		return nil, errArguments
-	}
+	opts.emerge = emerge
 
-	opts.emerge = rest
 	opts.list = opts.list || opts.root != ""
 
 	return opts, nil

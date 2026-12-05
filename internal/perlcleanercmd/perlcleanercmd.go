@@ -52,12 +52,8 @@ const (
 	perlLines = 3
 )
 
-var (
-	// errArguments reports words before -- that are not options.
-	errArguments = errors.New("the options of emerge go after --")
-	// errPerl reports a perl that did not tell what perlInfo asks.
-	errPerl = errors.New("perl did not tell its version, archname and osname")
-)
+// errPerl reports a perl that did not tell what perlInfo asks.
+var errPerl = errors.New("perl did not tell its version, archname and osname")
 
 type options struct {
 	root string
@@ -98,17 +94,12 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
 
-	err := flags.Parse(args)
+	emerge, err := cli.EmergeArgs(flags, args)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		return nil, err
 	}
 
-	rest := flags.Args()
-	if len(rest) > 0 && (len(args) == len(rest) || args[len(args)-len(rest)-1] != "--") {
-		return nil, errArguments
-	}
-
-	opts.emerge = rest
+	opts.emerge = emerge
 
 	return opts, nil
 }
