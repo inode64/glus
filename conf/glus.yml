@@ -176,6 +176,11 @@
 # space, in GiB; 0 disables the check.
 # min_free_gb: 2
 
+# The directories that glus audit does not walk, such as chroots and the images
+# of virtual machines, whose files belong to the accounts of other systems.
+# audit_exclude:
+#   - /srv/chroot
+
 # Fetch attempts in all, and the seconds between them. Invalid arguments,
 # missing programs and signals are not retried.
 # fetch_attempts: 3

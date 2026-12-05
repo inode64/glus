@@ -34,6 +34,7 @@ usage: glus COMMAND [options]
        glus ` + versionFlag + ` | ` + helpFlag + `
 
 Commands:
+  audit         check the accounts, the logins and the permissions of the files, without changing anything
   clean         remove the packages that nothing needs and the archives no package uses
   clients       install the binary packages of this host on its clients over SSH
   doctor        tell what the system needs, without changing anything
@@ -82,6 +83,7 @@ type command func(ctx context.Context, args []string, stdout, stderr io.Writer) 
 // commands are the glus commands, by name, but the runs of glus update.
 func commands() map[string]command {
 	return map[string]command{
+		"audit":        updatecmd.Audit,
 		"doctor":       updatecmd.Doctor,
 		"eclean":       ecleancmd.Run,
 		"emerge":       emergecmd.Run,

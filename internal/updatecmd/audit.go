@@ -1,0 +1,317 @@
+package updatecmd
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const auditUsage = `usage: glus audit [--json] [--quick]
+
+Checks the security of the system, without changing anything:
+
+  - the base directories, and the files that hold the accounts, the logins and what root runs, with their owners
+    and permissions;
+  - the accounts of passwd, group, shadow and gshadow: their homes, groups, shells and passwords, those that their
+    acct-user packages set, and those whose packages were removed;
+  - the SSH server's settings and the SSH files of each home;
+  - walking the local file systems, the files whose user or group has no account, the setuid and setgid files that
+    no package installed or that changed since, and the files that everyone can write.
+
+Options:
+  --json    write one JSON object: the host, how many checks need attention, and each check
+  --quick   leave out the checks that walk the file systems
+
+The walk leaves out virtual and network file systems, the storage of containers, snapshots, and the directories that
+audit_exclude of glus.yml lists. Run it as root, who reads /etc/shadow and every file.
+
+Exit status: 0 nothing needs attention, 1 something does, 2 usage errors, 3 nothing needs attention but a check
+could not be done.
+`
+
+// The permissions that the rules of glus audit name.
+const (
+	// writeBits let the group and everyone else write.
+	writeBits fs.FileMode = 0o022
+	// privateBits give everyone else nothing and the group no write.
+	privateBits fs.FileMode = 0o027
+	// keyBits give the group and everyone else nothing, as ssh wants of a private key.
+	keyBits     fs.FileMode = 0o077
+	othersBits  fs.FileMode = 0o007
+	othersWrite fs.FileMode = 0o002
+	// othersSearch lets everyone else enter a directory.
+	othersSearch fs.FileMode = 0o001
+	groupWrite   fs.FileMode = 0o020
+	runBits      fs.FileMode = 0o111
+	// groupShift moves the bits of the group to those of everyone else.
+	groupShift = 3
+	readBit    = 0o4
+	writeBit   = 0o2
+	runBit     = 0o1
+	setuidBit  = 0o4000
+	setgidBit  = 0o2000
+	stickyBit  = 0o1000
+	octalBase  = 8
+	// superuser is the UID of root.
+	superuser = 0
+)
+
+// auditExclude are the directories that the walk of glus audit never enters: the storage of containers and of
+// virtual machines, whose files belong to the accounts of other systems, and the snapshots of snapper, each a copy
+// of the whole file system.
+func auditExclude() []string {
+	return []string{
+		"/var/lib/docker", "/var/lib/containers", "/var/lib/lxc", "/var/lib/lxd", "/var/lib/incus",
+		"/var/lib/machines", "/.snapshots",
+	}
+}
+
+// audit is the system that glus audit checks.
+type audit struct {
+	root *fsroot.Root
+	sys  *system
+	// accounts are those of the system, or nil when /etc/passwd cannot be read, and accountsErr why.
+	accounts    *accounts
+	accountsErr error
+	// database is the installed-package database, or nil, and databaseErr why.
+	database    *vdb.DB
+	databaseErr error
+	// index records the paths of the installed packages, once built: indexErr tells why there is none.
+	index    *vdb.Index
+	indexErr error
+	// walked is what the walk of the file systems found, or nil when --quick leaves it out.
+	walked  *walk
+	env     []string
+	exclude []string
+	indexed bool
+}
+
+// pathRule is what a path of the system must be: owned by root or by one of owners, in one of groups when there are
+// any, and without the permissions of forbidden.
+type pathRule struct {
+	owners    []uint32
+	groups    []string
+	forbidden fs.FileMode
+}
+
+// Audit runs "glus audit" with args, the arguments after the command name, and returns the exit status.
+func Audit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runAudit(ctx, args, os.Environ(), stdout, stderr, defaultSystem())
+}
+
+func runAudit(ctx context.Context, args, env []string, stdout, stderr io.Writer, sys *system) int {
+	flags := cli.Flags("glus audit")
+	asJSON := flags.Bool("json", false, "")
+	quick := flags.Bool("quick", false, "")
+
+	err := flags.Parse(args)
+	if err == nil && flags.NArg() > 0 {
+		err = errors.New("unexpected argument " + flags.Arg(0)) //nolint:err113 // Told once, never compared.
+	}
+
+	if err != nil {
+		return cli.Usage(stdout, stderr, "glus audit", auditUsage, err)
+	}
+
+	examined, problem := newAudit(env, stderr, sys)
+	if examined == nil {
+		return cli.Write(stderr, "glus audit: "+problem+"\n", cli.ExitUsage)
+	}
+
+	if !*quick {
+		examined.walked = examined.walk(ctx)
+	}
+
+	return writeReport("audit", examined.checks(ctx), *asJSON, stdout, stderr)
+}
+
+// newAudit reads glus.yml, the accounts and the package database of the system. Without glus.yml, it tells why.
+func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
+	vars := variables(env)
+
+	conf, _, err := loadConf(etcDir(vars), vars, func(text string) {
+		say(stderr, "glus audit: "+text+"\n")
+	})
+	if err != nil {
+		return nil, err.Error()
+	}
+
+	maps.Copy(vars, conf)
+
+	root, err := fsroot.New(sys.root)
+	if err != nil {
+		return nil, err.Error()
+	}
+
+	exclude := auditExclude()
+	for _, dir := range fields(vars["GLUS_AUDIT_EXCLUDE"]) {
+		exclude = append(exclude, fsroot.Clean(dir))
+	}
+
+	examined := &audit{
+		root: root, sys: sys, env: env, exclude: exclude, walked: nil, index: nil, indexErr: nil, indexed: false,
+		accounts: nil, accountsErr: nil, database: nil, databaseErr: nil,
+	}
+	examined.accounts, examined.accountsErr = readAccounts(root)
+	examined.database, examined.databaseErr = vdb.Open(root)
+
+	return examined, ""
+}
+
+// checks are the checks of the system, in the order that the report gives them.
+func (a *audit) checks(ctx context.Context) []finding {
+	return []finding{
+		a.baseLayout(), a.sensitiveFiles(), a.preload(), a.passwd(), a.groups(), a.shadow(), a.superusers(),
+		a.primaryGroups(), a.packagedAccounts(ctx), a.removedAccounts(ctx), a.homes(), a.passwords(),
+		a.loginShells(), a.sshFiles(), a.sshd(ctx), a.unownedFiles(), a.setuidFiles(ctx), a.worldWritable(),
+	}
+}
+
+// packageIndex is the index of the installed packages, built on its first use.
+func (a *audit) packageIndex(ctx context.Context) (*vdb.Index, error) {
+	if !a.indexed {
+		a.indexed = true
+
+		if a.database == nil {
+			a.indexErr = a.databaseErr
+		} else {
+			a.index, a.indexErr = vdb.BuildIndex(ctx, a.database, vdb.IndexOptions{StatePrefixes: nil})
+		}
+	}
+
+	return a.index, a.indexErr
+}
+
+// noAccounts is the finding of a check that needs the accounts, which could not be read.
+func (a *audit) noAccounts(name string) finding {
+	return found(name, stateUnknown, a.accountsErr.Error(), "", nil)
+}
+
+// tally is the finding of a check that lists problems: ok with okSummary when there are none.
+func tally(name, okSummary, one, many, hint string, problems []string) finding {
+	if len(problems) == 0 {
+		return found(name, stateOK, okSummary, "", nil)
+	}
+
+	return found(name, stateAttention, cli.Plural(len(problems), one, many), hint, problems)
+}
+
+// misfit tells how the path name, described by info, breaks rule, or is empty when it keeps it.
+func (a *audit) misfit(name string, info fs.FileInfo, rule pathRule) string {
+	uid, gid := a.sys.owner(info)
+
+	var problems []string
+
+	if uid != superuser && !slices.Contains(rule.owners, uid) {
+		problems = append(problems, "owned by "+a.userName(uid))
+	}
+
+	// Without the accounts, no group has a name to compare.
+	if len(rule.groups) > 0 && a.accounts != nil && !slices.Contains(rule.groups, a.groupName(gid)) {
+		problems = append(problems, "group "+a.groupName(gid)+", not "+strings.Join(rule.groups, " or "))
+	}
+
+	if extra := granted(info.Mode(), rule.forbidden); extra != "" {
+		problems = append(problems, "mode "+octal(info.Mode())+": "+extra)
+	}
+
+	if len(problems) == 0 {
+		return ""
+	}
+
+	return name + ": " + strings.Join(problems, ", ")
+}
+
+// userName is the name of the account of uid, or the UID when no account has it.
+func (a *audit) userName(uid uint32) string {
+	if a.accounts != nil {
+		if names := a.accounts.uids[uid]; len(names) > 0 {
+			return names[0]
+		}
+	}
+
+	return "UID " + strconv.FormatUint(uint64(uid), 10)
+}
+
+// groupName is the name of the group of gid, or the GID when no group has it.
+func (a *audit) groupName(gid uint32) string {
+	if a.accounts != nil {
+		if names := a.accounts.gids[gid]; len(names) > 0 {
+			return names[0]
+		}
+	}
+
+	return "GID " + strconv.FormatUint(uint64(gid), 10)
+}
+
+// octal writes the permissions of mode as chmod takes them, with the setuid, setgid and sticky bits.
+func octal(mode fs.FileMode) string {
+	bits := uint64(mode.Perm())
+
+	for _, special := range []struct {
+		mode fs.FileMode
+		bit  uint64
+	}{{fs.ModeSetuid, setuidBit}, {fs.ModeSetgid, setgidBit}, {fs.ModeSticky, stickyBit}} {
+		if mode&special.mode != 0 {
+			bits |= special.bit
+		}
+	}
+
+	text := strconv.FormatUint(bits, octalBase)
+
+	return strings.Repeat("0", max(0, len("0000")-len(text))) + text
+}
+
+// granted words the permissions of mode among forbidden, such as "its group can write, others can read".
+func granted(mode, forbidden fs.FileMode) string {
+	extra := mode.Perm() & forbidden
+
+	var parts []string
+
+	if words := permissionWords(extra>>groupShift&othersBits, mode.IsDir()); words != "" {
+		parts = append(parts, "its group can "+words)
+	}
+
+	if words := permissionWords(extra&othersBits, mode.IsDir()); words != "" {
+		parts = append(parts, "others can "+words)
+	}
+
+	return strings.Join(parts, ", ")
+}
+
+// permissionWords words the three bits of permission of a class, such as "read and write".
+func permissionWords(bits fs.FileMode, dir bool) string {
+	var words []string
+
+	if bits&readBit != 0 {
+		words = append(words, "read")
+	}
+
+	if bits&writeBit != 0 {
+		words = append(words, "write")
+	}
+
+	if bits&runBit != 0 {
+		if dir {
+			words = append(words, "enter")
+		} else {
+			words = append(words, "run")
+		}
+	}
+
+	if len(words) < 2 { //nolint:mnd // A single word needs no "and".
+		return strings.Join(words, "")
+	}
+
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}

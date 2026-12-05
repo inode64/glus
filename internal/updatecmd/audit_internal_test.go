@@ -1,0 +1,545 @@
+package updatecmd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	auditPasswd = "root:x:0:0:root:/root:/bin/bash\n" +
+		"bin:x:1:1:bin:/bin:/bin/false\n" +
+		"svc:x:200:200:System user; svc:/var/lib/svc:/sbin/nologin\n" +
+		"alice:x:1000:1000:Alice:/home/alice:/bin/bash\n"
+	auditGroup  = "root:x:0:\nbin:x:1:\nshadow:x:42:\nsvc:x:200:\nextra:x:300:svc\nalice:x:1000:\n"
+	auditShadow = "root:$6$fixture$notahash:20000:0:99999:7:::\nbin:*:20000:0:99999:7:::\n" +
+		"svc:!:20000:0:99999:7:::\nalice:$y$fixture$notahash:20000:0:99999:7:::\n"
+	auditGshadow = "root:::\nbin:::\nshadow:::\nsvc:!::\nextra:!::svc\nalice:!::\n"
+	// suContent is the content of /usr/bin/su that sys-apps/shadow-4 installed, with suMD5 its checksum.
+	suContent    = "su binary\n"
+	suMD5        = "0b6b28d4c5449fedc1de444c4dff57ec"
+	auditWalked  = " paths walked, each with its user and group\n"
+	safeSettings = "permitrootlogin prohibit-password\npermitemptypasswords no\nstrictmodes yes\n"
+)
+
+// auditTree is the system that glus audit checks in a test: owners gives files their user and group by their names,
+// for the tests cannot give files to other users; every other file is root's.
+type auditTree struct {
+	t      *testing.T
+	owners map[string][2]uint32
+	dir    string
+}
+
+// auditFixture is a healthy system: root, a service and a person with their homes, groups and passwords, the files
+// of the accounts private where they hold passwords, the acct-user and acct-group packages of the service, a setuid
+// su as its package installed it, and an SSH server whose settings let no one in too easily.
+func auditFixture(t *testing.T, conf string) (*fixture, *auditTree) {
+	t.Helper()
+
+	fix := newFixture(t, conf)
+	tree := &auditTree{t: t, owners: map[string][2]uint32{}, dir: filepath.Join(fix.dir, "root")}
+	fix.sys.root = tree.dir
+	fix.sys.owner = tree.owner
+
+	for _, dir := range []string{"/", "/etc", "/etc/ssh", "/usr", "/usr/bin", "/var", "/var/lib", "/dev", "/home"} {
+		tree.mkdir(dir, 0o755)
+	}
+
+	tree.mkdir("/tmp", fs.ModeSticky|fs.ModePerm)
+	tree.mkdir("/var/tmp", fs.ModeSticky|fs.ModePerm)
+	tree.mkdir("/root", 0o700)
+	tree.link("/bin", "usr/bin")
+	tree.file("/usr/bin/bash", "bash", 0o755)
+	tree.file("/usr/bin/su", suContent, fs.ModeSetuid|0o755)
+
+	tree.accounts()
+
+	environment, err := os.ReadFile(filepath.Join("testdata", "acct-user-svc.environment.bz2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Install(t, tree.dir, "acct-user/svc-0", "0", "dir /var/lib/svc")
+	vdbtest.File(t, tree.dir, "/var/db/pkg/acct-user/svc-0/environment.bz2", string(environment))
+	vdbtest.Install(t, tree.dir, "acct-group/svc-0", "0")
+	vdbtest.Install(t, tree.dir, "sys-apps/shadow-4", "0", "dir /usr", "dir /usr/bin",
+		"obj /usr/bin/su "+suMD5+" 1700000000")
+
+	fix.fake(t, sshdFn)
+	fix.behave(t, sshdFn, "printf '"+strings.ReplaceAll(safeSettings, "\n", `\n`)+"'")
+
+	return fix, tree
+}
+
+// accounts writes the files of the accounts, and the homes of alice and svc.
+func (tree *auditTree) accounts() {
+	tree.file(passwdFile, auditPasswd, 0o644)
+	tree.file(groupFile, auditGroup, 0o644)
+	tree.file(shadowFile, auditShadow, 0o640)
+	tree.file(gshadowFile, auditGshadow, 0o640)
+	tree.own("shadow", 0, 42)
+	tree.own("gshadow", 0, 42)
+	tree.file("/etc/shells", "# Login shells\n/bin/bash\n", 0o644)
+	tree.file("/etc/ssh/sshd_config", "PermitRootLogin prohibit-password\n", 0o644)
+	tree.file("/etc/ssh/ssh_host_ed25519_key", "private", 0o600)
+	tree.file("/etc/ssh/ssh_host_ed25519_key.pub", "public", 0o644)
+
+	tree.mkdir("/home/alice", 0o700)
+	tree.own("alice", 1000, 1000)
+	tree.mkdir("/home/alice/.ssh", 0o700)
+	tree.own(".ssh", 1000, 1000)
+	tree.file("/home/alice/.ssh/authorized_keys", "ssh-ed25519 key", 0o600)
+	tree.own("authorized_keys", 1000, 1000)
+	tree.file("/home/alice/.ssh/id_ed25519", "private", 0o600)
+	tree.own("id_ed25519", 1000, 1000)
+	tree.mkdir("/var/lib/svc", 0o750)
+	tree.own("svc", 200, 200)
+}
+
+// owner is the user and group of the file of info, by its name.
+func (tree *auditTree) owner(info fs.FileInfo) (uint32, uint32) {
+	ids := tree.owners[info.Name()]
+
+	return ids[0], ids[1]
+}
+
+// own gives the files called base the user uid and the group gid.
+func (tree *auditTree) own(base string, uid, gid uint32) {
+	tree.owners[base] = [2]uint32{uid, gid}
+}
+
+// mkdir creates the directory name with mode, and its parents with 0755.
+func (tree *auditTree) mkdir(name string, mode fs.FileMode) {
+	tree.t.Helper()
+
+	host := filepath.Join(tree.dir, name)
+
+	err := os.MkdirAll(host, 0o755) //nolint:gosec // Others enter the directories of a system, as its walk does.
+	if err == nil {
+		// Chmod sets what the umask takes from MkdirAll, and the sticky bit.
+		err = os.Chmod(host, mode)
+	}
+
+	if err != nil {
+		tree.t.Fatal(err)
+	}
+}
+
+// file writes the file name with content and mode, and its parents with 0755.
+func (tree *auditTree) file(name, content string, mode fs.FileMode) {
+	tree.t.Helper()
+
+	host := filepath.Join(tree.dir, name)
+
+	err := os.MkdirAll(filepath.Dir(host), 0o755) //nolint:gosec // Others enter the directories of a system.
+	if err == nil {
+		err = os.WriteFile(host, []byte(content), 0o600)
+	}
+
+	if err == nil {
+		err = os.Chmod(host, mode)
+	}
+
+	if err != nil {
+		tree.t.Fatal(err)
+	}
+}
+
+func (tree *auditTree) link(name, target string) {
+	tree.t.Helper()
+
+	err := os.Symlink(target, filepath.Join(tree.dir, name))
+	if err != nil {
+		tree.t.Fatal(err)
+	}
+}
+
+func (tree *auditTree) chmod(name string, mode fs.FileMode) {
+	tree.t.Helper()
+
+	err := os.Chmod(filepath.Join(tree.dir, name), mode)
+	if err != nil {
+		tree.t.Fatal(err)
+	}
+}
+
+func (f *fixture) audit(t *testing.T, args ...string) outcome {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := runAudit(context.Background(), args, f.env, &stdout, &stderr, f.sys)
+
+	return outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+func TestAuditFindsNothingOnAHealthySystem(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := auditFixture(t, "")
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "GLUS audit on ", ": nothing needs attention\n",
+		"\n  ok         base-layout: the base directories have their owners and modes\n",
+		"\n  ok         sensitive-files: 10 files of the accounts, logins and root's programs have their owners and "+
+			"modes\n",
+		"\n  ok         preload: no /etc/ld.so.preload\n",
+		"\n  ok         passwd: 4 accounts, each with its own name and UID\n",
+		"\n  ok         group: 6 groups, each with its own name and GID\n",
+		"\n  ok         shadow: a line in /etc/shadow for each account, and in /etc/gshadow for each group\n",
+		"\n  ok         superusers: only root has UID 0\n",
+		"\n  ok         primary-groups: the primary group of every account exists\n",
+		"\n  ok         packaged-accounts: 2 account packages applied as installed\n",
+		"\n  ok         removed-accounts: none\n",
+		"\n  ok         homes: every account that logs in has its home, and no one else can write any home\n",
+		"\n  ok         passwords: every account has a strong password or none that logs in\n",
+		"\n  ok         login-shells: every login shell is a program of /etc/shells\n",
+		"\n  ok         ssh-files: only their accounts can change the SSH files of the homes\n",
+		"\n  ok         sshd: no setting lets someone log in too easily\n",
+		auditWalked,
+		"\n  ok         setuid-files: 1 setuid or setgid file, each as its package installed it\n",
+		"\n  ok         world-writable: no file that everyone can write, and the sticky bit on the directories that "+
+			"everyone can write\n")
+}
+
+// brokenAccounts writes accounts with a problem of each kind that the checks of the accounts report, and removes
+// /etc/gshadow.
+func (tree *auditTree) brokenAccounts() {
+	tree.file(passwdFile, auditPasswd+
+		"toor:$6$fixture$inpasswd:0:0::/root:/bin/bash\n"+
+		"bob:x:1001:1001::/home/bob:/bin/zsh\n"+
+		"carol:x:1002:1000::/home/carol:/bin/bash\n"+
+		"daemon:x:2:2::/var/spool/daemon:/bin/sh\n"+
+		"web:x:300:300::/srv/web:/sbin/nologin\n"+
+		"old:x:201:201:A user for old; user account removed @ 2026-01-02:/var/lib/old:/sbin/nologin\n"+
+		"nobody:x:65534\n"+
+		"op:x:700:1000::/home/op:/bin/bash\n"+
+		"dev:x:701:1000::/home/dev:/bin/bash\n"+
+		"lp:x:4:7:lp:/var/spool/lpd:/bin/false\n", 0o644)
+	// With UID_MIN at 500, op and dev are people, not system accounts that log in with a password.
+	tree.file("/etc/login.defs", "# Accounts\nUID_MIN\t\t 500\nUID_MAX 60000\n", 0o644)
+	tree.file("/home/op", "", 0o644)
+	tree.mkdir("/home/dev", 0o770)
+	tree.own("dev", 701, 1000)
+	tree.file(groupFile, strings.Replace(auditGroup, "extra:x:300:svc", "extra:x:300:svc,ghost", 1)+
+		"old:x:201:\ndaemon:x:2:\ndup:x:200:\nlp:x:7:\n", 0o644)
+	tree.file(shadowFile, strings.Replace(auditShadow, "$y$fixture$notahash", "$1$fixture$md5", 1)+
+		"carol:!:20000::::::\ndaemon::20000::::::\nweb:!:20000::::::\nold:$6$fixture$notahash:20000::::::\n"+
+		"stray:!:20000::::::\nop:$6$fixture$notahash:20000::::::\ndev:$6$fixture$notahash:20000::::::\n"+
+		"lp:*:20000::::::\n", 0o640)
+	tree.file("/usr/bin/sh", "sh", 0o755)
+	tree.mkdir("/home/carol", 0o770)
+	tree.own("carol", 1000, 1000)
+	tree.mkdir("/srv/web", 0o777)
+	tree.file("/var/lib/old/data", "", 0o600)
+	tree.own("data", 201, 201)
+
+	err := os.Remove(filepath.Join(tree.dir, gshadowFile))
+	if err != nil {
+		tree.t.Fatal(err)
+	}
+}
+
+func TestAuditTellsTheProblemsOfTheAccounts(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.brokenAccounts()
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  passwd: 2 problems; the accounts of a shared UID own each other's files\n"+
+			"               /etc/passwd line 11: 3 fields, not 7\n"+
+			"               UID 0: root, toor\n",
+		"\n  attention  group: 2 problems; grpck -r lists them too\n"+
+			"               group extra: member ghost has no account\n"+
+			"               GID 200: svc, dup\n",
+		"\n  attention  shadow: 3 problems; pwck -r and grpck -r list them too\n"+
+			"               toor: its password is in /etc/passwd, which everyone reads\n"+
+			"               bob: no line in /etc/shadow\n"+
+			"               /etc/shadow line 9: stray does not exist\n",
+		"\n  attention  superusers: 1 problem; only root may have UID 0\n"+
+			"               toor has UID 0, as root\n",
+		"\n  attention  primary-groups: 1 account\n"+
+			"               bob: GID 1001 has no group\n",
+		"\n  attention  removed-accounts: 1 account; userdel NAME removes one, once nothing needs its files\n"+
+			"               old (UID 201): removed 2026-01-02, not locked, owns 1 file\n",
+		"\n  attention  homes: 6 accounts\n"+
+			"               bob: its home /home/bob does not exist\n"+
+			"               carol: its home /home/carol belongs to alice\n"+
+			"               daemon: its home /var/spool/daemon does not exist\n"+
+			"               web: everyone can write its home /srv/web\n"+
+			"               op: its home /home/op is not a directory\n"+
+			"               dev: its group can write its home /home/dev\n",
+		"\n  attention  passwords: 2 accounts; set a new password, or lock the account with passwd -l NAME\n"+
+			"               alice: hashed with MD5\n"+
+			"               daemon: no password\n",
+		"\n  attention  login-shells: 3 problems\n"+
+			"               bob: its shell /bin/zsh is not a program\n"+
+			"               daemon: its shell /bin/sh is not in /etc/shells\n"+
+			"               daemon: a system account with a login shell and an unlocked password\n")
+}
+
+func TestAuditComparesTheAccountsWithTheirPackages(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file(passwdFile, strings.Replace(auditPasswd, "/var/lib/svc:/sbin/nologin", "/var/lib/svc:/bin/false", 1)+
+		"gone:x:202:200:A user for gone; user account removed @ 2026-01-02:/dev/null:/sbin/nologin\n", 0o644)
+	tree.file(groupFile, strings.Replace(auditGroup, "extra:x:300:svc", "extra:x:300:", 1), 0o644)
+	tree.file(gshadowFile, strings.Replace(auditGshadow, "extra:!::svc", "extra:!::", 1), 0o640)
+	tree.own("svc", 0, 0)
+	vdbtest.Install(t, tree.dir, "acct-group/missing-0", "0")
+	vdbtest.Install(t, tree.dir, "acct-user/ghost-0", "0")
+	vdbtest.Install(t, tree.dir, "acct-user/gone-0", "0")
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  packaged-accounts: 5 problems; emerge --oneshot the package to apply them again\n"+
+			"               group missing: none, though acct-group/missing-0 is installed\n"+
+			"               ghost: no account, though acct-user/ghost-0 is installed\n"+
+			"               gone: marked as removed, though acct-user/gone-0 is installed\n"+
+			"               svc: shell /bin/false, acct-user/svc-0 sets /sbin/nologin\n"+
+			"               svc: not in extra, where acct-user/svc-0 puts it\n",
+		"\n               gone (UID 202): removed 2026-01-02, though acct-user/gone is installed\n")
+	// A home that root owns instead is no risk; one that someone else owns, or that others can read, is.
+	assertLacks(t, got.stdout, "its home /var/lib/svc")
+
+	tree.own("svc", 1000, 200)
+	tree.chmod("/var/lib/svc", 0o755)
+
+	got = fix.audit(t, "--quick")
+	assertContains(t, got.stdout, "\n               svc: its home /var/lib/svc belongs to alice, not svc, mode 0755: "+
+		"others can read and enter, unlike acct-user/svc-0\n")
+}
+
+func TestAuditTellsTheProblemsOfTheFiles(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.chmod("/tmp", 0o755)
+	tree.chmod("/etc", 0o775)
+	tree.link("/lib", "usr/lib")
+	tree.chmod(shadowFile, 0o644)
+	tree.own("gshadow", 0, 1000)
+	tree.file("/etc/sudoers", "root ALL=(ALL) ALL\n", 0o440)
+	tree.own("sudoers", 1000, 0)
+	tree.file("/etc/cron.d/job", "* * * * * root true\n", 0o666)
+	tree.file("/etc/ld.so.preload", "/usr/lib/libhide.so # loaded first\n\n", 0o644)
+	tree.chmod("/home/alice/.ssh/authorized_keys", 0o664)
+	tree.chmod("/home/alice/.ssh/id_ed25519", 0o640)
+	fix.behave(t, sshdFn, `printf 'permitrootlogin yes\npermitemptypasswords yes\nstrictmodes yes\n'`)
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  base-layout: 3 directories\n"+
+			"               /tmp: owned by root, mode 0755; root and 1777 wanted\n"+
+			"               /etc: mode 0775: its group can write\n"+
+			"               /lib: a link to usr/lib, which is not a directory\n",
+		"\n  attention  sensitive-files: 4 files\n"+
+			"               /etc/shadow: mode 0644: others can read\n"+
+			"               /etc/gshadow: group alice, not root or shadow\n"+
+			"               /etc/sudoers: owned by alice\n"+
+			"               /etc/cron.d/job: mode 0666: its group can write, others can write\n"+
+			"  attention  preload: ",
+		"\n  attention  preload: 1 library that every program loads; make sure that you put them in "+
+			"/etc/ld.so.preload\n               /usr/lib/libhide.so\n",
+		"\n  attention  ssh-files: 2 problems; sshd refuses those keys while StrictModes is on\n"+
+			"               /home/alice/.ssh/authorized_keys: mode 0664: its group can write\n"+
+			"               /home/alice/.ssh/id_ed25519: mode 0640: its group can read\n",
+		"\n  attention  sshd: 2 settings; change them in /etc/ssh/sshd_config\n"+
+			"               permitemptypasswords yes\n"+
+			"               permitrootlogin yes\n")
+}
+
+func TestAuditWalksTheLocalFileSystems(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "audit_exclude:\n  - /srv/skip\n")
+	fix.write(
+		t,
+		"mountinfo",
+		"30 22 0:40 / "+filepath.Join(tree.dir, "mnt", "net")+" rw shared:1 - nfs4 server:/x rw\n",
+	)
+
+	// A directory stands for what it holds of the same owner, and a file for those of the same owner beside it.
+	tree.mkdir("/opt/orphan", 0o755)
+	tree.own("orphan", 5000, 5000)
+	tree.file("/opt/orphan/orphan-a", "", 0o644)
+	tree.own("orphan-a", 5000, 5000)
+	tree.file("/opt/orphan/orphan-b", "", 0o644)
+	tree.own("orphan-b", 5000, 5000)
+	tree.file("/opt/orphan/stranger", "", 0o644)
+	tree.own("stranger", 5001, 0)
+
+	for _, name := range []string{"loose-1", "loose-2", "loose-3"} {
+		tree.file("/opt/loose/"+name, "", 0o644)
+		tree.own(name, 6000, 6000)
+	}
+
+	// Others cannot reach what a closed directory holds; the walk leaves out what is excluded, mounted from the
+	// network, or the containers of an account.
+	tree.mkdir("/srv/open", 0o777)
+	tree.file("/srv/open/inside", "", 0o666)
+	tree.file("/srv/file", "", 0o666)
+	tree.mkdir("/srv/closed", 0o700)
+	tree.file("/srv/closed/hidden", "", 0o666)
+	tree.file("/srv/skip/excluded", "", 0o666)
+	tree.own("excluded", 7000, 7000)
+	tree.file("/mnt/net/remote", "", 0o666)
+	tree.own("remote", 7000, 7000)
+	tree.file("/home/alice/.local/share/containers/storage/layer", "", 0o644)
+	tree.own("layer", 7000, 7000)
+
+	tree.file("/usr/local/bin/sneaky", "", fs.ModeSetuid|0o755)
+	tree.file("/usr/local/bin/group-sneaky", "", fs.ModeSetgid|0o755)
+	tree.file("/usr/bin/su", "su changed\n", fs.ModeSetuid|0o755)
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  unowned-files: 3 paths; give them an owner with chown, or delete them\n"+
+			"               /opt/loose/loose-1: UID 6000 and GID 6000 without an account, and 2 more files beside it\n"+
+			"               /opt/orphan: UID 5000 and GID 5000 without an account, and 2 paths below it\n"+
+			"               /opt/orphan/stranger: UID 5001 without an account\n",
+		"\n  attention  setuid-files: 3 files; reinstall the package of a changed file; chmod u-s,g-s a file that "+
+			"nothing needs\n"+
+			"               /usr/bin/su: setuid root, which differs from what sys-apps/shadow-4 installed\n"+
+			"               /usr/local/bin/group-sneaky: setgid root, which no package installed\n"+
+			"               /usr/local/bin/sneaky: setuid root, which no package installed\n",
+		"\n  attention  world-writable: 2 paths; chmod o-w them, or chmod +t a directory that everyone shares\n"+
+			"               /srv/file: a file, mode 0666\n"+
+			"               /srv/open: a directory without the sticky bit, mode 0777, and 1 path below it\n")
+}
+
+func TestAuditOptions(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := auditFixture(t, "")
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "\n  skipped    unowned-files: --quick leaves out the walk of the file systems\n",
+		"\n  skipped    setuid-files: --quick leaves out the walk of the file systems\n",
+		"\n  skipped    world-writable: --quick leaves out the walk of the file systems\n")
+	assertLacks(t, got.stdout, auditWalked)
+
+	got = fix.audit(t, "--json")
+	assertStatus(t, got, cli.ExitOK)
+
+	var report doctorReport
+
+	err := json.Unmarshal([]byte(got.stdout), &report)
+	if err != nil || report.Attention != 0 || len(report.Checks) != 18 || report.Checks[0].Name != "base-layout" {
+		t.Fatalf("JSON report %+v, %v", report, err)
+	}
+
+	got = fix.audit(t, "extra")
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "unexpected argument extra")
+
+	got = fix.audit(t, "--help")
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "usage: glus audit [--json] [--quick]")
+}
+
+func TestAuditWithoutAccounts(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+
+	err := os.Remove(filepath.Join(tree.dir, passwdFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+
+	for _, name := range []string{
+		"passwd", "group", "shadow", "superusers", "primary-groups", "packaged-accounts", "removed-accounts", "homes",
+		"passwords", "login-shells", "ssh-files", "unowned-files",
+	} {
+		assertContains(t, got.stdout, "\n  unknown    "+name+": read /etc/passwd: ")
+	}
+}
+
+func TestAuditCannotReadTheShadowFiles(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	fix, tree := auditFixture(t, "")
+	tree.chmod(shadowFile, 0)
+	fix.behave(t, sshdFn, `echo 'sshd: no hostkeys available -- exiting.' >&2; exit 1`)
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout,
+		"\n  unknown    shadow: read /etc/shadow: permission denied; run it as root\n",
+		"\n  unknown    passwords: read /etc/shadow: permission denied; run it as root\n",
+		"\n  unknown    sshd: sshd -T failed: sshd: no hostkeys available -- exiting.; run it as root\n")
+
+	// The walk goes on after a directory that it cannot read; what found nothing cannot tell that there is nothing.
+	tree.mkdir("/srv/locked", 0)
+	t.Cleanup(func() { tree.chmod("/srv/locked", 0o700) })
+	tree.file("/srv/file", "", 0o666)
+
+	got = fix.audit(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    unowned-files: ",
+		" paths walked, each with its user and group, but 1 path could not be read; "+
+			"run it as root\n",
+		"\n  attention  world-writable: 1 path; 1 path could not be read; chmod o-w them, or chmod +t a directory that "+
+			"everyone shares\n               /srv/file: a file, mode 0666\n",
+	)
+}
+
+func TestAuditWords(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		want string
+		mode fs.FileMode
+	}{
+		{"0755", 0o755},
+		{"1777", fs.ModeSticky | fs.ModePerm},
+		{"4755", fs.ModeSetuid | 0o755},
+		{"2711", fs.ModeSetgid | 0o711},
+		{"0000", 0},
+	} {
+		if got := octal(test.mode); got != test.want {
+			t.Errorf("octal(%v) = %q; want %q", test.mode, got, test.want)
+		}
+	}
+
+	if got := granted(fs.ModeDir|0o777, privateBits); got != "its group can write, others can read, write and enter" {
+		t.Errorf("granted = %q", got)
+	}
+
+	for hash, want := range map[string]string{
+		"$1$salt$x": "MD5", "abcdefghijklm": "DES", "_J9..salt": "DES", "$3$$x": "NT", "$6$salt$x": "",
+		"$y$j9T$x": "", "$2b$10$x": "",
+	} {
+		if got := weakHash(hash); got != want {
+			t.Errorf("weakHash(%q) = %q; want %q", hash, got, want)
+		}
+	}
+}

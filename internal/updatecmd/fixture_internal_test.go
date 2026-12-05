@@ -53,6 +53,7 @@ const (
 	ecleanCall       = glusFn + " eclean"
 	sendmailFn       = "sendmail"
 	worldFlag        = "--world"
+	sshdFn           = "sshd"
 )
 
 // fakeDir holds fakeScript, for the tests of this process.
@@ -120,13 +121,25 @@ type fixture struct {
 // fakeSystem names the fakes in bin and the files of dir as the programs and files that a run uses by path.
 func fakeSystem(dir, bin string, client *http.Client) *system {
 	return &system{
-		client: client, pythonExec: filepath.Join(dir, "python-exec"), etcUpdate: filepath.Join(bin, etcUpdateFn),
+		client:         client,
+		pythonExec:     filepath.Join(dir, "python-exec"),
+		etcUpdate:      filepath.Join(bin, etcUpdateFn),
 		binutilsConfig: filepath.Join(bin, "binutils-config"),
-		gccConfig:      filepath.Join(bin, "gcc-config"), envUpdate: filepath.Join(bin, envUpdateFn),
-		sendmail: filepath.Join(bin, sendmailFn), profile: filepath.Join(dir, "profile"),
-		cryptHeader: filepath.Join(dir, "crypt.h"), systemd: filepath.Join(dir, "no-systemd"),
-		lockDir: filepath.Join(dir, "no-lock-dir"), glus: filepath.Join(bin, glusFn),
-		root: filepath.Join(dir, "no-root"),
+		gccConfig:      filepath.Join(bin, "gcc-config"),
+		envUpdate:      filepath.Join(bin, envUpdateFn),
+		sendmail:       filepath.Join(bin, sendmailFn),
+		profile:        filepath.Join(dir, "profile"),
+		cryptHeader:    filepath.Join(dir, "crypt.h"),
+		systemd:        filepath.Join(dir, "no-systemd"),
+		lockDir:        filepath.Join(dir, "no-lock-dir"),
+		glus:           filepath.Join(bin, glusFn),
+		root: filepath.Join(
+			dir,
+			"no-root",
+		),
+		sshd:      filepath.Join(bin, sshdFn),
+		mountInfo: filepath.Join(dir, "mountinfo"),
+		owner:     fileOwner,
 		// The builds have room, whatever the disk of the tests has.
 		freeSpace: func(string) (float64, error) { return 1 << 40, nil },
 	}

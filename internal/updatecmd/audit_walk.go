@@ -1,0 +1,435 @@
+package updatecmd
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// walk is what the walk of the file systems found.
+type walk struct {
+	// err tells why the walk stopped, such as a cancellation.
+	err error
+	// owned counts the files of each UID, which tells what a removed account still owns.
+	owned map[uint32]int
+	// closed is the directory that holds the path being walked and that others cannot enter, or empty: what it
+	// holds is no one else's to write.
+	closed string
+	// unowned are the paths whose user or group has no account.
+	unowned pathGroups
+	// writable are the regular files that everyone can write, and the directories without the sticky bit, that
+	// others can reach.
+	writable pathGroups
+	// setuid are the regular files with the setuid or setgid bit.
+	setuid     []setuidFile
+	files      int
+	unreadable int
+}
+
+// pathGroups are the paths of a problem that the walk found, depth first, as few as tell them: a directory stands
+// for the paths below it with the same problem, and a file for those that follow it in its directory.
+type pathGroups struct {
+	list []pathGroup
+	// open are the indexes in list of the directories that hold the path being walked.
+	open []int
+}
+
+// pathGroup is a path with a problem, and the paths with the same kind of problem, by key, that it stands for.
+type pathGroup struct {
+	name, key, problem string
+	below, siblings    int
+	dir                bool
+}
+
+type setuidFile struct {
+	info fs.FileInfo
+	name string
+}
+
+// skippedFS are the file systems whose files are no files of the system: the virtual ones of the kernel, those of
+// FUSE, which root may not read, and those of the network, which belong to other systems.
+func skippedFS(fsType string) bool {
+	return networkFS(fsType) || strings.HasPrefix(fsType, "fuse.") || slices.Contains([]string{
+		"proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs", "pstore",
+		"bpf", "configfs", "fusectl", "fuse", "mqueue", "hugetlbfs", "efivarfs", "binfmt_misc", "autofs", "nsfs",
+		"rpc_pipefs", "nfsd", "selinuxfs", "overlay",
+	}, fsType)
+}
+
+// walk walks the local file systems of the system, and notes the files that the checks of the walk report.
+func (a *audit) walk(ctx context.Context) *walk {
+	walked := &walk{
+		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil,
+		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0,
+	}
+
+	leave := a.leftOut()
+	top := a.root.Dir()
+	visited := map[[2]uint64]bool{}
+
+	walked.err = filepath.WalkDir(top, func(host string, entry fs.DirEntry, err error) error {
+		name := treeName(top, host)
+
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			return walked.unread()
+		case entry.IsDir() && (leave[name] != "" || rootlessStorage(name)):
+			return filepath.SkipDir
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return walked.unread()
+		}
+
+		// A directory mounted twice, by a bind mount, is walked once.
+		if stat, isStat := info.Sys().(*syscall.Stat_t); isStat && info.IsDir() {
+			key := [2]uint64{stat.Dev, stat.Ino}
+			if visited[key] {
+				return filepath.SkipDir
+			}
+
+			visited[key] = true
+		}
+
+		a.note(walked, name, info)
+
+		return nil
+	})
+
+	return walked
+}
+
+// leftOut are the directories that the walk does not enter, with why: the mount points of skipped file systems,
+// /proc and /sys whatever the mount table says, and the excluded directories.
+func (a *audit) leftOut() map[string]string {
+	leave := map[string]string{"/proc": "proc", "/sys": "sysfs"}
+
+	for _, dir := range a.exclude {
+		leave[dir] = "excluded"
+	}
+
+	file, err := os.Open(a.sys.mountInfo)
+	if err != nil {
+		return leave
+	}
+
+	mounts, err := lostfiles.ParseMountInfo(file)
+	closeErr := file.Close()
+
+	if err != nil || closeErr != nil {
+		return leave
+	}
+
+	top := a.root.Dir()
+
+	for _, mount := range mounts {
+		if inside := treeName(top, mount.Point); inside != "" && skippedFS(mount.FSType) {
+			leave[inside] = mount.FSType
+		}
+	}
+
+	return leave
+}
+
+// rootlessStorage tells whether dir holds the containers that podman or docker keep in a home, without root: their
+// files belong to the subordinate IDs of its account, which have no account of their own.
+func rootlessStorage(dir string) bool {
+	return strings.HasSuffix(dir, "/.local/share/containers") || strings.HasSuffix(dir, "/.local/share/docker")
+}
+
+// treeName is the path within the system mounted at top of host, a path of the running system, or empty when it is
+// outside it.
+func treeName(top, host string) string {
+	if top == "/" {
+		return host
+	}
+
+	if host == top {
+		return "/"
+	}
+
+	inside, within := strings.CutPrefix(host, top+"/")
+	if !within {
+		return ""
+	}
+
+	return "/" + inside
+}
+
+// unread counts a path that the walk could not read, and goes on with the others.
+func (w *walk) unread() error {
+	w.unreadable++
+
+	return nil
+}
+
+// note notes what the checks of the walk report of the file name.
+func (a *audit) note(walked *walk, name string, info fs.FileInfo) {
+	walked.files++
+
+	uid, gid := a.sys.owner(info)
+	walked.owned[uid]++
+
+	a.noteOwner(walked, name, info.Mode(), uid, gid)
+	walked.noteMode(name, info)
+}
+
+// noteOwner notes name, with mode, when its user or group has no account.
+func (a *audit) noteOwner(walked *walk, name string, mode fs.FileMode, uid, gid uint32) {
+	if a.accounts != nil {
+		var ids []string
+
+		if len(a.accounts.uids[uid]) == 0 {
+			ids = append(ids, "UID "+strconv.FormatUint(uint64(uid), 10))
+		}
+
+		if len(a.accounts.gids[gid]) == 0 {
+			ids = append(ids, "GID "+strconv.FormatUint(uint64(gid), 10))
+		}
+
+		if len(ids) > 0 {
+			problem := strings.Join(ids, " and ") + " without an account"
+			walked.unowned.add(name, problem, problem, mode.IsDir())
+		}
+	}
+}
+
+// noteMode notes name, described by info, when it is setuid or setgid, or when others can reach it and everyone
+// can write it.
+func (w *walk) noteMode(name string, info fs.FileInfo) {
+	if w.closed != "" && !fsroot.Within(name, w.closed) {
+		w.closed = ""
+	}
+
+	reachable := w.closed == ""
+
+	mode := info.Mode()
+	if mode.IsDir() && reachable && mode.Perm()&othersSearch == 0 {
+		w.closed = name
+	}
+
+	switch {
+	case mode.IsRegular() && mode&(fs.ModeSetuid|fs.ModeSetgid) != 0:
+		w.setuid = append(w.setuid, setuidFile{info: info, name: name})
+	case !reachable || mode&fs.ModeSymlink != 0 || mode.Perm()&othersWrite == 0:
+	case mode.IsRegular():
+		w.writable.add(name, "", "a file, mode "+octal(mode), false)
+	case mode.IsDir() && mode&fs.ModeSticky == 0:
+		w.writable.add(name, "", "a directory without the sticky bit, mode "+octal(mode), true)
+	}
+}
+
+// add notes name, with problem, of the kind key: below a directory noted with the same kind, or after a file of its
+// directory noted with it, it counts with them. The walk goes depth first: the directories noted that hold the
+// path are the last ones opened, and the files of a directory follow each other.
+func (g *pathGroups) add(name, key, problem string, dir bool) {
+	for len(g.open) > 0 && !fsroot.Within(name, g.list[g.open[len(g.open)-1]].name) {
+		g.open = g.open[:len(g.open)-1]
+	}
+
+	for _, index := range slices.Backward(g.open) {
+		if holder := &g.list[index]; holder.key == key {
+			holder.below++
+
+			return
+		}
+	}
+
+	if last := len(g.list) - 1; !dir && last >= 0 {
+		if previous := &g.list[last]; !previous.dir && previous.key == key &&
+			path.Dir(previous.name) == path.Dir(name) {
+			previous.siblings++
+
+			return
+		}
+	}
+
+	g.list = append(g.list, pathGroup{name: name, key: key, problem: problem, below: 0, siblings: 0, dir: dir})
+
+	if dir {
+		g.open = append(g.open, len(g.list)-1)
+	}
+}
+
+// words tell the groups, each a path, its problem and how many paths it stands for.
+func (g *pathGroups) words() []string {
+	problems := make([]string, 0, len(g.list))
+
+	for _, group := range g.list {
+		problem := group.name + ": " + group.problem
+
+		switch {
+		case group.below > 0:
+			problem += ", and " + cli.Plural(group.below, "path", "paths") + " below it"
+		case group.siblings > 0:
+			problem += ", and " + cli.Plural(group.siblings, "more file", "more files") + " beside it"
+		}
+
+		problems = append(problems, problem)
+	}
+
+	return problems
+}
+
+// walkSkipped is the finding of a check of the walk when there was none, or when it stopped.
+func (a *audit) walkSkipped(name string) (finding, bool) {
+	switch {
+	case a.walked == nil:
+		return found(name, stateSkipped, "--quick leaves out the walk of the file systems", "", nil), true
+	case a.walked.err != nil:
+		return found(name, stateUnknown, "the walk stopped: "+a.walked.err.Error(), "", nil), true
+	default:
+		return finding{}, false
+	}
+}
+
+// walkTally is the finding of a check of the walk: unknown, rather than ok, when some paths could not be read.
+func (a *audit) walkTally(name, okSummary, one, many, hint string, problems []string) finding {
+	result := tally(name, okSummary, one, many, hint, problems)
+
+	if a.walked.unreadable > 0 {
+		unread := cli.Plural(a.walked.unreadable, "path", "paths") + " could not be read"
+		if result.State == stateOK {
+			return found(name, stateUnknown, okSummary+", but "+unread, "run it as root", nil)
+		}
+
+		result.Summary += "; " + unread
+	}
+
+	return result
+}
+
+// unownedFiles tells the files whose user or group has no account: those of a removed package, or unpacked from an
+// archive of another system, which an account created later would own.
+func (a *audit) unownedFiles() finding {
+	const name = "unowned-files"
+
+	if skipped, isSkipped := a.walkSkipped(name); isSkipped {
+		return skipped
+	}
+
+	if a.accounts == nil {
+		return a.noAccounts(name)
+	}
+
+	return a.walkTally(name, cli.Plural(a.walked.files, "path", "paths")+" walked, each with its user and group",
+		"path", "paths", "give them an owner with chown, or delete them", a.walked.unowned.words())
+}
+
+// setuidFiles tells the setuid and setgid files that no package installed, or whose content differs from what
+// their package installed. Packages record no permissions: a file of a package that someone made setuid since
+// does not show.
+func (a *audit) setuidFiles(ctx context.Context) finding {
+	const name = "setuid-files"
+
+	if skipped, isSkipped := a.walkSkipped(name); isSkipped {
+		return skipped
+	}
+
+	index, err := a.packageIndex(ctx)
+	if err != nil {
+		return found(name, stateUnknown, err.Error(), "", nil)
+	}
+
+	var problems []string
+
+	byPackage := map[int][]setuidFile{}
+
+	for _, file := range a.walked.setuid {
+		owner, recorded := index.Lookup(file.name)
+
+		switch {
+		case !recorded || owner.Flags&vdb.FlagObj == 0:
+			problems = append(problems, a.setuidWords(file)+", which no package installed")
+		case owner.Package != vdb.SeveralPackages:
+			byPackage[owner.Package] = append(byPackage[owner.Package], file)
+		}
+	}
+
+	for position, files := range byPackage {
+		problems = append(problems, a.changedSetuid(ctx, index.Packages()[position], files)...)
+	}
+
+	slices.Sort(problems)
+
+	return a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
+		", each as its package installed it", "file", "files",
+		"reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs", problems)
+}
+
+// changedSetuid are the files of pkg among files whose content differs from what it installed.
+func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setuidFile) []string {
+	wanted := map[string]setuidFile{}
+	for _, file := range files {
+		wanted[file.name] = file
+	}
+
+	verified, err := a.database.Verify(ctx, pkg, vdb.VerifyOptions{
+		Skip: func(entry vdb.Entry) bool {
+			_, isWanted := wanted[vdb.Canonical(a.root, entry.Path)]
+
+			return entry.Type != vdb.Obj || !isWanted
+		},
+		NoChecksum: false, NoMTime: true,
+	})
+	if err != nil {
+		return []string{err.Error()}
+	}
+
+	var problems []string
+
+	for _, difference := range verified.Differences {
+		if file, isWanted := wanted[vdb.Canonical(a.root, difference.Entry.Path)]; isWanted &&
+			difference.Change == vdb.Checksum {
+			problems = append(problems, a.setuidWords(file)+", which differs from what "+pkg.CPV.String()+
+				" installed")
+		}
+	}
+
+	return problems
+}
+
+// setuidWords tells the path of file and as whom it runs.
+func (a *audit) setuidWords(file setuidFile) string {
+	uid, gid := a.sys.owner(file.info)
+
+	var roles []string
+
+	if file.info.Mode()&fs.ModeSetuid != 0 {
+		roles = append(roles, "setuid "+a.userName(uid))
+	}
+
+	if file.info.Mode()&fs.ModeSetgid != 0 {
+		roles = append(roles, "setgid "+a.groupName(gid))
+	}
+
+	return file.name + ": " + strings.Join(roles, " and ")
+}
+
+// worldWritable tells the files that everyone can write, and the directories that everyone can write without the
+// sticky bit, which lets anyone delete or replace what others put there.
+func (a *audit) worldWritable() finding {
+	const name = "world-writable"
+
+	if skipped, isSkipped := a.walkSkipped(name); isSkipped {
+		return skipped
+	}
+
+	return a.walkTally(name, "no file that everyone can write, and the sticky bit on the directories that everyone "+
+		"can write", "path", "paths", "chmod o-w them, or chmod +t a directory that everyone shares",
+		a.walked.writable.words())
+}

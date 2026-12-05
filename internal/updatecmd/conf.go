@@ -43,7 +43,7 @@ func scalarKeys() []string {
 
 // listKeys are the keys that hold a list of words, such as atoms or clients, or words separated by spaces.
 func listKeys() []string {
-	return []string{"exclude", "packages", "clients", "clients_etc_exclude"}
+	return []string{"exclude", "packages", "clients", "clients_etc_exclude", "audit_exclude"}
 }
 
 // hookKeys are the keys of the hooks section.

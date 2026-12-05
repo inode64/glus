@@ -1,0 +1,199 @@
+# glus audit
+
+`glus audit` checks the security of a Gentoo system, without changing
+anything: who can log in, as whom, with what, and who can change the files that
+decide it. Each check takes a line, with what to do about what it found.
+
+```sh
+glus audit           # every check, the walk of the file systems included
+glus audit --quick   # without the walk: the accounts and the files of /etc
+glus audit --json    # one JSON object, for monitoring
+```
+
+```text
+GLUS audit on host: 4 checks need attention
+  ok         base-layout: the base directories have their owners and modes
+  ok         sensitive-files: 241 files of the accounts, logins and root's programs have their owners and modes
+  ok         preload: no /etc/ld.so.preload
+  attention  passwd: 1 problem; the accounts of a shared UID own each other's files
+               UID 120: app, app-old
+  ok         group: 88 groups, each with its own name and GID
+  ok         shadow: a line in /etc/shadow for each account, and in /etc/gshadow for each group
+  ok         superusers: only root has UID 0
+  ok         primary-groups: the primary group of every account exists
+  ok         packaged-accounts: 96 account packages applied as installed
+  attention  removed-accounts: 2 accounts; userdel NAME removes one, once nothing needs its files
+               postfix (UID 207): removed 2026-03-02, owns 12 files
+               nagios (UID 268): removed 2025-11-20
+  attention  homes: 1 account
+               jane: its home /home/jane does not exist
+  ok         passwords: every account has a strong password or none that logs in
+  ok         login-shells: every login shell is a program of /etc/shells
+  ok         ssh-files: only their accounts can change the SSH files of the homes
+  ok         sshd: no setting lets someone log in too easily
+  attention  unowned-files: 1 path; give them an owner with chown, or delete them
+               /home/joe: UID 1005 without an account, and 840 paths below it
+  ok         setuid-files: 29 setuid or setgid files, each as its package installed it
+  ok         world-writable: no file that everyone can write, and the sticky bit on the directories that everyone can write
+```
+
+Run it as root: a user reads neither `/etc/shadow` nor the directories of the
+others, and the checks that need them are `unknown`.
+
+## Checks
+
+| Check | Needs attention when |
+| --- | --- |
+| `base-layout` | a base directory is missing, is not root's, or others can write it; `/tmp` and such are not 1777 |
+| `sensitive-files` | a file that decides who logs in or what root runs is not root's, or others can change or read it |
+| `preload` | `/etc/ld.so.preload` names libraries, which every program loads |
+| `passwd` | a line of `/etc/passwd` is malformed, or accounts share a name or a UID |
+| `group` | a line of `/etc/group` is malformed, groups share a name or a GID, or a member has no account |
+| `shadow` | `shadow` or `gshadow` miss an account or a group, or hold others; `passwd` or `group` hold a password |
+| `superusers` | an account besides root has UID 0, or root is missing |
+| `primary-groups` | the primary group of an account does not exist |
+| `packaged-accounts` | an account or a group differs from what its `acct-user` or `acct-group` package sets |
+| `removed-accounts` | accounts remain whose packages were removed |
+| `homes` | an account that logs in lacks a home of its own that only it writes, or others can write a home |
+| `passwords` | an account logs in without a password, or with a DES, MD5, NT or SHA-1 hash |
+| `login-shells` | a login shell is no program of `/etc/shells`, or a system account logs in with a password |
+| `ssh-files` | others can change a `.ssh` or its authorized keys, or read a private key there |
+| `sshd` | a setting of the SSH server lets someone in too easily, such as `PermitRootLogin yes` |
+| `unowned-files` | the user or the group of a file has no account |
+| `setuid-files` | no package installed a setuid or setgid file, or its content changed since |
+| `world-writable` | others can reach a file that everyone can write, or such a directory without the sticky bit |
+
+`base-layout` checks `/`, `/etc`, `/usr`, `/usr/bin`, `/var`, `/dev`, `/root`,
+`/tmp` and `/var/tmp`, which must exist, and `/bin`, `/sbin`, `/lib`, `/boot`,
+`/home`, `/opt`, `/run`, the directories of `/usr` and `/var` and such when
+they do: root owns them and only root writes them; `/tmp`, `/var/tmp` and
+`/dev/shm` have mode 1777; others cannot enter `/root`. A link, such as `/bin`
+on a merged `/usr`, must lead to a directory.
+
+### Accounts
+
+An account logs in when its shell is not `nologin`, `false`, `true`, or `sync`,
+`halt` and `shutdown`, the shells of the accounts that run them; an empty shell
+is `/bin/sh`. A system account is one with a UID below `UID_MIN` of
+`/etc/login.defs`, 1000 without it, root aside. A password logs in unless it
+starts with `!` or `*`, which lock it; an empty one logs in without asking.
+
+`homes` asks a home of its own, that its group and others cannot write, only of
+the accounts that log in: those of services often have a home that does not
+exist, such as the `/var/spool/lpd` of `lp`, or one they share, such as
+`/var/spool/mail`. Their homes are those of their `acct-user` packages, which
+`packaged-accounts` compares.
+
+`packaged-accounts` reads from the environment that Portage saved for each
+installed `acct-user` package what the eclass applies to its account when it
+installs it: the home, the shell, the primary group and the other groups. It
+reports an account that is missing or that the eclass marked as removed while
+its package is installed, and leaves alone an account of a package with
+`ACCT_USER_NO_MODIFY`. Of the home, it reports what lets someone else change or
+read it: another owner than root, a group that can write it, and permissions
+for others that the package does not give. A home that root owns instead, such
+as `/var/www` of `acct-user/apache`, is safer than one its service can write,
+and does not count; nor does a home that another package records as well, as
+the services that share `/var/spool/mail` do, for that package may set others.
+`emerge --oneshot` of the package applies them again. Of each `acct-group`
+package, it reports a group that is missing.
+
+`removed-accounts` lists the accounts whose comment holds `user account removed`,
+which the `acct-user` eclass adds when it removes their package: it locks them
+and gives them `/sbin/nologin`, and leaves them and their files. Each line says
+when, whether the account is still unlocked or has a login shell, how many
+files it owns, as the walk counted them, and whether its package is installed
+again. `userdel NAME` removes it; give its files to another owner first, or an
+account created later with its UID would own them.
+
+`passwords` and `shadow` need `/etc/shadow`; `shadow` reads `/etc/gshadow`
+only when the system has it.
+
+### Files
+
+`sensitive-files` checks the files and directories that hold the accounts
+(`passwd`, `group`, `shadow`, `gshadow` and their `-` copies), decide who logs
+in (`shells`, `login.defs`, `securetty`, `pam.d`, `security`, `nsswitch.conf`,
+`sudoers`, `sudoers.d`, `doas.conf`, the configuration and host keys of
+`/etc/ssh`) and what root runs (`crontab`, `cron.d` and the `cron.*` scripts,
+`init.d`, `conf.d`, `local.d`, `profile`, `profile.d`, `bash/bashrc`,
+`environment`, `ld.so.conf`, `ld.so.preload`, `fstab`, `make.conf` and the
+`bashrc` of Portage). Their group may be any but for `shadow` and `gshadow`,
+`root` or `shadow`. A crontab of `/var/spool/cron/crontabs` may belong to the
+account of its name. A link is no file of its own: the file it points to counts
+where a rule names it.
+
+`sshd` runs the server's `sshd -T`, which tells the settings in effect, and
+reports `PermitEmptyPasswords yes`, `PermitRootLogin yes`, `StrictModes no`,
+`PermitUserEnvironment yes`, `HostbasedAuthentication yes` and
+`IgnoreRhosts no`. It is `skipped` without `/usr/sbin/sshd`, and `unknown` when
+`sshd -T` fails, as it does for a user who cannot read the host keys.
+
+### The walk
+
+`unowned-files`, `setuid-files` and `world-writable` walk the local file
+systems, and `--quick` leaves them out. The walk does not follow links, walks a
+directory mounted twice once, and leaves out:
+
+* the virtual file systems of the kernel, such as `proc`, `sysfs` and
+  `devtmpfs`, those of FUSE and those of the network, such as NFS and CIFS;
+* the storage of containers, `/var/lib/docker`, `/var/lib/containers`,
+  `/var/lib/lxc`, `/var/lib/lxd`, `/var/lib/incus` and `/var/lib/machines`,
+  and that of the rootless containers of each home,
+  `.local/share/containers` and `.local/share/docker`: their files belong to
+  the accounts of other systems;
+* the snapshots of snapper, `/.snapshots`, each a copy of the whole system;
+* the directories of `audit_exclude` in `glus.yml`:
+
+```yaml
+audit_exclude:
+  - /srv/chroot
+  - /var/lib/libvirt/images
+```
+
+A directory stands for the paths below it with the same problem, and a file for
+those beside it in its directory, so that an archive unpacked with the IDs of
+another system takes a line:
+
+```text
+  attention  unowned-files: 2 paths; give them an owner with chown, or delete them
+               /home/joe: UID 1005 without an account, and 840 paths below it
+               /srv/www/old/index.html: UID 501 without an account, and 12 more files beside it
+```
+
+`world-writable` reports what others can reach: a file that everyone can write
+in a home that only its account enters is no one else's to write. It leaves out
+links, sockets and devices, and the directories with the sticky bit, such as
+`/tmp`, where each one deletes only what is its own.
+
+`setuid-files` compares each setuid or setgid file with the package database: a
+file that no package recorded, and one whose content differs from what its
+package recorded, as `glus qcheck` compares them. Packages record no
+permissions: a file of a package that someone made setuid since does not show.
+
+When a path could not be read, the checks of the walk say how many, and those
+that found nothing are `unknown`.
+
+## Output and exit status
+
+The text names up to 20 items of each check; `--json` gives them all, on one
+line, as `glus doctor --json` does. Spread over lines, with one check:
+
+```json
+{
+  "host": "host",
+  "checks": [
+    {
+      "name": "superusers",
+      "state": "attention",
+      "summary": "1 problem",
+      "hint": "only root may have UID 0",
+      "items": ["toor has UID 0, as root"]
+    }
+  ],
+  "attention": 1
+}
+```
+
+The exit status is 0 when nothing needs attention, 1 when something does, 2 for
+a usage error and 3 when nothing needs attention but a check could not be done.

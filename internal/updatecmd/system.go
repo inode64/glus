@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/inode64/glus/lostfiles"
 )
 
 const (
@@ -32,7 +35,9 @@ var errNotFound = errors.New("command not found")
 type system struct {
 	client *http.Client
 	// freeSpace tells the free space of the filesystem of a path, in bytes.
-	freeSpace      func(path string) (float64, error)
+	freeSpace func(path string) (float64, error)
+	// owner tells the user and group IDs that own a file: tests, which cannot give files to other users, fake them.
+	owner          func(info fs.FileInfo) (uid, gid uint32)
 	pythonExec     string
 	etcUpdate      string
 	binutilsConfig string
@@ -49,6 +54,10 @@ type system struct {
 	// root is the system whose installed packages --rebuild reads, with the configuration and repositories that
 	// tell what emerge can install.
 	root string
+	// sshd is the SSH server, which tells glus audit its effective configuration.
+	sshd string
+	// mountInfo is the mount table, whose virtual and network file systems glus audit does not walk.
+	mountInfo string
 }
 
 func defaultSystem() *system {
@@ -78,8 +87,22 @@ func defaultSystem() *system {
 		lockDir:        "/run/lock",
 		glus:           thisProgram(),
 		root:           "/",
+		sshd:           "/usr/sbin/sshd",
+		mountInfo:      lostfiles.DefaultMountInfo,
+		owner:          fileOwner,
 		freeSpace:      freeSpace,
 	}
+}
+
+// fileOwner tells the user and group IDs that own the file of info, or those of root when the file system does not
+// tell them.
+func fileOwner(info fs.FileInfo) (uint32, uint32) {
+	stat, isStat := info.Sys().(*syscall.Stat_t)
+	if !isStat {
+		return 0, 0
+	}
+
+	return stat.Uid, stat.Gid
 }
 
 // thisProgram is the path of the running glus, or its name for the PATH when the system cannot tell it.

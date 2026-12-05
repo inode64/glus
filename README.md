@@ -25,6 +25,13 @@ that other projects can use to read a Gentoo system:
   pending configuration updates and preserved libraries, packages without
   ebuild or without binary package, services to restart, a pending reboot and
   too little free space, as text or JSON. See [docs/doctor.md](docs/doctor.md);
+* `glus audit`, which checks the security of the system without changing
+  anything: the owners and modes of the base directories and of the files that
+  decide who logs in and what root runs; the accounts, with their homes,
+  groups, shells and passwords, those their `acct-user` packages set and those
+  of removed packages; the settings of the SSH server; and the files without an
+  owner, the setuid files that no package installed and the files that
+  everyone can write. See [docs/audit.md](docs/audit.md);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them. See
@@ -609,7 +616,7 @@ glus update --qcheck
 
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean` and `glus maintain`, `glus status` and `glus logs`, which follow
-their runs, `glus doctor`, and `glus lostfiles`, `glus emerge`,
+their runs, `glus doctor`, `glus audit`, and `glus lostfiles`, `glus emerge`,
 `glus etc-update` and `glus webapps`. Build it with `make build`; it lands in `bin/glus`.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:

@@ -59,7 +59,7 @@ type finding struct {
 	Items []string `json:"items,omitempty"`
 }
 
-// doctorReport is the report of glus doctor.
+// doctorReport is the report of glus doctor and of glus audit.
 type doctorReport struct {
 	Host      string    `json:"host"`
 	Checks    []finding `json:"checks"`
@@ -113,7 +113,13 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 		return cli.Write(stderr, "glus doctor: "+problem+"\n", cli.ExitUsage)
 	}
 
-	report := doctorReport{Host: hostName(), Checks: examined.checks(ctx), Attention: 0}
+	return writeReport("doctor", examined.checks(ctx), *asJSON, stdout, stderr)
+}
+
+// writeReport writes the findings of glus command as text or JSON, and returns the exit status: 1 when a check
+// needs attention, else 3 when one could not be done.
+func writeReport(command string, checks []finding, asJSON bool, stdout, stderr io.Writer) int {
+	report := doctorReport{Host: hostName(), Checks: checks, Attention: 0}
 
 	status := cli.ExitOK
 
@@ -129,16 +135,16 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 		}
 	}
 
-	if *asJSON {
+	if asJSON {
 		content, err := json.Marshal(report)
 		if err != nil {
-			return cli.Write(stderr, "glus doctor: "+err.Error()+"\n", cli.ExitIncomplete)
+			return cli.Write(stderr, "glus "+command+": "+err.Error()+"\n", cli.ExitIncomplete)
 		}
 
 		return cli.Write(stdout, string(content)+"\n", status)
 	}
 
-	return cli.Write(stdout, wordReport(report), status)
+	return cli.Write(stdout, wordReport(command, report), status)
 }
 
 // newDoctor reads glus.yml, the lock, the variables of Portage and the installed packages. Without glus.yml, it
@@ -272,8 +278,8 @@ func (d *doctor) checks(ctx context.Context) []finding {
 	}
 }
 
-// wordReport writes the report as text: a line for each check, with its items below.
-func wordReport(report doctorReport) string {
+// wordReport writes the report of glus command as text: a line for each check, with its items below.
+func wordReport(command string, report doctorReport) string {
 	headline := strconv.Itoa(report.Attention) + " checks need attention"
 
 	switch report.Attention {
@@ -283,7 +289,7 @@ func wordReport(report doctorReport) string {
 		headline = "1 check needs attention"
 	}
 
-	lines := []string{"GLUS doctor on " + report.Host + ": " + headline}
+	lines := []string{"GLUS " + command + " on " + report.Host + ": " + headline}
 
 	for _, check := range report.Checks {
 		line := "  " + check.State + strings.Repeat(" ", len(stateAttention)-len(check.State)) + "  " + check.Name +
@@ -299,7 +305,7 @@ func wordReport(report doctorReport) string {
 		}
 
 		if left := len(check.Items) - shownItems; left > 0 {
-			lines = append(lines, "               … "+strconv.Itoa(left)+" more (glus doctor --json)")
+			lines = append(lines, "               … "+strconv.Itoa(left)+" more (glus "+command+" --json)")
 		}
 	}
 
