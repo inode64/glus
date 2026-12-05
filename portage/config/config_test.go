@@ -410,6 +410,29 @@ func TestUserMaskRemovalKeepsOtherRepositories(t *testing.T) {
 	}
 }
 
+func TestRepositoryWithoutProfilesInheritsMasks(t *testing.T) {
+	t.Parallel()
+
+	// An overlay without a profiles directory, named by its layout.conf, still takes its master's masks, as
+	// Portage's repos_with_profiles yields every available repository.
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+
+	err := os.RemoveAll(filepath.Join(tree.Dir, overlayLocation, "profiles"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File(overlayLocation+"/metadata/layout.conf", "masters = gentoo\nrepo-name = "+overlay+"\n")
+	tree.Ebuild(overlay, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+	tree.File("/var/db/repos/gentoo/profiles/package.mask", "app-misc/foo\n")
+
+	want := "package.mask (app-misc/foo::overlay in /var/db/repos/gentoo/profiles/package.mask)"
+	if got := masks(t, load(t, tree), "app-misc/foo-1", overlay); got != want {
+		t.Errorf("overlay without profiles: %q; want %q", got, want)
+	}
+}
+
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 

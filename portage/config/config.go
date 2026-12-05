@@ -320,14 +320,9 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	c.unmasks = newIndex(unmasks, true, c.warn)
 }
 
-// repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages.
+// repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages. A
+// repository without a profiles directory has none of its own but takes its masters', as in Portage.
 func (c *Config) repoMasks(item *repo.Repo) []line {
-	// As in Portage, only repositories with a profiles directory have masks, their masters' included.
-	_, err := c.root.Lstat(path.Join(item.Location, "profiles"))
-	if err != nil {
-		return nil
-	}
-
 	own := readLines(c.root, path.Join(item.Location, "profiles", "package.mask"))
 
 	var lists [][]line
