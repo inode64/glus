@@ -77,10 +77,15 @@ type job struct {
 	emaintArgs  []string
 	packageArgs []string
 	// theirs are the packages that the clients have installed, once clientsRead.
-	theirs        []string
+	theirs []string
+	// elogPath is Portage's summary.log, which ended at elogOffset when the run started.
+	elogPath string
+	// messages are the lines of the summary that tell the warnings and errors of the packages.
+	messages      []string
 	mounts        []string
 	mounted       []string
 	unmountFailed []string
+	elogOffset    int64
 	active        int
 	clientsRead   bool
 }
@@ -689,7 +694,7 @@ func (j *job) rebuildPerl() int {
 	if !j.run.dryRun && j.set.debug != yes {
 		var status int
 
-		defaults, status = j.run.output([]string{portageqProgram, "envvar", "EMERGE_DEFAULT_OPTS"}, j.run.errOut)
+		defaults, status = j.portageVar("EMERGE_DEFAULT_OPTS", j.run.errOut)
 		// portageq exits with 1 and writes nothing for a variable that is not set.
 		if status != 0 && (status != 1 || defaults != "") {
 			j.run.error("Unable to read Portage default options for perl-cleaner")

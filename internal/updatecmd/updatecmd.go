@@ -147,7 +147,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		syncWord: set.sync, skipped: "", syncSkip: "", systemd: "", plan: nil, records: nil, colorArgs: nil,
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
 		packageArgs: fields(set.packages), theirs: nil, mounts: nil, mounted: nil, unmountFailed: nil, active: -1,
-		clientsRead: false,
+		clientsRead: false, messages: nil, elogPath: "", elogOffset: 0,
 	}
 
 	_, noColor := set.vars["NO_COLOR"]
@@ -198,6 +198,8 @@ func (j *job) prepare() int {
 
 // work is the run proper, once its logs are ready: it notes the version of systemd, which the run may update.
 func (j *job) work() int {
+	j.markMessages()
+
 	status := j.prepare()
 	if status != 0 {
 		return status

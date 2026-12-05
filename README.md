@@ -223,7 +223,10 @@ Each execution creates a private directory under `/var/log/glus`, named
 `GLUS_LOG_DIR` or `--log-dir /absolute/path`. Failure to create logs stops the
 run before maintenance begins.
 
-* `summary.txt`: final status, exit code, total duration and each step's result.
+* `summary.txt`: final status, exit code, total duration and each step's result,
+  then the warnings and errors that the packages of the run told (see below).
+* `messages.txt`: every message that the packages merged or removed during the
+  run told, as Portage appended them to `/var/log/portage/elog/summary.log`.
 * `steps.tsv`: step index, result, exit code, seconds and title. Remaining steps
   are marked skipped if a previous step fails or the run is interrupted.
 * `command-<step>-*.log`: unique output file for each command, including retries.
@@ -237,6 +240,14 @@ run before maintenance begins.
 Use `--quiet` (or `GLUS_QUIET=true`) when wrapping Glus with runitor: the final
 summary includes each command's name, duration and exit code, while full command
 output stays in the local logs. Failures show only the last 20 output lines.
+
+The messages of the packages, such as a `pkg_postinst` that asks to run a
+command after the update, scroll past in a run that nobody watches. The summary
+ends with the warnings and errors among them, up to 15 lines for each package,
+so the email, Slack and Healthchecks get them too, and counts the packages that
+told only other messages, which `messages.txt` keeps. glus reads them from the
+`summary.log` that Portage's `save_summary` module writes, which Portage's
+default `PORTAGE_ELOG_SYSTEM` includes; `PORTAGE_LOGDIR` moves it.
 
 Logs survive both failure and interruption. The summary is printed even with
 `--quiet`. `GLUS_LOG_ROTATIONS` / `--log-rotations` defaults to **10 runs**,

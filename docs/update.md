@@ -113,6 +113,9 @@ with both.
   where a tool such as a hook finds the run, as the next section tells.
 * The unmounts at the end of a run that a signal stopped are logged as
   `command-standalone-*.log`, because they belong to no step.
+* The summary ends with the warnings and errors that the packages of the run
+  told, and the run directory keeps all their messages in `messages.txt` (see
+  [run logs](../README.md#run-logs-and-summaries)).
 * `--clean` removes nothing when `emerge --depclean` would remove a package
   that a service or a running program uses, and removes exactly what it
   simulated otherwise (see
