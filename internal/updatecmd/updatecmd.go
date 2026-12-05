@@ -31,6 +31,8 @@ const (
 	syncCommand     = "sync"
 	cleanCommand    = "clean"
 	maintainCommand = "maintain"
+	// clientsCommand installs the binary packages of this system on its clients.
+	clientsCommand = "clients"
 	// webappsCommand is glus webapps, which reads its check from glus.yml.
 	webappsCommand = "webapps"
 )
@@ -144,7 +146,8 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil, check: nil,
 		syncWord: set.sync, skipped: "", syncSkip: "", systemd: "", plan: nil, records: nil, colorArgs: nil,
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
-		packageArgs: fields(set.packages), mounts: nil, mounted: nil, unmountFailed: nil, active: -1,
+		packageArgs: fields(set.packages), theirs: nil, mounts: nil, mounted: nil, unmountFailed: nil, active: -1,
+		clientsRead: false,
 	}
 
 	_, noColor := set.vars["NO_COLOR"]

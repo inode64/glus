@@ -62,24 +62,27 @@ type job struct {
 	sys           *system
 	lock          *os.File
 	// check is the Healthchecks check that the run reports to, once it started.
-	check         *healthchecks.Check
-	syncWord      string
-	skipped       string
-	syncSkip      string
-	systemd       string
-	plan          []step
-	records       []stepRecord
-	colorArgs     []string
-	excludeArgs   []string
-	emergeOpts    []string
-	binaryArgs    []string
-	pretendArgs   []string
-	emaintArgs    []string
-	packageArgs   []string
+	check       *healthchecks.Check
+	syncWord    string
+	skipped     string
+	syncSkip    string
+	systemd     string
+	plan        []step
+	records     []stepRecord
+	colorArgs   []string
+	excludeArgs []string
+	emergeOpts  []string
+	binaryArgs  []string
+	pretendArgs []string
+	emaintArgs  []string
+	packageArgs []string
+	// theirs are the packages that the clients have installed, once clientsRead.
+	theirs        []string
 	mounts        []string
 	mounted       []string
 	unmountFailed []string
 	active        int
+	clientsRead   bool
 }
 
 // buildPlan lists the steps of the run, as glus.sh's build_plan did; the commands besides update run some of
@@ -101,6 +104,10 @@ func (j *job) buildPlan() {
 	case maintainCommand:
 		j.planBeforeCompile()
 		j.planMaintenance()
+
+		return
+	case clientsCommand:
+		j.add("Update clients", j.updateClients)
 
 		return
 	}
@@ -234,18 +241,24 @@ func (j *job) planMaintenance() {
 		j.addArchiveCleaning()
 	}
 
+	// Once this system is up to date, checked and clean, as the hook that updated them was. A pretend run does
+	// not reach them, as it did not run that hook.
+	if set.command == updateCommand && set.pretend != yes && len(fields(set.clients)) > 0 {
+		j.add("Update clients", j.updateClients)
+	}
+
 	j.add("Check systemd version", j.changeVersions)
 }
 
 func (j *job) addDepclean() {
-	j.add("Remove unused packages", func() int { return j.emergeAction("--depclean") })
+	j.add("Remove unused packages", j.removeUnusedHere)
 }
 
 // addArchiveCleaning removes the archives that no installed version needs: the binary packages only where the
-// run uses them, since a host that builds them keeps them for others.
+// run uses them, or where clients install them, since a host that builds them for others keeps them else.
 func (j *job) addArchiveCleaning() {
-	if len(j.binaryArgs) > 0 {
-		j.add("Clean binary archives", func() int { return j.eclean("packages") })
+	if len(j.binaryArgs) > 0 || len(fields(j.set.clients)) > 0 {
+		j.add("Clean binary archives", j.cleanBinaries)
 	}
 
 	j.add("Clean source archives", func() int { return j.eclean("distfiles") })
@@ -273,20 +286,23 @@ func (j *job) addHook(title, name string) {
 		return
 	}
 
-	j.add(title, func() int {
-		args, err := splitHook(value)
-		if err != nil {
-			j.run.error("Invalid " + name + ": " + err.Error())
+	j.add(title, func() int { return j.runHook(name) })
+}
 
-			return refused
-		}
+// runHook runs the hook of glus.yml name, when it is set.
+func (j *job) runHook(name string) int {
+	args, err := splitHook(j.set.vars[name])
+	if err != nil {
+		j.run.error("Invalid " + name + ": " + err.Error())
 
-		if len(args) == 0 {
-			return 0
-		}
+		return refused
+	}
 
-		return j.run.command(commandFlags{}, args, nil)
-	})
+	if len(args) == 0 {
+		return 0
+	}
+
+	return j.run.command(commandFlags{}, args, nil)
 }
 
 // execute runs the plan, as glus.sh's execute_plan did: a failed step stops it, and the rest are skipped.

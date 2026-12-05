@@ -32,6 +32,7 @@ usage: glus COMMAND [options]
 
 Commands:
   clean       remove the packages that nothing needs and the archives no package uses
+  clients     install the binary packages of this host on its clients over SSH
   emerge      tell which packages emerge --update would update, without running emerge
   etc-update  review and merge the configuration updates that Portage sets aside
   logs        list the runs of update, sync, clean and maintain, with their summaries and logs
@@ -79,7 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return lostfilescmd.Run(ctx, args[1:], stdout, stderr)
 		case "qcheck":
 			return qcheckcmd.Run(ctx, args[1:], stdout, stderr)
-		case updateCommand, "sync", "clean", "maintain":
+		case updateCommand, "sync", "clean", "maintain", "clients":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
 		case "status":
 			return updatecmd.Status(ctx, args[1:], stdout, stderr)

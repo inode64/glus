@@ -1,0 +1,241 @@
+// Package depclean tells whether emerge --depclean would remove a package that the system still uses: one with a
+// service in a runlevel of OpenRC, a unit that systemd enables, a file that a process runs or has mapped, or a
+// file of the running kernel. Such a package is missing from the world set, and removing it would stop what uses
+// it: depclean removes the sources of a kernel that runs but is no longer the newest, and with them the builds of
+// its external modules. The data comes from Script,
+// which runs on the system that is cleaned, the local one or another over SSH, so that this package decides the
+// same for both.
+package depclean
+
+import (
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const (
+	// maxProcesses is how many processes the reasons of a package name: a package that a hundred processes use is
+	// told by the first few.
+	maxProcesses = 3
+	// lineFields are those of a line of Script: its kind, a key and a value.
+	lineFields = 3
+)
+
+// Script prints what Blockers reads for the packages that are its arguments, as category/name-version: each
+// file of them, the real directory of each of their directories, each file that a process runs or has mapped,
+// each service enabled at boot, and the directories of the running kernel: its modules and the sources that
+// their build and source links name. It is POSIX sh, for sh -c, and takes the readlink -f of coreutils and of
+// BusyBox. GLUS_ROOT names another root and GLUS_KERNEL another release of the kernel, for tests.
+const Script = `r=${GLUS_ROOT-}
+base=
+[ -z "$r" ] || base=$(readlink -f "$r")
+real() {
+	p=$(readlink -f "$r$1" 2>/dev/null) || p=$r$1
+	p=${p#"$base"}
+	printf '%s' "${p:-/}"
+}
+files=$(for cpv do
+	f=$r/var/db/pkg/$cpv/CONTENTS
+	[ ! -r "$f" ] || awk -v cpv="$cpv" 'sub(/^obj /, "") { sub(/ [^ ]+ [^ ]+$/, ""); print "F\t" cpv "\t" $0 }' "$f"
+done)
+[ -z "$files" ] || printf '%s\n' "$files"
+printf '%s\n' "$files" | awk -F '\t' 'NF == 3 {
+		d = $3; sub(/\/[^\/]*$/, "", d)
+		if (!(d in seen)) { seen[d]; print d }
+	}' |
+	while IFS= read -r d; do
+		printf 'D\t%s\t%s\n' "${d:-/}" "$(real "${d:-/}")"
+	done
+for p in "$r"/proc/[0-9]*; do
+	IFS= read -r comm <"$p/comm" 2>/dev/null || continue
+	who="${p##*/} ($comm)"
+	exe=$(readlink "$p/exe" 2>/dev/null) && printf 'U\t%s\t%s\n' "$who" "$exe"
+	awk -v who="$who" '{
+		p = $0
+		if (sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", p) && p ~ /^\//) print "U\t" who "\t" p
+	}' "$p/maps" 2>/dev/null
+done | awk -F '\t' '!($3 in seen) { seen[$3]; print }'
+for l in "$r"/etc/runlevels/*/* "$r"/etc/systemd/system/*.wants/* "$r"/etc/systemd/system/*.requires/*; do
+	[ -L "$l" ] || [ -e "$l" ] || continue
+	l=${l#"$r"}
+	printf 'S\t%s\t%s\n' "$l" "$(real "$l")"
+done
+v=${GLUS_KERNEL:-$(uname -r)}
+for k in /lib/modules/$v /usr/lib/modules/$v /lib/modules/$v/build /lib/modules/$v/source; do
+	[ ! -e "$r$k" ] || printf 'K\t%s\t%s\n' "$v" "$(real "$k")"
+done
+`
+
+var (
+	selected = regexp.MustCompile(`(?m)^All selected packages: (.*)$`)
+	escapes  = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	// phpFPM is the name of the init script of a slot of PHP-FPM, a link to the script of eselect-php.
+	phpFPM = regexp.MustCompile(`^(?:php-fpm-)?php(\d+\.\d+)$`)
+)
+
+// Selection is what emerge --pretend --depclean would remove, as category/name-version, from what it writes.
+func Selection(output string) []string {
+	match := selected.FindStringSubmatch(escapes.ReplaceAllString(output, ""))
+	if match == nil {
+		return nil
+	}
+
+	var packages []string
+
+	for word := range strings.FieldsSeq(match[1]) {
+		if cpv, isPackage := strings.CutPrefix(word, "="); isPackage {
+			packages = append(packages, cpv)
+		}
+	}
+
+	return packages
+}
+
+// System is what Script found.
+type System struct {
+	// files are the files of each package.
+	files map[string][]string
+	// dirs are the real directories of those of the files.
+	dirs map[string]string
+	// used tells the process that runs or maps each file.
+	used map[string]string
+	// enabled tells the service that each real file starts.
+	enabled map[string]string
+	// kernel are the real directories of the running kernel, by its release.
+	kernel map[string]string
+}
+
+// Parse reads what Script printed.
+func Parse(output string) System {
+	system := System{
+		files: map[string][]string{}, dirs: map[string]string{}, used: map[string]string{},
+		enabled: map[string]string{}, kernel: map[string]string{},
+	}
+
+	for line := range strings.Lines(output) {
+		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", lineFields)
+		if len(fields) != lineFields {
+			continue
+		}
+
+		switch fields[0] {
+		case "F":
+			system.files[fields[1]] = append(system.files[fields[1]], fields[2])
+		case "D":
+			system.dirs[fields[1]] = fields[2]
+		case "U":
+			name := strings.TrimSuffix(fields[2], " (deleted)")
+			if _, found := system.used[name]; !found {
+				system.used[name] = fields[1]
+			}
+		case "S":
+			system.enable(fields[1], fields[2])
+		case "K":
+			system.kernel[fields[2]] = fields[1]
+		}
+	}
+
+	return system
+}
+
+// Blockers are the packages that the system uses, of those Script read, with why: the running kernel, their
+// services, then the first processes that use their files.
+func (s System) Blockers() map[string][]string {
+	blockers := map[string][]string{}
+
+	for _, cpv := range slices.Sorted(maps.Keys(s.files)) {
+		if reasons := s.reasons(cpv); len(reasons) > 0 {
+			blockers[cpv] = reasons
+		}
+	}
+
+	return blockers
+}
+
+// enable records the service of link, which starts target.
+func (s System) enable(link, target string) {
+	dir, name := path.Split(link)
+	level := path.Base(dir)
+
+	if !strings.HasPrefix(link, "/etc/runlevels/") {
+		setDefault(s.enabled, target, "unit "+name+" enabled")
+
+		return
+	}
+
+	service := "service " + name + " in runlevel " + level
+	setDefault(s.enabled, target, service)
+
+	// The script of every slot is eselect-php's: the name of the link chooses the slot that it starts.
+	if match := phpFPM.FindStringSubmatch(name); match != nil {
+		for _, lib := range []string{"lib64", "lib"} {
+			setDefault(s.enabled, "/usr/"+lib+"/php"+match[1]+"/bin/php-fpm", service)
+		}
+	}
+}
+
+func (s System) reasons(cpv string) []string {
+	var (
+		services  []string
+		processes []string
+	)
+
+	users := map[string]bool{}
+
+	for _, file := range s.files[cpv] {
+		for _, name := range s.names(file) {
+			if service, found := s.enabled[name]; found && !slices.Contains(services, service) {
+				services = append(services, service)
+			}
+
+			// A process that maps a hundred files of the package is told once.
+			if user, found := s.used[name]; found && !users[user] && len(processes) < maxProcesses {
+				users[user] = true
+
+				processes = append(processes, name+" is used by "+user)
+			}
+		}
+	}
+
+	if kernel := s.kernelFile(cpv); kernel != "" {
+		services = append([]string{kernel}, services...)
+	}
+
+	return append(services, processes...)
+}
+
+// kernelFile tells the first file of the package that is in a directory of the running kernel.
+func (s System) kernelFile(cpv string) string {
+	for _, file := range s.files[cpv] {
+		for _, name := range s.names(file) {
+			for dir, release := range s.kernel {
+				if strings.HasPrefix(name, dir+"/") {
+					return "a file of the running kernel " + release + ": " + name
+				}
+			}
+		}
+	}
+
+	return ""
+}
+
+// names are the names of file: as the package records it, and through its real directory, which processes see
+// when the recorded one is a link, as /lib64 is on merged-usr.
+func (s System) names(file string) []string {
+	dir, name := path.Split(file)
+
+	resolved, found := s.dirs[path.Clean(dir)]
+	if !found || path.Join(resolved, name) == file {
+		return []string{file}
+	}
+
+	return []string{file, path.Join(resolved, name)}
+}
+
+func setDefault(values map[string]string, key, value string) {
+	if _, found := values[key]; !found {
+		values[key] = value
+	}
+}

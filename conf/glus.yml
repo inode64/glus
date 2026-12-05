@@ -77,11 +77,51 @@
 # arguments, which single and double quotes and backslashes group; shell
 # operators such as pipes and redirections are not interpreted, and variables
 # and wildcards stay literal.
+#
+# The hooks of the clients, below, run in their update: before_clients here,
+# before the first client; the others on each client over SSH, and not when the
+# run pretends. client_keeps_etc tells whether the client keeps its own
+# /etc/portage: exit status 0 keeps it, 1 takes that of this host. Then
+# client_prepare runs, before the trees are mounted, client_mounted with them
+# mounted, before anything is installed, and client_finish at the end.
 # hooks:
 #   before_sync: /usr/local/sbin/before-sync
 #   after_sync: /usr/local/sbin/after-sync
 #   before_compile: /usr/local/sbin/before-compile --quiet
 #   after_compile: /usr/local/sbin/after-compile
+#   before_clients: /usr/local/sbin/copy-packages
+#   client_keeps_etc: /usr/local/sbin/keeps-portage-config
+#   client_prepare: /usr/local/sbin/prepare-update
+#   client_mounted: /usr/local/sbin/apply-portage-config
+#   client_finish: /usr/local/sbin/after-update
+
+#
+# Clients
+#
+
+# The SSH destinations of the clients that install the binary packages of this
+# host, in the order of their updates. glus update brings them up to date at its
+# end, and glus clients when it is asked to: with the Portage configuration of
+# this host, the trees of their fstab below Portage's mounted, the C library and
+# the GCC that this host builds with, Portage, and world with emerge -K. Root of
+# this host logs in with its key. See docs/clients.md.
+# clients:
+#   - root@vm1.example.com
+#   - vm2.example.com
+
+# Remove the packages that nothing needs from each client after its world,
+# unless one is in use: true or false.
+# clients_clean: false
+
+# Copy the Portage configuration of this host to each client, with rsync
+# --delete, before its update: true or false. glus.yml is never copied.
+# clients_etc: true
+
+# The paths below /etc/portage that the copy neither copies nor removes, as
+# rsync --exclude takes them.
+# clients_etc_exclude:
+#   - profile/package.provided
+#   - savedconfig
 
 #
 # Environment
@@ -111,8 +151,8 @@
 
 # Healthchecks checks, one per command that runs on a schedule: the run pings
 # the URL of its command when it starts, and when it ends with its exit status
-# and summary. The commands are update, sync, clean, maintain and webapps. Keep
-# these URLs private, as the webhook.
+# and summary. The commands are update, sync, clean, maintain, clients and
+# webapps. Keep these URLs private, as the webhook.
 # healthchecks:
 #   update: https://hc-ping.com/YOUR-CHECK-UUID
 #   webapps: https://hc-ping.com/ANOTHER-CHECK-UUID

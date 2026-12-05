@@ -24,15 +24,23 @@ const (
 	afterSync     = "GLUS_AFTER_SYNC"
 	beforeCompile = "GLUS_BEFORE_COMPILE"
 	afterCompile  = "GLUS_AFTER_COMPILE"
+	beforeClients = "GLUS_BEFORE_CLIENTS"
+	// The hooks that run on each client, in the order of its update.
+	clientKeepsEtc = "GLUS_CLIENT_KEEPS_ETC"
+	clientPrepare  = "GLUS_CLIENT_PREPARE"
+	clientMounted  = "GLUS_CLIENT_MOUNTED"
+	clientFinish   = "GLUS_CLIENT_FINISH"
 )
 
 // Groups of options, by the commands besides update that take them; update takes every option.
 const (
-	updateOnly  = iota
-	runGroup    // every command: where it mounts, logs and reports
-	syncGroup   // glus sync: whether it syncs
-	emergeGroup // glus clean and glus maintain: how emerge runs
-	checkGroup  // glus maintain: the checks
+	updateOnly   = iota
+	runGroup     // every command: where it mounts, logs and reports
+	syncGroup    // glus sync: whether it syncs
+	emergeGroup  // glus clean and glus maintain: how emerge runs
+	checkGroup   // glus maintain: the checks
+	pretendGroup // glus clean, glus maintain and glus clients: whether they only show what they would do
+	clientsGroup // glus clients: how the clients are updated
 )
 
 var (
@@ -71,7 +79,11 @@ type settings struct {
 	// healthchecks is the ping URL of the check of the command.
 	healthchecks, webapps string
 	// categories are those whose installed packages --rebuild builds again.
-	categories                                   string
+	categories string
+	// clients are the SSH destinations of the clients that install the binary packages of this system.
+	clients, clientsClean, clientsEtc, clientsEtcExclude string
+	// selection names the clients that glus clients updates; chosen are those it chooses, every one without it.
+	selection, chosen                            []string
 	retention, rotations, attempts, delay, grace int
 	packagesOnly, rebuild, dryRun                bool
 }
@@ -108,6 +120,9 @@ func newSettings(vars map[string]string) *settings {
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
 		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
+		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
+		clientsEtc: get("GLUS_CLIENTS_ETC", yes), clientsEtcExclude: get("GLUS_CLIENTS_ETC_EXCLUDE", ""),
+		selection: nil, chosen: nil,
 	}
 }
 
@@ -130,9 +145,16 @@ func (s *settings) hooks() []string {
 		return nil
 	case maintainCommand:
 		return []string{beforeCompile, afterCompile}
+	case clientsCommand:
+		return clientHooks()
 	default:
-		return []string{beforeSync, afterSync, beforeCompile, afterCompile}
+		return append([]string{beforeSync, afterSync, beforeCompile, afterCompile}, clientHooks()...)
 	}
+}
+
+// clientHooks are the hooks of the update of the clients: the first runs here, the others on each client.
+func clientHooks() []string {
+	return []string{beforeClients, clientKeepsEtc, clientPrepare, clientMounted, clientFinish}
 }
 
 // title names the command in the summary and the email subject: GLUS alone is the update, as in glus.sh's.
@@ -166,7 +188,15 @@ func (s *settings) parse(args []string) error {
 		case "-h", "--help":
 			return errHelp
 		case "--":
+			s.operands(args[1:]...)
+
 			return nil
+		}
+
+		if s.operand(args[0]) {
+			args = args[1:]
+
+			continue
 		}
 
 		opt, known := options[args[0]]
@@ -194,6 +224,23 @@ func (s *settings) parse(args []string) error {
 	}
 
 	return nil
+}
+
+// operands takes the arguments that are not options: the clients that glus clients updates. The other commands
+// take none, and it tells whether it took them.
+func (s *settings) operands(args ...string) bool {
+	if s.command != clientsCommand {
+		return false
+	}
+
+	s.selection = append(s.selection, args...)
+
+	return true
+}
+
+// operand takes arg when it is not an option and the command takes operands, and tells whether it took it.
+func (s *settings) operand(arg string) bool {
+	return !strings.HasPrefix(arg, "-") && s.operands(arg)
 }
 
 // apply sets the option args[0] from its name or its word, and returns how many arguments it took.
@@ -278,7 +325,8 @@ type namedSetting struct {
 func (s *settings) switches() []namedSetting {
 	return []namedSetting{
 		{&s.sync, []string{"-S", "--sync", "--no-sync"}, syncGroup},
-		{&s.pretend, []string{"-P", "--pretend", "--no-pretend"}, emergeGroup},
+		{&s.pretend, []string{"-P", "--pretend", "--no-pretend"}, pretendGroup},
+		{&s.clientsClean, []string{"--clients-clean", "--no-clients-clean"}, clientsGroup},
 		{&s.check, []string{"-c", "--check", "--no-check"}, checkGroup},
 		{&s.qcheck, []string{"--qcheck", "--no-qcheck"}, checkGroup},
 		{&s.webapps, []string{"--webapps", "--no-webapps"}, checkGroup},
@@ -322,9 +370,11 @@ func (s *settings) takes(group int) bool {
 	case syncCommand:
 		return group == runGroup || group == syncGroup
 	case cleanCommand:
-		return group == runGroup || group == emergeGroup
+		return group == runGroup || group == emergeGroup || group == pretendGroup
 	case maintainCommand:
-		return group == runGroup || group == emergeGroup || group == checkGroup
+		return group == runGroup || group == emergeGroup || group == checkGroup || group == pretendGroup
+	case clientsCommand:
+		return group == runGroup || group == clientsGroup || group == pretendGroup
 	default:
 		return true
 	}
@@ -371,6 +421,7 @@ func (s *settings) validate(found func(string) bool) []string {
 
 	problems = append(problems, s.packagesOnlyProblems()...)
 	problems = append(problems, s.rebuildProblems()...)
+	problems = append(problems, s.clientsProblems()...)
 	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, "autoonly"))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
@@ -393,9 +444,7 @@ func (s *settings) validate(found func(string) bool) []string {
 		check("Invalid Healthchecks ping URL of glus " + s.command + " (value hidden)")
 	}
 
-	for _, hook := range s.hooks() {
-		check(validHook(hook, s.vars[hook], found))
-	}
+	problems = append(problems, s.hookProblems(found)...)
 
 	return problems
 }
@@ -445,10 +494,66 @@ func (s *settings) rebuildProblems() []string {
 	return problems
 }
 
+// hookProblems checks the hooks that the command runs: that they exist, but for those that run on the clients,
+// whose syntax only can be checked here.
+func (s *settings) hookProblems(found func(string) bool) []string {
+	var problems []string
+
+	for _, hook := range s.hooks() {
+		exists := found
+		if hook != beforeClients && slices.Contains(clientHooks(), hook) {
+			exists = func(string) bool { return true }
+		}
+
+		if problem := validHook(hook, s.vars[hook], exists); problem != "" {
+			problems = append(problems, problem)
+		}
+	}
+
+	return problems
+}
+
+// clientsProblems checks the clients of glus.yml, and chooses those of glus clients.
+func (s *settings) clientsProblems() []string {
+	var problems []string
+
+	for _, value := range []struct{ name, value string }{
+		{"GLUS_CLIENTS_CLEAN", s.clientsClean},
+		{"GLUS_CLIENTS_ETC", s.clientsEtc},
+	} {
+		if problem := boolean(value.name, value.value); problem != "" {
+			problems = append(problems, problem)
+		}
+	}
+
+	clients := fields(s.clients)
+	for _, client := range clients {
+		if !destinationPattern.MatchString(client) {
+			problems = append(problems, "Invalid client in GLUS_CLIENTS: "+client+". Expected an SSH destination "+
+				"such as root@host.example.com.")
+		}
+	}
+
+	if s.command != clientsCommand {
+		s.chosen = clients
+
+		return problems
+	}
+
+	if len(clients) == 0 {
+		return append(problems, "glus clients updates the clients of GLUS_CLIENTS, and glus.yml has none")
+	}
+
+	chosen, unmatched := chooseClients(clients, s.selection)
+	s.chosen = chosen
+
+	return append(problems, unmatched...)
+}
+
 // selective tells a run that builds only the packages that its command line names, and leaves the rest of the
-// maintenance out.
+// maintenance out, or that updates only the clients that it names.
 func (s *settings) selective() bool {
-	return s.packagesOnly || s.rebuild
+	return s.packagesOnly || s.rebuild || len(s.selection) > 0
 }
 
 // numbers checks and converts the numeric settings.

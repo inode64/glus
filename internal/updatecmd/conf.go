@@ -36,25 +36,29 @@ func scalarKeys() []string {
 	return []string{
 		"sync", "mount", "binary", "clean", "check", "qcheck", "webapps", "fetch", "pretend", "go", "modules", "live",
 		"security", "email", "slack_webhook", "notify", "log_dir", "log_rotations", "log_retention_days",
-		"fetch_attempts", "fetch_delay", "cancel_grace", "lock_file", "quiet", "debug", "color",
+		"fetch_attempts", "fetch_delay", "cancel_grace", "lock_file", "quiet", "debug", "color", "clients_clean",
+		"clients_etc",
 	}
 }
 
-// listKeys are the keys that hold a list of atoms, or atoms separated by spaces.
+// listKeys are the keys that hold a list of words, such as atoms or clients, or words separated by spaces.
 func listKeys() []string {
-	return []string{"exclude", "packages"}
+	return []string{"exclude", "packages", "clients", "clients_etc_exclude"}
 }
 
 // hookKeys are the keys of the hooks section.
 func hookKeys() []string {
-	return []string{"before_sync", "after_sync", "before_compile", "after_compile"}
+	return []string{
+		"before_sync", "after_sync", "before_compile", "after_compile", "before_clients", "client_keeps_etc",
+		"client_prepare", "client_mounted", "client_finish",
+	}
 }
 
 // healthchecksCommands are the keys of the healthchecks section: the commands that report to a check of their own.
 // Each one has its own, as its runs have their own schedule: a sync must not tell the check of the updates that
 // the system is up to date.
 func healthchecksCommands() []string {
-	return []string{updateCommand, syncCommand, cleanCommand, maintainCommand, webappsCommand}
+	return []string{updateCommand, syncCommand, cleanCommand, maintainCommand, clientsCommand, webappsCommand}
 }
 
 // healthchecksVariable is the variable that holds the ping URL of the check of command.
@@ -227,7 +231,7 @@ func (r *confReader) list(entry yamlconf.Entry) {
 
 		for _, item := range entry.Items {
 			if item.Value == "" || len(fields(item.Value)) > 1 {
-				r.failf(item.Line, "write one atom in each item of %s", entry.Key)
+				r.failf(item.Line, "write one word in each item of %s", entry.Key)
 			}
 
 			atoms = append(atoms, item.Value)

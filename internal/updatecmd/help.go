@@ -95,6 +95,14 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         (default: {security})
 
 
+  CLIENTS:
+     --[no-]clients-clean, ${GLUS_CLIENTS_CLEAN}
+        Remove the packages that nothing needs from each client after its
+        world, unless one is in use. The clients are those of GLUS_CLIENTS,
+        which glus update brings up to date at its end with glus clients.
+        (default: {clientsClean})
+
+
   ACTIONS:
      --[no-]system
         Compile only system core (weekly process, for example).
@@ -169,6 +177,11 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
       GLUS_AFTER_SYNC: "{afterSync}"
       GLUS_BEFORE_COMPILE: "{beforeCompile}"
       GLUS_AFTER_COMPILE: "{afterCompile}"
+      GLUS_BEFORE_CLIENTS: "{beforeClients}"
+      GLUS_CLIENT_KEEPS_ETC: "{clientKeepsEtc}"
+      GLUS_CLIENT_PREPARE: "{clientPrepare}"
+      GLUS_CLIENT_MOUNTED: "{clientMounted}"
+      GLUS_CLIENT_FINISH: "{clientFinish}"
 
     Configuration file: {confFile}
     Report bugs to: <https://github.com/inode64/glus/issues>
@@ -185,6 +198,11 @@ func about(command string) (string, string) {
 		return "glus clean [--pretend|--plan] [OPTION]...",
 			"Remove the packages that nothing needs, then the source archives, and the\n" +
 				"  binary packages where the host uses them, as glus update --clean does."
+	case clientsCommand:
+		return "glus clients [--pretend|--plan] [OPTION]... [CLIENT|REGEX]...",
+			"Install the binary packages of this host on its clients over SSH, as the end\n" +
+				"  of glus update does: those of GLUS_CLIENTS, or the ones named by their\n" +
+				"  destination, host, first label of the host or a regular expression."
 	default:
 		return "glus maintain [--pretend|--plan] [OPTION]...",
 			"Check the system and rebuild what Perl and library updates broke, as the end\n" +
@@ -265,6 +283,9 @@ func (s *settings) fill(text, confFile string) string {
 		"{fetchAttempts}", s.fetchAttempts, "{fetchDelay}", s.fetchDelay, "{cancelGrace}", s.cancelGrace,
 		"{beforeSync}", s.vars[beforeSync], "{afterSync}", s.vars[afterSync],
 		"{beforeCompile}", s.vars[beforeCompile], "{afterCompile}", s.vars[afterCompile], "{confFile}", confFile,
+		"{clientsClean}", s.clientsClean, "{beforeClients}", s.vars[beforeClients],
+		"{clientKeepsEtc}", s.vars[clientKeepsEtc], "{clientPrepare}", s.vars[clientPrepare],
+		"{clientMounted}", s.vars[clientMounted], "{clientFinish}", s.vars[clientFinish],
 		"{healthchecksVariable}", healthchecksVariable(s.command),
 	).Replace(text)
 }

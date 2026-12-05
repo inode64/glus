@@ -81,7 +81,7 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 		},
 		{
 			command: cleanCommand, args: nil,
-			want: []string{"emerge --color n --depclean\n" + cleanDistfiles},
+			want: []string{"emerge --color n --pretend --depclean\n" + cleanDistfiles},
 			lack: []string{hookFn, "@preserved-rebuild", syncCall, cleanPackages},
 		},
 		{
@@ -113,7 +113,7 @@ func TestCleanRemovesBinaryPackagesOnlyWhereTheHostUsesThem(t *testing.T) {
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag, pretendFlag, "--binary", auto), 0)
 	assertContains(t, allCalls(t, fix),
-		"emerge --color n -k -p --depclean\neclean -C -d -p packages\neclean -C -d -p distfiles")
+		"emerge --color n --pretend --depclean\neclean -C -d -p packages\neclean -C -d -p distfiles")
 }
 
 func TestSyncFollowsGlusSync(t *testing.T) {
@@ -221,8 +221,8 @@ func TestEachCommandKeepsItsOwnLogsAndNamesItself(t *testing.T) {
 func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
 	t.Parallel()
 
-	for _, command := range []string{syncCommand, cleanCommand, maintainCommand} {
-		set := newSettings(map[string]string{beforeSync: "/before", afterCompile: "/after"})
+	for _, command := range []string{syncCommand, cleanCommand, maintainCommand, clientsCommand} {
+		set := newSettings(map[string]string{beforeSync: "/before", afterCompile: "/after", clientPrepare: "/prepare"})
 		set.restrict(command)
 
 		help := set.help("/etc/portage/glus.yml")
@@ -242,7 +242,7 @@ func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
 			}
 		}
 
-		for _, hook := range []string{beforeSync, afterSync, beforeCompile, afterCompile} {
+		for _, hook := range append([]string{beforeSync, afterSync, beforeCompile, afterCompile}, clientHooks()...) {
 			if slices.Contains(set.hooks(), hook) != strings.Contains(help, hook+":") {
 				t.Errorf("the help of glus %s and its hooks disagree on %s:\n%s", command, hook, help)
 			}

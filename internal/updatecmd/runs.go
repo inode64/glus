@@ -664,7 +664,7 @@ func matchRuns(runs []runRecord, ref string) []runRecord {
 		return runs[len(runs)-1:]
 	}
 
-	if slices.Contains([]string{updateCommand, syncCommand, cleanCommand, maintainCommand}, ref) {
+	if slices.Contains([]string{updateCommand, syncCommand, cleanCommand, maintainCommand, clientsCommand}, ref) {
 		for _, run := range slices.Backward(runs) {
 			if run.command == ref {
 				return []runRecord{run}

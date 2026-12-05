@@ -57,8 +57,9 @@ environment:
 | `exclude`, `packages`: a list of atoms, or atoms separated by spaces | `GLUS_EXCLUDE`, `GLUS_PACKAGES` |
 | `go`, `modules`, `live`, `security` | `GLUS_GO` … `GLUS_SECURITY` |
 | `hooks`: `before_sync`, `after_sync`, `before_compile`, `after_compile` | `GLUS_BEFORE_SYNC` … `GLUS_AFTER_COMPILE` |
+| `clients`, `clients_clean`, `clients_etc`, `clients_etc_exclude`, hooks | [docs/clients.md](clients.md#configuration) |
 | `email`, `slack_webhook`, `notify` | `GLUS_EMAIL`, `GLUS_SLACK_WEBHOOK`, `GLUS_NOTIFY` |
-| `healthchecks`: `update`, `sync`, `clean`, `maintain`, `webapps` | `GLUS_HEALTHCHECKS_UPDATE` … `_WEBAPPS` |
+| `healthchecks`: `update`, `sync`, `clean`, `maintain`, `clients`, `webapps` | `GLUS_HEALTHCHECKS_UPDATE` … |
 | `log_dir`, `log_rotations`, `log_retention_days` | `GLUS_LOG_DIR` … `GLUS_LOG_RETENTION_DAYS` |
 | `fetch_attempts`, `fetch_delay`, `cancel_grace`, `lock_file` | `GLUS_FETCH_ATTEMPTS` … `GLUS_LOCK_FILE` |
 | `quiet`, `debug`, `color` | `GLUS_QUIET`, `GLUS_DEBUG`, `GLUS_COLOR` |
@@ -112,10 +113,17 @@ with both.
   where a tool such as a hook finds the run, as the next section tells.
 * The unmounts at the end of a run that a signal stopped are logged as
   `command-standalone-*.log`, because they belong to no step.
+* `--clean` removes nothing when `emerge --depclean` would remove a package
+  that a service or a running program uses, and removes exactly what it
+  simulated otherwise (see
+  [docs/clients.md](clients.md#removing-unused-packages)), so the plan shows
+  `emerge --pretend --depclean` where `glus.sh` showed `emerge --depclean`.
+* With clients in `glus.yml`, the update ends by installing its binary packages
+  on them (see [docs/clients.md](clients.md)).
 
 ## Parts of the run
 
-`glus sync`, `glus clean` and `glus maintain` run some of the steps of
+`glus sync`, `glus clean`, `glus maintain` and `glus clients` run some of the steps of
 `glus update`, with what makes a run: `glus.yml`, the lock, the mounts of the
 shared trees, the logs and the summary, the notifications and the handling of
 signals. Each takes the options of `glus update` that apply to it and refuses
@@ -132,9 +140,13 @@ glus maintain --plan
 * `glus sync` runs `GLUS_BEFORE_SYNC`, `emaint -a sync` and `GLUS_AFTER_SYNC`.
   `GLUS_SYNC` decides as in an update: `false` skips the sync, and `auto` skips
   it when the gentoo repository is on a network file system; `-S` syncs anyway.
-* `glus clean` runs `emerge --depclean`, then `eclean distfiles`, and
-  `eclean packages` when the host uses binary packages (`--binary`), as
-  `glus update --clean` does. It builds nothing and runs no hook.
+* `glus clean` runs `emerge --depclean`, unless it would remove a package in
+  use (see [docs/clients.md](clients.md#removing-unused-packages)), then
+  `eclean distfiles`, and `eclean packages` when the host uses binary packages
+  (`--binary`) or has clients, as `glus update --clean` does. It builds nothing
+  and runs no hook.
+* `glus clients` installs the binary packages of the host on its clients; see
+  [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:
   `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
   `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, `perl-cleaner`, `revdep-rebuild` (with `--check`),
@@ -142,7 +154,7 @@ glus maintain --plan
   of systemd. It removes nothing, whatever `GLUS_CLEAN` says.
 
 Each command checks only the hooks that it runs. Its run directories are named
-after it, `sync-…`, `clean-…` and `maintain-…`, beside the `run-…` of the
+after it, `sync-…`, `clean-…`, `maintain-…` and `clients-…`, beside the `run-…` of the
 updates, and each command rotates its own: a sync every hour does not remove the
 logs of the weekly update. The summary and the subject of the email name the
 command, as in `GLUS sync on host: success (exit 0)`; those of `glus update`

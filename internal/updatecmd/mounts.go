@@ -24,8 +24,16 @@ func (j *job) findMounts() {
 		return
 	}
 
-	targets := strings.Split(j.findmnt("TARGET", "--fstab", "--raw"), "\n")
+	j.mounts = sharedTrees(j.findmnt("TARGET", "--fstab", "--raw"))
+}
+
+// sharedTrees are the targets of fstab, as findmnt lists them, below the trees that Portage may share, a parent
+// before the mounts within it.
+func sharedTrees(list string) []string {
+	targets := strings.Split(list, "\n")
 	slices.Sort(targets)
+
+	var shared []string
 
 	for _, target := range slices.Compact(targets) {
 		// findmnt escapes unusual characters as \x..; such a target cannot be given to mount.
@@ -35,64 +43,83 @@ func (j *job) findMounts() {
 
 		for _, root := range []string{"/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles"} {
 			if target == root || strings.HasPrefix(target, root+"/") {
-				j.mounts = append(j.mounts, target)
+				shared = append(shared, target)
 
 				break
 			}
 		}
 	}
+
+	return shared
 }
 
 // mountPortage mounts the shared trees that are not mounted. With Sermo, its reference count shares a mount that
 // other users of Sermo hold; a mount made outside Sermo is left alone.
 func (j *job) mountPortage() int {
-	j.mounted = nil
-	sermo := j.hasSermo()
+	mounted, done := j.mountOn(here(), j.mounts, j.hasSermo())
+	j.mounted = mounted
 
-	for _, target := range j.mounts {
-		if j.run.quietly("mountpoint", "-q", "--", target) && (!sermo || j.sermoUsers(target) == 0) {
-			continue
-		}
-
-		tool := []string{mount, target}
-		if sermo {
-			tool = []string{sermoctl, mount, target}
-		}
-
-		status := j.run.command(commandFlags{pretendSafe: true, discard: false}, tool, nil)
-		if status != 0 {
-			j.run.error("Unable to mount " + target)
-
-			return refused
-		}
-
-		j.mounted = append(j.mounted, target)
+	if !done {
+		return refused
 	}
 
 	return 0
 }
 
+// mountOn mounts on host those of targets that are not mounted, with sermoctl when sermo is set, and returns what it
+// mounted, also when a mount fails.
+func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, bool) {
+	var mounted []string
+
+	for _, target := range targets {
+		if j.on(host, "mountpoint", "-q", "--", target) && (!sermo || j.sermoUsers(host, target) == 0) {
+			continue
+		}
+
+		args := host.argv(mount, target)
+		if sermo {
+			args = host.argv(sermoctl, mount, target)
+		}
+
+		status := j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
+		if status != 0 {
+			j.run.error("Unable to mount " + target + where(host))
+
+			return mounted, false
+		}
+
+		mounted = append(mounted, target)
+	}
+
+	return mounted, true
+}
+
 // releaseMounts unmounts what the run mounted, the other way round, and tells whether all of it went. With Sermo,
 // the mount stays while other users hold it.
 func (j *job) releaseMounts() bool {
-	tool := []string{umountTool}
-	if j.hasSermo() {
-		tool = []string{sermoctl, "umount"}
-	}
+	failed := j.releaseOn(here(), j.mounted, j.hasSermo())
+	j.unmountFailed = append(j.unmountFailed, failed...)
+	j.mounted = nil
 
-	released := true
+	return len(failed) == 0
+}
 
-	for _, target := range slices.Backward(j.mounted) {
-		if j.run.command(commandFlags{pretendSafe: true, discard: false}, append(slices.Clone(tool), target),
-			nil) != 0 {
-			j.unmountFailed = append(j.unmountFailed, target)
-			released = false
+// releaseOn unmounts mounted on host, the other way round, and returns what stays mounted.
+func (j *job) releaseOn(host machine, mounted []string, sermo bool) []string {
+	var failed []string
+
+	for _, target := range slices.Backward(mounted) {
+		args := host.argv(umountTool, target)
+		if sermo {
+			args = host.argv(sermoctl, "umount", target)
+		}
+
+		if j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil) != 0 {
+			failed = append(failed, target)
 		}
 	}
 
-	j.mounted = nil
-
-	return released
+	return failed
 }
 
 func (j *job) hasSermo() bool {
@@ -102,9 +129,9 @@ func (j *job) hasSermo() bool {
 	return err == nil
 }
 
-// sermoUsers is how many users of Sermo hold a mount.
-func (j *job) sermoUsers(target string) int {
-	out, _ := j.run.output([]string{sermoctl, mount, "status", target}, io.Discard)
+// sermoUsers is how many users of Sermo hold a mount on host.
+func (j *job) sermoUsers(host machine, target string) int {
+	out, _ := j.run.output(host.argv(sermoctl, mount, "status", target), io.Discard)
 
 	for line := range strings.Lines(out) {
 		count, found := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "refcount: ")
@@ -206,4 +233,18 @@ func networkFS(fsType string) bool {
 		"nfs", "nfs4", "cifs", "smb3", "smbfs", "ceph", "glusterfs", "fuse.glusterfs", "fuse.sshfs", "9p",
 		"virtiofs", "afs", "lustre",
 	}, fsType)
+}
+
+// on runs program with args on host without their output, and tells whether they succeeded.
+func (j *job) on(host machine, program string, args ...string) bool {
+	return j.run.exec(host.argv(program, args...), nil, io.Discard, io.Discard) == 0
+}
+
+// where tells the host of a message: nothing for this system.
+func where(host machine) string {
+	if host.destination == "" {
+		return ""
+	}
+
+	return " on " + host.destination
 }

@@ -13,6 +13,10 @@ that other projects can use to read a Gentoo system:
   `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
   of Portage, the removal of unused packages and archives, and the rebuilds and
   checks that end a run. See [docs/update.md](docs/update.md#parts-of-the-run);
+* `glus clients`, which installs the binary packages of a host on its clients
+  over SSH, as the end of `glus update` does: with the configuration and the
+  toolchain of the host, and the trees of the host mounted. See
+  [docs/clients.md](docs/clients.md);
 * `glus status` and `glus logs`, which tell whether a run is in progress and at
   which step, and list the runs with their summaries and the output of their
   commands. See [docs/update.md](docs/update.md#following-the-runs);
@@ -157,9 +161,13 @@ attempted:
     When `GLUS_QCHECK=true` or `--qcheck` is enabled, also run
     `glus qcheck` to verify installed package file integrity.
 
-11. Optionally run `emerge --depclean`, clean old binary packages and distfiles
-    with `eclean`, run compile hooks, reload systemd when required, and write a
-    final summary. Optionally send that summary by email, Slack, or both, and
+11. Optionally run `emerge --depclean`, unless it would remove a package that a
+    service or a running program uses (see
+    [docs/clients.md](docs/clients.md#removing-unused-packages)), clean old
+    binary packages and distfiles with `eclean`, run compile hooks, install the
+    binary packages on the clients of `GLUS_CLIENTS` (see
+    [docs/clients.md](docs/clients.md)), reload systemd when required, and write
+    a final summary. Optionally send that summary by email, Slack, or both, and
     report the run to a Healthchecks check.
 
 ## Shared Portage trees
@@ -208,8 +216,9 @@ for plain-text logs and Healthchecks. `--color auto` does the same when output
 is not a terminal.
 
 Each execution creates a private directory under `/var/log/glus`, named
-`run-<UTC timestamp>-<unique suffix>`; those of `glus sync`, `glus clean` and
-`glus maintain` start with the name of the command instead of `run`.
+`run-<UTC timestamp>-<unique suffix>`; those of `glus sync`, `glus clean`,
+`glus maintain` and `glus clients` start with the name of the command instead of
+`run`.
 `glus logs` and `glus status` read them. Override the parent directory with
 `GLUS_LOG_DIR` or `--log-dir /absolute/path`. Failure to create logs stops the
 run before maintenance begins.
@@ -334,15 +343,15 @@ healthchecks:
   webapps: https://hc-ping.com/ANOTHER-CHECK-UUID
 ```
 
-The keys are `update`, `sync`, `clean`, `maintain` and `webapps`, and a command
+The keys are `update`, `sync`, `clean`, `maintain`, `clients` and `webapps`, and a command
 without one pings nothing: a manual `glus sync` cannot tell the check of the
 updates that the system is up to date. The run pings `/start` when it starts,
 once it holds the lock (a run that another one keeps waiting pings nothing),
 and at the end `/STATUS` with its exit status, 0 for a success and any other for
 a failure, an interrupted run included, and its summary as the body, which the
 check keeps as the log of the ping. Runs that plan, debug or pretend,
-`--packages-only`, `--rebuild` and a `glus webapps` limited to some applications ping
-nothing. `--healthchecks URL` names another check for one run and
+`--packages-only`, `--rebuild`, a `glus clients` limited to some clients and a
+`glus webapps` limited to some applications ping nothing. `--healthchecks URL` names another check for one run and
 `--no-healthchecks` turns the pings off; the variables are
 `GLUS_HEALTHCHECKS_UPDATE` … `GLUS_HEALTHCHECKS_WEBAPPS`.
 
