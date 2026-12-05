@@ -53,10 +53,18 @@ path of `CONFIG_PROTECT` covers them more closely, as Portage decides.
 
 ## Differences that are expected
 
-Some packages install a file that their `pkg_postinst` writes again for the
-system, such as the module caches of GLib and GTK+ or the microcode images in
-`/boot`, so they appear as changed after every update. Kernel sources appear
-changed once patched, and missing once removed by hand.
+Some packages install a file that a program writes again for the system after
+the update, such as the module caches of GLib, GTK+ and gdk-pixbuf that their
+`pkg_postinst` builds. The [rules of `glus lostfiles`](lostfiles.md#rules) list
+those files, because they are expected where no package records them too, so a
+file that an active rule covers is not reported when its content or its
+modification time changed; one that is missing or of another kind still is.
+The rules come from the same places as for `glus lostfiles`: those shipped with
+glus and those of `/etc/portage/lostfiles.rules`, with their conditions and
+[version macros](lostfiles.md#format) evaluated for the system. `--no-rules`
+reports those files too.
+
+Kernel sources appear changed once patched, and missing once removed by hand.
 
 ## Options
 
@@ -66,6 +74,7 @@ changed once patched, and missing once removed by hand.
 | `--protected` | Also check the paths below `CONFIG_PROTECT`. |
 | `--no-checksum` | Compare no checksums, which reads no files. |
 | `--no-mtime` | Compare no modification times. |
+| `--no-rules` | Also report the changed files that the rules of `glus lostfiles` expect. |
 
 `PACKAGE` is an atom, such as `sys-apps/portage`, `portage` or
 `>=sys-apps/portage-3.0`. A name without a category matches the packages of
@@ -77,7 +86,7 @@ that name in any category.
 | --- | --- |
 | 0 | Every path is as recorded. |
 | 1 | Some paths differ. |
-| 2 | Usage or configuration errors, or an atom that matches no installed package. |
+| 2 | Usage or configuration errors, a rule file that cannot be read, or an atom that matches no installed package. |
 | 3 | Incomplete: a package or a file could not be read, or the check was interrupted; standard error tells which. |
 
 ## In the maintenance run

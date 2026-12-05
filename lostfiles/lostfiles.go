@@ -264,7 +264,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		open:          nil,
 		info: Info{
 			Installed:   installedNames(index),
-			Init:        cmp.Or(cfg.Init, detectInit(cfg.Root, index)),
+			Init:        cmp.Or(cfg.Init, DetectInit(cfg.Root, index.Installed)),
 			RulesDigest: rules.Digest(cfg.Rules),
 			Stats:       index.Stats(),
 			MergedUsr:   mergedUsr(cfg.Root),
@@ -475,8 +475,9 @@ func underStatePrefix(dir string) bool {
 	return false
 }
 
-// detectInit names the init system: the one /sbin/init runs, or the only one installed.
-func detectInit(root *fsroot.Root, index *vdb.Index) string {
+// DetectInit names the init system of the tree at root, for the conditions of rules: the one that booted it or
+// /sbin/init runs, else the only one installed, else none. installed tells whether a package "category/name" is.
+func DetectInit(root *fsroot.Root, installed func(cp string) bool) string {
 	// A system that systemd booted has /run/systemd/system, as sd_booted(3) checks, even when the kernel command
 	// line names systemd and /sbin/init is another program; a tree that is not running has nothing in /run.
 	booted, err := root.Lstat("/run/systemd/system")
@@ -490,9 +491,9 @@ func detectInit(root *fsroot.Root, index *vdb.Index) string {
 	}
 
 	switch {
-	case index.Installed("sys-apps/openrc"):
+	case installed("sys-apps/openrc"):
 		return "openrc"
-	case index.Installed(systemdPackage):
+	case installed(systemdPackage):
 		return initSystemd
 	default:
 		return ""

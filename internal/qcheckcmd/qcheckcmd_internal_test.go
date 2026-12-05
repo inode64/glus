@@ -25,7 +25,10 @@ const (
 	goneDir     = "app-misc/bad-1: /usr/share/bad/gone: missing, with 2 paths recorded below it\n"
 	maskedConf  = "app-misc/bad-1: /etc/env.d/50bad: content changed\n"
 	editedConf  = "app-misc/bad-1: /etc/bad.conf: content changed\n"
+	rebuilt     = "app-misc/bad-1: /usr/share/bad/cache-1: content changed\n"
+	rulesDir    = "/etc/portage/lostfiles.rules/app-misc/bad.conf"
 	goodData    = "/usr/share/good/data"
+	goodName    = "good"
 )
 
 // stamp is the modification time of the recorded files.
@@ -47,8 +50,9 @@ func recorded(t *testing.T, tree *portagetest.Tree, name, content, shipped strin
 	return fmt.Sprintf("obj %s %x %d", name, sum, stamp.Unix())
 }
 
-// system is a tree with a package as recorded and another with a changed file, a missing directory and two edited
-// configuration files, one below CONFIG_PROTECT and one below CONFIG_PROTECT_MASK.
+// system is a tree with a package as recorded and another with a changed file, a missing directory, two edited
+// configuration files, one below CONFIG_PROTECT and one below CONFIG_PROTECT_MASK, and a cache that a rule of
+// lostfiles expects to be written again.
 func system(t *testing.T) string {
 	t.Helper()
 
@@ -62,7 +66,9 @@ func system(t *testing.T) string {
 		"dir /usr/share/bad/gone", "obj /usr/share/bad/gone/a 0123456789abcdef0123456789abcdef 1",
 		"sym /usr/share/bad/gone/b -> a 1",
 		recorded(t, tree, "/etc/bad.conf", "edited\n", "shipped\n"),
-		recorded(t, tree, "/etc/env.d/50bad", "edited\n", "shipped\n"))
+		recorded(t, tree, "/etc/env.d/50bad", "edited\n", "shipped\n"),
+		recorded(t, tree, "/usr/share/bad/cache-1", "rebuilt\n", "shipped\n"))
+	tree.File(rulesDir, "[app-misc/bad]\n/usr/share/bad/cache-${PV}\n")
 
 	return tree.Dir
 }
@@ -79,21 +85,26 @@ func TestQcheck(t *testing.T) {
 	}{
 		{
 			args: nil, status: cli.ExitFound, out: changedData + goneDir + maskedConf,
-			summary: "8 paths of 2 packages checked, 5 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+			summary: "9 paths of 2 packages checked, 5 paths of 1 package differ, 1 path below CONFIG_PROTECT left out, " +
+				"1 changed file that rules expect left out",
 		},
 		{
 			args: []string{"--protected"}, status: cli.ExitFound, out: changedData + goneDir + editedConf + maskedConf,
-			summary: "9 paths of 2 packages checked, 6 paths of 1 package differ",
+			summary: "10 paths of 2 packages checked, 6 paths of 1 package differ, 1 changed file that rules expect left out",
 		},
 		// Without checksums, the files keep their recorded times.
 		{
 			args: []string{"--no-checksum"}, status: cli.ExitFound, out: goneDir,
-			summary: "8 paths of 2 packages checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+			summary: "9 paths of 2 packages checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
 		},
-		{args: []string{"good"}, status: cli.ExitOK, out: "", summary: "2 paths of 1 package checked"},
+		{args: []string{goodName}, status: cli.ExitOK, out: "", summary: "2 paths of 1 package checked"},
 		{
 			args: []string{"--no-mtime", "=app-misc/bad-1", "--no-checksum"}, status: cli.ExitFound, out: goneDir,
-			summary: "6 paths of 1 package checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+			summary: "7 paths of 1 package checked, 3 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
+		},
+		{
+			args: []string{"--no-rules"}, status: cli.ExitFound, out: changedData + goneDir + maskedConf + rebuilt,
+			summary: "9 paths of 2 packages checked, 6 paths of 1 package differ, 1 path below CONFIG_PROTECT left out",
 		},
 	} {
 		var stdout, stderr bytes.Buffer
@@ -158,7 +169,7 @@ func TestQcheckTellsWhatItCouldNotRead(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	status := Run(t.Context(), []string{rootFlag, dir, "good"}, &stdout, &stderr)
+	status := Run(t.Context(), []string{rootFlag, dir, goodName}, &stdout, &stderr)
 
 	want := "glus qcheck: app-misc/good-1: open " + goodData + ": permission denied\n" +
 		"glus qcheck: 2 paths of 1 package checked; incomplete\n"
@@ -184,6 +195,7 @@ func TestQcheckTellsAnInterruptionOnce(t *testing.T) {
 		report.add(result{
 			err: fmt.Errorf("verify %s: %w", name, context.Canceled),
 			pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}, verified: vdb.Verified{},
+			expected: 0,
 		})
 	}
 
@@ -214,6 +226,7 @@ func TestQcheckSummaryOfOneDifference(t *testing.T) {
 			}},
 			Checked: 1, Skipped: 0, Malformed: 0,
 		},
+		expected: 0,
 	})
 
 	status := report.finish()
@@ -264,5 +277,27 @@ func TestDescribe(t *testing.T) {
 		if got := describe(difference); got != test.want {
 			t.Errorf("describe(%+v) = %q; want %q", difference, got, test.want)
 		}
+	}
+}
+
+func TestQcheckNeedsValidRules(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	vdbtest.File(t, dir, rulesDir, "[app-misc/bad]\nrelative\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, dir}, &stdout, &stderr)
+	if status != cli.ExitUsage ||
+		!strings.HasPrefix(stderr.String(), "glus qcheck: read the rules of glus lostfiles: ") {
+		t.Errorf("glus qcheck = %d, %q, %q; want %d", status, stdout.String(), stderr.String(), cli.ExitUsage)
+	}
+
+	stderr.Reset()
+
+	status = Run(t.Context(), []string{rootFlag, dir, "--no-rules", goodName}, &stdout, &stderr)
+	if status != cli.ExitOK {
+		t.Errorf("glus qcheck --no-rules = %d, %q; want %d", status, stderr.String(), cli.ExitOK)
 	}
 }

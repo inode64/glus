@@ -200,7 +200,9 @@ Rules come from these places, in this order:
 6. the `exclude` list of the [settings file](#settings-file).
 
 `--list-rules` lists them all and tells which apply to the system;
-`--check-rules` checks their syntax.
+`--check-rules` checks their syntax. [`glus qcheck`](qcheck.md) reads the rule
+files of the first two places, so a recorded file that they cover may change
+without being reported.
 
 ### Portage directories
 

@@ -17,15 +17,15 @@ type reporter struct {
 	out    *bufio.Writer
 	stderr io.Writer
 	// err is the first error writing the report.
-	err                                                error
-	packages, differing, checked, differences, skipped int
-	incomplete, interrupted                            bool
+	err                                                          error
+	packages, differing, checked, differences, skipped, expected int
+	incomplete, interrupted                                      bool
 }
 
 func newReporter(out *bufio.Writer, stderr io.Writer, packages int) *reporter {
 	return &reporter{
 		out: out, stderr: stderr, err: nil, packages: packages, differing: 0, checked: 0, differences: 0, skipped: 0,
-		incomplete: false, interrupted: false,
+		expected: 0, incomplete: false, interrupted: false,
 	}
 }
 
@@ -33,6 +33,7 @@ func (r *reporter) add(checked result) {
 	name := checked.pkg.CPV.String()
 	r.checked += checked.verified.Checked
 	r.skipped += checked.verified.Skipped
+	r.expected += checked.expected
 
 	differs := false
 
@@ -114,6 +115,10 @@ func (r *reporter) finish() int {
 
 	if r.skipped > 0 {
 		text += ", " + count(r.skipped, "path") + " below CONFIG_PROTECT left out"
+	}
+
+	if r.expected > 0 {
+		text += ", " + count(r.expected, "changed file") + " that rules expect left out"
 	}
 
 	if r.incomplete {
