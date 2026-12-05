@@ -11,22 +11,14 @@ run:
 linters:
   default: all
   disable:
+    # Modules are reviewed when go.mod takes them, by Dependabot, dependency review and govulncheck, rather than
+    # by an allowlist of imports.
+    - depguard
     # Deprecated; the maintained replacements remain enabled.
     - exhaustruct
     - gomodguard
     - wsl
   settings:
-    depguard:
-      rules:
-        # Start dependency-free. Add reviewed imports explicitly as needed.
-        main:
-          list-mode: strict
-          files:
-            - $all
-          allow:
-            - $gostd
-            - github.com/inode64/glus$
-            - github.com/inode64/glus/
     errcheck:
       check-type-assertions: true
       check-blank: true
