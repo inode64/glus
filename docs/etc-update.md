@@ -119,6 +119,10 @@ that is a file, or does not exist, is searched for next to it. As `etc-update`,
 it does not enter hidden directories, such as those of version control, and
 skips editor backups of updates (`NAME~`, `NAME.bak`).
 
+The paths given instead of `CONFIG_PROTECT` are absolute, of the system at
+`--root`: a relative one is refused, as it would not be taken from the current
+directory.
+
 A directory that cannot be read is reported and makes the run incomplete; what
 was found elsewhere is still listed.
 

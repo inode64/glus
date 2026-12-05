@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path"
 	"strings"
 
 	"github.com/inode64/glus/etcupdate"
@@ -23,7 +24,7 @@ const usage = `usage: glus etc-update [options] [PATH...]
 Merges the configuration updates that Portage sets aside below CONFIG_PROTECT, as etc-update does: rather than
 overwrite a file that may have been edited, Portage installs its new version next to it as ._cfg0000_NAME. On a
 full-screen list, each update can be compared with the current file and accepted whole, merged block by block or
-discarded. With paths, it looks below them instead of CONFIG_PROTECT.
+discarded. With paths, absolute ones, it looks below them instead of CONFIG_PROTECT.
 
 Before the list, the updates that need no review replace their files, as etc-update merges them on its own: those
 below CONFIG_PROTECT_MASK, links to the same target, and files with the same mode, owner and group that change
@@ -113,6 +114,11 @@ func parse(args []string) (*options, error) {
 
 		if flags.NArg() == 0 {
 			break
+		}
+
+		// A path is of the system at --root, so a relative one would not be where the current directory is.
+		if !path.IsAbs(flags.Arg(0)) {
+			return nil, fmt.Errorf("%w: %s is not an absolute path", errUsage, flags.Arg(0))
 		}
 
 		opts.paths = append(opts.paths, flags.Arg(0))

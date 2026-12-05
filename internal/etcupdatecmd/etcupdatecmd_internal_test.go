@@ -104,6 +104,12 @@ func TestParseRejectsWhatDoesNotGoTogether(t *testing.T) {
 		t.Errorf("parse(-h) = %v; want ErrHelp", err)
 	}
 
+	// A relative path would be taken from the root, not from the current directory.
+	_, err = parse([]string{"-l", "ssh"})
+	if !errors.Is(err, errUsage) {
+		t.Errorf("parse(ssh) = %v; want a usage error", err)
+	}
+
 	opts, err := parse([]string{"/etc/a", "-l", "/etc/b", rootFlag, "/srv"})
 	if err != nil || !opts.list || opts.root != "/srv" || strings.Join(opts.paths, " ") != "/etc/a /etc/b" {
 		t.Errorf("parse() = %+v, %v", opts, err)
