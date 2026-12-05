@@ -245,6 +245,27 @@ func TestProfileOfOldSystems(t *testing.T) {
 	}
 }
 
+func TestOwnProfileNamesItsParentByRepository(t *testing.T) {
+	t.Parallel()
+
+	// A profile of its own, outside every repository, may name a parent as "repo:path", as Portage allows parent
+	// colons in any profile that no repository's profile-formats restricts.
+	tree := portagetest.New(t)
+
+	err := os.Remove(filepath.Join(tree.Dir, "etc", "portage", "make.profile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/etc/portage/make.profile/parent", portagetest.Main+":"+portagetest.Profile+"\n")
+
+	cfg := load(t, tree)
+	if got := cfg.ProfileDirs(); len(got) < 2 || got[len(got)-1] != "/etc/portage/make.profile" ||
+		got[len(got)-2] != "/var/db/repos/gentoo/profiles/"+portagetest.Profile {
+		t.Errorf("profile %v; want gentoo's %s before /etc/portage/make.profile", got, portagetest.Profile)
+	}
+}
+
 func TestProfileErrors(t *testing.T) {
 	t.Parallel()
 

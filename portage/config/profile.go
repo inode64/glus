@@ -124,12 +124,12 @@ func (l *profileLoader) add(dir string, depth int) error {
 }
 
 // resolveParent finds a parent directory: relative to dir, absolute, or "repo:path" below a repository's
-// profiles directory when the repository allows it.
+// profiles directory when the repository of dir allows it, or dir is in none, as Portage's LocationsManager does.
 func (l *profileLoader) resolveParent(dir, parent string, owner *repo.Repo, formats []string) (string, error) {
 	target := parent
 
 	if colon := strings.IndexByte(parent, ':'); colon >= 0 && !strings.HasPrefix(parent, "/") &&
-		slices.Contains(formats, parentColonFormat) {
+		(owner == nil || slices.Contains(formats, parentColonFormat)) {
 		location := ""
 		if colon == 0 && owner != nil {
 			location = owner.Location
