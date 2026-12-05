@@ -149,6 +149,56 @@ func TestReadsGoThroughTheTree(t *testing.T) {
 	}
 }
 
+func TestReadsResolveLinksInsideTheTree(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	// /lib64 is the tree's /usr/lib64, whatever the running system's holds.
+	err := os.WriteFile(root.Host(usrLib64+"/libtree.so"), []byte("tree"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := root.ReadDir("/lib64")
+	if err != nil || len(entries) != 1 || entries[0].Name() != "libtree.so" {
+		t.Errorf("ReadDir(/lib64) = %v, %v; want the tree's /usr/lib64", entries, err)
+	}
+
+	content, err := root.ReadFile("/lib64/libtree.so")
+	if err != nil || string(content) != "tree" {
+		t.Errorf("ReadFile(/lib64/libtree.so) = %q, %v", content, err)
+	}
+
+	// A link to a directory that only the running system has leads nowhere in the tree.
+	host := t.TempDir()
+
+	err = os.WriteFile(filepath.Join(host, "file"), []byte("host"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Symlink(host, root.Host("/etc/host"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = root.ReadFile("/etc/host/file")
+	_, statErr := root.Lstat("/etc/host/file")
+	_, dirErr := root.ReadDir("/etc/host")
+
+	file, openErr := root.Open("/etc/host/file")
+	if openErr == nil {
+		_ = file.Close() //nolint:errcheck // Only read.
+	}
+
+	for _, got := range []error{err, statErr, dirErr, openErr} {
+		if !errors.Is(got, fs.ErrNotExist) {
+			t.Errorf("a read through a link out of the tree = %v; want ErrNotExist", got)
+		}
+	}
+}
+
 func TestNewRejectsAFile(t *testing.T) {
 	t.Parallel()
 

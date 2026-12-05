@@ -25,9 +25,15 @@ var ErrLoop = errors.New("too many levels of symbolic links")
 // Root is a system tree mounted at a directory of the running system, "/" for the running system itself.
 // Its methods are safe for concurrent use.
 type Root struct {
-	dirs map[string]string
+	dirs map[string]realDir
 	dir  string
 	mu   sync.Mutex
+}
+
+// realDir is a directory with its links resolved within the tree, and what kept a component from resolving.
+type realDir struct {
+	err  error
+	path string
 }
 
 // New returns the tree at dir; an empty dir is the running system.
@@ -56,7 +62,7 @@ func New(dir string) (*Root, error) {
 		return nil, fmt.Errorf("open root %s: %w", abs, syscall.ENOTDIR)
 	}
 
-	return &Root{dirs: map[string]string{}, dir: abs, mu: sync.Mutex{}}, nil
+	return &Root{dirs: map[string]realDir{}, dir: abs, mu: sync.Mutex{}}, nil
 }
 
 // Dir is the directory of the running system where the tree is mounted, its links resolved.
@@ -100,39 +106,64 @@ func (r *Root) Host(p string) string {
 	return r.dir + Clean(p)
 }
 
-// Lstat describes p without following a final symbolic link.
-func (r *Root) Lstat(p string) (fs.FileInfo, error) {
-	info, err := os.Lstat(r.Host(p))
+// Lstat describes name without following a final symbolic link.
+func (r *Root) Lstat(name string) (fs.FileInfo, error) {
+	resolved, err := r.inTree(name)
+	if err != nil {
+		return nil, treeError("lstat", name, err)
+	}
 
-	return info, treeError("lstat", p, err)
+	info, err := os.Lstat(r.Host(resolved))
+
+	return info, treeError("lstat", name, err)
 }
 
-// ReadDir lists the directory p, sorted by name.
-func (r *Root) ReadDir(p string) ([]fs.DirEntry, error) {
-	entries, err := os.ReadDir(r.Host(p))
+// ReadDir lists the directory name, sorted by name.
+func (r *Root) ReadDir(name string) ([]fs.DirEntry, error) {
+	resolved, err := r.followed(name)
+	if err != nil {
+		return nil, treeError("readdir", name, err)
+	}
 
-	return entries, treeError("readdir", p, err)
+	entries, err := os.ReadDir(r.Host(resolved))
+
+	return entries, treeError("readdir", name, err)
 }
 
-// Open opens p for reading.
-func (r *Root) Open(p string) (*os.File, error) {
-	file, err := os.Open(r.Host(p))
+// Open opens name for reading.
+func (r *Root) Open(name string) (*os.File, error) {
+	resolved, err := r.followed(name)
+	if err != nil {
+		return nil, treeError("open", name, err)
+	}
 
-	return file, treeError("open", p, err)
+	file, err := os.Open(r.Host(resolved))
+
+	return file, treeError("open", name, err)
 }
 
-// ReadFile reads the whole file p, such as a configuration file.
-func (r *Root) ReadFile(p string) ([]byte, error) {
-	content, err := os.ReadFile(r.Host(p))
+// ReadFile reads the whole file name, such as a configuration file.
+func (r *Root) ReadFile(name string) ([]byte, error) {
+	resolved, err := r.followed(name)
+	if err != nil {
+		return nil, treeError("read", name, err)
+	}
 
-	return content, treeError("read", p, err)
+	content, err := os.ReadFile(r.Host(resolved))
+
+	return content, treeError("read", name, err)
 }
 
-// Readlink returns the target of the symbolic link p as written.
-func (r *Root) Readlink(p string) (string, error) {
-	target, err := os.Readlink(r.Host(p))
+// Readlink returns the target of the symbolic link name as written.
+func (r *Root) Readlink(name string) (string, error) {
+	resolved, err := r.inTree(name)
+	if err != nil {
+		return "", treeError("readlink", name, err)
+	}
 
-	return target, treeError("readlink", p, err)
+	target, err := os.Readlink(r.Host(resolved))
+
+	return target, treeError("readlink", name, err)
 }
 
 // treeError names the path within the tree, not on the running system, so messages read the same for any root.
@@ -158,9 +189,39 @@ func (r *Root) Realpath(p string) (string, error) {
 // RealDir resolves the symbolic links of dir like Realpath, but keeps a missing or unresolvable
 // tail as written. Results are cached, so resolving the parent of every path of a package database stays cheap.
 func (r *Root) RealDir(dir string) string {
+	return r.realDir(dir).path
+}
+
+// inTree is name with the links of its directory resolved within the tree, so that the running system follows none
+// of them, or what keeps one from resolving. In the running system's own tree, they resolve alike.
+func (r *Root) inTree(name string) (string, error) {
+	name = Clean(name)
+	if r.dir == "/" || name == "/" {
+		return name, nil
+	}
+
+	dir := r.realDir(path.Dir(name))
+	if dir.err != nil {
+		return "", dir.err
+	}
+
+	return path.Join(dir.path, path.Base(name)), nil
+}
+
+// followed is name with all its links resolved within the tree, for the reads that follow a last link too.
+func (r *Root) followed(name string) (string, error) {
+	if r.dir == "/" {
+		return Clean(name), nil
+	}
+
+	return r.resolve(name)
+}
+
+// realDir resolves dir as RealDir does, and keeps what kept a component from resolving.
+func (r *Root) realDir(dir string) realDir {
 	dir = Clean(dir)
 	if dir == "/" {
-		return dir
+		return realDir{err: nil, path: dir}
 	}
 
 	r.mu.Lock()
@@ -171,21 +232,29 @@ func (r *Root) RealDir(dir string) string {
 		return cached
 	}
 
-	resolved := path.Join(r.RealDir(path.Dir(dir)), path.Base(dir))
+	parent := r.realDir(path.Dir(dir))
+	result := realDir{err: parent.err, path: path.Join(parent.path, path.Base(dir))}
 
-	info, err := r.Lstat(resolved)
+	// The parent is resolved: the running system follows no link before the last component.
+	info, err := os.Lstat(r.Host(result.path))
 	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
-		target, err := r.resolve(resolved)
+		var target string
+
+		target, err = r.resolve(result.path)
 		if err == nil {
-			resolved = target
+			result.path = target
 		}
 	}
 
+	if result.err == nil && err != nil {
+		result.err = treeError("lstat", result.path, err)
+	}
+
 	r.mu.Lock()
-	r.dirs[dir] = resolved
+	r.dirs[dir] = result
 	r.mu.Unlock()
 
-	return resolved
+	return result
 }
 
 // resolve walks start one component at a time, replacing each symbolic link by its target; an absolute target
@@ -206,9 +275,10 @@ func (r *Root) resolve(start string) (string, error) {
 
 		next := path.Join(resolved, name)
 
-		info, err := r.Lstat(next)
+		// resolved has no link left: the running system follows none on the way to next.
+		info, err := os.Lstat(r.Host(next))
 		if err != nil {
-			return "", fmt.Errorf("resolve %s: %w", start, err)
+			return "", fmt.Errorf("resolve %s: %w", start, treeError("lstat", next, err))
 		}
 
 		if info.Mode()&fs.ModeSymlink == 0 {
@@ -222,9 +292,9 @@ func (r *Root) resolve(start string) (string, error) {
 			return "", fmt.Errorf("resolve %s: %w", start, ErrLoop)
 		}
 
-		target, err := r.Readlink(next)
+		target, err := os.Readlink(r.Host(next))
 		if err != nil {
-			return "", fmt.Errorf("resolve %s: %w", start, err)
+			return "", fmt.Errorf("resolve %s: %w", start, treeError("readlink", next, err))
 		}
 
 		if strings.HasPrefix(target, "/") {
