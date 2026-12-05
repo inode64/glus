@@ -156,7 +156,8 @@ func (s *screen) askMerge() {
 	}
 
 	live := cli.Quote(change.Update.Live)
-	text := fmt.Sprintf("Write %s with %d of %s of the update", live, taken, plural(len(item.take), "block", "blocks"))
+	blocks := cli.Plural(len(item.take), "block", "blocks")
+	text := fmt.Sprintf("Write %s with %d of %s of the update", live, taken, blocks)
 
 	if ownership(change.Update.LiveInfo, s.names) != ownership(change.Update.NewInfo, s.names) {
 		text += ", keeping " + ownership(change.Update.LiveInfo, s.names)
@@ -171,7 +172,7 @@ func (s *screen) askMerge() {
 		s.merged++
 		s.drop(item)
 
-		return fmt.Sprintf("merged %d of %s into %s", taken, plural(len(item.take), "block", "blocks"), live)
+		return fmt.Sprintf("merged %d of %s into %s", taken, cli.Plural(len(item.take), "block", "blocks"), live)
 	})
 }
 

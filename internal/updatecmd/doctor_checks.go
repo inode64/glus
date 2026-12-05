@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
@@ -193,7 +194,7 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 		// Each directory that could not be read has its line.
 		unread := strings.Split(err.Error(), "\n")
 
-		return found(name, stateUnknown, plural(len(unread), "directory", "directories")+" could not be read",
+		return found(name, stateUnknown, cli.Plural(len(unread), "directory", "directories")+" could not be read",
 			"run it as root", unread)
 	}
 
@@ -209,7 +210,7 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 	return found(
 		name,
 		stateAttention,
-		plural(len(files), "file", "files")+" with updates pending",
+		cli.Plural(len(files), "file", "files")+" with updates pending",
 		"glus etc-update",
 		files,
 	)
@@ -259,7 +260,8 @@ func (d *doctor) preservedLibs() finding {
 
 	slices.Sort(items)
 
-	return found(name, stateAttention, plural(len(items), "file", "files")+" kept", "emerge @preserved-rebuild", items)
+	return found(name, stateAttention, cli.Plural(len(items), "file", "files")+" kept", "emerge @preserved-rebuild",
+		items)
 }
 
 // noEbuild tells the installed packages that no repository has any more: nothing updates them.
@@ -295,7 +297,7 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 	return found(
 		name,
 		stateAttention,
-		plural(len(items), "package", "packages")+" without ebuild, which nothing updates",
+		cli.Plural(len(items), "package", "packages")+" without ebuild, which nothing updates",
 		"replace or remove them",
 		items,
 	)
@@ -345,8 +347,9 @@ func (d *doctor) binaryPackages() finding {
 		return found(name, stateOK, "every installed package has its binary package in "+pkgdir, "", nil)
 	}
 
-	return found(name, stateAttention, plural(len(items), "package", "packages")+" without binary package in "+pkgdir,
-		"emerge --oneshot --buildpkg with them", items)
+	summary := cli.Plural(len(items), "package", "packages") + " without binary package in " + pkgdir
+
+	return found(name, stateAttention, summary, "emerge --oneshot --buildpkg with them", items)
 }
 
 // binaryCPVs are the versions of the binary packages in pkgdir, as category/name-version: in category/, or in
@@ -430,12 +433,12 @@ func (d *doctor) restart() finding {
 
 	switch {
 	case len(others) == 0:
-		summary = plural(len(services), "service runs", "services run")
+		summary = cli.Plural(len(services), "service runs", "services run")
 	case len(services) == 0:
-		summary = plural(len(others), "process runs", "processes run")
+		summary = cli.Plural(len(others), "process runs", "processes run")
 	default:
-		summary = plural(len(services), "service", "services") + " and " +
-			plural(len(others), "other process", "other processes") + " run"
+		summary = cli.Plural(len(services), "service", "services") + " and " +
+			cli.Plural(len(others), "other process", "other processes") + " run"
 	}
 
 	return found("restart", stateAttention, summary+" replaced files", "restart them",

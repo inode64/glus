@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/vdb"
@@ -162,9 +161,5 @@ func (r *reporter) note(text string) {
 
 // count is n with the noun, made plural when n is not 1.
 func count(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-
-	return strconv.Itoa(n) + " " + noun + "s"
+	return cli.Plural(n, noun, noun+"s")
 }

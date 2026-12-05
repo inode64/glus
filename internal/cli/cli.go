@@ -28,6 +28,15 @@ func Write(out io.Writer, text string, status int) int {
 	return status
 }
 
+// Plural is count with the word of one, or of many.
+func Plural(count int, one, many string) string {
+	if count == 1 {
+		return "1 " + one
+	}
+
+	return strconv.Itoa(count) + " " + many
+}
+
 // Quote returns name unchanged when a terminal shows it as is, and otherwise in the $'…' form of bash, which
 // spells control characters and bytes that are not UTF-8 as escapes.
 func Quote(name string) string {

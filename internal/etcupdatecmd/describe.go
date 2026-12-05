@@ -3,7 +3,6 @@ package etcupdatecmd
 import (
 	"fmt"
 	"io/fs"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -69,7 +68,7 @@ func summary(item *entry, names tui.Owners) string {
 	}
 
 	if len(update.Older) > 0 {
-		parts = append(parts, plural(len(update.Older), "older update", "older updates"))
+		parts = append(parts, cli.Plural(len(update.Older), "older update", "older updates"))
 	}
 
 	if update.Masked {
@@ -91,9 +90,9 @@ func what(info fs.FileInfo, target string, lines int) string {
 	case target != "":
 		return "link to " + cli.Quote(target)
 	case info.Mode().IsRegular() && lines > 0:
-		return plural(lines, "line", "lines")
+		return cli.Plural(lines, "line", "lines")
 	case info.Mode().IsRegular():
-		return plural(int(info.Size()), "byte", "bytes")
+		return cli.Plural(int(info.Size()), "byte", "bytes")
 	default:
 		return tui.LsMode(info.Mode())
 	}
@@ -112,7 +111,7 @@ func counts(diff etcupdate.Diff) string {
 		return "same lines"
 	}
 
-	return fmt.Sprintf("+%d -%d in %s", added, removed, plural(len(diff.Blocks), "block", "blocks"))
+	return fmt.Sprintf("+%d -%d in %s", added, removed, cli.Plural(len(diff.Blocks), "block", "blocks"))
 }
 
 // ownership is the mode, owner and group of a file, as ls -l shows them.
@@ -127,14 +126,6 @@ func side(label string, info fs.FileInfo, names tui.Owners) string {
 	}
 
 	return label + " " + ownership(info, names) + " " + info.ModTime().Format(dateForm)
-}
-
-func plural(count int, one, many string) string {
-	if count == 1 {
-		return "1 " + one
-	}
-
-	return strconv.Itoa(count) + " " + many
 }
 
 // printable makes a line of a file safe to show: tabs become spaces up to the next stop of 8, other control

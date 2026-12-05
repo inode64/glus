@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/buildinfo"
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/update"
@@ -247,12 +248,12 @@ func (s summary) String() string {
 		{singular: "in new slot", plural: "in new slots", count: s.NewSlots},
 	} {
 		if part.count > 0 {
-			parts = append(parts, strconv.Itoa(part.count)+" "+plural(part.count, part.singular, part.plural))
+			parts = append(parts, cli.Plural(part.count, part.singular, part.plural))
 		}
 	}
 
 	total := s.Updates + s.Downgrades + s.New + s.NewSlots
-	line := "Total: " + strconv.Itoa(total) + " " + plural(total, "package", "packages")
+	line := "Total: " + cli.Plural(total, "package", "packages")
 
 	if len(parts) > 0 {
 		line += " (" + strings.Join(parts, ", ") + ")"
@@ -263,14 +264,6 @@ func (s summary) String() string {
 	}
 
 	return line
-}
-
-func plural(count int, singular, pluralForm string) string {
-	if count == 1 {
-		return singular
-	}
-
-	return pluralForm
 }
 
 // letters are the two status columns of a line, as emerge's merge list shows them.

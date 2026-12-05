@@ -106,7 +106,7 @@ func (s *screen) View(rows, columns int) []string {
 
 	s.offset = max(min(s.offset, len(s.entries)-listRows), 0)
 
-	header := fmt.Sprintf("glus etc-update  %s  root %s", plural(len(s.entries), "update", "updates"), s.root)
+	header := fmt.Sprintf("glus etc-update  %s  root %s", cli.Plural(len(s.entries), "update", "updates"), s.root)
 	if s.automerged > 0 {
 		header += fmt.Sprintf("  merged %d without review", s.automerged)
 	}

@@ -252,7 +252,7 @@ func (r *reporter) list(entries []*entry) int {
 // preen tells how many updates need a review; they do not make it fail, as etc-update --preen.
 func (r *reporter) preen(entries []*entry) int {
 	if len(entries) > 0 {
-		text := plural(len(entries), "update needs", "updates need") + " a review: glus etc-update"
+		text := cli.Plural(len(entries), "update needs", "updates need") + " a review: glus etc-update"
 		cli.Write(r.stderr, "glus etc-update: "+text+"\n", cli.ExitOK)
 	}
 
@@ -272,7 +272,7 @@ func (r *reporter) browse(ctx context.Context, list *screen, term tui.Console) i
 	}
 
 	text := fmt.Sprintf("glus etc-update: accepted %d, merged in part %d, discarded %d, %s left\n", list.replaced,
-		list.merged, list.discarded, plural(len(list.entries), "update", "updates"))
+		list.merged, list.discarded, cli.Plural(len(list.entries), "update", "updates"))
 	if cli.Write(r.stderr, text, cli.ExitOK) != cli.ExitOK {
 		return cli.ExitIncomplete
 	}

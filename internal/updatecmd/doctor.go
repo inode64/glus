@@ -316,17 +316,8 @@ func ago(since time.Duration) string {
 	case hours < 1:
 		return "less than an hour ago"
 	case hours < 24: //nolint:mnd // The hours of a day.
-		return plural(hours, "hour", "hours") + " ago"
+		return cli.Plural(hours, "hour", "hours") + " ago"
 	default:
-		return plural(hours/24, "day", "days") + " ago" //nolint:mnd // The hours of a day.
+		return cli.Plural(hours/24, "day", "days") + " ago" //nolint:mnd // The hours of a day.
 	}
-}
-
-// plural is count with the word of one, or of many.
-func plural(count int, one, many string) string {
-	if count == 1 {
-		return "1 " + one
-	}
-
-	return strconv.Itoa(count) + " " + many
 }
