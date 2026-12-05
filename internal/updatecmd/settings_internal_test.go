@@ -154,7 +154,7 @@ func TestValidateReportsEveryProblemInGlusShOrder(t *testing.T) {
 		syncVariable: "maybe", "GLUS_MOUNT": yes, "GLUS_FETCH": "yes", "GLUS_EMAIL": "nobody",
 		"GLUS_LOG_DIR": "relative", afterSync: "echo a; rm", beforeCompile: `echo "a`, afterCompile: "no-such-xyz",
 	}, packagesOnlyFlag, " ", "--system", "-b", "always", "--log-rotations", "100001", "--fetch-attempts", "0",
-		"--log-retention-days", "01", "--slack-webhook", "https://example.com/"+secret)
+		"--log-retention-days", "01", "--slack-webhook", "https://example.com/"+secret, "--min-free-gb", "2G")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +171,7 @@ func TestValidateReportsEveryProblemInGlusShOrder(t *testing.T) {
 		"Invalid GLUS_LOG_RETENTION_DAYS: expected an integer from 0 to 36500",
 		"Invalid GLUS_LOG_ROTATIONS: expected an integer from 0 to 100000",
 		"Invalid GLUS_FETCH_ATTEMPTS: expected an integer from 1 to 100",
+		"Invalid GLUS_MIN_FREE_GB: expected an integer from 0 to 1000000",
 		"GLUS_LOG_DIR must be an absolute path without control whitespace",
 		"Invalid Slack incoming webhook URL (value hidden)",
 		"Invalid GLUS_AFTER_SYNC: shell operators are not supported. Use a wrapper script instead.",
@@ -187,14 +188,14 @@ func TestValidateFillsInTheNumbers(t *testing.T) {
 	t.Parallel()
 
 	set, err := parsed(t, nil, "--log-rotations", "0", "--fetch-attempts", "100", "--cancel-grace=300",
-		"--fetch-delay", "86400", "--log-retention-days", "36500", "--email", "a.b@example.org")
+		"--fetch-delay", "86400", "--log-retention-days", "36500", "--email", "a.b@example.org", "--min-free-gb", "0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	problems := set.validate(func(string) bool { return true })
 	if len(problems) > 0 || set.rotations != 0 || set.attempts != 100 || set.grace != 300 || set.delay != 86400 ||
-		set.retention != 36500 {
+		set.retention != 36500 || set.minFreeGB != 0 {
 		t.Fatalf("got %q and %+v", problems, set)
 	}
 }

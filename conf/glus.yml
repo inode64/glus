@@ -171,6 +171,11 @@
 # Also remove the runs older than this many days; 0 keeps them.
 # log_retention_days: 0
 
+# Stop glus update and glus maintain before the builds when the filesystem of
+# PORTAGE_TMPDIR, DISTDIR or, with FEATURES=buildpkg, PKGDIR has less free
+# space, in GiB; 0 disables the check.
+# min_free_gb: 2
+
 # Fetch attempts in all, and the seconds between them. Invalid arguments,
 # missing programs and signals are not retried.
 # fetch_attempts: 3

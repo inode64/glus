@@ -76,6 +76,8 @@ type settings struct {
 	system, world, full, logDir, logRetention      string
 	logRotations, fetchAttempts, fetchDelay        string
 	cancelGrace, slackWebhook, notify              string
+	// minFree is the free space in GiB that the builds want, as given; minFreeGB once checked.
+	minFree string
 	// healthchecks is the ping URL of the check of the command.
 	healthchecks, webapps string
 	// categories are those whose installed packages --rebuild builds again.
@@ -85,6 +87,7 @@ type settings struct {
 	// selection names the clients that glus clients updates; chosen are those it chooses, every one without it.
 	selection, chosen                            []string
 	retention, rotations, attempts, delay, grace int
+	minFreeGB                                    int
 	packagesOnly, rebuild, dryRun                bool
 }
 
@@ -118,6 +121,7 @@ func newSettings(vars map[string]string) *settings {
 		fetchAttempts: get("GLUS_FETCH_ATTEMPTS", "3"), fetchDelay: get("GLUS_FETCH_DELAY", "300"),
 		cancelGrace: get("GLUS_CANCEL_GRACE", "10"), slackWebhook: get("GLUS_SLACK_WEBHOOK", ""),
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
+		minFree: get("GLUS_MIN_FREE_GB", "2"), minFreeGB: 0,
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
 		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
@@ -361,6 +365,7 @@ func (s *settings) words() []namedSetting {
 		{&s.fetchAttempts, []string{"--fetch-attempts"}, updateOnly},
 		{&s.fetchDelay, []string{"--fetch-delay"}, updateOnly},
 		{&s.cancelGrace, []string{"--cancel-grace"}, runGroup},
+		{&s.minFree, []string{"--min-free-gb"}, checkGroup},
 	}
 }
 
@@ -570,6 +575,7 @@ func (s *settings) numbers() []string {
 		{&s.attempts, "GLUS_FETCH_ATTEMPTS", s.fetchAttempts, 1, 100},
 		{&s.delay, "GLUS_FETCH_DELAY", s.fetchDelay, 0, 86400},
 		{&s.grace, "GLUS_CANCEL_GRACE", s.cancelGrace, 0, 300},
+		{&s.minFreeGB, "GLUS_MIN_FREE_GB", s.minFree, 0, 1000000},
 	} {
 		value, err := strconv.Atoi(number.value)
 		if err != nil || !numberPattern.MatchString(number.value) || value < number.minimum ||

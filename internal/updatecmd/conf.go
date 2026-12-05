@@ -37,7 +37,7 @@ func scalarKeys() []string {
 		"sync", "mount", "binary", "clean", "check", "qcheck", "webapps", "fetch", "pretend", "go", "modules", "live",
 		"security", "email", "slack_webhook", "notify", "log_dir", "log_rotations", "log_retention_days",
 		"fetch_attempts", "fetch_delay", "cancel_grace", "lock_file", "quiet", "debug", "color", "clients_clean",
-		"clients_etc",
+		"clients_etc", "min_free_gb",
 	}
 }
 

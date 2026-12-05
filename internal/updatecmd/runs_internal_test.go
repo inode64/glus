@@ -91,10 +91,10 @@ func TestLogsListAndShowTheRuns(t *testing.T) {
 	assertStatus(t, got, 0)
 	assertContains(t, got.stdout, "GLUS sync on ", "Command logs:\n  step 0: "+syncCall+" (exit 0, 0s) command-0-")
 
-	// Step 3 of an update that does not sync updates Portage.
-	got = fix.show(t, showLogs, updateCommand, "3")
+	// Step 4 of an update that does not sync updates Portage.
+	got = fix.show(t, showLogs, updateCommand, "4")
 	assertStatus(t, got, 0)
-	assertContains(t, got.stdout, "==> "+filepath.Join(fix.dir, "logs", update, "command-3-"), "(exit 0, 0s)\n",
+	assertContains(t, got.stdout, "==> "+filepath.Join(fix.dir, "logs", update, "command-4-"), "(exit 0, 0s)\n",
 		"Fake emerge: ")
 }
 

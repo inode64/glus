@@ -124,6 +124,11 @@ attempted:
    Glus no longer deletes `/var/tmp/portage/*`: checking for processes cannot
    prevent a different build from starting during deletion. Automatically merge
    Portage configuration updates with `etc-update --automode -5 /etc/portage`.
+   Then stop, before anything is built, when the filesystem of
+   `PORTAGE_TMPDIR/portage`, `DISTDIR` or, with `FEATURES=buildpkg`, `PKGDIR`
+   has less free space than `GLUS_MIN_FREE_GB` (`min_free_gb`,
+   `--min-free-gb`; 2 GiB by default, 0 disables the check): a build that
+   fills it fails midway, maybe after hours. `glus maintain` checks it too.
 
 5. Update Portage first.
 

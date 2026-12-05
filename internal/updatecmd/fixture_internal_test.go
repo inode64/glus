@@ -131,6 +131,8 @@ func newFixture(t *testing.T, conf string) *fixture {
 			profile: filepath.Join(dir, "profile"), cryptHeader: filepath.Join(dir, "crypt.h"),
 			systemd: filepath.Join(dir, "no-systemd"), lockDir: filepath.Join(dir, "no-lock-dir"),
 			glus: filepath.Join(bin, glusFn), root: filepath.Join(dir, "no-root"),
+			// The builds have room, whatever the disk of the tests has.
+			freeSpace: func(string) (float64, error) { return 1 << 40, nil },
 		},
 		slack: slack, dir: dir, command: updateCommand,
 		env: []string{

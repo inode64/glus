@@ -156,6 +156,11 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
      --log-rotations <count>, ${GLUS_LOG_ROTATIONS}
         Keep this many runs, including the current run; 0 disables the limit (default: {logRotations}).
 
+     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
+        Stop before the builds when the filesystem of PORTAGE_TMPDIR, DISTDIR
+        or, with FEATURES=buildpkg, PKGDIR has less free space; 0 disables the
+        check (default: {minFree}).
+
      --fetch-attempts <count>, ${GLUS_FETCH_ATTEMPTS}
         Total fetch attempts (default: {fetchAttempts}).
 
@@ -281,6 +286,7 @@ func (s *settings) fill(text, confFile string) string {
 		"{debug}", s.debug, "{quiet}", s.quiet, "{color}", s.color, "{email}", s.email, "{notify}", s.notify,
 		"{logDir}", s.logDir, "{logRetention}", s.logRetention, "{logRotations}", s.logRotations,
 		"{fetchAttempts}", s.fetchAttempts, "{fetchDelay}", s.fetchDelay, "{cancelGrace}", s.cancelGrace,
+		"{minFree}", s.minFree,
 		"{beforeSync}", s.vars[beforeSync], "{afterSync}", s.vars[afterSync],
 		"{beforeCompile}", s.vars[beforeCompile], "{afterCompile}", s.vars[afterCompile], "{confFile}", confFile,
 		"{clientsClean}", s.clientsClean, "{beforeClients}", s.vars[beforeClients],

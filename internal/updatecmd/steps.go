@@ -155,6 +155,7 @@ func (j *job) planBeforeCompile() {
 		j.addHook("Before compile hook", beforeCompile)
 		j.add("Portage build directories", j.cleanPortageDir)
 		j.add("Merge Portage configuration", j.etcUpdatePortage)
+		j.addSpaceCheck()
 	}
 }
 

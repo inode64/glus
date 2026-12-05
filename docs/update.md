@@ -62,6 +62,7 @@ environment:
 | `healthchecks`: `update`, `sync`, `clean`, `maintain`, `clients`, `webapps` | `GLUS_HEALTHCHECKS_UPDATE` … |
 | `log_dir`, `log_rotations`, `log_retention_days` | `GLUS_LOG_DIR` … `GLUS_LOG_RETENTION_DAYS` |
 | `fetch_attempts`, `fetch_delay`, `cancel_grace`, `lock_file` | `GLUS_FETCH_ATTEMPTS` … `GLUS_LOCK_FILE` |
+| `min_free_gb`: the GiB that the builds want free, 0 for no check | `GLUS_MIN_FREE_GB` |
 | `quiet`, `debug`, `color` | `GLUS_QUIET`, `GLUS_DEBUG`, `GLUS_COLOR` |
 | `environment`: `NAME: value` | `NAME`, for the commands of the run |
 
