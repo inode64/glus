@@ -326,11 +326,12 @@ func readKeyValues(root *fsroot.Root, name string) map[string]string {
 	return values
 }
 
-// nameAt is the name that the repository at location gives itself, or fallback.
+// nameAt is the name that the repository at location gives itself, or fallback. The repo-name of layout.conf
+// comes first, as in Portage, which lets it tell apart two copies of a repository with the same repo_name.
 func nameAt(root *fsroot.Root, location, fallback string) string {
 	layout := readKeyValues(root, path.Join(location, "metadata", "layout.conf"))
 
-	return cmp.Or(firstLine(root, path.Join(location, "profiles", "repo_name")), layout["repo-name"], fallback)
+	return cmp.Or(layout["repo-name"], firstLine(root, path.Join(location, "profiles", "repo_name")), fallback)
 }
 
 func firstLine(root *fsroot.Root, name string) string {

@@ -58,6 +58,29 @@ func TestLoadOrdersByPriority(t *testing.T) {
 	}
 }
 
+func TestLayoutConfRenamesTheRepository(t *testing.T) {
+	t.Parallel()
+
+	// A second copy of the overlay keeps its profiles/repo_name; the repo-name of its layout.conf tells them
+	// apart, as Portage lets layout.conf override the name.
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.File("/var/db/repos/copy/profiles/repo_name", overlay+"\n")
+	tree.File("/var/db/repos/copy/metadata/layout.conf", "masters = gentoo\nrepo-name = mine\n")
+	tree.File("/etc/portage/repos.conf/mine.conf", "[mine]\nlocation = /var/db/repos/copy\n")
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mine, original := set.Get("mine"), set.Get(overlay)
+	if mine == nil || mine.Location != "/var/db/repos/copy" || original == nil ||
+		original.Location != overlayLocation {
+		t.Errorf("repositories %v; want mine at /var/db/repos/copy besides %s", names(set.Repos()), overlay)
+	}
+}
+
 func TestLoadLegacyAndEmpty(t *testing.T) {
 	t.Parallel()
 
