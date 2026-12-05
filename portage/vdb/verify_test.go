@@ -30,14 +30,14 @@ var stamp = time.Unix(1_700_000_000, 0) //nolint:gochecknoglobals // A fixed tim
 
 // recordedFile writes a file with content and stamp as its time, and returns the CONTENTS line that records it with
 // the checksum of recordedContent.
-func recordedFile(t *testing.T, dir, name, content, recordedContent string) string {
-	t.Helper()
+func recordedFile(tb testing.TB, dir, name, content, recordedContent string) string {
+	tb.Helper()
 
-	vdbtest.File(t, dir, name, content)
+	vdbtest.File(tb, dir, name, content)
 
 	err := os.Chtimes(filepath.Join(dir, name), stamp, stamp)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	sum := md5.Sum([]byte(recordedContent)) //nolint:gosec // The checksum that Portage records.
@@ -210,5 +210,43 @@ func TestVerifyStopsWithTheContext(t *testing.T) {
 	_, err := database.Verify(ctx, pkg, vdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: false})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Verify = %v; want the context's error", err)
+	}
+}
+
+// BenchmarkVerify checks a package of a few big files, which take the time of the biggest packages, such as
+// firmware or an IDE, in reading them.
+func BenchmarkVerify(b *testing.B) {
+	dir := b.TempDir()
+	content := strings.Repeat("glus", 1<<20)
+
+	contents := make([]string, 0, 16)
+	for index := range cap(contents) {
+		contents = append(contents, recordedFile(b, dir, fmt.Sprintf("/usr/share/big/%02d", index), content, content))
+	}
+
+	vdbtest.Install(b, dir, verifyCPV, "0", contents...)
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	packages, err := database.Packages(b.Context())
+	if err != nil || len(packages) != 1 {
+		b.Fatalf("packages %v, %v", packages, err)
+	}
+
+	b.SetBytes(int64(len(content) * len(contents)))
+
+	for b.Loop() {
+		verified, err := database.Verify(b.Context(), packages[0], vdb.VerifyOptions{})
+		if err != nil || len(verified.Differences) > 0 {
+			b.Fatalf("verified %v, %v", verified, err)
+		}
 	}
 }

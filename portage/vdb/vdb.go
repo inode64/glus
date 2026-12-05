@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -38,7 +39,10 @@ var ErrNoDatabase = errors.New("no installed-package database")
 // DB is the installed-package database of one tree.
 type DB struct {
 	root *fsroot.Root
-	dir  string
+	// reading holds a token for each entry that Verify is checking, which bounds the files read at once to the
+	// processors, as many as qcheck checked one package at a time each.
+	reading chan struct{}
+	dir     string
 }
 
 // Package is an installed package.
@@ -60,7 +64,7 @@ func Open(root *fsroot.Root) (*DB, error) {
 		return nil, fmt.Errorf("open installed-package database: %w", err)
 	}
 
-	return &DB{root: root, dir: dir}, nil
+	return &DB{root: root, reading: make(chan struct{}, runtime.GOMAXPROCS(0)), dir: dir}, nil
 }
 
 // Packages lists the installed packages sorted by category and name. A package that is being merged, or whose

@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -88,48 +90,94 @@ type Verified struct {
 // it again, so only its target counts. A failure to read CONTENTS is an error; one to read an entry is a
 // Difference.
 func (db *DB) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Verified, error) {
-	var verified Verified
-
-	// Portage records a directory before what it holds; gone maps each recorded directory that is not one any
-	// more to its Difference.
-	gone := map[string]int{}
+	var (
+		verified Verified
+		entries  []Entry
+	)
 
 	malformed, err := db.Contents(pkg, func(entry Entry) error {
-		err := ctx.Err()
-		if err != nil {
-			return fmt.Errorf("verify %s: %w", pkg.CPV, err)
-		}
-
 		if opts.Skip != nil && opts.Skip(entry) {
 			verified.Skipped++
-
-			return nil
+		} else {
+			entries = append(entries, entry)
 		}
-
-		verified.Checked++
-
-		if index, below := goneBelow(gone, entry.Path); below {
-			verified.Differences[index].Below++
-
-			return nil
-		}
-
-		difference, differs := db.verifyEntry(entry, opts)
-		if !differs {
-			return nil
-		}
-
-		if entry.Type == Dir && (difference.Change == Missing || difference.Change == WrongType) {
-			gone[entry.Path] = len(verified.Differences)
-		}
-
-		verified.Differences = append(verified.Differences, difference)
 
 		return nil
 	})
 	verified.Malformed = malformed
 
+	checks := db.verifyEntries(ctx, entries, opts)
+
+	canceled := ctx.Err()
+	if canceled != nil {
+		return verified, fmt.Errorf("verify %s: %w", pkg.CPV, canceled)
+	}
+
+	// Portage records a directory before what it holds; gone maps each recorded directory that is not one any
+	// more to its Difference.
+	gone := map[string]int{}
+
+	for index, entry := range entries {
+		verified.Checked++
+
+		if below, isBelow := goneBelow(gone, entry.Path); isBelow {
+			verified.Differences[below].Below++
+
+			continue
+		}
+
+		if !checks[index].differs {
+			continue
+		}
+
+		difference := checks[index].difference
+		if entry.Type == Dir && (difference.Change == Missing || difference.Change == WrongType) {
+			gone[entry.Path] = len(verified.Differences)
+		}
+
+		verified.Differences = append(verified.Differences, difference)
+	}
+
 	return verified, err
+}
+
+// entryCheck is what verifyEntry found for an entry.
+type entryCheck struct {
+	difference Difference
+	differs    bool
+}
+
+// verifyEntries checks the entries at once, for the biggest packages spend their time in reading a few large
+// files: one at a time, those of a single package would keep the rest of a run waiting. The reads of every package
+// together stay within db.reading.
+func (db *DB) verifyEntries(ctx context.Context, entries []Entry, opts VerifyOptions) []entryCheck {
+	checks := make([]entryCheck, len(entries))
+
+	var (
+		next    atomic.Int64
+		workers sync.WaitGroup
+	)
+
+	for range min(cap(db.reading), len(entries)) {
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				index := int(next.Add(1) - 1)
+				if index >= len(entries) {
+					return
+				}
+
+				db.reading <- struct{}{}
+
+				checks[index].difference, checks[index].differs = db.verifyEntry(entries[index], opts)
+
+				<-db.reading
+			}
+		})
+	}
+
+	workers.Wait()
+
+	return checks
 }
 
 // goneBelow returns the index of the Difference of the gone directory that name is below, if any.
