@@ -45,8 +45,9 @@ type Config struct {
 	masks          *depIndex
 	unmasks        *depIndex
 	acceptKeywords *depIndex
-	// profileAcceptKeywords are the package.accept_keywords files of the profile.
-	profileAcceptKeywords *depIndex
+	// profileAcceptKeywords are the package.accept_keywords files of each profile directory, which Portage
+	// orders by specificity each on its own.
+	profileAcceptKeywords []*depIndex
 	packageLicense        *depIndex
 	// Arch is the profile's ARCH.
 	Arch string
@@ -349,15 +350,15 @@ func (c *Config) repoMasks(item *repo.Repo) []line {
 }
 
 func (c *Config) loadPackageFiles(nodes []profileNode) {
-	profileKeywords := make([]line, 0, len(nodes))
+	c.profileAcceptKeywords = make([]*depIndex, 0, len(nodes))
 	for _, node := range nodes {
-		profileKeywords = append(profileKeywords, readLines(c.root, path.Join(node.dir, "package.accept_keywords"))...)
+		lines := readLines(c.root, path.Join(node.dir, "package.accept_keywords"))
+		c.profileAcceptKeywords = append(c.profileAcceptKeywords, newIndex(lines, false, c.warn))
 	}
 
 	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, "package.keywords")),
 		readLines(c.root, path.Join(userConfigDir, "package.accept_keywords")))
 
-	c.profileAcceptKeywords = newIndex(profileKeywords, false, c.warn)
 	c.acceptKeywords = newIndex(userKeywords, true, c.warn)
 	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true, c.warn)
 }

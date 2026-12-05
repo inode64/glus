@@ -1,7 +1,9 @@
 package config
 
 import (
+	"cmp"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -19,6 +21,9 @@ type entry struct {
 	source string
 	values []string
 	dep    atom.Dep
+	// order is the position of the line, and first that of the first line with the same atom, which Portage
+	// joins into one entry.
+	order, first int
 }
 
 // depIndex finds the entries whose atoms match a package.
@@ -158,8 +163,9 @@ func withoutRepo(text string) string {
 // not parse are reported through bad and skipped, as Portage warns and goes on.
 func newIndex(lines []line, wildcards bool, bad func(line, error)) *depIndex {
 	index := &depIndex{byCP: map[string][]entry{}, wild: nil}
+	firsts := map[string]int{}
 
-	for _, item := range lines {
+	for order, item := range lines {
 		words := strings.Fields(item.text)
 
 		dep, err := atom.ParseDep(words[0], atom.DepOptions{Wildcards: wildcards, Blockers: false})
@@ -169,7 +175,13 @@ func newIndex(lines []line, wildcards bool, bad func(line, error)) *depIndex {
 			continue
 		}
 
-		parsed := entry{source: item.source, values: words[1:], dep: dep}
+		first, seen := firsts[words[0]]
+		if !seen {
+			first = order
+			firsts[words[0]] = order
+		}
+
+		parsed := entry{source: item.source, values: words[1:], dep: dep, order: order, first: first}
 		if dep.Wildcard {
 			index.wild = append(index.wild, parsed)
 		} else {
@@ -197,6 +209,99 @@ func (x *depIndex) matching(pkg atom.Match) []entry {
 	}
 
 	return found
+}
+
+// bySpecificity are the entries that match pkg from the least specific atom to the most, as Portage's
+// ordered_by_atom_specificity applies package.accept_keywords and package.license, so that a specific line
+// overrides a general one wherever each is written.
+func (x *depIndex) bySpecificity(pkg atom.Match) []entry {
+	found := x.matching(pkg)
+
+	slices.SortStableFunc(found, func(earlier, later entry) int {
+		rank, laterRank := specificity(earlier.dep), specificity(later.dep)
+
+		switch {
+		case rank != laterRank:
+			return cmp.Compare(rank, laterRank)
+		case earlier.first == later.first:
+			return cmp.Compare(earlier.order, later.order)
+		case rank == rangeRank:
+			if closer := closerVersion(pkg, earlier.dep, later.dep); closer != 0 {
+				return closer
+			}
+		}
+
+		// Portage takes the first written of equal atoms as the most specific, so it comes last.
+		return cmp.Compare(later.first, earlier.first)
+	})
+
+	return found
+}
+
+// The specificity of atoms, as Portage's best_match_to_list ranks them: those with wildcards below the others.
+const (
+	wildRank = iota - 2
+	wildSlotRank
+	wildGlobRank
+	nameRank
+	rangeRank
+	slotRank
+	globRank
+	tildeRank
+	equalRank
+)
+
+// specificity ranks an atom: "=", "~", "=*", a slot, "<", "<=", ">=" or ">", a bare name, and with wildcards "=*",
+// a slot or neither.
+func specificity(dep atom.Dep) int {
+	if dep.Wildcard {
+		switch {
+		case dep.Op == atom.OpGlob:
+			return wildGlobRank
+		case dep.Slot != "":
+			return wildSlotRank
+		default:
+			return wildRank
+		}
+	}
+
+	rank := nameRank
+
+	switch dep.Op {
+	case atom.OpEqual:
+		rank = equalRank
+	case atom.OpTilde:
+		rank = tildeRank
+	case atom.OpGlob:
+		rank = globRank
+	case atom.OpLess, atom.OpLessEqual, atom.OpGreaterEqual, atom.OpGreater:
+		rank = rangeRank
+	case atom.OpNone:
+	}
+
+	if dep.Slot != "" {
+		rank = max(rank, slotRank)
+	}
+
+	return rank
+}
+
+// closerVersion orders two range atoms by how close their versions are to the package's, the closer last, when
+// the package's version is not between them; Portage leaves that case, and equal versions, to the order written.
+func closerVersion(pkg atom.Match, first, second atom.Dep) int {
+	order := atom.CompareVersions(first.Version, second.Version)
+	version := pkg.CPV.VR()
+
+	switch {
+	case order == 0:
+		return 0
+	case atom.CompareVersions(version, first.Version) >= 0 && atom.CompareVersions(version, second.Version) >= 0:
+		return order
+	case atom.CompareVersions(version, first.Version) <= 0 && atom.CompareVersions(version, second.Version) <= 0:
+		return -order
+	default:
+		return 0
+	}
 }
 
 // incremental applies tokens as an incremental variable: "-*" clears, "-token" removes, "token" adds.

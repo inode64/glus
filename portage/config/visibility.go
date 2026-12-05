@@ -94,12 +94,13 @@ func (c *Config) missingKeywords(match atom.Match, keywords []string) []string {
 
 	// A line without keywords accepts the testing keywords of the stable ones: those of ACCEPT_KEYWORDS for the
 	// profile's lines, those of the profile for the user's, as in Portage.
-	defaults := map[*depIndex][]string{
-		c.profileAcceptKeywords: testingOf(c.keywords), c.acceptKeywords: c.userDefaultKeywords,
+	defaults := map[*depIndex][]string{c.acceptKeywords: c.userDefaultKeywords}
+	for _, index := range c.profileAcceptKeywords {
+		defaults[index] = testingOf(c.keywords)
 	}
 
-	for _, index := range []*depIndex{c.profileAcceptKeywords, c.acceptKeywords} {
-		for _, found := range index.matching(match) {
+	for _, index := range append(slices.Clone(c.profileAcceptKeywords), c.acceptKeywords) {
+		for _, found := range index.bySpecificity(match) {
 			if len(found.values) == 0 {
 				extra = append(extra, defaults[index]...)
 			} else {
@@ -158,7 +159,7 @@ func (c *Config) missingLicenses(match atom.Match, license string, use []string)
 	tree = tree.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
 
 	tokens := slices.Clone(c.acceptLicense)
-	for _, found := range c.packageLicense.matching(match) {
+	for _, found := range c.packageLicense.bySpecificity(match) {
 		tokens = append(tokens, found.values...)
 	}
 

@@ -433,6 +433,23 @@ func TestRepositoryWithoutProfilesInheritsMasks(t *testing.T) {
 	}
 }
 
+func TestSpecificPackageLicenseOverridesWildcards(t *testing.T) {
+	t.Parallel()
+
+	// "*/*" goes first wherever it is written, as Portage moves it into ACCEPT_LICENSE and orders the rest from the
+	// least specific atom: its "-*" leaves the license that the line of the package accepts.
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "sys-kernel/linux-firmware-1",
+		map[string]string{keywordsVar: stableKeywords, "LICENSE": "linux-fw-redistributable"})
+	tree.File(makeConf, "ACCEPT_LICENSE=\"*\"\n")
+	tree.File("/etc/portage/package.license",
+		"sys-kernel/linux-firmware linux-fw-redistributable\n*/* -* @FREE\n")
+
+	if got := masks(t, load(t, tree), "sys-kernel/linux-firmware-1", portagetest.Main); got != "" {
+		t.Errorf("linux-firmware: %q; want its license accepted", got)
+	}
+}
+
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 
