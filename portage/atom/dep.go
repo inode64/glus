@@ -248,7 +248,8 @@ func (d Dep) matchesVersion(cpv CPV) bool {
 }
 
 // globMatch reports whether pattern is a prefix of version that ends at a boundary between version parts, as
-// Portage's "=*" does: leading zeros aside, "1*" matches "1.2" and "1-r1" but not "10".
+// Portage's "=*" does: leading zeros aside, "1*" matches "1.2" and "1-r1" but not "10". A ".", "_" or "-" starts
+// a part, so "1.0_rc*" matches "1.0_rc-r1" too.
 func globMatch(pattern, version string) bool {
 	pattern, version = trimLeadingZeros(pattern), trimLeadingZeros(version)
 	if !strings.HasPrefix(version, pattern) {
@@ -262,7 +263,7 @@ func globMatch(pattern, version string) bool {
 	next := rune(version[len(pattern)])
 	last := rune(pattern[len(pattern)-1])
 
-	return unicode.IsDigit(last) != unicode.IsDigit(next)
+	return strings.ContainsRune("._-", next) || unicode.IsDigit(last) != unicode.IsDigit(next)
 }
 
 func trimLeadingZeros(version string) string {
