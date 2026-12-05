@@ -6,7 +6,8 @@ hand, configuration backups and other clutter. A scan only reads: besides the
 package database and the configuration it needs, such as `/etc/passwd`,
 Portage's `make.conf` and the `tmpfiles.d` files, it never opens a regular file. Nothing is deleted but from
 the [interactive list](#interactive-list), one path at a time, after a
-confirmation.
+confirmation unless [`confirm_delete`](#settings-file) or `--confirm-delete=false`
+turn it off.
 
 ```sh
 glus lostfiles                     # one path per line
@@ -108,6 +109,9 @@ init: openrc
 # Take what services hold open as recorded, as --accept-open does.
 accept_open: true
 
+# Delete at once in --interactive, as --confirm-delete=false does.
+confirm_delete: false
+
 # Patterns of paths that are expected here, as -e takes them.
 exclude:
   - /srv/backup/
@@ -121,6 +125,10 @@ exclude:
   with `--root /`. The settings of a tree mounted elsewhere describe a system
   that is not running there, so they do not turn it on. `--accept-open=false`
   turns it off for one scan, and `--strict` too.
+* `confirm_delete` takes `true` (the default) or `false`: `false` makes
+  `d` in the [interactive list](#interactive-list) delete at once, without
+  asking for a `y`. `--confirm-delete=false` does the same for one run, and
+  `--confirm-delete` asks again.
 * `exclude` lists patterns with the syntax of [rules](#format); `-e` adds
   more. `--explain` and `--list-rules` name them as
   `/etc/portage/lostfiles.yml:LINE`.
@@ -320,6 +328,9 @@ unknown, so only `!init:…` conditions hold.
   as `4.0K`, and `--age` prints ages such as `3d` instead of dates.
 * `--json`: [JSON Lines](https://jsonlines.org/), described below.
 * `-i`, `--interactive`: the [interactive list](#interactive-list).
+  `--confirm-delete=false` deletes there without asking for a `y`, and
+  `--confirm-delete` asks even when the [settings file](#settings-file) says
+  not to.
 * `--dir-sizes` summarizes what each lost directory holds.
 * `--report-pruned` also reports what rules and policies hide.
 * `--summary` prints counts and the duration on standard error.
@@ -355,7 +366,7 @@ keep the order by path, and the cursor stays on its path when the order changes.
 | `s` | Sort by size, the largest first; again, the smallest first. |
 | `t` | Sort by date, the newest first; again, the oldest first. |
 | `o` | Sort by owner and group; again, in reverse. |
-| `d`, `Delete` | Delete the path, a directory with everything below it, after a `y`. |
+| `d`, `Delete` | Delete the path, a directory with everything below it, after a `y` unless the question is off. |
 | `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
 | `X` | Exclude the directory that holds the path, after a `y`. |
 | `p` | List the packages that use the directory, or the directory that holds the path. |
@@ -376,7 +387,8 @@ the status line says so. It reads the `CONTENTS` of every package, so it takes a
 that move through the lost paths scroll the packages, and `p`, `q` or `Esc` go
 back to the lost paths.
 
-A deletion deletes nothing unless all of these hold when the `y` comes:
+A deletion deletes nothing unless all of these hold when the `y` comes, or the
+`d` when the list does not ask ([`confirm_delete`](#settings-file)):
 
 * no package merge is in progress, and the package database is the one the
   scan read;

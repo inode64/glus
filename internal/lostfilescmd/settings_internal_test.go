@@ -114,6 +114,7 @@ func TestParseSettingsRejects(t *testing.T) {
 		"accept_open: yes\n":                ":1: invalid settings: accept_open takes true or false",
 		"accept_open: True\n":               "accept_open takes true or false",
 		"accept_open:\n  - true\n":          "accept_open takes true or false",
+		"confirm_delete: no\n":              ":1: invalid settings: confirm_delete takes true or false",
 	} {
 		_, err := parseSettings(text)
 		if !errors.Is(err, errSettings) || !strings.Contains(err.Error(), settingsFile+":") ||
@@ -152,6 +153,40 @@ func TestAcceptOpenOfTheSettings(t *testing.T) {
 		opts.settings.acceptOpen = test.setting
 		if got := opts.acceptsOpen(); got != test.want {
 			t.Errorf("%q with accept_open %v: %v; want %v", test.args, test.setting, got, test.want)
+		}
+	}
+}
+
+func TestConfirmDeleteOfTheSettings(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		text string
+		args []string
+		want bool
+	}{
+		{text: "", args: nil, want: true},
+		{text: shippedSettings(t), args: nil, want: true},
+		{text: "confirm_delete: true\n", args: nil, want: true},
+		{text: "confirm_delete: ~\n", args: nil, want: true},
+		{text: "confirm_delete: false\n", args: nil, want: false},
+		{text: "confirm_delete: false\n", args: []string{"--confirm-delete"}, want: true},
+		{text: "confirm_delete: true\n", args: []string{atOnceFlag}, want: false},
+		{text: "", args: []string{atOnceFlag}, want: false},
+	} {
+		got, err := parseSettings(test.text)
+		if err != nil {
+			t.Fatalf("parseSettings(%q): %v", test.text, err)
+		}
+
+		opts, err := parse(append([]string{"-i"}, test.args...))
+		if err != nil {
+			t.Fatalf("parse(%q): %v", test.args, err)
+		}
+
+		opts.settings = got
+		if confirms := opts.confirmsDeletion(); confirms != test.want {
+			t.Errorf("%q with %q: asks %v; want %v", test.args, test.text, confirms, test.want)
 		}
 	}
 }

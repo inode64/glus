@@ -522,6 +522,34 @@ func TestListDeletesAfterAYes(t *testing.T) {
 	}
 }
 
+// With the question off, d deletes at once, after redrawing the screen, and the key help says so.
+func TestListDeletesAtOnce(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t, atOnceFlag)
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil}
+	list.actions = actions
+
+	lines := list.View(rows, columns)
+	if help := unstyled(lines[len(lines)-1]); !strings.Contains(help, "d: delete at once") {
+		t.Fatalf("key help %q", help)
+	}
+
+	// Down to /usr/share/foo/leftover, the seventh path.
+	press(t, list, "j", "j", "j", "j", "j", "j")
+
+	drawn := 0
+
+	if list.Handle(t.Context(), "d", rows, func() { drawn++ }) || drawn != 1 || list.pending != nil {
+		t.Fatalf("d closed the list, asked, or did not redraw before the deletion (%d)", drawn)
+	}
+
+	if !slices.Equal(actions.removed, []string{leftover}) || slices.Contains(paths(list), leftover) ||
+		list.status != "deleted "+leftover+"/" || list.removed != 1 {
+		t.Fatalf("after d: %q, removed %q, %d", list.status, actions.removed, list.removed)
+	}
+}
+
 func TestListExcludes(t *testing.T) {
 	t.Parallel()
 

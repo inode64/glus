@@ -1,6 +1,6 @@
 # Settings of "glus lostfiles" for this system, read from /etc/portage/lostfiles.yml
-# within the scanned tree. Options on the command line override the init system and
-# add to the exclusions. See docs/lostfiles.md.
+# within the scanned tree. Options on the command line override the init system,
+# accept_open and confirm_delete, and add to the exclusions. See docs/lostfiles.md.
 
 # The init system that boots this system: auto (detected), openrc or systemd.
 init: auto
@@ -9,6 +9,10 @@ init: auto
 # recorded, as --accept-open does, when the scan reads this running system:
 # true or false.
 accept_open: false
+
+# Ask for a "y" before each deletion of --interactive, as --confirm-delete does:
+# true, or false to delete at once.
+confirm_delete: true
 
 # Paths that are expected here although no package records them, one pattern per
 # item, as -e takes them: an absolute path where *, ? and [...] match within a name,

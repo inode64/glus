@@ -24,9 +24,11 @@ const (
 	ownerWidth  = 17
 	sizeWidth   = 7
 	ageWidth    = 4
-	keyHelp     = "↑↓ PgUp PgDn: move  d: delete  x X: exclude path, dir  p: packages  " +
-		"n s t o: sort by path, size, date, owner  q: quit"
-	packagesHelp = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
+	keyHelp     = "↑↓ PgUp PgDn: move  d: delete  " + otherKeys
+	// keyHelpAtOnce warns that d deletes without asking.
+	keyHelpAtOnce = "↑↓ PgUp PgDn: move  d: delete at once  " + otherKeys
+	otherKeys     = "x X: exclude path, dir  p: packages  n s t o: sort by path, size, date, owner  q: quit"
+	packagesHelp  = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
 )
 
 // column is what the list is sorted by.
@@ -95,6 +97,8 @@ type browser struct {
 	freed      int64
 	sortBy     column
 	descending bool
+	// confirm asks for a "y" before a deletion.
+	confirm bool
 }
 
 // Handle acts on a key, calling redraw before a slow action so that the screen says what runs. It reports whether
@@ -110,11 +114,7 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 			return false
 		}
 
-		b.status = "working: " + pending.text
-
-		redraw()
-
-		b.status = pending.run(ctx)
+		b.perform(ctx, pending, redraw)
 
 		return false
 	}
@@ -127,7 +127,7 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 	case "q", tui.KeyEscape, tui.KeyInterrupt:
 		return true
 	case "d", tui.KeyDelete:
-		b.askRemove()
+		b.removeSelected(ctx, redraw)
 	case "x":
 		b.exclude(ctx, false)
 	case "X":
@@ -206,7 +206,12 @@ func (b *browser) View(rows, columns int) []string {
 		b.status = "no lost paths left"
 	}
 
-	return append(lines, tui.Fit(b.status, columns), tui.Fit(keyHelp, columns))
+	help := keyHelp
+	if !b.confirm {
+		help = keyHelpAtOnce
+	}
+
+	return append(lines, tui.Fit(b.status, columns), tui.Fit(help, columns))
 }
 
 // order sorts the list by a column. The same column again reverses the order; another one starts with the order
@@ -362,7 +367,8 @@ func (b *browser) selected() *item {
 	return &b.items[b.cursor]
 }
 
-func (b *browser) askRemove() {
+// removeSelected deletes the selected path, after a "y" when the list confirms deletions.
+func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 	current := b.selected()
 	if current == nil {
 		return
@@ -371,7 +377,7 @@ func (b *browser) askRemove() {
 	event := current.event
 	what := describeRemoval(event)
 
-	b.pending = &question{
+	removal := &question{
 		text: "delete " + displayName(event) + " (" + what + ")",
 		run: func(ctx context.Context) string {
 			err := b.actions.remove(ctx, event)
@@ -386,7 +392,24 @@ func (b *browser) askRemove() {
 			return "deleted " + displayName(event)
 		},
 	}
+
+	if !b.confirm {
+		b.perform(ctx, removal, redraw)
+
+		return
+	}
+
+	b.pending = removal
 	b.status = tui.Bold + "Delete " + displayName(event) + " (" + what + ")? y/N" + tui.Plain
+}
+
+// perform runs the action of a question, after redrawing the screen to tell that it runs.
+func (b *browser) perform(ctx context.Context, action *question, redraw func()) {
+	b.status = "working: " + action.text
+
+	redraw()
+
+	b.status = action.run(ctx)
 }
 
 // exclude adds the selected path, or the directory that holds it, to the settings file. The directory affects

@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	rootFlag       = "--root"
-	explainFlag    = "--explain"
+	rootFlag    = "--root"
+	explainFlag = "--explain"
+	// atOnceFlag turns the question before a deletion off.
+	atOnceFlag     = "--confirm-delete=false"
 	noDefaultsFlag = "--no-default-rules"
 	// otherTree is a system mounted elsewhere, whose processes are not those of the running system.
 	otherTree = "/mnt/gentoo"
@@ -335,6 +337,7 @@ func TestUsageErrors(t *testing.T) {
 		{"--init", "runit"},
 		{"--in-use", rootFlag, otherTree},
 		{"--accept-open", rootFlag, otherTree},
+		{atOnceFlag},
 		{"--no-such-flag"},
 	} {
 		var stdout, stderr bytes.Buffer

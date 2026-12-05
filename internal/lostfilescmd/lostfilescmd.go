@@ -22,7 +22,8 @@ import (
 const usage = `usage: glus lostfiles [options] [PATH...]
 
 Lists the files below PATH, by default ` + "/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var" + `, that no
-installed package records and no rule expects. Nothing is deleted but from --interactive, after a "y".
+installed package records and no rule expects. Nothing is deleted but from --interactive, after a "y"
+unless --confirm-delete=false or the settings file turns the question off.
 
 Scope and rules:
   --root DIR             scan the system mounted at DIR instead of /
@@ -55,6 +56,9 @@ Output:
                          exclude it or its directory in /etc/portage/lostfiles.yml (x, X), with permissions,
                          owner, size, date and age; n, s, t and o sort it by path, size, date or owner, and
                          the same key again reverses the order
+  --confirm-delete       with --interactive, ask for a "y" before each deletion; by default as
+                         /etc/portage/lostfiles.yml says, else it asks, and --confirm-delete=false
+                         deletes at once
   -l, --long, --verbose  show type, mode, size, date and hints
   --human                print sizes as 4.0K, 1.2M (with --long)
   --age                  print ages instead of dates (with --long)
@@ -75,14 +79,18 @@ Tools:
                          system's; with --init auto, the init system is then unknown
 
 /etc/portage/lostfiles.yml within the tree, when it exists, sets the init system ("init: openrc"), turns
---accept-open on for scans of the running system ("accept_open: true") and lists more patterns to accept
-("exclude:", then one "- PATTERN" per line); --init and --accept-open override it.
+--accept-open on for scans of the running system ("accept_open: true"), deletes at once in --interactive
+("confirm_delete: false") and lists more patterns to accept ("exclude:", then one "- PATTERN" per line);
+--init, --accept-open and --confirm-delete override it.
 
 Exit status: 0 nothing lost, 1 lost paths found, 2 usage or rule errors, 3 incomplete scan.
 `
 
-// acceptOpenFlag is the option that the settings' accept_open stands for.
-const acceptOpenFlag = "accept-open"
+// The options that the settings' accept_open and confirm_delete stand for.
+const (
+	acceptOpenFlag    = "accept-open"
+	confirmDeleteFlag = "confirm-delete"
+)
 
 // The values of --init and of the settings' init.
 const (
@@ -121,17 +129,20 @@ type options struct {
 	acceptOpen  bool
 	// acceptOpenGiven tells that the command line sets acceptOpen, so that the settings do not.
 	acceptOpenGiven bool
-	long            bool
-	human           bool
-	age             bool
-	json            bool
-	interactive     bool
-	null            bool
-	dirSizes        bool
-	reportPruned    bool
-	summary         bool
-	listRules       bool
-	checkRules      bool
+	confirmDelete   bool
+	// confirmDeleteGiven tells that the command line sets confirmDelete, so that the settings do not.
+	confirmDeleteGiven bool
+	long               bool
+	human              bool
+	age                bool
+	json               bool
+	interactive        bool
+	null               bool
+	dirSizes           bool
+	reportPruned       bool
+	summary            bool
+	listRules          bool
+	checkRules         bool
 }
 
 // Run runs "glus lostfiles" with args, the arguments after the command name, and returns the exit status.
@@ -251,8 +262,11 @@ func parse(args []string) (*options, error) {
 	opts.paths = append(opts.paths, after...)
 
 	flags.Visit(func(given *flag.Flag) {
-		if given.Name == acceptOpenFlag {
+		switch given.Name {
+		case acceptOpenFlag:
 			opts.acceptOpenGiven = true
+		case confirmDeleteFlag:
+			opts.confirmDeleteGiven = true
 		}
 	})
 
@@ -276,6 +290,7 @@ func defineFlags(flags *flag.FlagSet, opts *options) {
 	flags.BoolVar(&opts.force, "force", false, "")
 	flags.BoolVar(&opts.inUse, "in-use", false, "")
 	flags.BoolVar(&opts.acceptOpen, acceptOpenFlag, false, "")
+	flags.BoolVar(&opts.confirmDelete, confirmDeleteFlag, true, "")
 
 	for _, name := range []string{"l", "long", "verbose"} {
 		flags.BoolVar(&opts.long, name, false, "")
@@ -307,6 +322,7 @@ func validate(opts *options) error {
 	formats := count(opts.long, opts.json, opts.null, opts.interactive)
 	tools := count(opts.explain != "", opts.listRules, opts.checkRules, opts.rulesTest != "")
 	processes := processOption(opts)
+	lacking := lackingCompanion(opts)
 
 	switch {
 	case formats > 1:
@@ -319,14 +335,26 @@ func validate(opts *options) error {
 		return fmt.Errorf("%w: --heartbeat needs --json and a positive interval", errUsage)
 	case opts.init != "" && !isInitSystem(opts.init):
 		return fmt.Errorf("%w: --init takes auto, openrc or systemd", errUsage)
-	case opts.installed != "" && opts.rulesTest == "":
-		return fmt.Errorf("%w: --installed goes with --rules-test", errUsage)
+	case lacking != "":
+		return fmt.Errorf("%w: %s", errUsage, lacking)
 	case processes != "" && fsroot.Clean(opts.root) != "/":
 		return fmt.Errorf("%w: %s reads the processes of the running system, so it needs --root /", errUsage,
 			processes)
 	}
 
 	return nil
+}
+
+// lackingCompanion tells which option given lacks the one it goes with, or is empty.
+func lackingCompanion(opts *options) string {
+	switch {
+	case opts.installed != "" && opts.rulesTest == "":
+		return "--installed goes with --rules-test"
+	case opts.confirmDeleteGiven && !opts.interactive:
+		return "--confirm-delete goes with --interactive"
+	default:
+		return ""
+	}
 }
 
 // processOption names an option given that reads the processes of the running system, or is empty.
@@ -353,6 +381,16 @@ func (o *options) acceptsOpen() bool {
 	}
 
 	return o.settings.acceptOpen && fsroot.Clean(o.root) == "/"
+}
+
+// confirmsDeletion tells whether --interactive asks for a "y" before a deletion: as --confirm-delete says, else
+// unless the settings turn the question off.
+func (o *options) confirmsDeletion() bool {
+	if o.confirmDeleteGiven {
+		return o.confirmDelete
+	}
+
+	return !o.settings.deleteAtOnce
 }
 
 // initSystem is the init system that --init or else the settings name, or empty to detect it.
