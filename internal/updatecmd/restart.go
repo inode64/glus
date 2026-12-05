@@ -1,0 +1,87 @@
+package updatecmd
+
+import (
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/internal/stale"
+)
+
+// staleProcesses are the processes outside the services that the summary names: the rest are counted.
+const staleProcesses = 10
+
+// staleSummary words what still runs the old code after a run that merges: the services to restart, the other
+// processes, and a newer kernel to reboot into.
+func (j *job) staleSummary() []string {
+	if j.set.command != updateCommand && j.set.command != maintainCommand {
+		return nil
+	}
+
+	var (
+		lines  []string
+		others []string
+	)
+
+	// The commands of each service, as a service of OpenRC also holds what it started, such as the shells of
+	// sshd's sessions, which its restart does not replace.
+	services := map[string][]string{}
+
+	for _, process := range stale.Processes(j.sys.root) {
+		switch {
+		case process.Service == "":
+			others = append(others, strconv.Itoa(process.PID)+" ("+process.Name+")")
+		case !slices.Contains(services[process.Service], process.Name):
+			services[process.Service] = append(services[process.Service], process.Name)
+		}
+	}
+
+	if len(services) > 0 {
+		words := make([]string, 0, len(services))
+		for _, name := range slices.Sorted(maps.Keys(services)) {
+			words = append(words, serviceWord(name, services[name]))
+		}
+
+		lines = append(lines, "Services that run replaced files, to restart: "+strings.Join(words, ", "))
+	}
+
+	if len(others) > 0 {
+		line := "Other processes that run replaced files: " + strings.Join(others[:min(len(others), staleProcesses)],
+			" ")
+		if left := len(others) - staleProcesses; left > 0 {
+			line += " … " + strconv.Itoa(left) + " more"
+		}
+
+		lines = append(lines, line)
+	}
+
+	return append(lines, kernelSummary(stale.ReadKernel(j.sys.root))...)
+}
+
+// serviceWord names a service with its commands, unless its only one is named as the service.
+func serviceWord(name string, commands []string) string {
+	if len(commands) == 1 && commands[0] == strings.TrimSuffix(name, ".service") {
+		return name
+	}
+
+	slices.Sort(commands)
+
+	return name + " (" + strings.Join(commands, ", ") + ")"
+}
+
+func kernelSummary(kernel stale.Kernel) []string {
+	var lines []string
+
+	if kernel.Pending() {
+		lines = append(lines, "Reboot pending: the kernel "+kernel.Running+" runs, and "+kernel.Newest+
+			" is installed")
+	}
+
+	if kernel.ModulesGone {
+		lines = append(lines, "The modules of the running kernel "+kernel.Running+
+			" are gone: it cannot load one that it did not load yet")
+	}
+
+	return lines
+}

@@ -116,7 +116,9 @@ with both.
 * The summary ends with the warnings and errors that the packages of the run
   told, and the run directory keeps all their messages in `messages.txt` (see
   [run logs](../README.md#run-logs-and-summaries)), then the Gentoo news that
-  came during the run and the count of those unread.
+  came during the run and the count of those unread, and what still runs the
+  old code: the services and processes that run replaced files, and a pending
+  reboot.
 * `--clean` removes nothing when `emerge --depclean` would remove a package
   that a service or a running program uses, and removes exactly what it
   simulated otherwise (see

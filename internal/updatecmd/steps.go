@@ -82,10 +82,8 @@ type job struct {
 	theirs []string
 	// elogPath is Portage's summary.log, which ended at elogOffset when the run started.
 	elogPath string
-	// messages and news are the lines of the summary that tell the warnings and errors of the packages, and the
-	// news.
-	messages      []string
-	news          []string
+	// notes end the summary: the warnings and errors of the packages, the news, and what runs the old code.
+	notes         []string
 	mounts        []string
 	mounted       []string
 	unmountFailed []string

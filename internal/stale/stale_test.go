@@ -1,0 +1,209 @@
+package stale_test
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/stale"
+)
+
+// process is a process of a fake /proc.
+type process struct {
+	exe, cgroup string
+	maps        []string
+	pid         int
+	session     int
+}
+
+func write(t *testing.T, name, content string) {
+	t.Helper()
+
+	err := os.MkdirAll(filepath.Dir(name), 0o750)
+	if err == nil {
+		err = os.WriteFile(name, []byte(content), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fakeProc writes the processes at root/proc, its PID as its command but for the first, which has a command
+// with spaces and parentheses, and self, the process of the caller.
+func fakeProc(t *testing.T, root string, self int, processes []process) {
+	t.Helper()
+
+	for index, item := range processes {
+		dir := filepath.Join(root, "proc", strconv.Itoa(item.pid))
+		name := "cmd" + strconv.Itoa(item.pid)
+
+		if index == 0 {
+			name = "tmux: server (1)"
+		}
+
+		write(t, filepath.Join(dir, "stat"), strconv.Itoa(item.pid)+" ("+name+") S 1 "+strconv.Itoa(item.pid)+" "+
+			strconv.Itoa(item.session)+" 0 -1 4194560 100 0 0 0\n")
+		write(t, filepath.Join(dir, "cgroup"), item.cgroup)
+
+		lines := make([]string, 0, len(item.maps))
+		for _, file := range item.maps {
+			lines = append(lines, "7f2a1c000000-7f2a1c021000 r-xp 00000000 08:01 1234                       "+file)
+		}
+
+		write(t, filepath.Join(dir, "maps"), strings.Join(lines, "\n")+"\n")
+
+		if item.exe != "" {
+			err := os.Symlink(item.exe, filepath.Join(dir, "exe"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	err := os.Symlink(strconv.Itoa(self), filepath.Join(root, "proc", "self"))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	fakeProc(t, root, 900, []process{
+		{
+			pid: 300, session: 300, exe: "/usr/bin/tmux", cgroup: "0::/user.slice/user-1000.slice/session-1.scope\n",
+			maps: []string{"/usr/lib64/libevent-2.1.so.7 (deleted)", "/usr/lib64/libc.so.6"},
+		},
+		{
+			pid: 120, session: 120, exe: "/usr/sbin/nginx (deleted)", cgroup: "0::/openrc.nginx\n",
+			maps: []string{
+				"/usr/sbin/nginx (deleted)", "/usr/lib64/libssl.so.3 (deleted)", "/usr/lib64/libssl.so.3 (deleted)",
+				"/usr/share/icons/hicolor/icon-theme.cache (deleted)", "/memfd:pulseaudio (deleted)",
+				"/var/lib/app/data.so (deleted)", "/usr/lib/locale/locale-archive (deleted)",
+			},
+		},
+		// cgroup v1, with OpenRC's hierarchy, and a path with spaces.
+		{
+			pid: 130, session: 130, exe: "/usr/sbin/sshd", cgroup: "12:name=openrc:/sshd\n1:cpu:/\n0::/\n",
+			maps: []string{"/opt/my app/libx.so.1 (deleted)"},
+		},
+		{
+			pid: 140, session: 140, exe: "/usr/lib/systemd/systemd-logind",
+			cgroup: "0::/system.slice/system-getty.slice/getty@tty1.service\n",
+			maps:   []string{"/usr/lib64/libsystemd.so.0 (deleted)"},
+		},
+		// Only data was replaced.
+		{pid: 150, session: 150, exe: "/usr/bin/gedit", cgroup: "0::/\n", maps: []string{"/tmp/x.so (deleted)"}},
+		// A kernel thread.
+		{pid: 2, session: 0, exe: "", cgroup: "0::/\n", maps: nil},
+		// The run and the shell of its cron job.
+		{pid: 900, session: 899, exe: "/usr/bin/glus (deleted)", cgroup: "0::/openrc.cronie\n", maps: nil},
+		{
+			pid: 899, session: 899, exe: "/bin/bash", cgroup: "0::/openrc.cronie\n",
+			maps: []string{"/usr/lib64/libreadline.so.8 (deleted)"},
+		},
+	})
+
+	want := []stale.Process{
+		{PID: 120, Name: "cmd120", Service: "nginx", Files: []string{"/usr/sbin/nginx", "/usr/lib64/libssl.so.3"}},
+		{PID: 130, Name: "cmd130", Service: "sshd", Files: []string{"/opt/my app/libx.so.1"}},
+		{PID: 140, Name: "cmd140", Service: "getty@tty1.service", Files: []string{"/usr/lib64/libsystemd.so.0"}},
+		{PID: 300, Name: "tmux: server (1)", Service: "", Files: []string{"/usr/lib64/libevent-2.1.so.7"}},
+	}
+
+	if got := stale.Processes(root); !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
+	}
+
+	if got := stale.Processes(filepath.Join(root, "missing")); got != nil {
+		t.Errorf("without /proc: %+v", got)
+	}
+}
+
+const (
+	oldKernel     = "6.12.9-gentoo"
+	currentKernel = "7.0.2-gentoo"
+	genKernel     = "6.6.13-gentoo"
+	loadedModules = "ext4 1 0 - Live\n"
+)
+
+// kernelCase is a system with its running kernel, the files of /boot, the directories of /lib/modules and the
+// modules loaded, and what it tells.
+type kernelCase struct {
+	name, running, loaded, newest string
+	boot, modules                 []string
+	pending, isGone               bool
+}
+
+func kernelCases() []kernelCase {
+	return []kernelCase{
+		{
+			name: "newer in boot", running: oldKernel,
+			boot: []string{
+				"vmlinuz-" + oldKernel, "vmlinuz-6.12.10-gentoo", "vmlinuz-6.12.11-gentoo.old",
+				"config-7.0.0-gentoo", "initramfs-6.13.0-gentoo.img", "System.map-6.13.0",
+			},
+			// Modules left behind count for nothing while /boot has kernels.
+			modules: []string{oldKernel, "7.1.0-test"}, loaded: loadedModules,
+			newest: "6.12.10-gentoo", pending: true, isGone: false,
+		},
+		{
+			name: "boot unmounted", running: oldKernel, boot: nil,
+			modules: []string{oldKernel, "6.18.1-gentoo"}, loaded: "",
+			newest: "6.18.1-gentoo", pending: true, isGone: false,
+		},
+		{
+			name:    "up to date",
+			running: currentKernel,
+			boot:    []string{"kernel-6.19.3-gentoo", "kernel-" + currentKernel},
+			modules: []string{currentKernel},
+			loaded:  loadedModules,
+			newest:  currentKernel,
+			pending: false,
+			isGone:  false,
+		},
+		{
+			name: "genkernel", running: genKernel, boot: []string{"kernel-genkernel-x86_64-6.6.21-gentoo"},
+			modules: nil, loaded: loadedModules,
+			newest: "6.6.21-gentoo", pending: true, isGone: true,
+		},
+		{
+			name: "no modules", running: genKernel, boot: []string{"bzImage-" + genKernel},
+			modules: nil, loaded: "",
+			newest: genKernel, pending: false, isGone: false,
+		},
+	}
+}
+
+func TestAReplacedKernelIsTold(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range kernelCases() {
+		root := t.TempDir()
+		write(t, filepath.Join(root, "proc", "sys", "kernel", "osrelease"), test.running+"\n")
+		write(t, filepath.Join(root, "proc", "modules"), test.loaded)
+
+		for _, name := range test.boot {
+			write(t, filepath.Join(root, "boot", name), "")
+		}
+
+		for _, release := range test.modules {
+			write(t, filepath.Join(root, "lib", "modules", release, "modules.dep"), "")
+		}
+
+		got := stale.ReadKernel(root)
+		if got.Running != test.running || got.Newest != test.newest || got.Pending() != test.pending ||
+			got.ModulesGone != test.isGone {
+			t.Errorf("%s: %+v, pending %v", test.name, got, got.Pending())
+		}
+	}
+
+	if got := stale.ReadKernel(t.TempDir()); got.Pending() || got.ModulesGone {
+		t.Errorf("without /proc: %+v", got)
+	}
+}

@@ -256,6 +256,23 @@ with its sync or its emerge, and how many wait to be read in all, as
 `eselect news count new` does. They read the lists of unread items that Portage
 keeps in `/var/lib/gentoo/news` for the configured repositories.
 
+The summaries of `glus update` and `glus maintain` end with what still runs the
+old code, bugs and security holes included, until it restarts:
+
+* the services of OpenRC or systemd whose processes run a program or map a
+  shared library that the run, or an earlier one, replaced or removed, with the
+  commands of those processes when they are not named as the service: under
+  OpenRC a service also holds what it started, such as the shells of the
+  sessions of `sshd`, which restarting it does not replace;
+* the other processes that do, by PID, such as those of a desktop session;
+* a pending reboot, when `/boot` holds a kernel newer than the running one, or,
+  with `/boot` unmounted, `/lib/modules` does;
+* a running kernel whose modules were removed, which cannot load a module that
+  it did not load yet.
+
+They read `/proc`, so a run without root sees only the processes of its user.
+The session of the run is left out: it ends with the run.
+
 Logs survive both failure and interruption. The summary is printed even with
 `--quiet`. `GLUS_LOG_ROTATIONS` / `--log-rotations` defaults to **10 runs**,
 including the current one; 0 disables the count limit. The oldest completed,
