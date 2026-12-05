@@ -180,6 +180,28 @@ func TestFingerprintChangesWithInstalledPackages(t *testing.T) {
 	}
 }
 
+func TestCanonicalResolvesTheDirectoryOnly(t *testing.T) {
+	t.Parallel()
+
+	root, _ := mergedUsr(t)
+
+	for name, want := range map[string]string{
+		"/":    "/",
+		"/usr": "/usr",
+		// The final name stays as written, even that of a link.
+		"/bin":                        "/bin",
+		"/bin/bash":                   bashPath,
+		"bin//bash":                   bashPath,
+		"/lib64/../bin/./bash":        bashPath,
+		"/lib64/security/pam_unix.so": "/usr/lib64/security/pam_unix.so",
+		"/usr/share/absent":           "/usr/share/absent",
+	} {
+		if got := vdb.Canonical(root, name); got != want {
+			t.Errorf("Canonical(%q) = %q; want %q", name, got, want)
+		}
+	}
+}
+
 func TestFindOwnersReadsTheEntries(t *testing.T) {
 	t.Parallel()
 

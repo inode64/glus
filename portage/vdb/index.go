@@ -141,7 +141,16 @@ func Canonical(root *fsroot.Root, name string) string {
 		return name
 	}
 
-	return path.Join(root.RealDir(path.Dir(name)), path.Base(name))
+	// name is clean: its directory is what comes before its last slash, and the resolved directory, which RealDir
+	// gives clean, takes its final name without path.Join, which would clean the whole path again.
+	slash := strings.LastIndexByte(name, '/')
+
+	dir := root.RealDir(name[:max(slash, 1)])
+	if dir == "/" {
+		return name[slash:]
+	}
+
+	return dir + name[slash:]
 }
 
 // LinkTarget is the canonical path a symbolic link at canonical link path points to, resolved like Canonical.
