@@ -35,6 +35,14 @@ const (
 
 // destinationPattern is an SSH destination that rsync can take as host:path: a host name or an address, with a
 // user.
+var (
+	// ecleanPackage and ecleanCategory are the lines that eclean's exclusion file takes for a package and for a
+	// category.
+	ecleanPackage  = regexp.MustCompile(`^[-a-zA-Z0-9_]+/[-a-zA-Z0-9_]+$`)
+	ecleanCategory = regexp.MustCompile(`^[a-zA-Z0-9]+-[a-zA-Z0-9]+$`)
+	errEcleanName  = errors.New("eclean cannot name the package, or its category, to keep it")
+)
+
 var destinationPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._%+-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
 
 // updateClients installs the binary packages of this system on its clients, one after another. A client that
@@ -456,7 +464,24 @@ func (j *job) ecleanExclusions(only []string) (string, error) {
 		text += "\n"
 	}
 
-	return text + strings.Join(append(only, ""), "\n"), nil
+	lines := make([]string, 0, len(only))
+
+	for _, name := range only {
+		category, _, _ := strings.Cut(name, "/")
+
+		switch {
+		case ecleanPackage.MatchString(name):
+			lines = append(lines, name)
+		case ecleanCategory.MatchString(category):
+			// eclean takes the line of a name with other characters, such as dev-libs/libsigc++, for a pattern of
+			// file names, which keeps no binary package: its category keeps it, with the rest of the category.
+			lines = append(lines, category)
+		default:
+			return "", fmt.Errorf("%w: %s", errEcleanName, name)
+		}
+	}
+
+	return text + strings.Join(append(slices.Compact(lines), ""), "\n"), nil
 }
 
 // installedHere are the packages, as category/name, that this system has installed.

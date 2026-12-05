@@ -467,6 +467,27 @@ func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
 	}
 }
 
+func TestTheHostKeepsThePackagesThatEcleanCannotName(t *testing.T) {
+	t.Parallel()
+
+	// eclean takes dev-libs/libsigc++ for a pattern of file names, which keeps no binary package: its category
+	// keeps it.
+	fix := localDepclean(t, twoClients, "")
+	root := t.TempDir()
+	vdbtest.Install(t, root, "app-misc/both-1", "0")
+	fix.sys.root = root
+	fix.write(t, "client.sh", `case "$*" in
+"find /var/db/pkg "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
+esac`)
+	fix.behave(t, ecleanFn, `[ "$3" != -e ] || cat "$4" >>"$FAKES/excluded"`)
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\ndev-libs\n" {
+		t.Errorf("excluded %q", excluded)
+	}
+}
+
 func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 	t.Parallel()
 
