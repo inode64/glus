@@ -20,8 +20,11 @@ const (
 	KeyTab       = "tab"
 	KeyBacktab   = "backtab"
 	KeyEscape    = "esc"
+	KeyBackspace = "backspace"
+	KeyHelp      = "f1"
 	KeyInterrupt = "ctrl-c"
 	KeyRedraw    = "ctrl-l"
+	KeySave      = "ctrl-s"
 )
 
 // DecodeKeys names the keys that one read from the terminal holds.
@@ -32,6 +35,8 @@ func DecodeKeys(data []byte) []string {
 		"\x1b[5~": KeyPageUp, "\x1b[6~": KeyPageDown, "\x1b[3~": KeyDelete,
 		"\x1b[H": KeyHome, "\x1b[F": KeyEnd, "\x1bOH": KeyHome, "\x1bOF": KeyEnd,
 		"\x1b[1~": KeyHome, "\x1b[4~": KeyEnd, "\x1b[7~": KeyHome, "\x1b[8~": KeyEnd,
+		// F1 of xterm, of the VT220 and of the Linux console.
+		"\x1bOP": KeyHelp, "\x1b[11~": KeyHelp, "\x1b[[A": KeyHelp,
 	}
 
 	var keys []string
@@ -53,13 +58,22 @@ func DecodeKeys(data []byte) []string {
 
 		switch char, size := utf8.DecodeRune(data); char {
 		case '\x1b':
-			keys = append(keys, KeyEscape)
-			// An unknown sequence is skipped whole, so its letters do not act as keys.
-			data = skipSequence(data[size:])
+			// An unknown sequence, such as Insert, F2 or Ctrl-→, is skipped whole: neither its letters act as keys
+			// nor it as Escape, which leaves a list or the editor.
+			rest := skipSequence(data[size:])
+			if len(rest) == len(data)-size {
+				keys = append(keys, KeyEscape)
+			}
+
+			data = rest
 		case '\x03':
 			keys, data = append(keys, KeyInterrupt), data[size:]
 		case '\x0c':
 			keys, data = append(keys, KeyRedraw), data[size:]
+		case '\x13':
+			keys, data = append(keys, KeySave), data[size:]
+		case '\x7f', '\b':
+			keys, data = append(keys, KeyBackspace), data[size:]
 		case '\r', '\n':
 			keys, data = append(keys, KeyEnter), data[size:]
 		case '\t':

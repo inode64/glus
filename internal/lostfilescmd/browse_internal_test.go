@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 	"unicode/utf8"
 
@@ -39,9 +42,11 @@ const (
 
 var errRefused = errors.New("refused")
 
-// fakeActions records what the list asks for, and fails the paths of refuse. packagesOf are those of each directory.
+// fakeActions records what the list asks for, and fails the paths of refuse. packagesOf are those of each directory,
+// and contents the files that read gives and write replaces.
 type fakeActions struct {
 	packagesOf map[string][]string
+	contents   map[string]string
 	refuse     string
 	removed    []string
 	excluded   []string
@@ -61,6 +66,37 @@ func (f *fakeActions) exclude(pattern string) (bool, error) {
 	f.excluded = append(f.excluded, pattern)
 
 	return true, nil
+}
+
+func (f *fakeActions) read(event lostfiles.Event) ([]byte, error) {
+	if event.Path == f.refuse {
+		return nil, errRefused
+	}
+
+	return []byte(f.contents[event.Path]), nil
+}
+
+// write gives the information of a file of the new content.
+func (f *fakeActions) write(event lostfiles.Event, content []byte) (fs.FileInfo, error) {
+	if event.Path == f.refuse {
+		return nil, errRefused
+	}
+
+	f.contents[event.Path] = string(content)
+
+	return infoOf(content)
+}
+
+// infoOf is the information of a file that holds content.
+func infoOf(content []byte) (fs.FileInfo, error) {
+	file := &fstest.MapFile{Data: content, Mode: 0, ModTime: time.Time{}, Sys: nil}
+
+	info, err := fs.Stat(fstest.MapFS{"file": file}, "file")
+	if err != nil {
+		return nil, fmt.Errorf("stat: %w", err)
+	}
+
+	return info, nil
 }
 
 func (f *fakeActions) packages(_ context.Context, dir string) ([]string, error) {
@@ -232,7 +268,13 @@ func TestListShowsThePackagesOfTheDirectory(t *testing.T) {
 
 	list, _, _ := fixtureList(t)
 	names := []string{"app-misc/a-1", "app-misc/b-2", "app-misc/c-3", "app-misc/d-4", "app-misc/e-5"}
-	list.actions = &fakeActions{packagesOf: map[string][]string{"/etc": names}, refuse: "", removed: nil, excluded: nil}
+	list.actions = &fakeActions{
+		packagesOf: map[string][]string{"/etc": names},
+		refuse:     "",
+		removed:    nil,
+		excluded:   nil,
+		contents:   nil,
+	}
 
 	// The first path is /etc/fifo. The packages take a while to read, so the screen says so first.
 	var working string
@@ -260,7 +302,7 @@ func TestListShowsThePackagesOfTheDirectory(t *testing.T) {
 	// Back to the lost paths, on the same path; Ctrl-C leaves the list from the packages too.
 	press(t, list, "q")
 
-	if screen := list.View(rows, columns); list.packages != nil || !strings.Contains(screen[2], fifoEntry) {
+	if screen := list.View(rows, columns); list.page != nil || !strings.Contains(screen[2], fifoEntry) {
 		t.Errorf("q did not go back to the lost paths: %q", screen)
 	}
 
@@ -276,20 +318,20 @@ func TestListShowsNoPackages(t *testing.T) {
 
 	list, _, _ := fixtureList(t)
 	packagesOf := map[string][]string{"/var/cache": {"app-misc/cache-1"}}
-	list.actions = &fakeActions{packagesOf: packagesOf, refuse: "/usr/bin", removed: nil, excluded: nil}
+	list.actions = &fakeActions{packagesOf: packagesOf, refuse: "/usr/bin", removed: nil, excluded: nil, contents: nil}
 
 	press(t, list, "p")
 
-	if list.packages != nil || list.status != "no package uses /etc/" {
-		t.Errorf("packages %v, status %q", list.packages, list.status)
+	if list.page != nil || list.status != "no package uses /etc/" {
+		t.Errorf("page %v, status %q", list.page, list.status)
 	}
 
 	// The last path is the lost directory /var/cache/old/: the packages are those of the directory itself, not of
 	// /var/cache, which holds it.
 	press(t, list, tui.KeyEnd, "p")
 
-	if list.packages != nil || list.status != "no package uses "+cacheOld+"/" {
-		t.Errorf("packages %v, status %q", list.packages, list.status)
+	if list.page != nil || list.status != "no package uses "+cacheOld+"/" {
+		t.Errorf("page %v, status %q", list.page, list.status)
 	}
 
 	press(t, list, tui.KeyHome)
@@ -297,8 +339,8 @@ func TestListShowsNoPackages(t *testing.T) {
 	// /usr/bin/dangling, whose packages cannot be read.
 	press(t, list, "j", "p")
 
-	if list.packages != nil || list.status != "packages not read: "+errRefused.Error() {
-		t.Errorf("packages %v, status %q", list.packages, list.status)
+	if list.page != nil || list.status != "packages not read: "+errRefused.Error() {
+		t.Errorf("page %v, status %q", list.page, list.status)
 	}
 }
 
@@ -485,7 +527,7 @@ func TestListDeletesAfterAYes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil, contents: nil}
 	list.actions = actions
 
 	// Down to /usr/share/foo/leftover, the seventh path.
@@ -527,7 +569,7 @@ func TestListDeletesAtOnce(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t, atOnceFlag)
-	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil}
 	list.actions = actions
 
 	lines := list.View(rows, columns)
@@ -550,11 +592,214 @@ func TestListDeletesAtOnce(t *testing.T) {
 	}
 }
 
+func TestListSwitchesTheQuestion(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+	list.actions = actions
+
+	keyLine := func() string {
+		lines := list.View(rows, columns)
+
+		return lines[len(lines)-1]
+	}
+
+	if !strings.Contains(keyLine(), "d: delete  c: stop asking") {
+		t.Fatalf("key line %q", keyLine())
+	}
+
+	press(t, list, "c")
+
+	if list.status != "d deletes at once, without asking" ||
+		!strings.Contains(keyLine(), "d: delete at once  c: ask first") {
+		t.Fatalf("after c: %q, key line %q", list.status, keyLine())
+	}
+
+	// Down to /usr/bin/stray, which d deletes at once.
+	press(t, list, "j", "j", "d")
+
+	if list.pending != nil || !slices.Equal(actions.removed, []string{strayEntry}) {
+		t.Fatalf("d asked, or deleted %q", actions.removed)
+	}
+
+	press(t, list, "c", "d")
+
+	if list.pending == nil || len(actions.removed) != 1 {
+		t.Fatalf("after c again, d did not ask: %q, deleted %q", list.status, actions.removed)
+	}
+}
+
+func TestListShowsTheKeys(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+
+	// ?, h and F1 show the keys, and go back to the lost paths, as q and Escape do.
+	for _, keys := range [][2]string{{"?", "?"}, {"h", "q"}, {tui.KeyHelp, tui.KeyEscape}} {
+		press(t, list, keys[0])
+
+		want := []string{
+			tui.Reverse + "glus lostfiles  keys" + tui.Plain, "key" + strings.Repeat(" ", 12) + "action",
+			"↑ ↓ k j" + strings.Repeat(" ", 8) + "move one line",
+		}
+		if screen := list.View(rows, columns); !slices.Equal(screen[:3], want) || screen[rows-1] != helpPageHelp {
+			t.Fatalf("after %q:\n%q\nwant\n%q", keys[0], screen, want)
+		}
+
+		press(t, list, keys[1])
+
+		if screen := list.View(rows, columns); list.page != nil || !strings.Contains(screen[2], fifoEntry) {
+			t.Fatalf("%q did not go back to the lost paths: %q", keys[1], screen)
+		}
+	}
+
+	// The keys scroll; the last ones are those of the editor.
+	press(t, list, "?", tui.KeyEnd)
+
+	if screen := list.View(rows, columns); screen[rows-2] != "19-22 of 22" ||
+		!strings.HasPrefix(screen[rows-3], "Esc Ctrl-C     leave the editor") {
+		t.Fatalf("after End: %q", screen)
+	}
+
+	if !list.Handle(t.Context(), tui.KeyInterrupt, rows, func() {}) {
+		t.Error("Ctrl-C did not close the list")
+	}
+}
+
+func TestListEditsATextFile(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	contents := map[string]string{strayEntry: "x\n"}
+	list.actions = &fakeActions{packagesOf: nil, contents: contents, refuse: "", removed: nil, excluded: nil}
+
+	// /usr/bin/stray opens in the editor, where q is a letter. Ctrl-S saves; the list takes the new file for the one
+	// the scan saw, and Escape goes back to it.
+	press(t, list, "j", "j", tui.KeyEnter)
+
+	header := tui.Reverse + "glus lostfiles  edit  line 1/2, column 1  " + strayEntry + tui.Plain
+
+	screen := list.View(rows, columns)
+	if list.editor == nil || screen[0] != header || screen[1] != tui.Reverse+"x"+tui.Plain {
+		t.Fatalf("editor %q", screen)
+	}
+
+	press(t, list, tui.KeyEnd, "q", tui.KeySave)
+
+	if contents[strayEntry] != "xq\n" || list.items[2].event.Info.Size() != 3 {
+		t.Fatalf("saved %q, size %d", contents[strayEntry], list.items[2].event.Info.Size())
+	}
+
+	press(t, list, tui.KeyEscape)
+
+	screen = list.View(rows, columns)
+	if list.editor != nil || list.status != "saved "+strayEntry || !strings.Contains(screen[4], strayEntry) {
+		t.Fatalf("after Escape: %q, %q", list.status, screen)
+	}
+}
+
+// Enter opens no path but a file, of text, valid UTF-8 without NUL bytes, that is not too large and can be read.
+func TestListEditsOnlyTextFiles(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	contents := map[string]string{}
+	list.actions = &fakeActions{packagesOf: nil, contents: contents, refuse: pendingEntry, removed: nil, excluded: nil}
+
+	large, err := infoOf(make([]byte, 2*maxEditBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list.items[2].event.Info = large
+	notText := "not a text file: " + displayName(list.items[3].event)
+
+	// down is the number of lines from /etc/fifo to the path, and text what oddName holds.
+	for _, test := range []struct {
+		text, want string
+		down       int
+	}{
+		{text: "", down: 0, want: "not a file to edit: " + fifoEntry + " (special)"},
+		{text: "", down: 1, want: "not a file to edit: " + dangling + " (broken)"},
+		{
+			text: "", down: 2,
+			want: "too large to edit: " + strayEntry + " holds " + cli.Human(2*maxEditBytes) + ", over " +
+				cli.Human(maxEditBytes),
+		},
+		{text: "\xff", down: 3, want: notText},
+		{text: "a\x00b", down: 3, want: notText},
+		{text: "", down: 5, want: "not read: " + errRefused.Error()},
+	} {
+		contents[oddName] = test.text
+
+		press(t, list, tui.KeyHome)
+
+		for range test.down {
+			press(t, list, "j")
+		}
+
+		press(t, list, tui.KeyEnter)
+
+		if list.editor != nil || list.status != test.want {
+			t.Errorf("Enter %d lines down: %q; want %q", test.down, list.status, test.want)
+		}
+	}
+}
+
+func TestSystemActionsReadAndWrite(t *testing.T) {
+	t.Parallel()
+
+	list, root, scanner := fixtureList(t)
+	actions := systemActions{scanner: scanner, root: root}
+	event := list.items[2].event
+
+	content, err := actions.read(event)
+	if err != nil || string(content) != "x" {
+		t.Fatalf("read %s = %q, %v", strayEntry, content, err)
+	}
+
+	info, err := actions.write(event, []byte("new\n"))
+	if err != nil || info.Size() != 4 || info.Mode() != event.Info.Mode() {
+		t.Fatalf("write %s = %v, %v; want 4 bytes of mode %v", strayEntry, info, err, event.Info.Mode())
+	}
+
+	content, err = root.ReadFile(strayEntry)
+	if err != nil || string(content) != "new\n" {
+		t.Fatalf("%s holds %q, %v", strayEntry, content, err)
+	}
+
+	// The file that the scan saw is gone: what read and write take for it is refused.
+	_, err = actions.read(event)
+	if !errors.Is(err, lostfiles.ErrChanged) {
+		t.Errorf("read of a replaced file: %v", err)
+	}
+
+	_, err = actions.write(event, nil)
+	if !errors.Is(err, lostfiles.ErrChanged) {
+		t.Errorf("write of a replaced file: %v", err)
+	}
+
+	// With what write returned, the new file counts as the one the scan saw: a deletion is not refused.
+	event.Info = info
+
+	err = actions.remove(t.Context(), event)
+	if err != nil {
+		t.Errorf("remove after write: %v", err)
+	}
+
+	// The link /usr/bin/dangling is not followed.
+	_, err = actions.read(list.items[1].event)
+	if err == nil {
+		t.Error("read followed a link")
+	}
+}
+
 func TestListExcludes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t, "--expand")
-	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil}
 	list.actions = actions
 
 	// /usr/bin/dangling, a file: excluded at once.
@@ -623,9 +868,11 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 	dir, mountinfo := lostfilestest.Tree(t)
 	vdbtest.Dir(t, dir, "/etc/portage")
 
-	// Down to /usr/bin/stray, delete it; the cursor is then on the next path. Down to /usr/lib/modules/5.0.0-old,
+	// Down to /usr/bin/stray, edit it to "xyz" and save, leave the editor, and delete it: the list takes the saved
+	// file for the one the scan saw. The cursor is then on the next path. Down to /usr/lib/modules/5.0.0-old,
 	// exclude it; the kernel tree is recorded, so its deletion is refused; quit.
-	term := tuitest.New(rows, columns, "jj", "d", "y", "j", "x", "jj", "\x1b[3~", "y", "q")
+	term := tuitest.New(rows, columns, "jj", "\r", "\x1b[F", "yz", "\x13", "\x1b", "d", "y", "j", "x", "jj",
+		"\x1b[3~", "y", "q")
 
 	var stdout, stderr bytes.Buffer
 
@@ -672,7 +919,7 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 		t.Error("the refused deletion is not explained on the screen")
 	}
 
-	if !strings.HasSuffix(stderr.String(), "glus lostfiles: deleted 1 paths (1), excluded 1, 7 lost paths left\n") {
+	if !strings.HasSuffix(stderr.String(), "glus lostfiles: deleted 1 paths (3), excluded 1, 7 lost paths left\n") {
 		t.Errorf("stderr %q", stderr.String())
 	}
 }
@@ -710,7 +957,7 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 		root,
 		opts,
 		&stderr,
-		&fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil},
+		&fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil},
 	)
 	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "--interactive needs a terminal") ||
 		stdout.Len() > 0 {

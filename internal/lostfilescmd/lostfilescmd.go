@@ -55,7 +55,8 @@ Output:
   -i, --interactive      list the lost paths on the terminal to browse them, delete one (d, after a "y") or
                          exclude it or its directory in /etc/portage/lostfiles.yml (x, X), with permissions,
                          owner, size, date and age; n, s, t and o sort it by path, size, date or owner, and
-                         the same key again reverses the order
+                         the same key again reverses the order; Enter edits a text file, c turns the question
+                         before a deletion on or off, and ? lists every key
   --confirm-delete       with --interactive, ask for a "y" before each deletion; by default as
                          /etc/portage/lostfiles.yml says, else it asks, and --confirm-delete=false
                          deletes at once

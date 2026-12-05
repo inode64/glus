@@ -128,7 +128,8 @@ exclude:
 * `confirm_delete` takes `true` (the default) or `false`: `false` makes
   `d` in the [interactive list](#interactive-list) delete at once, without
   asking for a `y`. `--confirm-delete=false` does the same for one run, and
-  `--confirm-delete` asks again.
+  `--confirm-delete` asks again. `c` in the list turns the question on or off
+  until the list closes.
 * `exclude` lists patterns with the syntax of [rules](#format); `-e` adds
   more. `--explain` and `--list-rules` name them as
   `/etc/portage/lostfiles.yml:LINE`.
@@ -374,10 +375,13 @@ keep the order by path, and the cursor stays on its path when the order changes.
 | `s` | Sort by size, the largest first; again, the smallest first. |
 | `t` | Sort by date, the newest first; again, the oldest first. |
 | `o` | Sort by owner and group; again, in reverse. |
+| `Enter` | Edit the file, when it is text: see [the editor](#editor). |
 | `d`, `Delete` | Delete the path, a directory with everything below it, after a `y` unless the question is off. |
+| `c` | Turn the question before a deletion on or off, until the list closes; the key line says which. |
 | `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
 | `X` | Exclude the directory that holds the path, after a `y`. |
 | `p` | List the packages that use the directory, or the directory that holds the path. |
+| `?`, `h`, `F1` | List every key, those of the editor too; the same key, `q` or `Esc` go back. |
 | `q`, `Esc`, `Ctrl-C` | Leave the list. |
 
 An exclusion adds the path as a pattern that matches it alone, its wildcard
@@ -419,6 +423,29 @@ The deletion never follows a symbolic link and stays within the directory that
 holds the path. When it is refused, the status line tells why. Leaving the list
 prints what was deleted and excluded on standard error; the exit status counts
 the lost paths still listed.
+
+#### Editor
+
+`Enter` opens the selected file in a small editor, when it is text: valid UTF-8
+without NUL bytes, of at most 1 MiB. The other paths, and the files that are not
+text, stay in the list, and the status line says why. A tab reaches the next
+column multiple of 8, and a control character shows as `^X`. The editor follows
+no link put in place of the file, and opens nothing but the file the scan saw.
+
+| Key | Action |
+| --- | --- |
+| `↑` `↓` `←` `→` | Move one line or character. |
+| `PgUp` `PgDn` | Move one page. |
+| `Home` `End` | Go to the start or the end of the line. |
+| `Ctrl-S` | Save. |
+| `Esc`, `Ctrl-C` | Leave the editor, after a question when changes are not saved. |
+
+To the question before leaving, `y` saves the changes first, `n` drops them,
+and another key goes back to the text. A save replaces the file whole, with its
+mode, owner and group, and only when it is still the file the scan saw or the
+last save wrote. The list then takes the
+saved file for the one the scan saw, so that deleting it afterwards is not
+refused as a change.
 
 ### JSON Lines
 

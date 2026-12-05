@@ -1,9 +1,11 @@
 package lostfilescmd
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strconv"
@@ -24,11 +26,16 @@ const (
 	ownerWidth  = 17
 	sizeWidth   = 7
 	ageWidth    = 4
-	keyHelp     = "↑↓ PgUp PgDn: move  d: delete  " + otherKeys
+	// The key lines name the keys most used, and ? those of the help page, all of them.
+	keyHelp = "?: help  Enter: edit  d: delete  c: stop asking  x X: exclude  q: quit"
 	// keyHelpAtOnce warns that d deletes without asking.
-	keyHelpAtOnce = "↑↓ PgUp PgDn: move  d: delete at once  " + otherKeys
-	otherKeys     = "x X: exclude path, dir  p: packages  n s t o: sort by path, size, date, owner  q: quit"
+	keyHelpAtOnce = "?: help  Enter: edit  d: delete at once  c: ask first  x X: exclude  q: quit"
 	packagesHelp  = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
+	helpPageHelp  = "↑↓ PgUp PgDn Home End: move  ? q Esc: back to the lost paths"
+	// keyWidth is the width of the key column of the help page.
+	keyWidth = 14
+	// maxEditBytes is the size of the largest file that Enter edits: the editor holds the whole text.
+	maxEditBytes = 1 << 20
 )
 
 // column is what the list is sorted by.
@@ -59,12 +66,21 @@ type actions interface {
 	exclude(pattern string) (bool, error)
 	// packages are the installed packages that record a directory, a link to it or a path below it.
 	packages(ctx context.Context, dir string) ([]string, error)
+	// read reads a lost file, when it is still the file of event.
+	read(event lostfiles.Event) ([]byte, error)
+	// write replaces a lost file with content, when it is still the file of event, and returns what the new one is.
+	write(event lostfiles.Event, content []byte) (fs.FileInfo, error)
 }
 
-// packageList is the list of the packages that use a directory, shown in place of the lost paths.
-type packageList struct {
-	dir    string
-	names  []string
+// page is a list shown in place of the lost paths: the packages that use a directory, or the keys.
+type page struct {
+	header string
+	// head names the columns.
+	head string
+	help string
+	// back are the keys that go back to the lost paths, besides q and Escape.
+	back   []string
+	lines  []string
 	offset int
 }
 
@@ -86,7 +102,8 @@ type browser struct {
 	now        time.Time
 	actions    actions
 	pending    *question
-	packages   *packageList
+	page       *page
+	editor     *tui.Editor
 	root       string
 	status     string
 	items      []item
@@ -102,9 +119,10 @@ type browser struct {
 }
 
 // Handle acts on a key, calling redraw before a slow action so that the screen says what runs. It reports whether
-// the list should close.
+// the list should close. The editor, a question or a page in front of the list takes the key first.
 func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func()) bool {
-	if b.pending != nil {
+	switch {
+	case b.pending != nil:
 		pending := b.pending
 		b.pending = nil
 
@@ -115,25 +133,60 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 		}
 
 		b.perform(ctx, pending, redraw)
-
-		return false
+	case b.editor != nil:
+		if b.editor.Handle(ctx, key, rows, redraw) {
+			b.editor = nil
+		}
+	case b.page != nil:
+		return b.handlePage(key, rows)
+	default:
+		return b.command(ctx, key, rows, redraw)
 	}
 
-	if b.packages != nil {
-		return b.handlePackages(key, rows)
-	}
+	return false
+}
 
+// View draws the screen, rows lines of at most columns characters.
+func (b *browser) View(rows, columns int) []string {
+	switch {
+	case b.editor != nil:
+		return b.editor.View(rows, columns)
+	case b.page != nil:
+		return b.pageView(rows, columns)
+	default:
+		return b.listView(rows, columns)
+	}
+}
+
+// command acts on a key of the list itself, and reports whether the list should close.
+func (b *browser) command(ctx context.Context, key string, rows int, redraw func()) bool {
 	switch key {
 	case "q", tui.KeyEscape, tui.KeyInterrupt:
 		return true
+	case "?", "h", tui.KeyHelp:
+		b.showHelp()
+	case tui.KeyEnter:
+		b.edit()
 	case "d", tui.KeyDelete:
 		b.removeSelected(ctx, redraw)
+	case "c":
+		b.switchQuestion()
 	case "x":
 		b.exclude(ctx, false)
 	case "X":
 		b.exclude(ctx, true)
 	case "p":
 		b.showPackages(ctx, redraw)
+	default:
+		b.sortOrMove(key, rows)
+	}
+
+	return false
+}
+
+// sortOrMove sorts the list by the column of key, or moves the cursor.
+func (b *browser) sortOrMove(key string, rows int) {
+	switch key {
 	case "n":
 		b.order(byPath)
 	case "s":
@@ -145,16 +198,10 @@ func (b *browser) Handle(ctx context.Context, key string, rows int, redraw func(
 	default:
 		b.move(key, rows)
 	}
-
-	return false
 }
 
-// View draws the screen, rows lines of at most columns characters.
-func (b *browser) View(rows, columns int) []string {
-	if b.packages != nil {
-		return b.packagesView(rows, columns)
-	}
-
+// listView draws the lost paths, a page of them around the cursor.
+func (b *browser) listView(rows, columns int) []string {
 	listRows := pageRows(rows)
 
 	switch {
@@ -307,50 +354,157 @@ func (b *browser) showPackages(ctx context.Context, redraw func()) {
 	case len(names) == 0:
 		b.status = "no package uses " + dirName(dir)
 	default:
+		header := fmt.Sprintf("glus lostfiles  %d packages use %s", len(names), dirName(dir))
+		if len(names) == 1 {
+			header = "glus lostfiles  1 package uses " + dirName(dir)
+		}
+
 		b.status = ""
-		b.packages = &packageList{dir: dir, names: names, offset: 0}
+		b.page = &page{
+			header: header, head: "package", help: packagesHelp, back: []string{"p"}, lines: names, offset: 0,
+		}
 	}
 }
 
-// handlePackages acts on a key while the packages are shown: it scrolls them, or goes back to the lost paths.
-func (b *browser) handlePackages(key string, rows int) bool {
-	switch key {
-	case tui.KeyInterrupt:
+// handlePage acts on a key while a page is shown: it scrolls it, or goes back to the lost paths.
+func (b *browser) handlePage(key string, rows int) bool {
+	switch {
+	case key == tui.KeyInterrupt:
 		return true
-	case "p", "q", tui.KeyEscape:
-		b.packages = nil
+	case key == "q" || key == tui.KeyEscape || slices.Contains(b.page.back, key):
+		b.page = nil
 	default:
-		b.packages.offset = moved(key, b.packages.offset, len(b.packages.names), pageRows(rows))
+		b.page.offset = moved(key, b.page.offset, len(b.page.lines), pageRows(rows))
 	}
 
 	return false
 }
 
-// packagesView draws the packages that use a directory, a page of them from the offset.
-func (b *browser) packagesView(rows, columns int) []string {
-	list := b.packages
-	page := pageRows(rows)
-	list.offset = max(min(list.offset, len(list.names)-page), 0)
+// pageView draws a page, its lines from the offset.
+func (b *browser) pageView(rows, columns int) []string {
+	shown := b.page
+	count := pageRows(rows)
+	shown.offset = max(min(shown.offset, len(shown.lines)-count), 0)
 
-	header := fmt.Sprintf("glus lostfiles  %d packages use %s", len(list.names), dirName(list.dir))
-	if len(list.names) == 1 {
-		header = "glus lostfiles  1 package uses " + dirName(list.dir)
-	}
+	lines := []string{tui.Reverse + tui.Fit(shown.header, columns) + tui.Plain, tui.Fit(shown.head, columns)}
 
-	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain, tui.Fit("package", columns)}
-
-	for row := range page {
+	for row := range count {
 		line := ""
-		if index := list.offset + row; index < len(list.names) {
-			line = tui.Fit(list.names[index], columns)
+		if index := shown.offset + row; index < len(shown.lines) {
+			line = tui.Fit(shown.lines[index], columns)
 		}
 
 		lines = append(lines, line)
 	}
 
-	shown := fmt.Sprintf("%d-%d of %d", list.offset+1, min(list.offset+page, len(list.names)), len(list.names))
+	place := fmt.Sprintf("%d-%d of %d", shown.offset+1, min(shown.offset+count, len(shown.lines)), len(shown.lines))
 
-	return append(lines, tui.Fit(shown, columns), tui.Fit(packagesHelp, columns))
+	return append(lines, tui.Fit(place, columns), tui.Fit(shown.help, columns))
+}
+
+// showHelp shows the keys of the list and of the editor.
+func (b *browser) showHelp() {
+	keys := [][2]string{
+		{"↑ ↓ k j", "move one line"},
+		{"PgUp PgDn", "move one page"},
+		{"Home End g G", "go to the first or the last path"},
+		{"Enter", "edit the file, when it is text"},
+		{"d Delete", "delete the path and all below it; after a y, unless c stopped it"},
+		{"c", "ask before each deletion, or stop asking, until the list closes"},
+		{"x", "exclude the path in " + settingsFile},
+		{"X", "exclude the directory that holds the path, after a y"},
+		{"p", "list the packages that use the directory of the path"},
+		{"n", "sort by path; again, in reverse"},
+		{"s", "sort by size, the largest first; again, the smallest first"},
+		{"t", "sort by date, the newest first; again, the oldest first"},
+		{"o", "sort by owner and group; again, in reverse"},
+		{"? h F1", "show these keys"},
+		{"q Esc Ctrl-C", "leave the list"},
+		{"", ""},
+		{"In the editor:", ""},
+		{"↑ ↓ ← →", "move one line or character"},
+		{"PgUp PgDn", "move one page"},
+		{"Home End", "go to the start or the end of the line"},
+		{"Ctrl-S", "save"},
+		{"Esc Ctrl-C", "leave the editor, asking first about changes not saved"},
+	}
+
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		lines = append(lines, strings.TrimRight(fmt.Sprintf("%-*s %s", keyWidth, key[0], key[1]), " "))
+	}
+
+	b.page = &page{
+		header: "glus lostfiles  keys", head: fmt.Sprintf("%-*s %s", keyWidth, "key", "action"), help: helpPageHelp,
+		back: []string{"?", "h", tui.KeyHelp}, lines: lines, offset: 0,
+	}
+}
+
+// switchQuestion turns the question before a deletion on or off, for the rest of the run.
+func (b *browser) switchQuestion() {
+	b.confirm = !b.confirm
+
+	b.status = "d deletes at once, without asking"
+	if b.confirm {
+		b.status = "d asks for a y before each deletion"
+	}
+}
+
+// edit opens the selected file in the editor, when it is text: valid UTF-8 without NUL bytes, of at most
+// maxEditBytes. A save goes through the actions, and the list takes the saved file for the one the scan saw, so
+// that a deletion after it is not refused as a change.
+func (b *browser) edit() {
+	current := b.selected()
+	if current == nil {
+		return
+	}
+
+	event, name := current.event, displayName(current.event)
+
+	switch {
+	case event.Type != lostfiles.TypeFile:
+		b.status = "not a file to edit: " + name + " (" + event.Type.String() + ")"
+
+		return
+	case event.Info.Size() > maxEditBytes:
+		b.status = "too large to edit: " + name + " holds " + cli.Human(event.Info.Size()) + ", over " +
+			cli.Human(maxEditBytes)
+
+		return
+	}
+
+	content, err := b.actions.read(event)
+
+	switch {
+	case err != nil:
+		b.status = "not read: " + err.Error()
+
+		return
+	case !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0:
+		b.status = "not a text file: " + name
+
+		return
+	}
+
+	save := func(text string) error {
+		info, err := b.actions.write(event, []byte(text))
+		if err != nil {
+			return err
+		}
+
+		event.Info = info
+		b.status = "saved " + name
+
+		index := slices.IndexFunc(b.items, func(entry item) bool { return entry.event.Path == event.Path })
+		if index >= 0 {
+			b.items[index].event = event
+		}
+
+		return nil
+	}
+
+	b.status = ""
+	b.editor = tui.NewEditor("glus lostfiles  edit", name, string(content), save)
 }
 
 // dirName writes a directory as the list does, with a trailing "/".

@@ -15,12 +15,15 @@ func TestDecodeKeys(t *testing.T) {
 	t.Parallel()
 
 	got := tui.DecodeKeys(
-		[]byte("j\x1b[A\x1b[B\x1b[5~\x1b[6~\x1bOH\x1b[4~\x1b[3~\x1b[1;5Cxé\x03\x0c\r\t\x1b[Z\x1b[D\x1bOC\x1b"),
+		[]byte("j\x1b[A\x1b[B\x1b[5~\x1b[6~\x1bOH\x1b[4~\x1b[3~\x1b[1;5Cxé\x03\x0c\r\t\x1b[Z\x1b[D\x1bOC" +
+			"\x7f\b\x13\x1bOP\x1b[11~\x1b[2~\x1bx\x1b"),
 	)
+	// Ctrl-→ and Insert are unknown sequences, which are no keys; Alt-x is Escape, then x.
 	want := []string{
 		"j", tui.KeyUp, tui.KeyDown, tui.KeyPageUp, tui.KeyPageDown, tui.KeyHome, tui.KeyEnd, tui.KeyDelete,
-		tui.KeyEscape, "x", "é", tui.KeyInterrupt, tui.KeyRedraw, tui.KeyEnter, tui.KeyTab, tui.KeyBacktab,
-		tui.KeyLeft, tui.KeyRight, tui.KeyEscape,
+		"x", "é", tui.KeyInterrupt, tui.KeyRedraw, tui.KeyEnter, tui.KeyTab, tui.KeyBacktab, tui.KeyLeft,
+		tui.KeyRight, tui.KeyBackspace, tui.KeyBackspace, tui.KeySave, tui.KeyHelp, tui.KeyHelp, tui.KeyEscape, "x",
+		tui.KeyEscape,
 	}
 
 	if !slices.Equal(got, want) {

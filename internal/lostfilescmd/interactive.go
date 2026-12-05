@@ -4,13 +4,18 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/lostfiles"
@@ -43,6 +48,76 @@ func (a systemActions) packages(ctx context.Context, dir string) ([]string, erro
 	}
 
 	return names, nil
+}
+
+// read reads the file of event. It follows no link and waits on no FIFO put in its place, and reads nothing from
+// another file than the one the scan saw, or from one written since.
+func (a systemActions) read(event lostfiles.Event) ([]byte, error) {
+	file, err := os.OpenFile(a.root.Host(event.Path), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", event.Path, err)
+	}
+
+	content, err := readSame(file, event.Info)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", event.Path, err)
+	}
+
+	return content, nil
+}
+
+// readSame reads file when it is the regular file seen as info, not written since.
+func readSame(file *os.File, info fs.FileInfo) ([]byte, error) {
+	current, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat: %w", err)
+	}
+
+	if !sameFile(current, info) {
+		return nil, lostfiles.ErrChanged
+	}
+
+	content, err := io.ReadAll(io.LimitReader(file, current.Size()))
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return content, nil
+}
+
+// write replaces the file of event with content, with its mode, owner and group, when it is still the file of event.
+func (a systemActions) write(event lostfiles.Event, content []byte) (fs.FileInfo, error) {
+	name := a.root.Host(event.Path)
+
+	current, err := os.Lstat(name)
+	if err != nil {
+		return nil, fmt.Errorf("write %s: %w", event.Path, err)
+	}
+
+	if !sameFile(current, event.Info) {
+		return nil, fmt.Errorf("%s: %w", event.Path, lostfiles.ErrChanged)
+	}
+
+	err = atomicfile.Write(name, content, current)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := os.Lstat(name)
+	if err != nil {
+		return nil, fmt.Errorf("write %s: %w", event.Path, err)
+	}
+
+	return info, nil
+}
+
+// sameFile tells whether current is the regular file seen as info, not written since: a file system may give a new
+// file the inode of one removed a moment before, so the size and the time of the last write count too.
+func sameFile(current, info fs.FileInfo) bool {
+	return os.SameFile(current, info) && current.Mode().IsRegular() && current.Size() == info.Size() &&
+		current.ModTime().Equal(info.ModTime())
 }
 
 // browse scans, then lists the lost paths on the terminal, where they can be deleted or excluded.
@@ -101,7 +176,8 @@ func collect(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root,
 		now:        notes.now,
 		actions:    nil,
 		pending:    nil,
-		packages:   nil,
+		page:       nil,
+		editor:     nil,
 		root:       opts.root,
 		confirm:    opts.confirmsDeletion(),
 		status:     "",
