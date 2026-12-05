@@ -55,7 +55,8 @@ such as without a profile.
 On a system whose tree another host shares, listed in fstab for glus update to
 mount while it runs (`mount: auto`), the checks that read the tree, `profile`,
 `tree`, `etc-update`, `no-ebuild` and `binpkgs`, are `skipped` while it is not
-mounted: below the mount point is no tree, or an old one. `free-space` leaves
+mounted: below the mount point is no tree, or an old one. So is `binpkgs` while
+a shared tree that holds `PKGDIR` is not mounted. `free-space` leaves
 out the directories below it, and a shared tree that is too old asks for the
 host that shares it, which syncs it.
 

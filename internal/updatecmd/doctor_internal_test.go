@@ -248,6 +248,23 @@ esac`)
 	assertLacks(t, got.stdout, "not mounted")
 }
 
+func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
+	t.Parallel()
+
+	// The tree is this system's, but the binary packages are shared, and glus update mounts them.
+	const packages = "/var/cache/binpkgs"
+
+	fix, _ := doctorFixture(t, "")
+	fix.write(t, "portage-vars", "sandbox buildpkg\n"+packages+"\n\n\n\n")
+	fix.behave(t, "findmnt", `case "$*" in
+*'--output TARGET'*) printf '%s\n' /home `+packages+` ;;
+*'--output FSTYPE'*) printf 'nfs\n' ;;
+esac`)
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  skipped    binpkgs: "+packages+" is not mounted; glus update mounts it\n")
+}
+
 func TestDoctorRejectsWrongUsage(t *testing.T) {
 	t.Parallel()
 

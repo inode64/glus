@@ -232,9 +232,9 @@ func (d *doctor) awayTree() string {
 	return heldBy(d.unmounted, d.main.Location)
 }
 
-// notMounted is the finding of a check that reads the tree, which is not mounted.
-func (d *doctor) notMounted(name string) finding {
-	return found(name, stateSkipped, d.away+" is not mounted; glus update mounts it", "", nil)
+// notMounted is the finding of a check that reads tree, which is not mounted.
+func notMounted(name, tree string) finding {
+	return found(name, stateSkipped, tree+" is not mounted; glus update mounts it", "", nil)
 }
 
 // portageVars are the variables of Portage's configuration names, as portageq tells them, or nil when it cannot.

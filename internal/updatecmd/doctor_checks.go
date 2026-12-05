@@ -42,7 +42,7 @@ func (d *doctor) profile() finding {
 	const name = "profile"
 
 	if d.away != "" {
-		return d.notMounted(name)
+		return notMounted(name, d.away)
 	}
 
 	dir, err := portageconfig.ProfileDir(d.root)
@@ -74,7 +74,7 @@ func (d *doctor) tree(ctx context.Context) finding {
 	const name = "tree"
 
 	if d.away != "" {
-		return d.notMounted(name)
+		return notMounted(name, d.away)
 	}
 
 	main := d.main
@@ -169,7 +169,7 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 	const name = "etc-update"
 
 	if d.away != "" {
-		return d.notMounted(name)
+		return notMounted(name, d.away)
 	}
 
 	if d.checker == nil {
@@ -258,7 +258,7 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 	const name = "no-ebuild"
 
 	if d.away != "" {
-		return d.notMounted(name)
+		return notMounted(name, d.away)
 	}
 
 	if d.checker == nil {
@@ -302,7 +302,7 @@ func (d *doctor) binaryPackages() finding {
 	}
 
 	if d.away != "" {
-		return d.notMounted(name)
+		return notMounted(name, d.away)
 	}
 
 	if d.checker == nil {
@@ -312,6 +312,11 @@ func (d *doctor) binaryPackages() finding {
 	pkgdir := d.portage["PKGDIR"]
 	if pkgdir == "" {
 		pkgdir = filepath.Join(d.sys.root, defaultPkgdir)
+	}
+
+	// Shared on its own: below the mount point are no binary packages, or old ones.
+	if tree := heldBy(d.unmounted, pkgdir); tree != "" {
+		return notMounted(name, tree)
 	}
 
 	built, err := binaryCPVs(pkgdir)
