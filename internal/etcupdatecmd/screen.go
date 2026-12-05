@@ -186,42 +186,35 @@ func (s *screen) line(item *entry) string {
 }
 
 func (s *screen) askReplace() {
-	item := s.selected()
-	if item == nil {
-		return
-	}
-
-	live := cli.Quote(item.change.Update.Live)
-	s.ask("Replace "+live+" with the update?", func() string {
-		err := s.updater.Replace(item.change.Update)
-		if err != nil {
-			return "not replaced: " + err.Error()
-		}
-
-		s.replaced++
-		s.drop(item)
-
-		return "replaced " + live + " with the update"
-	})
+	s.askApply(s.updater.Replace, &s.replaced, "Replace %s with the update?", "not replaced",
+		"replaced %s with the update")
 }
 
 func (s *screen) askDiscard() {
+	s.askApply(s.updater.Discard, &s.discarded, "Discard the update of %s, keeping the file as it is?",
+		"not discarded", "kept %s, discarded its update")
+}
+
+// askApply asks question about the update of the selected file, named in place of %s, and on yes applies apply to
+// it, counting it in tally: done tells that it went, with the file in place of %s, and failed that it did not.
+func (s *screen) askApply(apply func(etcupdate.Update) error, tally *int, question, failed, done string) {
 	item := s.selected()
 	if item == nil {
 		return
 	}
 
 	live := cli.Quote(item.change.Update.Live)
-	s.ask("Discard the update of "+live+", keeping the file as it is?", func() string {
-		err := s.updater.Discard(item.change.Update)
+	s.ask(fmt.Sprintf(question, live), func() string {
+		err := apply(item.change.Update)
 		if err != nil {
-			return "not discarded: " + err.Error()
+			return failed + ": " + err.Error()
 		}
 
-		s.discarded++
+		*tally++
+
 		s.drop(item)
 
-		return "kept " + live + ", discarded its update"
+		return fmt.Sprintf(done, live)
 	})
 }
 
