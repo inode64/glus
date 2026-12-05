@@ -43,6 +43,7 @@ const (
 	umountFn         = "umount"
 	bashFn           = "bash"
 	revdepFn         = "revdep-rebuild"
+	revdepCall       = glusFn + " revdep"
 	envUpdateFn      = "env-update"
 	perlFn           = "perl-cleaner"
 	glusFn           = "glus"
@@ -66,7 +67,7 @@ func fakeProgram() string {
 // fakeNames are the programs that every test fakes.
 func fakeNames() []string {
 	return []string{
-		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, revdepFn, ecleanFn, etcUpdateFn,
+		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, ecleanFn, etcUpdateFn,
 		"binutils-config", "gcc-config", envUpdateFn, perlFn, "systemctl", sendmailFn, glusFn,
 	}
 }

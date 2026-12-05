@@ -49,15 +49,15 @@ func TestAWebApplicationThatNeedsAttentionDoesNotStopTheRun(t *testing.T) {
 	t.Parallel()
 
 	fix := newFixture(t, "")
-	fix.behave(t, glusFn, "exit 1")
+	fix.behave(t, glusFn, `[ "$1" != webapps ] || exit 1`)
 
 	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
 	assertStatus(t, got, 1)
 
 	// The steps after it ran: the rebuilds and the check of the reverse dependencies.
-	calls := fix.calls(t, glusFn, emergeFn, revdepFn)
+	calls := fix.calls(t, glusFn, emergeFn)
 	if !before(calls, webappsCall, "@preserved-rebuild") || !slices.ContainsFunc(calls,
-		func(call string) bool { return strings.HasPrefix(call, revdepFn) }) {
+		func(call string) bool { return strings.HasPrefix(call, revdepCall) }) {
 		t.Errorf("calls %q", calls)
 	}
 
@@ -71,8 +71,7 @@ func TestAFailureAfterTheWebApplicationsStillStopsTheRun(t *testing.T) {
 	t.Parallel()
 
 	fix := newFixture(t, "")
-	fix.behave(t, glusFn, "exit 1")
-	fix.behave(t, revdepFn, "exit 3")
+	fix.behave(t, glusFn, `case $1 in webapps) exit 1 ;; revdep) exit 3 ;; esac`)
 
 	// The step that stops the run gives its status.
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 3)
@@ -106,7 +105,10 @@ func TestWhichRunsUpdateTheWebApplications(t *testing.T) {
 
 		assertStatus(t, fix.run(t, append(args, test.args...)...), 0)
 
-		if runs := len(fix.calls(t, glusFn)) == 1; runs != test.runs {
+		runs := slices.ContainsFunc(fix.calls(t, glusFn), func(call string) bool {
+			return strings.HasPrefix(call, webappsCall)
+		})
+		if runs != test.runs {
 			t.Errorf("%+v: ran %v", test, runs)
 		}
 	}

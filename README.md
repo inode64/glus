@@ -35,6 +35,9 @@ that other projects can use to read a Gentoo system:
 * `glus qcheck`, which checks that the files of the installed packages are as
   Portage recorded them, as `qcheck` does: missing files, changed contents and
   links, leaving out configuration files. See [docs/qcheck.md](docs/qcheck.md);
+* `glus revdep`, which finds the programs and libraries that need a library
+  the system no longer has, as `revdep-rebuild` does, and builds their packages
+  again. See [docs/revdep.md](docs/revdep.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -84,7 +87,7 @@ the planned operations with `--plan`, run Portage in pretend mode with
   newly built binaries use the latest available development toolchain.
 
 * Check and repair packages with missing shared-library dependencies using
-  `revdep-rebuild`.
+  `glus revdep`.
 
 * Optionally verify installed package file integrity with `glus qcheck`,
   reporting the changed or missing files while ignoring protected configuration
@@ -161,7 +164,7 @@ attempted:
    upgrade goes through. When it needs attention, such as a copy that waits for
    a version, the run goes on with the next steps and fails at its end.
 
-10. Rebuild preserved packages, rebuild Perl packages, and run `revdep-rebuild`
+10. Rebuild preserved packages, rebuild Perl packages, and run `glus revdep`
     to find and repair binaries linked against missing or updated libraries.
     Perl maintenance is skipped in effective binary-only mode (`only`, or
     `autoonly` when binary packages are available), with the reason included
@@ -423,12 +426,10 @@ when the grace time of the check ends.
 
   Find & rebuild packages and Perl header files broken due to a perl upgrade.
 
-* **revdep-rebuild** (app-portage/gentoolkit)
+* **eclean** (app-portage/gentoolkit)
 
-  Scans libraries and binaries for missing shared library dependencies and attempts to fix
-  them by re-emerging those broken binaries and shared libraries.
-  It is useful when an upgraded package breaks other software packages that are dependent
-  upon the upgraded package.
+  Removes the source archives and binary packages that no installed version
+  needs, when `GLUS_CLEAN` or `--clean` is set.
 
 * **sendmail** (virtual/mta)
 

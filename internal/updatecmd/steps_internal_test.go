@@ -148,7 +148,7 @@ func TestPerlFollowsTheBinaryModeThatApplies(t *testing.T) {
 			assertLacks(t, perl, " -k", " -K")
 		}
 
-		revdep := commandWith(t, got.stdout, revdepFn)
+		revdep := commandWith(t, got.stdout, revdepCall)
 		if strings.Contains(revdep, " -k ") != test.revdepUsesBinary {
 			t.Errorf("%+v: %s", test, revdep)
 		}
@@ -186,8 +186,8 @@ func TestRebuildersShareTheOptionsOfTheRun(t *testing.T) {
 	got = fix.run(t, planFlag, colorOff, "--exclude", "sys-kernel/gentoo* sys-kernel/bliss-kernel-bin")
 	assertStatus(t, got, 0)
 
-	// perl-cleaner and revdep-rebuild split the options again: each exclusion must stay one word.
-	for _, tool := range []string{perlFn, revdepFn} {
+	// perl-cleaner splits the options again, and glus revdep passes them on: each exclusion must stay one word.
+	for _, tool := range []string{perlFn, revdepCall} {
 		assertContains(t, commandWith(t, got.stdout, tool), "--exclude=sys-kernel/gentoo\\*",
 			"--exclude=sys-kernel/bliss-kernel-bin")
 	}
@@ -234,7 +234,7 @@ func TestFetchOnlyDownloads(t *testing.T) {
 		}
 	}
 
-	if calls := fix.calls(t, "etc-update", "binutils-config", perlFn, revdepFn); len(calls) > 0 {
+	if calls := fix.calls(t, "etc-update", "binutils-config", perlFn, glusFn); len(calls) > 0 {
 		t.Errorf("a download changed the system: %q", calls)
 	}
 }

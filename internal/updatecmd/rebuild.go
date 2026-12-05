@@ -60,7 +60,11 @@ func (j *job) rebuildTargets() ([]string, int) {
 		j.run.warn(problem)
 	}
 
-	targets := j.installable(results)
+	targets, warnings := update.Installable(results)
+	for _, warning := range warnings {
+		j.run.warn(warning)
+	}
+
 	if len(targets) == 0 {
 		return nil, j.skip("No package of " + strings.Join(categories, " ") + " can be installed")
 	}
@@ -93,25 +97,4 @@ func (j *job) installedSlots(installed []vdb.Package, categories []string) ([]st
 	}
 
 	return slots, status
-}
-
-// installable are the slots that emerge can install a version in, and warns of the others. A package with ebuilds
-// whose metadata could not be read stays, as emerge regenerates it: emerge decides.
-func (j *job) installable(results []update.Result) []string {
-	var targets []string
-
-	for _, result := range results {
-		target := result.CP + ":" + result.Slot
-
-		switch {
-		case result.Best != nil || result.Unread:
-			targets = append(targets, target)
-		case result.NoEbuild:
-			j.run.warn("Not rebuilt: " + target + ", which no repository has any more")
-		default:
-			j.run.warn("Not rebuilt: " + target + ", which has no version that can be installed")
-		}
-	}
-
-	return targets
 }

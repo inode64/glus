@@ -730,9 +730,11 @@ func (j *job) rebuildPerl() int {
 	}, nil)
 }
 
+// rebuildDependencies builds again, with glus revdep, the packages whose programs and libraries need a library that
+// is gone.
 func (j *job) rebuildDependencies() int {
 	return j.run.command(commandFlags{},
-		concat([]string{"revdep-rebuild", "-i", "-v", "--", "-v", "--fail-clean", "y"}, j.emergeArgs()), nil)
+		concat([]string{j.sys.glus, "revdep", "--", "-v", "--fail-clean", "y"}, j.emergeArgs()), nil)
 }
 
 // systemdVersion is what systemctl --version writes on a system that runs systemd, else nothing.

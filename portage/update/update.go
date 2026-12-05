@@ -600,6 +600,28 @@ func (c *Checker) label(result Result) Result {
 	return result
 }
 
+// Installable splits the slots of results into those that emerge can install a version in, as atoms, and warnings
+// for the others, which it would refuse, stopping before it builds anything. A package with ebuilds whose metadata
+// could not be read stays, as emerge regenerates it: emerge decides.
+func Installable(results []Result) ([]string, []string) {
+	var targets, warnings []string
+
+	for _, result := range results {
+		target := result.CP + ":" + result.Slot
+
+		switch {
+		case result.Best != nil || result.Unread:
+			targets = append(targets, target)
+		case result.NoEbuild:
+			warnings = append(warnings, "Not rebuilt: "+target+", which no repository has any more")
+		default:
+			warnings = append(warnings, "Not rebuilt: "+target+", which has no version that can be installed")
+		}
+	}
+
+	return targets, warnings
+}
+
 // String is the letter emerge prints for a status, or a word for those it has none for.
 func (s Status) String() string {
 	switch s {
