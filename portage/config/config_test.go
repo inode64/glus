@@ -86,6 +86,8 @@ ESCAPED=a\ b\$c\\
 HASH=a#b
 CONTINUED="line \
 next"
+SPACED = "x y"
+TABBED	=	z
 source extra.conf
 `)
 	tree.File("/etc/portage/extra.conf", "SOURCED=yes\n")
@@ -94,7 +96,7 @@ source extra.conf
 	want := map[string]string{
 		"FEATURES": "a b", "QUOTED": "single $ARCH", "EXPANDED": `arch=amd64 a b "q" $x`,
 		"JOINED": "onetwothree", "CONTINUED": "line next", "SOURCED": "yes", "ARCH": "amd64",
-		"ESCAPED": `a b$c\`, "HASH": "a#b",
+		"ESCAPED": `a b$c\`, "HASH": "a#b", "SPACED": "x y", "TABBED": "z",
 	}
 
 	for name, value := range want {

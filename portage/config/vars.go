@@ -146,13 +146,24 @@ func (p *varParser) statement(name string, text []rune, position int) (int, erro
 		return after, p.source(name, value)
 	}
 
+	// Portage reads its files with shlex, where "=" is a token of its own: blanks may surround it. A shell would
+	// run "VAR = value" as a command.
+	if !p.shell {
+		next = skipSpaces(text, next)
+	}
+
 	if word == "" || next >= len(text) || text[next] != '=' {
 		context := string(text[position:min(len(text), position+syntaxContext)])
 
 		return 0, fmt.Errorf("%w near %q", ErrSyntax, context)
 	}
 
-	value, after, err := p.readValue(text, next+1)
+	start := next + 1
+	if !p.shell {
+		start = skipSpaces(text, start)
+	}
+
+	value, after, err := p.readValue(text, start)
 	if err != nil {
 		return 0, err
 	}
