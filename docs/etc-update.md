@@ -102,7 +102,9 @@ the review tells what each side is, and `a` or `d` decides.
 * Writes go through a new file renamed over the old one, so no reader sees a
   file half written.
 * When the current file is a link and the update a regular file, the link
-  stays and the file it points to gets the update, as in `etc-update`.
+  stays and the file it points to gets the update, as in `etc-update`. A link
+  to what is not a regular file, such as `/dev/null` to keep a file out, is
+  left alone with its update: discard it, or change the link first.
 * When a file has several updates, the newest counts and the older ones go with
   it once it is accepted, merged or discarded, as in `dispatch-conf`.
 

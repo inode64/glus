@@ -304,6 +304,31 @@ func TestReplaceDiscardAndMerge(t *testing.T) {
 	}
 }
 
+func TestReplaceKeepsALinkToWhatIsNotAFile(t *testing.T) {
+	t.Parallel()
+
+	// A link to /dev/null keeps a configuration file out; writing the update through it would put a regular file
+	// in place of the device.
+	dir, root, updater := tree(t)
+	vdbtest.Dir(t, dir, "/dev")
+
+	err := syscall.Mkfifo(filepath.Join(dir, "dev", "null"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, dir, "/etc/off.conf", "/dev/null")
+	vdbtest.File(t, dir, "/etc/._cfg0000_off.conf", newLine)
+
+	err = updater.Replace(find(t, updater)["/etc/off.conf"])
+
+	device, statErr := root.Lstat("/dev/null")
+	if !errors.Is(err, etcupdate.ErrLinkNotFile) || statErr != nil || device.Mode().Type() != os.ModeNamedPipe ||
+		missing(root, "/etc/._cfg0000_off.conf") {
+		t.Errorf("Replace() through a link to a device = %v, /dev/null %v %v; want it refused", err, device, statErr)
+	}
+}
+
 func TestMergeKeepsTheModeOfTheCurrentFile(t *testing.T) {
 	t.Parallel()
 

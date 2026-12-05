@@ -25,6 +25,10 @@ var (
 	// ErrNotMergeable reports an update whose blocks cannot be taken one by one: a link, a binary file or a file
 	// that does not exist yet.
 	ErrNotMergeable = errors.New("cannot be merged in part")
+	// ErrLinkNotFile reports a current file that links to what is not a regular file, such as /dev/null: an update
+	// with a file does not go through it.
+	ErrLinkNotFile = errors.New("the current file links to what is not a regular file; discard the update or " +
+		"change the link")
 )
 
 // Change is an update read for review.
@@ -173,11 +177,22 @@ func (u *Updater) Replace(update Update) error {
 	return u.removeOlder(update)
 }
 
-// replaceTarget writes the update into the file that the current link points to, and removes the update.
+// replaceTarget writes the update into the file that the current link points to, and removes the update. A link
+// to what is not a regular file, such as /dev/null to keep the file out, is refused: the write would put a file
+// in place of the device.
 func (u *Updater) replaceTarget(update Update) error {
 	target, err := u.root.Realpath(update.Live)
 	if err != nil {
 		return err
+	}
+
+	info, err := u.root.Lstat(target)
+	if err != nil {
+		return err
+	}
+
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s", ErrLinkNotFile, target)
 	}
 
 	content, err := u.root.ReadFile(update.New)
