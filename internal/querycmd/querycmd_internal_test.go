@@ -101,6 +101,21 @@ func TestBelongsTellsTheTargetOfALink(t *testing.T) {
 	}
 }
 
+func TestBelongsLeavesTheDirectoryOfALinkTarget(t *testing.T) {
+	t.Parallel()
+
+	// jdk links into /etc/ssl/java, which it does not record, nor anything below it.
+	dir := system(t)
+	vdbtest.Install(t, dir, "dev-java/jdk-1", "0", "dir /opt/jdk", "sym /opt/jdk/cacerts -> /etc/ssl/java/cacerts 1")
+
+	status, stdout, stderr := query(t, "belongs", rootFlag, dir, "/etc/ssl/java/cacerts", "/etc/ssl/java")
+	if status != cli.ExitFound ||
+		stdout != "dev-java/jdk-1: /etc/ssl/java/cacerts (target of sym /opt/jdk/cacerts -> /etc/ssl/java/cacerts)\n" ||
+		stderr != "glus query: /etc/ssl/java: recorded by no package\n" {
+		t.Fatalf("query belongs = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
 func TestBelongsAsJSON(t *testing.T) {
 	t.Parallel()
 

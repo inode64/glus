@@ -148,14 +148,14 @@ func claimPaths(root *fsroot.Root, entry Entry) entryPaths {
 }
 
 // claim tells how an entry of entryType with these paths accounts for the canonical path target, or 0 when it
-// does not.
+// does not. A link accounts for its target, but not for the directories above it, where the package puts nothing.
 func (p entryPaths) claim(entryType EntryType, target string) Flags {
 	switch {
 	case p.raw == target || p.canonical == target:
 		return typeFlags(entryType)
 	case p.linked == target:
 		return FlagTarget
-	case fsroot.Within(p.canonical, target) || (p.linked != "" && fsroot.Within(p.linked, target)):
+	case fsroot.Within(p.canonical, target):
 		return FlagParent
 	default:
 		return 0
