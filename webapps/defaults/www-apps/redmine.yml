@@ -1,5 +1,10 @@
 # emerge --config migrates the database of Redmine and of its plugins, and builds
 # the assets again, which each update needs. A host that only builds the package
 # has no database.yml.
+# It also writes again Gemfile.lock, where Bundler holds the versions of the gems
+# that Redmine loads: once an update of a gem removes the version that the file
+# holds, Redmine does not start, so it runs after the updates of the gems too.
 config: true
 if_exists: /var/lib/redmine/config/database.yml
+watch:
+  - dev-ruby/*

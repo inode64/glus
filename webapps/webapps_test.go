@@ -21,6 +21,8 @@ const (
 	nextcloudPkg = "www-apps/nextcloud"
 	nextcloudYML = "www-apps/nextcloud.yml"
 	copyDir      = "/var/www/cloud/htdocs"
+	// redmineVersion is the version of Redmine that the database records.
+	redmineVersion = "6.0.11"
 )
 
 func mapFile(content string) *fstest.MapFile {
@@ -59,6 +61,11 @@ func TestShippedDefinitionsLoad(t *testing.T) {
 	if got := definitions[index]; got.Step != webapps.StepMajor || got.RunAsOwnerOf != "config/config.php" ||
 		got.Name() != nextcloud || !slices.Equal(got.Files, []string{nextcloudYML}) || got.Updates() {
 		t.Errorf("nextcloud = %+v", got)
+	}
+
+	index = slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == "www-apps/redmine" })
+	if index < 0 || !definitions[index].Config || !slices.Equal(definitions[index].Watch, []string{"dev-ruby/*"}) {
+		t.Errorf("redmine = %+v", definitions)
 	}
 
 	index = slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == "dev-db/mariadb" })
@@ -121,6 +128,9 @@ func TestDefinitionsRejected(t *testing.T) {
 		"config":          {nextcloudYML, "config: yes\n", "config takes true or false"},
 		"list as value":   {nextcloudYML, "after: occ upgrade\n", "list the after below it"},
 		"commands value":  {nextcloudYML, "commands: occ upgrade\n", "list the commands below it"},
+		"watch category":  {nextcloudYML, "watch:\n  - dev-ruby\n", `"dev-ruby" is not a package`},
+		"watch pattern":   {nextcloudYML, "watch:\n  - dev-ruby/[\n", `"dev-ruby/[" is not a package`},
+		"watch too deep":  {nextcloudYML, "watch:\n  - dev-ruby/x/y\n", `"dev-ruby/x/y" is not a package`},
 		"scalar as list":  {nextcloudYML, "step:\n  - major\n", "step takes one value"},
 		"service":         {nextcloudYML, "services:\n  - ../x\n", `"../x" is not the name of a service`},
 		"empty command":   {nextcloudYML, "before:\n  - ''\n", "an empty item"},
@@ -283,7 +293,7 @@ func TestInstalledAndConfigured(t *testing.T) {
 	vdbtest.Dir(t, dir, "/var/db/pkg/www-apps/-MERGING-redmine-8.0")
 
 	installed, err := webapps.Installed(root, "www-apps/redmine")
-	if err != nil || installed != "6.0.11" {
+	if err != nil || installed != redmineVersion {
 		t.Errorf("installed = %q, %v; a package without CONTENTS is being merged", installed, err)
 	}
 
@@ -293,18 +303,49 @@ func TestInstalledAndConfigured(t *testing.T) {
 	}
 
 	configured, err := webapps.Configured(root, "www-apps/redmine")
-	if err != nil || configured != "" {
-		t.Fatalf("configured before = %q, %v", configured, err)
+	if err != nil || configured != (webapps.State{Version: "", Merge: 0}) {
+		t.Fatalf("configured before = %+v, %v", configured, err)
 	}
 
-	err = webapps.MarkConfigured(root, "www-apps/redmine", "6.0.11")
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, state := range []webapps.State{{Version: redmineVersion, Merge: 0}, {Version: redmineVersion, Merge: 42}} {
+		err = webapps.MarkConfigured(root, "www-apps/redmine", state)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	configured, err = webapps.Configured(root, "www-apps/redmine")
-	if err != nil || configured != "6.0.11" {
-		t.Errorf("configured after = %q, %v", configured, err)
+		configured, err = webapps.Configured(root, "www-apps/redmine")
+		if err != nil || configured != state {
+			t.Errorf("configured after = %+v, %v; want %+v", configured, err, state)
+		}
+	}
+}
+
+func TestLastMerge(t *testing.T) {
+	t.Parallel()
+
+	dir, root := tree(t, map[string]string{
+		"/var/db/pkg/dev-ruby/rack-3.1.3/COUNTER":      "120\n",
+		"/var/db/pkg/dev-ruby/nokogiri-1.19.7/COUNTER": "305\n",
+		"/var/db/pkg/dev-ruby/-MERGING-rails-8.1.3/x":  "",
+		"/var/db/pkg/dev-lang/ruby-3.4.7/COUNTER":      "900\n",
+		"/var/db/pkg/dev-ruby/broken-1/COUNTER":        "none\n",
+	})
+	vdbtest.Install(t, dir, "dev-ruby/without-counter-1", "0")
+
+	for _, test := range []struct {
+		patterns []string
+		want     int64
+	}{
+		{nil, 0},
+		{[]string{"dev-ruby/*"}, 305},
+		{[]string{"dev-ruby/rack"}, 120},
+		{[]string{"dev-ruby/rack", "dev-lang/ruby"}, 900},
+		{[]string{"www-apps/*"}, 0},
+	} {
+		last, err := webapps.LastMerge(root, test.patterns)
+		if err != nil || last != test.want {
+			t.Errorf("LastMerge(%q) = %d, %v; want %d", test.patterns, last, err, test.want)
+		}
 	}
 }
 

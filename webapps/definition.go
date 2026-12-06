@@ -44,6 +44,7 @@ const (
 	afterKey    = "after"
 	servicesKey = "services"
 	commandsKey = "commands"
+	watchKey    = "watch"
 )
 
 //go:embed defaults
@@ -79,6 +80,9 @@ type Definition struct {
 	// Commands are shell commands that the package needs after each update, run as root in /, after emerge
 	// --config when Config is set: those of a package that is no web application, such as mariadb-upgrade.
 	Commands []string
+	// Watch are other packages, as category/name with the wildcards of path.Match, such as dev-ruby/*, whose
+	// merges also make emerge --config and Commands run again: those that merged since these last ran.
+	Watch []string
 	// Config tells that emerge --config has to run after each update of the package.
 	Config bool
 }
@@ -211,6 +215,7 @@ func (d *Definition) add(file string, more *layer) {
 	d.After = append(d.After, more.After...)
 	d.Services = append(d.Services, more.Services...)
 	d.Commands = append(d.Commands, more.Commands...)
+	d.Watch = append(d.Watch, more.Watch...)
 
 	if more.configSet {
 		d.Config = more.Config
@@ -248,7 +253,7 @@ func (l *layer) read(entry yamlconf.Entry) error {
 		}
 
 		return l.readScalar(entry.Key, entry.Value)
-	case beforeKey, afterKey, servicesKey, commandsKey:
+	case beforeKey, afterKey, servicesKey, commandsKey, watchKey:
 		if entry.Kind == yamlconf.Section || entry.Value != "" {
 			return fmt.Errorf("%w: list the %s below it, one per line after \"- \"", ErrDefinition, entry.Key)
 		}
@@ -257,7 +262,7 @@ func (l *layer) read(entry yamlconf.Entry) error {
 	default:
 		return fmt.Errorf("%w: unknown key %q; the keys are %s", ErrDefinition, entry.Key,
 			strings.Join([]string{
-				stepKey, ownerKey, ifExistsKey, configKey, beforeKey, afterKey, servicesKey, commandsKey,
+				stepKey, ownerKey, ifExistsKey, configKey, beforeKey, afterKey, servicesKey, commandsKey, watchKey,
 			}, ", "))
 	}
 }
@@ -296,6 +301,14 @@ func (l *layer) readScalar(key, value string) error {
 	return nil
 }
 
+// packagePattern tells whether pattern names packages as category/name, with the wildcards of path.Match.
+func packagePattern(pattern string) bool {
+	category, name, found := strings.Cut(pattern, "/")
+	_, err := path.Match(pattern, "")
+
+	return found && category != "" && name != "" && !strings.Contains(name, "/") && err == nil
+}
+
 func (l *layer) readList(key string, items []yamlconf.Item) error {
 	var problems []error
 
@@ -308,6 +321,11 @@ func (l *layer) readList(key string, items []yamlconf.Item) error {
 				item.Line, item.Value))
 		case key == servicesKey:
 			l.Services = append(l.Services, item.Value)
+		case key == watchKey && !packagePattern(item.Value):
+			problems = append(problems, fmt.Errorf("%w: line %d: %q is not a package as category/name, which may "+
+				"hold the wildcards of a file name", ErrDefinition, item.Line, item.Value))
+		case key == watchKey:
+			l.Watch = append(l.Watch, item.Value)
 		case key == beforeKey:
 			l.Before = append(l.Before, item.Value)
 		case key == commandsKey:

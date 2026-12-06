@@ -209,8 +209,8 @@ func TestRunUpgradesAndConfigures(t *testing.T) {
 	}
 
 	state, err := webapps.Configured(root, "www-apps/listmonk-bin")
-	if err != nil || state != "6.2.0" {
-		t.Errorf("state = %q, %v", state, err)
+	if err != nil || state != (webapps.State{Version: "6.2.0", Merge: 0}) {
+		t.Errorf("state = %+v, %v", state, err)
 	}
 
 	again := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil},

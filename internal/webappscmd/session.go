@@ -263,11 +263,18 @@ func (s *session) configureAll(ctx context.Context, definitions []webapps.Defini
 			continue
 		}
 
-		if installed == "" || installed == configured || !s.inUse(definition) {
+		merge, err := webapps.LastMerge(s.root, definition.Watch)
+		if err != nil {
+			s.notef(failedNote, "%s: %v", definition.Package, err)
+
 			continue
 		}
 
-		s.configure(ctx, definition, configured, installed)
+		if installed == "" || installed == configured.Version && merge <= configured.Merge || !s.inUse(definition) {
+			continue
+		}
+
+		s.configure(ctx, definition, configured.Version, webapps.State{Version: installed, Merge: merge})
 	}
 }
 
@@ -282,7 +289,10 @@ func (s *session) inUse(definition *webapps.Definition) bool {
 	})
 }
 
-func (s *session) configure(ctx context.Context, definition *webapps.Definition, configured, installed string) {
+// configure runs emerge --config, or the commands, of the package, which was configured for the version from, and
+// records the state that they ran for.
+func (s *session) configure(ctx context.Context, definition *webapps.Definition, from string, state webapps.State) {
+	installed := state.Version
 	subject := definition.Package + "-" + installed
 
 	action := "after its update"
@@ -299,7 +309,7 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 		return
 	}
 
-	env := environment(nil, "WEBAPP_NAME="+definition.Name(), "WEBAPP_DIR=", "WEBAPP_FROM="+configured,
+	env := environment(nil, "WEBAPP_NAME="+definition.Name(), "WEBAPP_DIR=", "WEBAPP_FROM="+from,
 		"WEBAPP_TO="+installed)
 
 	commands := shell(definition.Before, "/", env, nil)
@@ -314,7 +324,7 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 	}
 
 	if !s.pretend {
-		err := webapps.MarkConfigured(s.root, definition.Package, installed)
+		err := webapps.MarkConfigured(s.root, definition.Package, state)
 		if err != nil {
 			s.notef(failedNote, "%s: %v", subject, err)
 

@@ -72,6 +72,13 @@ update installed runs. That of PM2 runs the `update` command of each service
 of OpenRC that runs a daemon of PM2 for a user, `pm2.USER`, which starts the
 new daemon with the processes of the old one.
 
+With `watch`, `emerge --config` and the `commands` also run again when one of
+the packages that it names merged since they last ran, as the `COUNTER` of
+Portage tells, which the same file records. Redmine watches its gems,
+`dev-ruby/*`: Bundler holds their versions in `Gemfile.lock`, and Redmine does
+not start once an update removes one of those versions, until `emerge --config`
+writes the file again.
+
 ## Definitions
 
 glus ships a definition for each application that it knows, in
@@ -101,6 +108,9 @@ after:
 * `config`: `true` to run `emerge --config` after each update of the package.
 * `commands`: shell commands, one per item, run as root in `/` after each update
   of the package, after `emerge --config` when `config` is true.
+* `watch`: other packages, as `category/name` with the wildcards of a file name
+  such as `dev-ruby/*`, whose merges also run `emerge --config` and `commands`
+  again.
 * `if_exists`: an absolute path that must exist for `emerge --config` and
   `commands` to run.
 * `services`: services stopped while the application is brought up to date,

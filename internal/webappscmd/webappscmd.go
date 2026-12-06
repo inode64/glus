@@ -50,6 +50,8 @@ Definitions:
     config: true            run emerge --config after each update of the package
     commands:               shell commands run as root in / after each update of the package, after
                             emerge --config with config, such as mariadb-upgrade
+    watch:                  packages, as category/name with the wildcards of a file name, such as dev-ruby/*,
+                            whose merges also run emerge --config and commands again
     if_exists: PATH         run emerge --config and commands only where PATH exists
     services:               stop those that run while the application is brought up to date, and start them
                             again after it; with config or commands, run them only where one is enabled
@@ -274,6 +276,7 @@ func listDefinitions(definitions []webapps.Definition) string {
 			{"after", definition.After},
 			{"commands", definition.Commands},
 			{"services", definition.Services},
+			{"watch", definition.Watch},
 		} {
 			if len(list.commands) > 0 {
 				does = append(does, fmt.Sprintf("%s: %d", list.name, len(list.commands)))

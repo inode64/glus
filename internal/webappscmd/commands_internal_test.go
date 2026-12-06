@@ -54,8 +54,8 @@ func TestCommandsRunAfterAnUpdate(t *testing.T) {
 	}
 
 	state, err := webapps.Configured(root, "dev-db/mariadb")
-	if err != nil || state != "11.8.10" {
-		t.Errorf("state = %q, %v", state, err)
+	if err != nil || state != (webapps.State{Version: "11.8.10", Merge: 0}) {
+		t.Errorf("state = %+v, %v", state, err)
 	}
 
 	got = runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "mariadb")
@@ -81,5 +81,54 @@ func TestPM2UpdatesItsDaemons(t *testing.T) {
 	}) ||
 		!strings.Contains(got.stdout, "configured: sys-process/pm2-7.1.4\n") {
 		t.Errorf("status %d, ran %v\n%s", got.status, got.ran, got.stdout)
+	}
+}
+
+func TestWatchedMergesConfigureAgain(t *testing.T) {
+	t.Parallel()
+
+	const (
+		redmine       = "emerge --config =www-apps/redmine-7.0.3"
+		redmineConfig = "/var/lib/redmine/config/database.yml"
+	)
+
+	// Redmine runs here, and emerge --config ran for 7.0.3 after rack merged.
+	dir := fixture(t)
+	vdbtest.File(t, dir, redmineConfig, "")
+	vdbtest.File(t, dir, "/var/db/pkg/dev-ruby/rack-3.1.3/COUNTER", "120\n")
+	vdbtest.File(t, dir, webapps.StateDir+"/www-apps/redmine", "7.0.3\n120\n")
+
+	none := func() *fakeExecutor { return &fakeExecutor{status: nil, running: nil, ran: nil} }
+
+	got := runFixture(t.Context(), t, dir, none(), "redmine")
+	if len(got.ran) != 0 {
+		t.Fatalf("nothing merged since, yet ran %v", got.ran)
+	}
+
+	// A gem that merges after it runs it again, once.
+	vdbtest.File(t, dir, "/var/db/pkg/dev-ruby/nokogiri-1.19.7/COUNTER", "305\n")
+
+	got = runFixture(t.Context(), t, dir, none(), "redmine")
+	if !slices.Equal(got.ran, []string{redmine}) ||
+		!strings.Contains(got.stdout, "configured: www-apps/redmine-7.0.3\n") {
+		t.Fatalf("status %d, ran %v\n%s", got.status, got.ran, got.stdout)
+	}
+
+	got = runFixture(t.Context(), t, dir, none(), "redmine")
+	if len(got.ran) != 0 {
+		t.Errorf("once configured, ran %v", got.ran)
+	}
+
+	got = runFixture(t.Context(), t, dir, none(), "--check")
+	if !strings.Contains(got.stdout, "www-apps/redmine: emerge --config, watch: 1\n") {
+		t.Errorf("--check:\n%s", got.stdout)
+	}
+
+	// A record without the merge, as glus wrote it before it watched other packages, counts as before them all.
+	vdbtest.File(t, dir, webapps.StateDir+"/www-apps/redmine", "7.0.3\n")
+
+	got = runFixture(t.Context(), t, dir, none(), "redmine")
+	if !slices.Equal(got.ran, []string{redmine}) {
+		t.Errorf("with an old record, ran %v", got.ran)
 	}
 }
