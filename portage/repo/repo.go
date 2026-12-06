@@ -58,35 +58,70 @@ type section struct {
 	name   string
 }
 
-// Load reads repos.conf within root. PORTDIR and PORTDIR_OVERLAY of make.conf, given in vars, add repositories as
-// Portage still does, and PORTAGE_DEPCACHEDIR moves Portage's metadata cache.
-func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
-	sections := map[string]*section{}
+// reposConf is what repos.conf and make.conf say of the repositories.
+type reposConf struct {
+	sections map[string]*section
+	// mainSection is the name of the section of the main repository, and order those of all, as they were read.
+	mainSection string
+	order       []string
+}
 
-	var order []string
+// readSections reads repos.conf within root, with the PORTDIR and PORTDIR_OVERLAY of vars.
+func readSections(root *fsroot.Root, vars map[string]string) (reposConf, error) {
+	read := reposConf{sections: map[string]*section{}, mainSection: "", order: nil}
 
 	for _, name := range []string{defaultConfig, userConfig} {
-		err := readConfig(root, name, sections, &order)
+		err := readConfig(root, name, read.sections, &read.order)
 		if err != nil {
-			return nil, err
+			return reposConf{}, err
 		}
 	}
 
-	mainSection := ""
-	if defaults, found := sections[defaultSect]; found {
-		mainSection = defaults.values["main-repo"]
+	if defaults, found := read.sections[defaultSect]; found {
+		read.mainSection = defaults.values["main-repo"]
 	}
 
-	addLegacy(root, vars, mainSection, sections, &order)
+	addLegacy(root, vars, read.mainSection, read.sections, &read.order)
+
+	return read, nil
+}
+
+// Locations are where repos.conf and the PORTDIR and PORTDIR_OVERLAY of vars put the repositories, whether they are
+// there or not: Load leaves out those that are not, as Portage does, though one may be below a mount point that is
+// not mounted.
+func Locations(root *fsroot.Root, vars map[string]string) ([]string, error) {
+	read, err := readSections(root, vars)
+	if err != nil {
+		return nil, err
+	}
+
+	var locations []string
+
+	for _, name := range read.order {
+		if sect := read.sections[name]; sect != nil && name != defaultSect && sect.values["location"] != "" {
+			locations = append(locations, sect.values["location"])
+		}
+	}
+
+	return locations, nil
+}
+
+// Load reads repos.conf within root. PORTDIR and PORTDIR_OVERLAY of make.conf, given in vars, add repositories as
+// Portage still does, and PORTAGE_DEPCACHEDIR moves Portage's metadata cache.
+func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
+	read, err := readSections(root, vars)
+	if err != nil {
+		return nil, err
+	}
 
 	set := &Set{
 		root: root, byName: map[string]*Repo{}, Main: "", repos: nil,
 		depCacheDir: cmp.Or(vars["PORTAGE_DEPCACHEDIR"], DefaultDepCacheDir),
 	}
 
-	for _, name := range order {
-		if sect := sections[name]; sect != nil {
-			set.add(sect, name == mainSection)
+	for _, name := range read.order {
+		if sect := read.sections[name]; sect != nil {
+			set.add(sect, name == read.mainSection)
 		}
 	}
 

@@ -84,11 +84,11 @@ func ProfileDir(root *fsroot.Root) (string, error) {
 	return "", fmt.Errorf("%w: %s: %w", ErrProfile, makeProfile, problem)
 }
 
-// Dirs are the directories that Load reads of root: those of the repositories that are there, the PORTDIR and
-// PORTDIR_OVERLAY of make.conf, and where the links of the profile point, whether they exist or not. A caller tells
-// with them why Load cannot read a tree that is not there, such as one that is not mounted: repos.conf drops a
-// repository whose location is missing, and the link of the profile, into the main repository, still names it.
-// Settings that cannot be read add nothing.
+// Dirs are the directories that Load reads of root: those of the repositories, where repos.conf and the PORTDIR
+// and PORTDIR_OVERLAY of make.conf put them and where their links lead, and where the links of the profile point,
+// whether they exist or not. A caller tells with them why Load cannot read a tree that is not there, such as one
+// that is not mounted: Load leaves out a repository whose location is missing. Settings that cannot be read add
+// nothing.
 func Dirs(root *fsroot.Root) []string {
 	vars, err := Vars(root)
 	if err != nil {
@@ -96,6 +96,11 @@ func Dirs(root *fsroot.Root) []string {
 	}
 
 	dirs := append([]string{vars["PORTDIR"]}, strings.Fields(vars["PORTDIR_OVERLAY"])...)
+
+	locations, err := repo.Locations(root, vars)
+	if err == nil {
+		dirs = append(dirs, locations...)
+	}
 
 	repos, err := repo.Load(root, vars)
 	if err == nil {
