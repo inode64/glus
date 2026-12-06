@@ -1,0 +1,7 @@
+# mariadb-upgrade brings the system tables up to the version of the server after an update of its major or minor
+# version, and does nothing after the others. It checks that the server runs the version that it came with: until
+# the new server runs, which Sermo or a restart brings, it fails, and the next run tries again. It runs only where
+# the server runs, as its socket tells, and reads the password of root, if any, from /root/.my.cnf.
+commands:
+  - mariadb-upgrade
+if_exists: /run/mysqld/mysqld.sock

@@ -86,8 +86,9 @@ that other projects can use to read a Gentoo system:
 * `glus webapps`, which brings the web applications up to date after their
   packages update: it upgrades the copies that `webapp-config` installed, with
   what each application needs around it, one major version at a time where the
-  application demands it, and runs `emerge --config` again for the packages that
-  need it. See [docs/webapps.md](docs/webapps.md).
+  application demands it, and runs `emerge --config`, or commands such as
+  `mariadb-upgrade`, again for the packages that need them. See
+  [docs/webapps.md](docs/webapps.md).
 
 | Package | What it reads |
 | --- | --- |

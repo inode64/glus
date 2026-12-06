@@ -43,6 +43,7 @@ const (
 	beforeKey   = "before"
 	afterKey    = "after"
 	servicesKey = "services"
+	commandsKey = "commands"
 )
 
 //go:embed defaults
@@ -64,19 +65,27 @@ type Definition struct {
 	// RunAsOwnerOf is a file of the copy, relative to its directory, whose owner runs Before and After; empty runs
 	// them as root.
 	RunAsOwnerOf string
-	// IfExists is a path that must exist for emerge --config to run, such as the configuration that the
-	// application needs, which a host that only builds the package lacks.
+	// IfExists is a path that must exist for emerge --config and Commands to run, such as the configuration that
+	// the application needs, which a host that only builds the package lacks.
 	IfExists string
 	// Files are the files that define the package: the shipped one first, then the system's own.
 	Files []string
 	// Before and After are shell commands run around the upgrade of each copy, in its directory, or around emerge
-	// --config.
+	// --config and Commands.
 	Before, After []string
 	// Services are stopped while the application is brought up to date, those that run, and started again after.
-	// With Config, emerge --config runs only where one of them is enabled.
+	// With Config or Commands, these run only where one of them is enabled.
 	Services []string
+	// Commands are shell commands that the package needs after each update, run as root in /, after emerge
+	// --config when Config is set: those of a package that is no web application, such as mariadb-upgrade.
+	Commands []string
 	// Config tells that emerge --config has to run after each update of the package.
 	Config bool
+}
+
+// Updates tells that the package needs something after each update: emerge --config, or its Commands.
+func (d *Definition) Updates() bool {
+	return d.Config || len(d.Commands) > 0
 }
 
 // Name is the name of the package, which webapp-config gives to its application.
@@ -201,6 +210,7 @@ func (d *Definition) add(file string, more *layer) {
 	d.Before = append(d.Before, more.Before...)
 	d.After = append(d.After, more.After...)
 	d.Services = append(d.Services, more.Services...)
+	d.Commands = append(d.Commands, more.Commands...)
 
 	if more.configSet {
 		d.Config = more.Config
@@ -238,7 +248,7 @@ func (l *layer) read(entry yamlconf.Entry) error {
 		}
 
 		return l.readScalar(entry.Key, entry.Value)
-	case beforeKey, afterKey, servicesKey:
+	case beforeKey, afterKey, servicesKey, commandsKey:
 		if entry.Kind == yamlconf.Section || entry.Value != "" {
 			return fmt.Errorf("%w: list the %s below it, one per line after \"- \"", ErrDefinition, entry.Key)
 		}
@@ -246,7 +256,9 @@ func (l *layer) read(entry yamlconf.Entry) error {
 		return l.readList(entry.Key, entry.Items)
 	default:
 		return fmt.Errorf("%w: unknown key %q; the keys are %s", ErrDefinition, entry.Key,
-			strings.Join([]string{stepKey, ownerKey, ifExistsKey, configKey, beforeKey, afterKey, servicesKey}, ", "))
+			strings.Join([]string{
+				stepKey, ownerKey, ifExistsKey, configKey, beforeKey, afterKey, servicesKey, commandsKey,
+			}, ", "))
 	}
 }
 
@@ -298,6 +310,8 @@ func (l *layer) readList(key string, items []yamlconf.Item) error {
 			l.Services = append(l.Services, item.Value)
 		case key == beforeKey:
 			l.Before = append(l.Before, item.Value)
+		case key == commandsKey:
+			l.Commands = append(l.Commands, item.Value)
 		default:
 			l.After = append(l.After, item.Value)
 		}

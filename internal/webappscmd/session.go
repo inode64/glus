@@ -240,11 +240,12 @@ func ownerArgs(owner string) ([]string, error) {
 	return []string{"-u", user, "-g", group}, nil
 }
 
-// configureAll runs emerge --config for the packages whose definitions ask for it, after an update.
+// configureAll runs emerge --config, or the commands, of the packages whose definitions ask for them, after an
+// update.
 func (s *session) configureAll(ctx context.Context, definitions []webapps.Definition) {
 	for index := range definitions {
 		definition := &definitions[index]
-		if s.stopped || !definition.Config || !s.selected(definition.Name(), definition.Package) {
+		if s.stopped || !definition.Updates() || !s.selected(definition.Name(), definition.Package) {
 			continue
 		}
 
@@ -283,7 +284,13 @@ func (s *session) inUse(definition *webapps.Definition) bool {
 
 func (s *session) configure(ctx context.Context, definition *webapps.Definition, configured, installed string) {
 	subject := definition.Package + "-" + installed
-	s.printf(">>> %s: emerge --config\n", subject)
+
+	action := "after its update"
+	if definition.Config {
+		action = "emerge --config"
+	}
+
+	s.printf(">>> %s: %s\n", subject, action)
 
 	stopped, ok := s.stopServices(ctx, subject, definition.Services)
 	defer s.startServices(ctx, subject, stopped)
@@ -294,9 +301,14 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 
 	env := environment(nil, "WEBAPP_NAME="+definition.Name(), "WEBAPP_DIR=", "WEBAPP_FROM="+configured,
 		"WEBAPP_TO="+installed)
-	config := command{args: []string{"emerge", "--config", "=" + subject}, dir: "/", env: env, as: nil}
 
-	if !s.runAll(ctx, subject, slices.Concat(shell(definition.Before, "/", env, nil), []command{config},
+	commands := shell(definition.Before, "/", env, nil)
+	if definition.Config {
+		config := command{args: []string{"emerge", "--config", "=" + subject}, dir: "/", env: env, as: nil}
+		commands = append(commands, config)
+	}
+
+	if !s.runAll(ctx, subject, slices.Concat(commands, shell(definition.Commands, "/", env, nil),
 		shell(definition.After, "/", env, nil))) {
 		return
 	}

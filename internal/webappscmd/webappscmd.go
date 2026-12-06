@@ -23,8 +23,9 @@ const usage = `usage: glus webapps [options] [APP...]
 
 Brings the web applications up to date after their packages update, as the definition of each package tells. It
 upgrades the copies that webapp-config installed to the newest version that Portage installed in
-/usr/share/webapps, with the commands that the application needs around the upgrade, and runs emerge --config
-again for the packages that need it after each update. Packages without a definition are not touched; their copies
+/usr/share/webapps, with the commands that the application needs around the upgrade, and runs emerge --config,
+or other commands, again for the packages that need them after each update. Packages without a definition are
+not touched; their copies
 that could be upgraded are listed. APP limits the run to some applications, by name or as category/name, such as
 nextcloud or www-apps/nextcloud. glus update and glus maintain run it after the updates, unless webapps: false
 in /etc/portage/glus.yml.
@@ -47,9 +48,11 @@ Definitions:
     before:, after:         shell commands run in the copy around webapp-config -U, or around emerge --config,
                             with WEBAPP_NAME, WEBAPP_DIR, WEBAPP_FROM and WEBAPP_TO in their environment
     config: true            run emerge --config after each update of the package
-    if_exists: PATH         run emerge --config only where PATH exists
+    commands:               shell commands run as root in / after each update of the package, after
+                            emerge --config with config, such as mariadb-upgrade
+    if_exists: PATH         run emerge --config and commands only where PATH exists
     services:               stop those that run while the application is brought up to date, and start them
-                            again after it; with config, run emerge --config only where one is enabled
+                            again after it; with config or commands, run them only where one is enabled
   The lists of a file of the system follow the shipped ones, and the values that it sets replace the shipped
   ones.
 
@@ -250,9 +253,13 @@ func listDefinitions(definitions []webapps.Definition) string {
 	for index := range definitions {
 		definition := &definitions[index]
 
-		does := []string{"webapp-config -U"}
-		if definition.Config {
+		var does []string
+
+		switch {
+		case definition.Config:
 			does = []string{"emerge --config"}
+		case len(definition.Commands) == 0:
+			does = []string{"webapp-config -U"}
 		}
 
 		if definition.Step == webapps.StepMajor {
@@ -262,7 +269,12 @@ func listDefinitions(definitions []webapps.Definition) string {
 		for _, list := range []struct {
 			name     string
 			commands []string
-		}{{"before", definition.Before}, {"after", definition.After}, {"services", definition.Services}} {
+		}{
+			{"before", definition.Before},
+			{"after", definition.After},
+			{"commands", definition.Commands},
+			{"services", definition.Services},
+		} {
 			if len(list.commands) > 0 {
 				does = append(does, fmt.Sprintf("%s: %d", list.name, len(list.commands)))
 			}

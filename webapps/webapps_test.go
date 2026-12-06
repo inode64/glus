@@ -57,8 +57,14 @@ func TestShippedDefinitionsLoad(t *testing.T) {
 	}
 
 	if got := definitions[index]; got.Step != webapps.StepMajor || got.RunAsOwnerOf != "config/config.php" ||
-		got.Name() != nextcloud || !slices.Equal(got.Files, []string{nextcloudYML}) {
+		got.Name() != nextcloud || !slices.Equal(got.Files, []string{nextcloudYML}) || got.Updates() {
 		t.Errorf("nextcloud = %+v", got)
+	}
+
+	index = slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == "dev-db/mariadb" })
+	if index < 0 || !slices.Equal(definitions[index].Commands, []string{"mariadb-upgrade"}) ||
+		definitions[index].Config || definitions[index].IfExists != "/run/mysqld/mysqld.sock" {
+		t.Errorf("mariadb = %+v", definitions)
 	}
 }
 
@@ -70,7 +76,8 @@ func TestLocalDefinitionsAddToTheShippedOnes(t *testing.T) {
 		"README.md":  mapFile("not a definition\n"),
 	}
 	local := t.TempDir()
-	vdbtest.File(t, local, nextcloudYML, "step: any\nconfig: false\nafter:\n  - three\nservices:\n  - cron\n")
+	vdbtest.File(t, local, nextcloudYML,
+		"step: any\nconfig: false\nafter:\n  - three\nservices:\n  - cron\ncommands:\n  - four\n")
 	vdbtest.File(t, local, "www-apps/other.yml", "# only webapp-config\n")
 
 	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: shipped, ConfigDir: local})
@@ -85,6 +92,7 @@ func TestLocalDefinitionsAddToTheShippedOnes(t *testing.T) {
 	got := definitions[0]
 	if got.Step != webapps.StepAny || got.Config || !slices.Equal(got.Before, []string{"one"}) ||
 		!slices.Equal(got.After, []string{"two", "three"}) || !slices.Equal(got.Services, []string{"cron"}) ||
+		!slices.Equal(got.Commands, []string{"four"}) || !got.Updates() ||
 		!slices.Equal(got.Files, []string{nextcloudYML, filepath.Join(local, nextcloudYML)}) {
 		t.Errorf("merged = %+v", got)
 	}
@@ -112,6 +120,7 @@ func TestDefinitionsRejected(t *testing.T) {
 		"relative exists": {nextcloudYML, "if_exists: etc/x\n", "an absolute path"},
 		"config":          {nextcloudYML, "config: yes\n", "config takes true or false"},
 		"list as value":   {nextcloudYML, "after: occ upgrade\n", "list the after below it"},
+		"commands value":  {nextcloudYML, "commands: occ upgrade\n", "list the commands below it"},
 		"scalar as list":  {nextcloudYML, "step:\n  - major\n", "step takes one value"},
 		"service":         {nextcloudYML, "services:\n  - ../x\n", `"../x" is not the name of a service`},
 		"empty command":   {nextcloudYML, "before:\n  - ''\n", "an empty item"},

@@ -5,7 +5,8 @@ packages update. Portage installs each version of a web application in
 `/usr/share/webapps`, but the copies that `webapp-config` made of it, in the
 document roots, stay at the version they had until someone upgrades them; and
 some packages need `emerge --config` again after each update, to migrate their
-database. `glus webapps` does both, as a definition per package tells:
+database, or another command, such as `mariadb-upgrade` for MariaDB. `glus
+webapps` does both, as a definition per package tells:
 
 ```sh
 glus webapps --pretend            # what it would run, and the copies that wait
@@ -61,6 +62,14 @@ where the path of `if_exists` exists, and where one of `services` is enabled,
 when the definition names them. The `before` and `after` commands run around it,
 in `/`.
 
+The `commands` of a definition run in the same way, after `emerge --config` when
+`config` is true, or alone: as root, in `/`, once after each update of the
+package, where it is in use. Those that fail run again in the next run. The
+definition of MariaDB runs `mariadb-upgrade` where the server runs, as its
+socket tells: it brings the system tables up to a new major or minor version,
+does nothing after the other updates, and fails until the server that the
+update installed runs.
+
 ## Definitions
 
 glus ships a definition for each application that it knows, in
@@ -88,7 +97,10 @@ after:
   runs `before` and `after`, with its groups and home.
 * `before`, `after`: shell commands, one per item, run with `/bin/sh -c`.
 * `config`: `true` to run `emerge --config` after each update of the package.
-* `if_exists`: an absolute path that must exist for `emerge --config` to run.
+* `commands`: shell commands, one per item, run as root in `/` after each update
+  of the package, after `emerge --config` when `config` is true.
+* `if_exists`: an absolute path that must exist for `emerge --config` and
+  `commands` to run.
 * `services`: services stopped while the application is brought up to date,
   those that run, and started again after it, even when the run is interrupted.
 
