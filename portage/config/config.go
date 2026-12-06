@@ -62,6 +62,11 @@ type Config struct {
 	userDefaultKeywords []string
 	configProtect       []string
 	configProtectMask   []string
+	// iuseImplicit, useExpandImplicit and useExpandUnprefixed are the incremental profile variables that tell the
+	// USE flags every ebuild may use without declaring them, and how USE_EXPAND variables name their flags.
+	iuseImplicit        []string
+	useExpandImplicit   []string
+	useExpandUnprefixed []string
 }
 
 // Load reads the configuration of the system mounted at root.
@@ -90,7 +95,7 @@ func Load(root *fsroot.Root) (*Config, error) {
 		root: root, repos: repos, Vars: nil, licenseGroups: map[string][]string{}, masks: nil, unmasks: nil,
 		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
 		keywords: nil, acceptLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil, userDefaultKeywords: nil,
-		configProtect: nil, configProtectMask: nil,
+		configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil, useExpandUnprefixed: nil,
 	}
 
 	err = cfg.loadVars(globals, nodes)
@@ -222,6 +227,9 @@ func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error 
 	layers = append(layers, conf)
 	c.configProtect = stackVar(keyConfigProtect, layers)
 	c.configProtectMask = stackVar(keyConfigProtectMask, layers)
+	c.iuseImplicit = stackVar("IUSE_IMPLICIT", layers)
+	c.useExpandImplicit = stackVar("USE_EXPAND_IMPLICIT", layers)
+	c.useExpandUnprefixed = stackVar("USE_EXPAND_UNPREFIXED", layers)
 	c.Vars = merge(merge(globals, defaults), conf)
 	c.Arch = c.Vars["ARCH"]
 	c.keywords = incremental(slices.Concat(strings.Fields(globals[keyAcceptKeywords]), profileKeywords,

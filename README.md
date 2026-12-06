@@ -44,8 +44,9 @@ that other projects can use to read a Gentoo system:
   links, leaving out configuration files. See [docs/qcheck.md](docs/qcheck.md);
 * `glus config-check`, which reviews the package files of `/etc/portage`, as
   `eix-test-obsolete` does: the lines that Portage skips, those whose atoms
-  match no ebuild, the keywords and unmasks that change nothing, the repeated
-  lines and the missing files of `package.env`, with their file and line. See
+  match no ebuild, the keywords, unmasks and licenses that change nothing, the
+  USE flags and licenses that apply to no version, the repeated lines and the
+  missing files of `package.env`, with their file and line. See
   [docs/config-check.md](docs/config-check.md);
 * `glus query`, which tells what the database of installed packages records,
   as `equery` and `qfile` do: the packages that record a path, the packages

@@ -3,6 +3,7 @@ package config_test
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,13 +27,23 @@ func reviewed(t *testing.T) *config.Config {
 	t.Helper()
 
 	tree := portagetest.New(t)
+	implicitProfile(tree)
 
 	for cpv, keywords := range map[string]string{
 		stableOne: stableKeywords, "app-misc/stable-2": stableKeywords,
 		testingOne: stableKeywords, "app-misc/testing-2": testingKeywords,
 		"app-misc/live-9999": "", "app-misc/masked-1": stableKeywords,
 	} {
-		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: keywords})
+		license := "MIT"
+		if strings.HasPrefix(cpv, "app-misc/stable-") {
+			license = "GPL-2 ssl? ( Proprietary )"
+		}
+
+		tree.Ebuild(
+			portagetest.Main,
+			cpv,
+			map[string]string{keywordsVar: keywords, "IUSE": "+ssl test", "LICENSE": license},
+		)
 	}
 
 	tree.Ebuild(portagetest.Main, "app-misc/nometa-1", nil)
@@ -55,11 +66,33 @@ func reviewed(t *testing.T) *config.Config {
 	tree.File(userKeywords+"b", "app-misc/testing # again\n")
 	tree.File("/etc/portage/package.mask", "-app-misc/gone\n>=app-misc/testing-2\n")
 	tree.File("/etc/portage/package.unmask", "app-misc/masked\napp-misc/stable\n")
-	tree.File(userUse, "not/an/atom foo\napp-misc/testing ssl\napp-misc/nometa foo\n")
+	tree.File(userUse, "not/an/atom foo\napp-misc/testing ssl\napp-misc/nometa foo\n"+
+		"app-misc/stable gtk -gtk ELIBC: glibc ARCH: amd64 kernel_linux -ssl prefix abi_x86_64 PYTHON_TARGETS: python3_13\n")
+	tree.File("/etc/portage/package.license", strings.Join([]string{
+		"app-misc/stable Proprietary",
+		"=app-misc/stable-1 Proprietary Unused-1 @FREE",
+		"app-misc/testing MIT",
+		"app-misc/stable -GPL-2",
+	}, "\n")+"\n")
 	tree.File("/etc/portage/package.env", "app-misc/stable missing.conf present.conf\n")
 	tree.File("/etc/portage/env/present.conf", "FEATURES=\"-test\"\n")
 
 	return load(t, tree)
+}
+
+// implicitProfile lets every ebuild use the architecture, elibc_glibc, kernel_linux, prefix and abi_x86_64, which
+// the base profile and that of amd64 add up.
+func implicitProfile(tree *portagetest.Tree) {
+	tree.File(baseProfile+"/make.defaults", `ACCEPT_LICENSE="-* @FREE"
+USE_EXPAND_IMPLICIT="ARCH ELIBC"
+USE_EXPAND_UNPREFIXED="ARCH"
+USE_EXPAND_VALUES_ARCH="amd64 x86"
+USE_EXPAND_VALUES_ELIBC="glibc musl"
+USE_EXPAND_VALUES_KERNEL="linux"
+IUSE_IMPLICIT="prefix"
+`)
+	tree.File(path.Join(portagetest.MainLocation, "profiles", portagetest.Profile, "make.defaults"),
+		"ARCH=\"amd64\"\nACCEPT_KEYWORDS=\"${ARCH}\"\nUSE_EXPAND_IMPLICIT=\"KERNEL\"\nIUSE_IMPLICIT=\"abi_x86_64\"\n")
 }
 
 func describeFindings(findings []config.Finding) []string {
@@ -107,7 +140,13 @@ func TestCheckTellsTheLinesToReview(t *testing.T) {
 			"app-misc/old-1",
 		userKeywords + "b:1 app-misc/testing: duplicate: repeats /etc/portage/package.keywords:1",
 		"/etc/portage/package.unmask:2 app-misc/stable: not-needed: not needed: no version it matches is masked: 1, 2",
+		"/etc/portage/package.license:2 =app-misc/stable-1 Proprietary Unused-1 @FREE: unused: no version it matches " +
+			"has Unused-1 in its LICENSE: 1",
+		"/etc/portage/package.license:3 app-misc/testing MIT: not-needed: not needed: ACCEPT_LICENSE accepts every " +
+			"license of each version it matches: 1, 2",
 		userUse + ":1 not/an/atom foo: invalid: Portage skips it: ",
+		userUse + ":4 app-misc/stable gtk -gtk ELIBC: glibc ARCH: amd64 kernel_linux -ssl prefix abi_x86_64 " +
+			"PYTHON_TARGETS: python3_13: unused: no version it matches has the USE flags gtk, python_targets_python3_13: 1, 2",
 		"/etc/portage/package.env:1 app-misc/stable missing.conf present.conf: missing-file: no file " +
 			"/etc/portage/env/missing.conf",
 	}
@@ -123,8 +162,8 @@ func TestCheckTellsTheLinesToReview(t *testing.T) {
 		}
 	}
 
-	if review.Lines != 18 || len(review.Problems) != 1 || !strings.Contains(review.Problems[0], "app-misc/nometa-1") {
-		t.Fatalf("Check() reviewed %d lines with problems %q; want 18 and the metadata of nometa", review.Lines,
+	if review.Lines != 23 || len(review.Problems) != 1 || !strings.Contains(review.Problems[0], "app-misc/nometa-1") {
+		t.Fatalf("Check() reviewed %d lines with problems %q; want 23 and the metadata of nometa", review.Lines,
 			review.Problems)
 	}
 }
@@ -148,7 +187,8 @@ func TestCheckTellsUninstalledEntriesOnRequest(t *testing.T) {
 	// Neither the mask of testing-2 nor the lines told for another reason.
 	want := []string{
 		"/etc/portage/package.keywords:1", userKeywords + "a:4", userKeywords + "a:5", userKeywords + "a:6",
-		"/etc/portage/package.unmask:1", userUse + ":2", "/etc/portage/package.env:1",
+		"/etc/portage/package.unmask:1", "/etc/portage/package.license:1", "/etc/portage/package.license:4",
+		userUse + ":2", "/etc/portage/package.env:1",
 	}
 	if !slices.Equal(uninstalled, want) {
 		t.Fatalf("uninstalled entries = %q; want %q", uninstalled, want)

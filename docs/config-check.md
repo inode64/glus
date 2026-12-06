@@ -19,10 +19,12 @@ accepted without it: 1.4.6, 1.4.7
 ebuild of the repositories nor an installed package
 /etc/portage/package.unmask:2: dev-lang/php:7.4: not needed: no version it matches is masked: 7.4.33_p20261124-r1
 /etc/portage/package.mask/php:1: >=dev-lang/php-8.5.0: repeats /etc/portage/package.mask/global:1
-glus config-check: 4 lines to review, of 527 lines
+/etc/portage/package.use/local:15: sys-apps/fwupd flashrom gnutls protobuf: no version it matches has the
+USE flags flashrom, protobuf: 2.1.7, 2.1.8, 2.1.9, 2.1.10
+glus config-check: 5 lines to review, of 527 lines
 ```
 
-Each finding is one line; the first two are wrapped here.
+Each finding is one line; the first two and the last are wrapped here.
 
 ## What it tells
 
@@ -36,8 +38,13 @@ It reads `package.accept_keywords` and the older `package.keywords`,
   for them.
 * `not-needed`: a line of `package.accept_keywords` whose versions the
   configuration accepts without any such line, as the global `ACCEPT_KEYWORDS`
-  and the profile already do; or a line of `package.unmask` whose versions
-  nothing masks.
+  and the profile already do; a line of `package.unmask` whose versions
+  nothing masks; or a line of `package.license` whose versions have no license
+  that `ACCEPT_LICENSE` does not accept, whatever their USE flags.
+* `unused`: a line of `package.use` with USE flags that no version it matches
+  declares, as after a package dropped one, or a line of `package.license` with
+  licenses that no version it matches has. Portage takes such a flag or license
+  and does nothing with it.
 * `duplicate`: it repeats an earlier line word for word, in the same file or in
   one that Portage joins with it, as `package.keywords` and
   `package.accept_keywords`.
@@ -70,10 +77,18 @@ A line told is worth a look, not a deletion:
   installed.
 * Lines of `package.use` with the same atom add their flags together: only a
   line repeated word for word is told.
+* A flag of `package.use` that no version declares may be meant for a version
+  to come, or for one that the user keeps installed after the repositories
+  dropped it: the versions it is judged against are those of the repositories.
 
-`glus config-check` does not yet judge the flags of `package.use`, nor whether
-`package.license` lines are needed: both depend on the USE flags of each
-package.
+A flag of `package.use` counts as declared when the `IUSE` of a version it
+matches has it, eclasses included, or when the profile lets every ebuild use
+it, as `IUSE_IMPLICIT` and the values of `USE_EXPAND_IMPLICIT`, such as the
+architecture, `elibc_glibc` and `kernel_linux`. As in Portage, `NAME:` names the
+`USE_EXPAND` variable of the flags that follow it on the line, so that
+`PYTHON_TARGETS: python3_13` is the flag `python_targets_python3_13`. A line of
+`package.license` that takes licenses away, such as `-GPL-2`, changes what the
+others accept: it is never told as not needed.
 
 ## Options
 

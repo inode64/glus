@@ -31,6 +31,8 @@ type Ebuild struct {
 	SrcURI string
 	// Keywords are the entries of KEYWORDS, such as "amd64" and "~arm64".
 	Keywords []string
+	// IUSE are the USE flags that the ebuild and its eclasses declare, without the sign of their default.
+	IUSE []string
 	// Stale is set when the only cache entry was written for another content of the ebuild.
 	Stale bool
 }
@@ -144,8 +146,13 @@ func newEbuild(repo *Repo, cpv atom.CPV, values map[string]string, stale bool) (
 		eapi = "0"
 	}
 
+	iuse := strings.Fields(values["IUSE"])
+	for index, flag := range iuse {
+		iuse[index] = strings.TrimLeft(flag, "+-")
+	}
+
 	return Ebuild{
 		Repo: repo, Keywords: strings.Fields(values["KEYWORDS"]), EAPI: eapi, License: values["LICENSE"],
-		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"],
+		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"], IUSE: iuse,
 	}, nil
 }

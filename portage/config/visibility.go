@@ -173,7 +173,11 @@ func (c *Config) missingLicenses(match atom.Match, license string, use []string)
 		tokens = append(tokens, found.values...)
 	}
 
-	all := tree.Leaves()
+	return maskedLicenses(tree, c.acceptedLicenses(tokens, tree.Leaves()))
+}
+
+// acceptedLicenses are the licenses of all that the tokens of ACCEPT_LICENSE and package.license accept, in order.
+func (c *Config) acceptedLicenses(tokens, all []string) map[string]bool {
 	accepted := map[string]bool{}
 
 	for _, token := range c.expandLicenses(tokens) {
@@ -191,7 +195,7 @@ func (c *Config) missingLicenses(match atom.Match, license string, use []string)
 		}
 	}
 
-	return maskedLicenses(tree, accepted)
+	return accepted
 }
 
 func maskedLicenses(node atom.Node, accepted map[string]bool) []string {

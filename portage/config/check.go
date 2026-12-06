@@ -20,6 +20,9 @@ const (
 	FindingNoEbuild = "no-ebuild"
 	// FindingNotNeeded is an entry that changes nothing: what it accepts or unmasks already is.
 	FindingNotNeeded = "not-needed"
+	// FindingUnused is an entry with values that apply to no version it matches: USE flags that none declares, or
+	// licenses that none has.
+	FindingUnused = "unused"
 	// FindingDuplicate is a line that repeats an earlier one word for word.
 	FindingDuplicate = "duplicate"
 	// FindingMissingFile is a file of package.env that /etc/portage/env does not hold.
@@ -33,6 +36,8 @@ const (
 	maskFile      = "package.mask"
 	unmaskFile    = "package.unmask"
 	envFile       = "package.env"
+	licenseFile   = "package.license"
+	useFile       = "package.use"
 )
 
 // Finding is a line of a package file of /etc/portage worth a review.
@@ -66,30 +71,31 @@ type Review struct {
 
 // userFile is a package file of /etc/portage that Check reviews.
 type userFile struct {
-	// notNeeded tells why an entry whose atom matches these ebuilds changes nothing, when it does not.
-	notNeeded func(c *Config, ebuilds []repo.Ebuild, values []string) (string, bool)
-	name      string
+	// judge tells the kind of finding and its reason for an entry whose atom matches these ebuilds, or an empty
+	// kind for an entry that does what it says.
+	judge func(c *Config, ebuilds []repo.Ebuild, values []string) (string, string)
+	name  string
 	// group is the file whose lines Portage joins with this one's, so that a line can repeat a line of the other.
 	group string
 }
 
 func userFiles() []userFile {
 	return []userFile{
-		{notNeeded: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup},
-		{notNeeded: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup},
-		{notNeeded: nil, name: maskFile, group: maskFile},
-		{notNeeded: unmaskNotNeeded, name: unmaskFile, group: unmaskFile},
-		{notNeeded: nil, name: "package.license", group: "package.license"},
-		{notNeeded: nil, name: "package.use", group: "package.use"},
-		{notNeeded: nil, name: envFile, group: envFile},
+		{judge: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup},
+		{judge: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup},
+		{judge: nil, name: maskFile, group: maskFile},
+		{judge: unmaskNotNeeded, name: unmaskFile, group: unmaskFile},
+		{judge: judgeLicenses, name: licenseFile, group: licenseFile},
+		{judge: judgeUse, name: useFile, group: useFile},
+		{judge: nil, name: envFile, group: envFile},
 	}
 }
 
 // Check reviews the package files of /etc/portage, as eix-test-obsolete does: package.accept_keywords and
 // package.keywords, package.mask, package.unmask, package.license, package.use and package.env. It tells the lines
-// that Portage skips, those whose atoms match no ebuild, the keywords and unmasks that change nothing, the lines
-// that repeat others and the files of package.env that are missing. Atoms with wildcards are only checked for
-// repeats: the ebuilds they match are not listed.
+// that Portage skips, those whose atoms match no ebuild, the keywords, unmasks and licenses that change nothing,
+// the USE flags and licenses that apply to no version, the lines that repeat others and the files of package.env
+// that are missing. Atoms with wildcards are only checked for repeats: the ebuilds they match are not listed.
 func (c *Config) Check(ctx context.Context, opts CheckOptions) (Review, error) {
 	check := checker{
 		cfg: c, opts: opts, ebuilds: map[string][]repo.Ebuild{}, unread: map[string]bool{}, seen: map[string]line{},
@@ -193,9 +199,9 @@ func (k *checker) judge(file userFile, item line, dep atom.Dep, values []string)
 		return
 	}
 
-	if file.notNeeded != nil {
-		if reason, notNeeded := file.notNeeded(k.cfg, matched, values); notNeeded {
-			k.add(item, FindingNotNeeded, reason)
+	if file.judge != nil {
+		if kind, reason := file.judge(k.cfg, matched, values); kind != "" {
+			k.add(item, kind, reason)
 
 			return
 		}
@@ -242,29 +248,155 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 
 // keywordsNotNeeded: a line of package.accept_keywords changes nothing when the configuration accepts every version
 // that it matches without any such line. A line that takes keywords away changes what the others accept.
-func keywordsNotNeeded(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, bool) {
-	if slices.ContainsFunc(values, func(value string) bool { return strings.HasPrefix(value, "-") }) {
-		return "", false
+func keywordsNotNeeded(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, string) {
+	if takesAway(values) {
+		return "", ""
 	}
 
 	for _, ebuild := range ebuilds {
 		if len(cfg.missingKeywordsFrom(ebuild.Match(), ebuild.Keywords, false)) > 0 {
-			return "", false
+			return "", ""
 		}
 	}
 
-	return "not needed: each version it matches is accepted without it: " + versions(ebuilds), true
+	return FindingNotNeeded, "not needed: each version it matches is accepted without it: " + versions(ebuilds)
 }
 
 // unmaskNotNeeded: a line of package.unmask changes nothing when no version that it matches is masked.
-func unmaskNotNeeded(cfg *Config, ebuilds []repo.Ebuild, _ []string) (string, bool) {
+func unmaskNotNeeded(cfg *Config, ebuilds []repo.Ebuild, _ []string) (string, string) {
 	for _, ebuild := range ebuilds {
 		if len(cfg.masks.matching(ebuild.Match())) > 0 {
-			return "", false
+			return "", ""
 		}
 	}
 
-	return "not needed: no version it matches is masked: " + versions(ebuilds), true
+	return FindingNotNeeded, "not needed: no version it matches is masked: " + versions(ebuilds)
+}
+
+// judgeLicenses: a line of package.license changes nothing when ACCEPT_LICENSE accepts every license that each
+// version it matches may have, whatever its USE flags; and a license that no version it matches has does nothing.
+// A line that takes licenses away changes what the others accept.
+func judgeLicenses(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, string) {
+	if takesAway(values) {
+		return "", ""
+	}
+
+	used := map[string]bool{}
+	acceptedAlready := true
+
+	for _, ebuild := range ebuilds {
+		tree, err := atom.ParseDepString(ebuild.License)
+		if err != nil {
+			return "", ""
+		}
+
+		licenses := tree.Leaves()
+		accepted := cfg.acceptedLicenses(cfg.acceptLicense, licenses)
+
+		for _, name := range licenses {
+			used[name] = true
+			acceptedAlready = acceptedAlready && accepted[name]
+		}
+	}
+
+	if acceptedAlready {
+		return FindingNotNeeded, "not needed: ACCEPT_LICENSE accepts every license of each version it matches: " +
+			versions(ebuilds)
+	}
+
+	var unused []string
+
+	for _, value := range values {
+		if value != "*" && !slices.ContainsFunc(cfg.expandLicenses([]string{value}), func(name string) bool {
+			return used[name]
+		}) {
+			unused = append(unused, value)
+		}
+	}
+
+	if len(unused) == 0 {
+		return "", ""
+	}
+
+	return FindingUnused, "no version it matches has " + strings.Join(unused, ", ") + " in its LICENSE: " +
+		versions(ebuilds)
+}
+
+// judgeUse: a USE flag of a package.use line does nothing when no version it matches declares it, and the profile
+// does not let every ebuild use it, as it does the architecture.
+func judgeUse(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, string) {
+	declared := map[string]bool{}
+
+	for _, ebuild := range ebuilds {
+		for _, flag := range ebuild.IUSE {
+			declared[flag] = true
+		}
+	}
+
+	var unused []string
+
+	for _, flag := range cfg.useFlags(values) {
+		if !declared[flag] && !cfg.implicitFlag(flag) && !slices.Contains(unused, flag) {
+			unused = append(unused, flag)
+		}
+	}
+
+	if len(unused) == 0 {
+		return "", ""
+	}
+
+	return FindingUnused, "no version it matches has the USE flags " + strings.Join(unused, ", ") + ": " +
+		versions(ebuilds)
+}
+
+// takesAway reports whether the values of a line take something away, as "-~amd64" or "-GPL-2" do.
+func takesAway(values []string) bool {
+	return slices.ContainsFunc(values, func(value string) bool { return strings.HasPrefix(value, "-") })
+}
+
+// useFlags are the flags that the values of a package.use line set or unset, without their sign. "NAME:" names
+// the USE_EXPAND variable of the values that follow, as "PYTHON_TARGETS: python3_13" sets python_targets_python3_13.
+func (c *Config) useFlags(values []string) []string {
+	prefix := ""
+	flags := make([]string, 0, len(values))
+
+	for _, value := range values {
+		if name, found := strings.CutSuffix(value, ":"); found {
+			prefix = strings.ToLower(name) + "_"
+			if slices.Contains(c.useExpandUnprefixed, name) {
+				prefix = ""
+			}
+
+			continue
+		}
+
+		if flag := strings.TrimPrefix(value, "-"); flag != "" && !strings.Contains(flag, "*") {
+			flags = append(flags, prefix+flag)
+		}
+	}
+
+	return flags
+}
+
+// implicitFlag reports whether every ebuild may use flag without declaring it: a flag of the profile's
+// IUSE_IMPLICIT, or a value of one of its USE_EXPAND_IMPLICIT variables, such as amd64, elibc_glibc or kernel_linux.
+func (c *Config) implicitFlag(flag string) bool {
+	if slices.Contains(c.iuseImplicit, flag) {
+		return true
+	}
+
+	for _, name := range c.useExpandImplicit {
+		value, found := flag, true
+		if !slices.Contains(c.useExpandUnprefixed, name) {
+			value, found = strings.CutPrefix(flag, strings.ToLower(name)+"_")
+		}
+
+		if found && slices.Contains(strings.Fields(c.Vars["USE_EXPAND_VALUES_"+name]), value) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // versions are the versions of ebuilds, each once, from the lowest.
