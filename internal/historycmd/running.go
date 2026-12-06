@@ -266,7 +266,8 @@ func processBuild(root *fsroot.Root, dir string, found map[string]bool) {
 }
 
 // logBuild is the package version, "cat/pkg-1", whose build writes the log at target: the build.log below
-// PORTAGE_TMPDIR, or one of PORT_LOGDIR, "cat:pkg-1:20261206-101500.log", either of them compressed; or empty.
+// PORTAGE_TMPDIR, or one of PORT_LOGDIR, "cat:pkg-1:20261206-101500.log" or with FEATURES=split-log
+// "build/cat/pkg-1:20261206-101500.log", any of them compressed; or empty.
 func logBuild(target string) string {
 	if extension := path.Ext(target); extension != ".log" && strings.HasSuffix(strings.TrimSuffix(target, extension),
 		".log") {
@@ -282,14 +283,21 @@ func logBuild(target string) string {
 		return ""
 	}
 
-	category, rest, _ := strings.Cut(name, ":")
-	version, _, found := strings.Cut(rest, ":")
-
+	first, rest, found := strings.Cut(name, ":")
 	if !found {
 		return ""
 	}
 
-	return category + "/" + version
+	if version, _, found := strings.Cut(rest, ":"); found {
+		return first + "/" + version
+	}
+
+	// With FEATURES=split-log, the log is build/cat/pkg-1:20261206-101500.log.
+	if dir := path.Dir(target); path.Base(path.Dir(dir)) == "build" {
+		return path.Base(dir) + "/" + first
+	}
+
+	return ""
 }
 
 // addBuild records the package of name, "cat/pkg-1", in found, and reports whether it is one.

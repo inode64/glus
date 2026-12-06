@@ -153,14 +153,20 @@ func TestRunningAsJSON(t *testing.T) {
 func TestLogBuild(t *testing.T) {
 	t.Parallel()
 
+	const oldBuild = "app-misc/old-1"
+
 	for target, want := range map[string]string{
 		"/var/tmp/portage/dev-lang/go-1.25.2/temp/build.log":        "dev-lang/go-1.25.2",
 		"/home/tmp/portage/dev-lang/go-1.25.2/temp/build.log.zst":   "dev-lang/go-1.25.2",
-		"/var/log/portage/app-misc:old-1:20231121-211350.log":       "app-misc/old-1",
-		"/var/log/portage/app-misc:old-1:20231121-211350.log.gz":    "app-misc/old-1",
+		"/var/log/portage/app-misc:old-1:20231121-211350.log":       oldBuild,
+		"/var/log/portage/app-misc:old-1:20231121-211350.log.gz":    oldBuild,
 		"/var/log/portage/elog/app-misc:old-1:20231121-211350.elog": "",
 		"/var/log/portage/summary.log":                              "",
-		"socket:[12345]":                                            "",
+		// With FEATURES=split-log.
+		"/var/log/portage/build/app-misc/old-1:20231121-211350.log":    oldBuild,
+		"/var/log/portage/build/app-misc/old-1:20231121-211350.log.xz": oldBuild,
+		"/var/log/portage/other/app-misc/old-1:20231121-211350.log":    "",
+		"socket:[12345]": "",
 	} {
 		if got := logBuild(target); got != want {
 			t.Errorf("logBuild(%q) = %q; want %q", target, got, want)
