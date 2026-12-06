@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -32,6 +33,7 @@ const (
 	keyHelpAtOnce = "?: help  Enter: edit  d: delete at once  c: ask first  x X: exclude  q: quit"
 	packagesHelp  = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
 	helpPageHelp  = "↑↓ PgUp PgDn Home End: move  ? q Esc: back to the lost paths"
+	refusedHelp   = "↑↓ PgUp PgDn Home End: move  q Esc: back to the lost paths"
 	// keyWidth is the width of the key column of the help page.
 	keyWidth = 14
 	// maxEditBytes is the size of the largest file that Enter edits: the editor holds the whole text.
@@ -564,6 +566,8 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 		run: func(ctx context.Context, _ func()) string {
 			err := b.actions.remove(ctx, event)
 			if err != nil {
+				b.showRefused([]error{err}, "not deleted: "+displayName(event))
+
 				return "not deleted: " + err.Error()
 			}
 
@@ -599,6 +603,10 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 			// The path after the deleted ones takes the place of the first.
 			b.cursor = max(min(first, len(b.items)-1), 0)
 
+			if len(refused) > 0 {
+				b.showRefused(refused, fmt.Sprintf("%d of %d paths not deleted", len(refused), len(events)))
+			}
+
 			return deletedSummary(deleted, len(events), refused)
 		},
 	}
@@ -613,10 +621,10 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 
 // removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted and why it
 // did not delete the others. It stops when ctx ends.
-func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []string) {
+func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []error) {
 	var (
 		deleted int
-		refused []string
+		refused []error
 	)
 
 	for index, event := range events {
@@ -630,7 +638,7 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 
 		err := b.actions.remove(ctx, event)
 		if err != nil {
-			refused = append(refused, err.Error())
+			refused = append(refused, err)
 
 			continue
 		}
@@ -645,7 +653,7 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 }
 
 // deletedSummary tells how many of count paths were deleted, and why the first refused one was not.
-func deletedSummary(deleted, count int, refused []string) string {
+func deletedSummary(deleted, count int, refused []error) string {
 	if deleted == count {
 		return "deleted " + countPaths(count)
 	}
@@ -655,12 +663,36 @@ func deletedSummary(deleted, count int, refused []string) string {
 	switch len(refused) {
 	case 0:
 	case 1:
-		text += "; not deleted: " + refused[0]
+		text += "; not deleted: " + refused[0].Error()
 	default:
 		text += fmt.Sprintf("; not deleted: %s (and %d more)", refused[0], len(refused)-1)
 	}
 
 	return text
+}
+
+// showRefused lists why the deletions of refused did not happen, under header: a line for each, and for a path in
+// use one for each of its uses, which the status line has no room for.
+func (b *browser) showRefused(refused []error, header string) {
+	var lines []string
+
+	for _, err := range refused {
+		used, isUsed := errors.AsType[*lostfiles.UseError](err)
+		if !isUsed {
+			lines = append(lines, err.Error())
+
+			continue
+		}
+
+		lines = append(lines, cli.Quote(used.Path)+": "+lostfiles.ErrInUse.Error()+":")
+		for _, reason := range used.Reasons {
+			lines = append(lines, "  "+reason)
+		}
+	}
+
+	b.page = &page{
+		header: "glus lostfiles  " + header, head: "why", help: refusedHelp, back: nil, lines: lines, offset: 0,
+	}
 }
 
 // remove runs a deletion at once when the list does not ask, or asks prompt and waits for a "y".

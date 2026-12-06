@@ -189,8 +189,7 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	scanner, seen := lostInfo(t, cfg)
 
 	err = scanner.Remove(t.Context(), leftover, seen[leftover])
-	if !errors.Is(err, lostfiles.ErrNotLost) ||
-		!strings.Contains(err.Error(), "/sub below it is on another file system") {
+	if !errors.Is(err, lostfiles.ErrInUse) || !strings.HasSuffix(err.Error(), "/sub below it is a mount point (ext4)") {
 		t.Errorf("Remove() = %v; want the mount refused", err)
 	}
 
@@ -204,7 +203,7 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	sub := leftover + "/sub"
 
 	err = scanner.Remove(t.Context(), sub, seen[sub])
-	if !errors.Is(err, lostfiles.ErrNotLost) || !strings.Contains(err.Error(), "it is a mount point") ||
+	if !errors.Is(err, lostfiles.ErrInUse) || !strings.HasSuffix(err.Error(), ": in use: it is a mount point (ext4)") ||
 		!exists(t, tree.root, sub+"/two") {
 		t.Errorf("Remove(mount point) = %v; want it refused", err)
 	}
@@ -242,7 +241,7 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 	scanner, seen := lostInfo(t, cfg)
 
 	err = scanner.Remove(t.Context(), leftover, seen[leftover])
-	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, leftover+"/sub/two") {
+	if !errors.Is(err, lostfiles.ErrInUse) || !exists(t, tree.root, leftover+"/sub/two") {
 		t.Errorf("Remove() = %v; want the mount below it refused", err)
 	}
 }

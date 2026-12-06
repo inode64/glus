@@ -1,0 +1,279 @@
+package lostfiles
+
+import (
+	"cmp"
+	"errors"
+	"io/fs"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const (
+	// maxInitFile bounds a file of the init system read for the paths it names: scripts and units are small.
+	maxInitFile = 1 << 20
+	// initDepth is how many directories below one of initDirs hold its files, as /etc/runlevels/default/sshd and
+	// /etc/systemd/system/sshd.service.d/override.conf.
+	initDepth = 2
+	// deletedRoot ends the root of a bind mount whose directory was deleted: it shows nothing that a path holds.
+	deletedRoot = "//deleted"
+	sysBlock    = "/sys/block"
+)
+
+// ErrInUse reports a lost path that the system uses: Remove leaves it, and a UseError tells what uses it.
+var ErrInUse = errors.New("in use")
+
+// pathToken is an absolute path that a line of a script or a unit names: after a character that does not continue
+// a name or a variable, so that "-/usr/bin/foo" of ExecStart names /usr/bin/foo and "${dir}/foo" names nothing.
+var pathToken = regexp.MustCompile(`(?:^|[^\w.~})$/])(/[\w.+@%~/-]*)`)
+
+// UseError tells what uses a lost path that Remove does not delete.
+type UseError struct {
+	Path string
+	// Reasons say what uses it, or a path below it, one each.
+	Reasons []string
+}
+
+func (e *UseError) Error() string {
+	return e.Path + ": " + ErrInUse.Error() + ": " + strings.Join(e.Reasons, "; ")
+}
+
+func (*UseError) Unwrap() error {
+	return ErrInUse
+}
+
+// uses tells what uses name, a lost path that is a directory when isDir, or a path below it, as the system is now:
+// mounts, the kernel, the processes of <root>/proc and the services of OpenRC and systemd.
+func (s *Scanner) uses(name string, isDir bool) []string {
+	reasons := s.mountUses(name)
+	reasons = append(reasons, kernelUses(s.cfg.Root, name)...)
+
+	for _, process := range readOpenFiles(s.cfg.Root, s.index, false).held(name, isDir) {
+		reasons = append(reasons, "held open by "+cmp.Or(process.Comm, path.Base(process.Exe))+" (pid "+
+			strconv.Itoa(process.PID)+")")
+	}
+
+	return append(reasons, initUses(s.cfg.Root, name)...)
+}
+
+// subject names named in a reason about name: "it", or the path below it.
+func subject(named, name string) string {
+	if named == name {
+		return "it"
+	}
+
+	return named + " below it"
+}
+
+// mountUses tells the mounts at name or below it, and the bind mounts that show name, or a directory below it, at
+// another path too: deleting it would empty what that path shows. It reads the mount table again, since a mount may
+// come after the scan; without one, a mount below a directory is still told by its device.
+func (s *Scanner) mountUses(name string) []string {
+	mounts, _ := readMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
+	points := mountPoints(s.cfg.Root, mounts)
+
+	var reasons []string
+
+	for _, point := range slices.Sorted(maps.Keys(points)) {
+		if fsroot.Within(point, name) {
+			reasons = append(reasons, subject(point, name)+" is a mount point ("+points[point]+")")
+		}
+	}
+
+	for _, mount := range mounts {
+		source, bound := bindSource(mounts, mount)
+		if !bound {
+			continue
+		}
+
+		source, inTree := treePath(s.cfg.Root.Dir(), source)
+		if !inTree || !fsroot.Within(source, name) {
+			continue
+		}
+
+		target := mount.Point
+		if inside, within := treePath(s.cfg.Root.Dir(), mount.Point); within {
+			target = inside
+		}
+
+		reasons = append(reasons, subject(source, name)+" shows at "+target+" too, by a bind mount")
+	}
+
+	return reasons
+}
+
+// bindSource is the path on the running system of the directory that bind shows, when it is a bind mount of a
+// directory: its root, below where the whole of its file system is mounted.
+func bindSource(mounts []Mount, bind Mount) (string, bool) {
+	if bind.Root == "/" || strings.HasSuffix(bind.Root, deletedRoot) {
+		return "", false
+	}
+
+	for _, whole := range mounts {
+		if whole.Device == bind.Device && whole.Root == "/" {
+			return path.Join(whole.Point, bind.Root), true
+		}
+	}
+
+	return "", false
+}
+
+// kernelUses tells the active swap files and the files behind loop devices that are name or below it: the kernel
+// holds them without a descriptor that /proc shows. Deleting a swap file fails, and would stop a directory half
+// deleted.
+func kernelUses(root *fsroot.Root, name string) []string {
+	var reasons []string
+
+	// /proc/swaps escapes the path as the mount table does; a partition has the type "partition".
+	for line := range strings.Lines(string(readSmall(root, procDir+"/swaps", smallLimit))) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] != "file" {
+			continue
+		}
+
+		file, err := unescapeMount(fields[0])
+		if err == nil && fsroot.Within(file, name) {
+			reasons = append(reasons, subject(file, name)+" is an active swap file")
+		}
+	}
+
+	entries, err := root.ReadDir(sysBlock)
+	if err != nil {
+		return reasons
+	}
+
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), "loop") {
+			continue
+		}
+
+		file := strings.TrimSuffix(string(readSmall(root, path.Join(sysBlock, entry.Name(), "loop/backing_file"),
+			smallLimit)), "\n")
+		if strings.HasPrefix(file, "/") && fsroot.Within(file, name) {
+			reasons = append(reasons, subject(file, name)+" backs /dev/"+entry.Name())
+		}
+	}
+
+	return reasons
+}
+
+// initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
+func initDirs() []string {
+	return []string{
+		"/etc/init.d", "/etc/conf.d", "/etc/local.d", "/etc/runlevels",
+		"/etc/systemd/system", "/etc/systemd/user", "/run/systemd/system", "/run/systemd/transient",
+		"/run/systemd/generator", "/run/systemd/generator.early", "/run/systemd/generator.late",
+		"/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/usr/lib/systemd/user", "/lib/systemd/system",
+		"/lib/systemd/user",
+	}
+}
+
+// initUses tells the files of OpenRC and systemd that name name, or a path below it, and their links that lead
+// there, as that of a runlevel to an init script: a service needs it, under either init system. A file that is
+// name, or below it, goes with it.
+func initUses(root *fsroot.Root, name string) []string {
+	var reasons []string
+
+	seen := map[string]bool{}
+
+	for _, dir := range initDirs() {
+		// On a merged-usr system, /lib/systemd/system is /usr/lib/systemd/system.
+		resolved := root.RealDir(dir)
+		if !seen[resolved] {
+			seen[resolved] = true
+			reasons = append(reasons, initDirUses(root, resolved, name, initDepth)...)
+		}
+	}
+
+	return reasons
+}
+
+// initDirUses tells what the files of dir, and of its directories depth levels below, name of name.
+func initDirUses(root *fsroot.Root, dir, name string, depth int) []string {
+	entries, err := root.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+
+	var reasons []string
+
+	for _, entry := range entries {
+		file := path.Join(dir, entry.Name())
+
+		switch {
+		case fsroot.Within(file, name):
+		case entry.Type()&fs.ModeSymlink != 0:
+			target, err := root.Readlink(file)
+			if err == nil && fsroot.Within(vdb.LinkTarget(root, file, target), name) {
+				reasons = append(reasons, file+" links to "+target)
+			}
+		case entry.IsDir():
+			if depth > 0 {
+				reasons = append(reasons, initDirUses(root, file, name, depth-1)...)
+			}
+		case entry.Type().IsRegular():
+			reason := namedIn(root, file, name)
+			if reason != "" {
+				reasons = append(reasons, reason)
+			}
+		}
+	}
+
+	return reasons
+}
+
+// namedIn tells the first line of file that names name, or a path below it, as "file:line names path", and how many
+// more do; or is empty. Comments, the lines that start with "#" or ";", name nothing.
+func namedIn(root *fsroot.Root, file, name string) string {
+	var (
+		first        string
+		number, more int
+	)
+
+	for line := range strings.Lines(string(readSmall(root, file, maxInitFile))) {
+		number++
+
+		text := strings.TrimSpace(line)
+		if text == "" || text[0] == '#' || text[0] == ';' {
+			continue
+		}
+
+		named := namedPath(root, text, name)
+
+		switch {
+		case named == "":
+		case first == "":
+			first = file + ":" + strconv.Itoa(number) + " names " + named
+		default:
+			more++
+		}
+	}
+
+	switch more {
+	case 0:
+		return first
+	case 1:
+		return first + " (and 1 more line)"
+	default:
+		return first + " (and " + strconv.Itoa(more) + " more lines)"
+	}
+}
+
+// namedPath is the first path that line names that is name or below it, as written, or empty. A path names it also
+// through the links of its directories, as /sbin/foo names /usr/bin/foo on a merged-usr system.
+func namedPath(root *fsroot.Root, line, name string) string {
+	for _, match := range pathToken.FindAllStringSubmatch(line, -1) {
+		named := fsroot.Clean(match[1])
+		if fsroot.Within(named, name) || fsroot.Within(vdb.Canonical(root, named), name) {
+			return named
+		}
+	}
+
+	return ""
+}

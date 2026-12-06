@@ -13,7 +13,7 @@ func TestParseMountInfo(t *testing.T) {
 
 	table := "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n" +
 		"\n" +
-		`40 22 0:50 / /mnt/with\040space\134x rw master:2 propagate_from:1 - nfs4 srv:/a\040b rw` + "\n" +
+		`40 22 0:50 /a\040dir /mnt/with\040space\134x rw master:2 propagate_from:1 - nfs4 srv:/a\040b rw` + "\n" +
 		"41 22 0:51 / /auto rw - autofs systemd-1 rw,fd=1\n"
 
 	mounts, err := lostfiles.ParseMountInfo(strings.NewReader(table))
@@ -22,9 +22,9 @@ func TestParseMountInfo(t *testing.T) {
 	}
 
 	want := []lostfiles.Mount{
-		{Point: "/", FSType: "ext4", Source: "/dev/sda1"},
-		{Point: `/mnt/with space\x`, FSType: "nfs4", Source: "srv:/a b"},
-		{Point: "/auto", FSType: "autofs", Source: "systemd-1"},
+		{Point: "/", FSType: "ext4", Source: "/dev/sda1", Root: "/", Device: "8:1"},
+		{Point: `/mnt/with space\x`, FSType: "nfs4", Source: "srv:/a b", Root: "/a dir", Device: "0:50"},
+		{Point: "/auto", FSType: "autofs", Source: "systemd-1", Root: "/", Device: "0:51"},
 	}
 	if len(mounts) != len(want) {
 		t.Fatalf("ParseMountInfo() = %+v", mounts)
@@ -40,7 +40,10 @@ func TestParseMountInfo(t *testing.T) {
 func TestParseMountInfoRejectsMalformedLines(t *testing.T) {
 	t.Parallel()
 
-	for _, line := range []string{"1 2 3", "1 2 0:1 / /x rw shared:1 ext4 /dev/sda1 rw", `1 2 0:1 / /x\04 rw - ext4 a b`} {
+	for _, line := range []string{
+		"1 2 3", "1 2 0:1 / /x rw shared:1 ext4 /dev/sda1 rw", `1 2 0:1 / /x\04 rw - ext4 a b`,
+		`1 2 0:1 /\0 /x rw - ext4 a b`,
+	} {
 		_, err := lostfiles.ParseMountInfo(strings.NewReader(line + "\n"))
 		if !errors.Is(err, lostfiles.ErrMountInfo) {
 			t.Fatalf("ParseMountInfo(%q) error = %v; want ErrMountInfo", line, err)

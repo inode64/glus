@@ -34,7 +34,9 @@ that other projects can use to read a Gentoo system:
   everyone can write. See [docs/audit.md](docs/audit.md);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
-  with `-i` lets you browse them, delete them or exclude them. See
+  with `-i` lets you browse them, delete them or exclude them, leaving and
+  telling why what a mount, the kernel, a process or a service of OpenRC or
+  systemd uses. See
   [docs/lostfiles.md](docs/lostfiles.md);
 * `glus emerge`, which tells which packages `emerge --update` would install,
   every slot of each one included, from the repositories and the configuration

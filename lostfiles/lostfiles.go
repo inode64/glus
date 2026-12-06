@@ -548,18 +548,30 @@ func mergedUsr(root *fsroot.Root) bool {
 
 // readMounts maps the mount points within root to their file system types.
 func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
+	mounts, known := readMountTable(table)
+
+	return mountPoints(root, mounts), known
+}
+
+// readMountTable reads the mount table at table, and reports whether it could.
+func readMountTable(table string) ([]Mount, bool) {
 	file, err := os.Open(table) //nolint:gosec // The mount table is the process's own or one a test provides.
 	if err != nil {
-		return map[string]string{}, false
+		return nil, false
 	}
 
 	mounts, err := ParseMountInfo(file)
 	closeErr := file.Close()
 
 	if err != nil || closeErr != nil {
-		return map[string]string{}, false
+		return nil, false
 	}
 
+	return mounts, true
+}
+
+// mountPoints are the file system types of the mounts within the tree, by where they are mounted in it.
+func mountPoints(root *fsroot.Root, mounts []Mount) map[string]string {
 	points := make(map[string]string, len(mounts))
 
 	for _, mount := range mounts {
@@ -570,7 +582,7 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 		}
 	}
 
-	return points, true
+	return points
 }
 
 // treePath translates a path of the running system to the tree mounted at dir.

@@ -13,7 +13,9 @@ import (
 const DefaultMountInfo = "/proc/self/mountinfo"
 
 const (
-	// mountPointField and the separator position follow proc_pid_mountinfo(5).
+	// The fields and the separator position follow proc_pid_mountinfo(5).
+	deviceField     = 2
+	rootField       = 3
 	mountPointField = 4
 	minMountFields  = 6
 	octalEscapeLen  = 4
@@ -29,6 +31,11 @@ type Mount struct {
 	Point  string
 	FSType string
 	Source string
+	// Root is the directory of the file system that shows at Point: "/" for the whole of it, another one for a bind
+	// mount of a directory.
+	Root string
+	// Device is the device of the file system, as major:minor.
+	Device string
 }
 
 // ParseMountInfo reads a mount table in the format of /proc/self/mountinfo.
@@ -75,12 +82,19 @@ func parseMountLine(line string) (Mount, error) {
 			return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
 		}
 
+		root, err := unescapeMount(fields[rootField])
+		if err != nil {
+			return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
+		}
+
 		source, err := unescapeMount(fields[position+2])
 		if err != nil {
 			return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)
 		}
 
-		return Mount{Point: point, FSType: fields[position+1], Source: source}, nil
+		return Mount{
+			Point: point, FSType: fields[position+1], Source: source, Root: root, Device: fields[deviceField],
+		}, nil
 	}
 
 	return Mount{}, fmt.Errorf("%w: %q", ErrMountInfo, line)

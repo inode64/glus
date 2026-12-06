@@ -389,8 +389,8 @@ keep the order by path, and the cursor stays on its path when the order changes.
 the one where the cursor was to the one it reaches, and the status line counts
 them and their size. `d` then deletes them all, after one `y` unless the
 question is off, one after the other: each is checked as the deletion of a
-single path, a refused one stays on the list, and the status line tells how many
-went and why the first refused one did not. Any other key unselects them, as if
+single path, a refused one stays on the list, the status line tells how many
+went, and a page tells why each refused one did not. Any other key unselects them, as if
 `Shift` were released. The Linux console sends no `Shift` with the arrows, and
 some terminals keep `Shift` with `PgUp` and `PgDn` to scroll their own history.
 
@@ -419,8 +419,19 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
 * the path is still lost, as `--explain` tells, and no package records it: a
   broken link that a package records is the package's to fix, and reinstalling
   it puts the link back;
+* nothing uses the path, nor a path below a directory, as the system is when
+  the deletion comes, with or without `--in-use`: it is not a mount point and
+  holds none, nor is it what a bind mount shows at another path too; it is not
+  an active swap file nor the file behind a loop device; no running process
+  holds it open, as a descriptor, a working directory or a mapped file (only
+  root sees the processes of every user); and no file of OpenRC or systemd names
+  it or links to it, whichever of them boots the system: the init scripts, their
+  settings and the local scripts of `/etc/init.d`, `/etc/conf.d` and
+  `/etc/local.d`, the runlevels of `/etc/runlevels`, and the units, their
+  drop-ins and the links that start them below `/etc/systemd`, `/run/systemd`
+  and `/usr/lib/systemd`;
 * below a directory, nothing is recorded, expected by a rule, a state directory
-  or a `tmpfiles.d` entry, a mount point or on another file system: a scan
+  or a `tmpfiles.d` entry, nor on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file
   in it keeps the whole directory. A `dir` line does not: the directories it
   matches count as recorded only where the scan reaches them, so the
@@ -429,8 +440,19 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   line: the `fonts.dir` and `encodings.dir` of `[x11-apps/mkfontscale]` do not
   keep a font directory that no package records any more.
 
+A file of OpenRC or systemd names a path when a line of it that is not a comment
+(`#`, or `;` in a unit) holds the path or one below it, as written or through
+the links of its directories: `/sbin/foo` names `/usr/bin/foo` on a merged-usr
+system. A path after a variable, as in `${dir}/foo`, names nothing, and a
+message that names a path counts as well. A file that is lost itself counts too:
+an init script left by hand keeps what it runs until it goes first, and the
+runlevel that starts it keeps the script.
+
 The deletion never follows a symbolic link and stays within the directory that
-holds the path. When it is refused, the status line tells why. Leaving the list
+holds the path. When it is refused, a page tells why: a line for each use, as
+`/etc/init.d/foo:12 names /opt/foo/bin/foo` or `held open by foo (pid 1234)`,
+with the file and the line that name the path. `q` or `Esc` go back to the list,
+whose status line keeps the reason. Leaving the list
 prints what was deleted and excluded on standard error; the exit status counts
 the lost paths still listed.
 

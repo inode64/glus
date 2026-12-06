@@ -43,8 +43,13 @@ func (e Explanation) Lost() bool {
 //     since (ErrChanged);
 //   - name is still lost, as Explain tells, and no package records it, as one may record a broken link
 //     (ErrNotLost);
+//   - nothing uses name, or a path below it, as the system is now (ErrInUse, with a UseError that tells every use):
+//     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file nor
+//     the file behind a loop device; no process of <root>/proc holds it open; and no script, setting or link of
+//     OpenRC, nor unit of systemd, names it;
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
-//     holds it open, a mount point or on another file system (ErrNotLost): the scan reports a directory without
+//     holds it open, nor on another file system, as its device tells without a mount table (ErrNotLost): the scan
+//     reports a directory without
 //     looking inside. A "dir" rule is no reason: it only makes a directory count as recorded where the scan
 //     reaches it, which it does not below a lost one. Nor is a "generated" one: what a tool made from the files
 //     of a lost directory serves nothing without them.
@@ -114,6 +119,11 @@ func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, in
 		return fmt.Errorf("%s: %w: written since the scan", name, ErrChanged)
 	}
 
+	reasons := s.uses(name, current.IsDir())
+	if len(reasons) > 0 {
+		return &UseError{Path: name, Reasons: reasons}
+	}
+
 	if current.IsDir() {
 		err = s.checkBelow(ctx, parent, name, current)
 		if err != nil {
@@ -166,10 +176,6 @@ func (s *Scanner) unchanged(ctx context.Context) error {
 
 // checkBelow checks that everything below the lost directory dir, with info, is lost too.
 func (s *Scanner) checkBelow(ctx context.Context, parent *os.Root, dir string, info fs.FileInfo) error {
-	if _, mounted := s.mounts[dir]; mounted {
-		return fmt.Errorf("%s: %w: it is a mount point", dir, ErrNotLost)
-	}
-
 	// Without a mount table, or with one that misses it, a mount point is on another device than its parent.
 	above, err := parent.Lstat(".")
 	if err != nil {

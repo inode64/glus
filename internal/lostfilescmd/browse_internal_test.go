@@ -555,12 +555,50 @@ func TestListDeletesAfterAYes(t *testing.T) {
 		list.status != "deleted "+leftover+"/" || list.removed != 1 || list.freed != 7 {
 		t.Fatalf("after y: %q, removed %q, %d (%d bytes)", list.status, actions.removed, list.removed, list.freed)
 	}
+}
 
-	// A refused deletion keeps the path and tells why.
+// A refused deletion keeps the path and tells why, on a page that q leaves.
+func TestListTellsWhyADeletionIsRefused(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	list.actions = &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil, contents: nil}
+
 	press(t, list, "G", "d", "y")
 
-	if !strings.HasPrefix(list.status, "not deleted: refused") || !slices.Contains(paths(list), cacheOld) {
-		t.Errorf("refused deletion: %q, paths %q", list.status, paths(list))
+	if !strings.HasPrefix(list.status, "not deleted: refused") || !slices.Contains(paths(list), cacheOld) ||
+		list.page == nil || list.page.header != "glus lostfiles  not deleted: "+cacheOld+"/" ||
+		!slices.Equal(list.page.lines, []string{errRefused.Error()}) {
+		t.Fatalf("refused deletion: %q, paths %q, page %+v", list.status, paths(list), list.page)
+	}
+
+	press(t, list, "q")
+
+	if list.page != nil {
+		t.Error("q left the page of the refused deletion open")
+	}
+}
+
+func TestListTellsEveryUseOfARefusedPath(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	used := &lostfiles.UseError{
+		Path:    leftover,
+		Reasons: []string{"held open by bash (pid 200)", "/etc/conf.d/foo:1 names " + leftover + "/one"},
+	}
+
+	list.showRefused([]error{used, errRefused}, "2 of 2 paths not deleted")
+
+	screen := list.View(rows, columns)
+	want := []string{
+		leftover + ": in use:", "  held open by bash (pid 200)", "  /etc/conf.d/foo:1 names " + leftover + "/one",
+		errRefused.Error(),
+	}
+
+	if !strings.Contains(screen[0], "2 of 2 paths not deleted") || screen[1] != "why" ||
+		!slices.Equal(screen[headerLines:headerLines+len(want)], want) || screen[len(screen)-1] != refusedHelp {
+		t.Errorf("page of the refused paths:\n%s", strings.Join(screen, "\n"))
 	}
 }
 
@@ -675,8 +713,10 @@ func TestListDeletesTheSelection(t *testing.T) {
 
 	want := []string{oddName, oldModules, pendingEntry, leftover}
 	if !slices.Equal(actions.removed, want) || list.removed != 4 || list.anchor != -1 ||
-		list.status != "deleted 4 of 5 paths; not deleted: "+errRefused.Error() {
-		t.Fatalf("after y: removed %q (%d), %q", actions.removed, list.removed, list.status)
+		list.status != "deleted 4 of 5 paths; not deleted: "+errRefused.Error() || list.page == nil ||
+		list.page.header != "glus lostfiles  1 of 5 paths not deleted" ||
+		!slices.Equal(list.page.lines, []string{errRefused.Error()}) {
+		t.Fatalf("after y: removed %q (%d), %q, page %+v", actions.removed, list.removed, list.status, list.page)
 	}
 
 	// The kernel tree, left on the list, takes the place of the first deleted path.
