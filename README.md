@@ -57,7 +57,9 @@ that other projects can use to read a Gentoo system:
   version that fixes each package. See [docs/security.md](docs/security.md);
 * `glus history`, which tells what `emerge` merged and unmerged, and how long
   each package took, from `emerge.log`, as `qlop` does; with `--average`, how
-  long a package takes to build. See [docs/history.md](docs/history.md);
+  long a package takes to build; with `--running`, what `emerge` merges now and
+  how long is left; with `--predict`, how long merging some packages, or what
+  `emerge --pretend` lists, would take. See [docs/history.md](docs/history.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again. See [docs/revdep.md](docs/revdep.md);

@@ -5,9 +5,11 @@ package emergelog
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,30 +37,52 @@ const (
 )
 
 // The forms of the lines, after the time and its colon. Portage logs explicit unmerges with one space before "===",
-// and those of the versions that merges replace with two; qlop tells them apart the same way.
+// and those of the versions that merges replace with two; qlop tells them apart the same way. Each phase of a merge
+// has its line, such as "=== (1 of 2) Compiling/Merging (cat/pkg-1::/path)"; that of a binary package is
+// "Merging Binary".
 const (
 	mergeStart     = "  >>> emerge ("
 	mergeEnd       = "  ::: completed emerge ("
+	mergePhase     = "  === ("
+	binaryPhase    = "Merging Binary ("
 	emergeRun      = "  *** emerge "
+	runEnd         = "  *** terminating."
 	unmergeStart   = " === Unmerging... ("
 	autocleanStart = "  === Unmerging... ("
 	unmergeEnd     = "  >>> unmerge success: "
 )
 
-// Action is a merge or an unmerge that finished.
+// Action is a merge or an unmerge.
 type Action struct {
 	// Started is when it began, and Run when the emerge run that did it began.
 	Started time.Time
 	Run     time.Time
 	Kind    Kind
 	CPV     atom.CPV
+	// Elapsed is how long it took, and zero for an action that has not finished.
 	Elapsed time.Duration
+	// Binary is set for a merge of a binary package, and unset for one built from its ebuild and for unmerges.
+	Binary bool
+}
+
+// Log is what an emerge.log records.
+type Log struct {
+	// Actions are the merges and unmerges that finished, in the order they finished.
+	Actions []Action
+	// Unfinished are those that began and have not finished, in the order they began: those that emerge is running,
+	// and those of the runs that failed or were killed while another one ran, or without a word. Once every run that
+	// began has ended, as each logs "*** terminating.", what they left unfinished is not.
+	Unfinished []Action
 }
 
 // started is an action that began and has not finished yet.
 type started struct {
-	cpv     atom.CPV
-	at, run int64
+	cpv atom.CPV
+	// progress is "(1 of 2) cat/pkg-1", which the lines of the phases of a merge repeat.
+	progress string
+	at, run  int64
+	// order counts the actions that began before it, and it.
+	order int
 }
 
 // reader pairs the lines that begin actions with those that end them.
@@ -70,8 +94,14 @@ type reader struct {
 	unmerges map[string][]startedUnmerge
 	// versions are the versions read so far: the log names each many times, and parsing them is most of the work.
 	versions map[string]atom.CPV
-	actions  []Action
-	run      int64
+	// binary are the merges, by their progress, that are of binary packages.
+	binary  map[string]bool
+	actions []Action
+	run     int64
+	// open counts the runs that began and have not ended, begun the actions that began, and settled those that had
+	// begun when no run was open last: those that did not finish never will. As in qlop, a log that begins within a
+	// run ends it at its first end.
+	open, begun, settled int
 }
 
 type startedUnmerge struct {
@@ -79,13 +109,13 @@ type startedUnmerge struct {
 	begun started
 }
 
-// Read reads the actions of an emerge.log in the order they finished. A merge or an unmerge that began and never
-// finished, as a build that failed, is left out; so is one that the log ends before it begins, as when the clock
-// went back, and the lines that are not understood. Unlike qlop, the lines after the clock went back are read.
-func Read(log io.Reader) ([]Action, error) {
+// Read reads the actions of an emerge.log. A merge or an unmerge that began and never finished, as a build that
+// failed, is unfinished; one that the log ends before it begins, as when the clock went back, is left out, and so
+// are the lines that are not understood. Unlike qlop, the lines after the clock went back are read.
+func Read(log io.Reader) (Log, error) {
 	state := reader{
 		merges: map[string][]started{}, unmerges: map[string][]startedUnmerge{}, versions: map[string]atom.CPV{},
-		actions: nil, run: 0,
+		binary: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0,
 	}
 
 	scanner := bufio.NewScanner(log)
@@ -97,10 +127,10 @@ func Read(log io.Reader) ([]Action, error) {
 
 	err := scanner.Err()
 	if err != nil {
-		return nil, fmt.Errorf("read emerge.log: %w", err)
+		return Log{Actions: nil, Unfinished: nil}, fmt.Errorf("read emerge.log: %w", err)
 	}
 
-	return state.actions, nil
+	return Log{Actions: state.actions, Unfinished: state.unfinished()}, nil
 }
 
 func (r *reader) line(line []byte) {
@@ -111,7 +141,8 @@ func (r *reader) line(line []byte) {
 
 	switch {
 	case bytes.HasPrefix(text, []byte(mergeStart)), bytes.HasPrefix(text, []byte(mergeEnd)),
-		bytes.HasPrefix(text, []byte(emergeRun)), bytes.HasPrefix(text, []byte(unmergeStart)),
+		bytes.HasPrefix(text, []byte(mergePhase)), bytes.HasPrefix(text, []byte(emergeRun)),
+		bytes.HasPrefix(text, []byte(runEnd)), bytes.HasPrefix(text, []byte(unmergeStart)),
 		bytes.HasPrefix(text, []byte(autocleanStart)), bytes.HasPrefix(text, []byte(unmergeEnd)):
 	default:
 		return
@@ -127,10 +158,18 @@ func (r *reader) line(line []byte) {
 	switch {
 	case bytes.HasPrefix(text, []byte(emergeRun)):
 		r.run = when
+		r.open++
+	case bytes.HasPrefix(text, []byte(runEnd)):
+		r.open = max(r.open-1, 0)
+		if r.open == 0 {
+			r.settled = r.begun
+		}
 	case bytes.HasPrefix(text, []byte(mergeStart)):
 		r.beginMerge(when, string(text[len("  >>> "):]))
 	case bytes.HasPrefix(text, []byte(mergeEnd)):
 		r.endMerge(when, string(text[len("  ::: completed "):]))
+	case bytes.HasPrefix(text, []byte(mergePhase)):
+		r.phase(text[len(mergePhase)-1:])
 	case bytes.HasPrefix(text, []byte(unmergeStart)):
 		r.beginUnmerge(when, Unmerge, text[len(unmergeStart):])
 	case bytes.HasPrefix(text, []byte(autocleanStart)):
@@ -142,7 +181,7 @@ func (r *reader) line(line []byte) {
 
 // beginMerge records the merge that key, "emerge (1 of 2) cat/pkg-1 to /", begins.
 func (r *reader) beginMerge(when int64, key string) {
-	_, rest, found := strings.Cut(key, ") ")
+	count, rest, found := strings.Cut(key, ") ")
 	if !found {
 		return
 	}
@@ -154,7 +193,23 @@ func (r *reader) beginMerge(when int64, key string) {
 		return
 	}
 
-	r.merges[key] = append(r.merges[key], started{at: when, run: r.run, cpv: cpv})
+	// A merge of the same version at the same place of another run, as when the first failed, is told anew.
+	progress := strings.TrimPrefix(count, "emerge ") + ") " + name
+	delete(r.binary, progress)
+
+	r.begun++
+	r.merges[key] = append(r.merges[key], started{at: when, run: r.run, cpv: cpv, progress: progress, order: r.begun})
+}
+
+// phase records a merge of a binary package from text, "(1 of 2) Merging Binary (cat/pkg-1::/path)".
+func (r *reader) phase(text []byte) {
+	count, rest, found := bytes.Cut(text, []byte(") "))
+	if !found || !bytes.HasPrefix(rest, []byte(binaryPhase)) {
+		return
+	}
+
+	name, _, _ := bytes.Cut(bytes.TrimSuffix(rest[len(binaryPhase):], []byte(")")), []byte("::"))
+	r.binary[string(count)+") "+string(name)] = true
 }
 
 func (r *reader) endMerge(when int64, key string) {
@@ -182,9 +237,10 @@ func (r *reader) beginUnmerge(when int64, kind Kind, rest []byte) {
 		return
 	}
 
+	r.begun++
 	r.unmerges[key] = append(
 		r.unmerges[key],
-		startedUnmerge{kind: kind, begun: started{at: when, run: r.run, cpv: cpv}},
+		startedUnmerge{kind: kind, begun: started{at: when, run: r.run, cpv: cpv, progress: "", order: r.begun}},
 	)
 }
 
@@ -216,14 +272,51 @@ func (r *reader) version(name string) (atom.CPV, bool) {
 }
 
 func (r *reader) finish(kind Kind, begun started, end int64) {
+	action := r.action(kind, begun)
+	delete(r.binary, begun.progress)
+
 	// The clock went back while it ran, or the time is beyond what a Duration holds: how long it took is unknown.
 	elapsed := end - begun.at
 	if elapsed < 0 || elapsed > math.MaxInt64/int64(time.Second) {
 		return
 	}
 
-	r.actions = append(r.actions, Action{
-		Started: time.Unix(begun.at, 0), Run: time.Unix(begun.run, 0), Kind: kind, CPV: begun.cpv,
-		Elapsed: time.Duration(elapsed) * time.Second,
+	action.Elapsed = time.Duration(elapsed) * time.Second
+	r.actions = append(r.actions, action)
+}
+
+// action is the action that begun began, with no time elapsed.
+func (r *reader) action(kind Kind, begun started) Action {
+	return Action{
+		Started: time.Unix(begun.at, 0), Run: time.Unix(begun.run, 0), Kind: kind, CPV: begun.cpv, Elapsed: 0,
+		Binary: kind == Merge && r.binary[begun.progress],
+	}
+}
+
+// unfinished are the actions that began and did not finish, of the runs that may not have ended, in the order they
+// began.
+func (r *reader) unfinished() []Action {
+	var actions []Action
+
+	for _, pending := range r.merges {
+		for _, begun := range pending {
+			if begun.order > r.settled {
+				actions = append(actions, r.action(Merge, begun))
+			}
+		}
+	}
+
+	for _, pending := range r.unmerges {
+		for _, begun := range pending {
+			if begun.begun.order > r.settled {
+				actions = append(actions, r.action(begun.kind, begun.begun))
+			}
+		}
+	}
+
+	slices.SortFunc(actions, func(a, b Action) int {
+		return cmp.Or(a.Started.Compare(b.Started), strings.Compare(a.CPV.String(), b.CPV.String()))
 	})
+
+	return actions
 }

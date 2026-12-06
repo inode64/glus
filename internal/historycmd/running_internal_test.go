@@ -1,0 +1,117 @@
+package historycmd
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+// The actions that run, as the text tells them at 1h48m20s after gcc began.
+const (
+	runningGCC = "2023-11-21T20:53:30 >>> sys-devel/gcc-14.1.0-r2: 1h48m20s so far, about 11m40s left by the " +
+		"longest of its last 3 merges of 14.1.0\n"
+	runningGo = "2023-11-21T20:53:40 >>> dev-lang/go-1.25.2: 1h48m10s so far, 1h47m49s past the longest of its " +
+		"last 2 merges of older versions\n"
+	runningOld = "2023-11-21T20:53:50 <<< app-misc/old-1: 1h48m0s so far, how long is left is unknown: no unmerge " +
+		"of it to go by\n"
+)
+
+func TestRunning(t *testing.T) {
+	t.Parallel()
+
+	dir := buildsTree(t)
+	proc := fakeProc(t)
+
+	for _, test := range []struct {
+		sys            host
+		stdout, stderr string
+		args           []string
+		status         int
+	}{
+		{sys: builds(t, "", proc, true), stdout: runningGCC + runningGo + runningOld, stderr: "", args: nil, status: 0},
+		{sys: builds(t, "", proc, false), stdout: runningGCC + runningGo + runningOld, stderr: "", args: nil, status: 0},
+		// As root, proc shows nothing building: the log lists the builds of the runs that were killed.
+		{
+			sys: builds(t, "", t.TempDir(), true), stdout: "", stderr: "glus history: nothing is merging\n", args: nil,
+			status: 0,
+		},
+		{
+			sys: builds(t, "", t.TempDir(), false), stdout: runningGCC + runningGo + runningOld, args: nil,
+			stderr: "glus history: only root sees the builds of every user in /proc: what runs comes from the " +
+				"log alone\n", status: 0,
+		},
+		{
+			sys: builds(t, "", proc, true), args: []string{"gcc", "app-misc/stale"}, stdout: runningGCC,
+			stderr: "glus history: app-misc/stale is not merging\n", status: cli.ExitFound,
+		},
+	} {
+		status, stdout, stderr := runOn(t, test.sys, append([]string{rootFlag, dir, runningFlag}, test.args...)...)
+		if status != test.status || stdout != test.stdout || stderr != test.stderr {
+			t.Errorf("history --running %q with proc %s = %d, stdout\n%s\nstderr %q", test.args, test.sys.proc, status,
+				stdout, stderr)
+		}
+	}
+}
+
+func TestRunningSinceBoot(t *testing.T) {
+	t.Parallel()
+
+	// The system booted after gcc and go began: they are not running, whatever the log tells.
+	proc := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(proc, "stat"), []byte("btime 1700600025\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, _ := runOn(t, builds(t, "", proc, false), rootFlag, buildsTree(t), runningFlag)
+	if status != cli.ExitOK || stdout != runningOld {
+		t.Fatalf("history --running after a boot = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestRunningAsJSON(t *testing.T) {
+	t.Parallel()
+
+	status, stdout, stderr := runOn(t, builds(t, "", fakeProc(t), true), rootFlag, buildsTree(t), runningFlag,
+		jsonFlag, "gcc")
+
+	var got map[string][]runningReport
+
+	err := json.Unmarshal([]byte(stdout), &got)
+	if status != cli.ExitOK || err != nil || stderr != "" || len(got["running"]) != 1 {
+		t.Fatalf("history --running --json = %d, stdout %q, stderr %q: %v", status, stdout, stderr, err)
+	}
+
+	report := got["running"][0]
+	if report.Expected == nil || *report.Expected != 7200 || report.Seconds != 6500 || report.Binary ||
+		report.Package != "sys-devel/gcc-14.1.0-r2" || report.Action != "merge" {
+		t.Fatalf("history --running --json = %+v", report)
+	}
+
+	_, stdout, stderr = runOn(t, builds(t, "", t.TempDir(), true), rootFlag, buildsTree(t), runningFlag, jsonFlag)
+	if stdout != `{"running":[]}`+"\n" || stderr != "" {
+		t.Fatalf("history --running --json of nothing = stdout %q, stderr %q", stdout, stderr)
+	}
+}
+
+func TestLogBuild(t *testing.T) {
+	t.Parallel()
+
+	for target, want := range map[string]string{
+		"/var/tmp/portage/dev-lang/go-1.25.2/temp/build.log":        "dev-lang/go-1.25.2",
+		"/home/tmp/portage/dev-lang/go-1.25.2/temp/build.log.zst":   "dev-lang/go-1.25.2",
+		"/var/log/portage/app-misc:old-1:20231121-211350.log":       "app-misc/old-1",
+		"/var/log/portage/app-misc:old-1:20231121-211350.log.gz":    "app-misc/old-1",
+		"/var/log/portage/elog/app-misc:old-1:20231121-211350.elog": "",
+		"/var/log/portage/summary.log":                              "",
+		"socket:[12345]":                                            "",
+	} {
+		if got := logBuild(target); got != want {
+			t.Errorf("logBuild(%q) = %q; want %q", target, got, want)
+		}
+	}
+}

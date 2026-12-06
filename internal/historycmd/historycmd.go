@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -31,10 +32,17 @@ const defaultLogDir = "/var/log"
 const dateLayout = "2006-01-02T15:04:05"
 
 const usage = `usage: glus history [options] [PACKAGE...]
+       glus history --running [options] [PACKAGE...]
+       glus history --predict [options] PACKAGE...
 
 Tells what emerge merged and unmerged, from emerge.log, as qlop of portage-utils does: each package version, with
 when it began and how long it took, in the order they finished. PACKAGE, such as sys-devel/gcc or gcc, limits it
 to those packages.
+
+With --running, it tells what emerge is merging and unmerging now, how long it has taken and how long is left.
+With --predict, it tells how long merging each PACKAGE would take, from its last merges: PACKAGE may hold a
+version, as =sys-devel/gcc-14.3.0, and - reads the packages that emerge --pretend lists, as in
+emerge --pretend --update @world | glus history --predict -
 
 Options:
   --root DIR      read the log of the system mounted at DIR instead of /
@@ -45,16 +53,21 @@ Options:
   --last          only what the last emerge run that merged or unmerged packages did
   --autoclean     also the unmerges of the versions that merges replaced
   --average       for each package, how many times it merged, how long it took on average and the last time
+  --running       what emerge is merging and unmerging now
+  --predict       how long merging PACKAGE would take
   --json          write one JSON object
 
 Merges are ">>>" and unmerges "<<<".
 
-Exit status: 0 success, 1 a PACKAGE that nothing merged or unmerged matches, 2 usage errors or a log that cannot
-be read, 3 incomplete: the output could not be written.
+Exit status: 0 success, 1 a PACKAGE that nothing merged or unmerged matches, that is not merging with --running,
+or with no merge to go by with --predict, 2 usage errors or a log that cannot be read, 3 incomplete: the output
+could not be written.
 `
 
 var (
-	errWhen = errors.New("expected a date such as 2026-12-01 or 2026-12-01T21:00, or a time ago such as 3d")
+	errWhen    = errors.New("expected a date such as 2026-12-01 or 2026-12-01T21:00, or a time ago such as 3d")
+	errModes   = errors.New("--average, --running and --predict go one at a time")
+	errPredict = errors.New("--predict needs PACKAGE, or - to read what emerge --pretend lists")
 	// ago is a time ago: hours, days or weeks.
 	ago = regexp.MustCompile(`^(\d+)([hdw])$`)
 )
@@ -75,7 +88,22 @@ type options struct {
 	last         bool
 	autoclean    bool
 	average      bool
-	asJSON       bool
+	running      bool
+	predict      bool
+	// pretend reads the packages that emerge --pretend lists from the standard input.
+	pretend bool
+	asJSON  bool
+}
+
+// host is what the command reads besides its arguments and the log.
+type host struct {
+	// now is the time, whose location the dates are read and written in.
+	now   time.Time
+	stdin io.Reader
+	// proc is the proc file system, where the builds that run show; privileged tells whether the open files of the
+	// processes of every user show there, as they do to root.
+	proc       string
+	privileged bool
 }
 
 type actionReport struct {
@@ -83,6 +111,7 @@ type actionReport struct {
 	Package string `json:"package"`
 	Started string `json:"started"`
 	Seconds int64  `json:"seconds"`
+	Binary  bool   `json:"binary"`
 }
 
 type averageReport struct {
@@ -95,22 +124,43 @@ type averageReport struct {
 
 // Run runs "glus history" with args, the arguments after the command name, and returns the exit status.
 func Run(_ context.Context, args []string, stdout, stderr io.Writer) int {
-	return run(args, stdout, stderr, time.Now())
+	return run(args, host{now: time.Now(), stdin: os.Stdin, proc: "/proc", privileged: os.Geteuid() == 0}, stdout,
+		stderr)
 }
 
-// run runs the command at now, whose location the dates are read and written in.
-func run(args []string, stdout, stderr io.Writer, now time.Time) int {
-	opts, err := parse(args, now)
+func run(args []string, sys host, stdout, stderr io.Writer) int {
+	opts, err := parse(args, sys.now)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	actions, err := read(opts)
+	var targets []target
+
+	if opts.predict {
+		targets, err = predictTargets(opts, sys.stdin)
+		if err != nil {
+			return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
+		}
+	}
+
+	log, err := read(opts)
 	if err != nil {
 		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
 	}
 
-	actions, unmatched := choose(actions, opts)
+	switch {
+	case opts.running:
+		return showRunning(log, opts, sys, stdout, stderr)
+	case opts.predict:
+		return showPredictions(window(log.Actions, opts), targets, opts.asJSON, stdout, stderr)
+	default:
+		return showHistory(log.Actions, opts, sys.now.Location(), stdout, stderr)
+	}
+}
+
+// showHistory writes the actions that the options ask for.
+func showHistory(all []emergelog.Action, opts options, location *time.Location, stdout, stderr io.Writer) int {
+	actions, unmatched := choose(all, opts)
 
 	status := cli.ExitOK
 	messages := make([]string, 0, len(unmatched))
@@ -121,17 +171,20 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		messages = append(messages, command+": nothing merged or unmerged matches "+opts.names[index]+"\n")
 	}
 
-	var text string
+	var (
+		text string
+		err  error
+	)
 
 	switch {
 	case opts.average && opts.asJSON:
-		text, err = encode(map[string][]averageReport{"packages": averages(actions, now.Location())})
+		text, err = encode(map[string][]averageReport{"packages": averages(actions, location)})
 	case opts.average:
-		text = describeAverages(averages(actions, now.Location()))
+		text = describeAverages(averages(actions, location))
 	case opts.asJSON:
-		text, err = encode(map[string][]actionReport{"actions": reports(actions, now.Location())})
+		text, err = encode(map[string][]actionReport{"actions": reports(actions, location)})
 	default:
-		text = describe(actions, now.Location())
+		text = describe(actions, location)
 	}
 
 	if err != nil {
@@ -150,6 +203,8 @@ func parse(args []string, now time.Time) (options, error) {
 	last := flags.Bool("last", false, "")
 	autoclean := flags.Bool("autoclean", false, "")
 	average := flags.Bool("average", false, "")
+	running := flags.Bool("running", false, "")
+	predict := flags.Bool("predict", false, "")
 	asJSON := flags.Bool("json", false, "")
 
 	err := flags.Parse(args)
@@ -158,8 +213,14 @@ func parse(args []string, now time.Time) (options, error) {
 	}
 
 	opts := options{
-		root: *root, log: *log, last: *last, autoclean: *autoclean, average: *average, asJSON: *asJSON,
-		names: flags.Args(), since: time.Time{}, until: time.Time{}, packages: nil,
+		root: *root, log: *log, last: *last, autoclean: *autoclean, average: *average, running: *running,
+		predict: *predict, asJSON: *asJSON, names: flags.Args(), since: time.Time{}, until: time.Time{},
+		packages: nil, pretend: false,
+	}
+
+	err = checkModes(&opts)
+	if err != nil {
+		return options{}, err
 	}
 
 	opts.since, err = when(*since, now)
@@ -178,6 +239,32 @@ func parse(args []string, now time.Time) (options, error) {
 	}
 
 	return opts, nil
+}
+
+// checkModes checks that the options ask for one thing at a time, and takes "-" out of the packages to predict.
+func checkModes(opts *options) error {
+	modes := 0
+
+	for _, set := range []bool{opts.average, opts.running, opts.predict} {
+		if set {
+			modes++
+		}
+	}
+
+	if modes > 1 {
+		return errModes
+	}
+
+	if opts.predict {
+		opts.pretend = slices.Contains(opts.names, "-")
+		opts.names = slices.DeleteFunc(slices.Clone(opts.names), func(name string) bool { return name == "-" })
+
+		if len(opts.names) == 0 && !opts.pretend {
+			return errPredict
+		}
+	}
+
+	return nil
 }
 
 // when reads a date or a time ago before now; empty is the zero time.
@@ -207,35 +294,37 @@ func when(text string, now time.Time) (time.Time, error) {
 	return time.Time{}, errWhen
 }
 
-// read reads the actions of the log.
-func read(opts options) ([]emergelog.Action, error) {
+// read reads the log.
+func read(opts options) (emergelog.Log, error) {
+	var none emergelog.Log
+
 	root, err := fsroot.New(opts.root)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
 	name, err := logName(root, opts.log)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
 	file, err := root.Open(name)
 	if err != nil {
-		return nil, fmt.Errorf("read the log: %w", err)
+		return none, fmt.Errorf("read the log: %w", err)
 	}
 
-	actions, err := emergelog.Read(file)
+	log, err := emergelog.Read(file)
 	closeErr := file.Close()
 
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
 	if closeErr != nil {
-		return nil, fmt.Errorf("read the log: %w", closeErr)
+		return none, fmt.Errorf("read the log: %w", closeErr)
 	}
 
-	return actions, nil
+	return log, nil
 }
 
 // logName is the log to read: name, or the emerge.log of EMERGE_LOG_DIR.
@@ -254,6 +343,16 @@ func logName(root *fsroot.Root, name string) (string, error) {
 
 // choose keeps the actions that the options ask for, and returns the indexes of the packages that none matches.
 func choose(actions []emergelog.Action, opts options) ([]emergelog.Action, []int) {
+	matched := make([]bool, len(opts.packages))
+	chosen := slices.DeleteFunc(window(actions, opts), func(action emergelog.Action) bool {
+		return action.Kind == emergelog.Autoclean && !opts.autoclean || !matches(opts.packages, action.CPV, matched)
+	})
+
+	return chosen, unmatchedIndexes(matched)
+}
+
+// window keeps the actions that began in the time that the options ask for.
+func window(actions []emergelog.Action, opts options) []emergelog.Action {
 	since := opts.since
 
 	if opts.last {
@@ -264,14 +363,13 @@ func choose(actions []emergelog.Action, opts options) ([]emergelog.Action, []int
 		}
 	}
 
-	matched := make([]bool, len(opts.packages))
-	chosen := slices.DeleteFunc(slices.Clone(actions), func(action emergelog.Action) bool {
-		inTime := !action.Started.Before(since) && (opts.until.IsZero() || action.Started.Before(opts.until))
-
-		return action.Kind == emergelog.Autoclean && !opts.autoclean || !inTime ||
-			!matches(opts.packages, action.CPV, matched)
+	return slices.DeleteFunc(slices.Clone(actions), func(action emergelog.Action) bool {
+		return action.Started.Before(since) || !opts.until.IsZero() && !action.Started.Before(opts.until)
 	})
+}
 
+// unmatchedIndexes are the indexes of the packages that matched nothing.
+func unmatchedIndexes(matched []bool) []int {
 	var unmatched []int
 
 	for index, found := range matched {
@@ -280,7 +378,7 @@ func choose(actions []emergelog.Action, opts options) ([]emergelog.Action, []int
 		}
 	}
 
-	return chosen, unmatched
+	return unmatched
 }
 
 // matches reports whether deps match cpv, or there are none, and records in matched which ones do.
@@ -303,6 +401,7 @@ func reports(actions []emergelog.Action, location *time.Location) []actionReport
 		described = append(described, actionReport{
 			Action: string(action.Kind), Package: action.CPV.String(),
 			Started: action.Started.In(location).Format(time.RFC3339), Seconds: int64(action.Elapsed / time.Second),
+			Binary: action.Binary,
 		})
 	}
 

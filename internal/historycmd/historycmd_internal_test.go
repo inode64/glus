@@ -62,9 +62,15 @@ func system(t *testing.T) *portagetest.Tree {
 func runAt(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 
+	return runOn(t, host{now: now(), stdin: strings.NewReader(""), proc: t.TempDir(), privileged: true}, args...)
+}
+
+func runOn(t *testing.T, sys host, args ...string) (int, string, string) {
+	t.Helper()
+
 	var stdout, stderr bytes.Buffer
 
-	status := run(args, &stdout, &stderr, now())
+	status := run(args, sys, &stdout, &stderr)
 
 	return status, stdout.String(), stderr.String()
 }
@@ -110,7 +116,7 @@ func TestHistoryAsJSON(t *testing.T) {
 
 	status, stdout, _ := runAt(t, rootFlag, dir, jsonFlag, "--last")
 	if status != cli.ExitOK || stdout != `{"actions":[{"action":"merge","package":"app-misc/foo-2",`+
-		`"started":"2023-11-17T22:13:30Z","seconds":30}]}`+"\n" {
+		`"started":"2023-11-17T22:13:30Z","seconds":30,"binary":false}]}`+"\n" {
 		t.Fatalf("history --json = %d, stdout %q", status, stdout)
 	}
 
@@ -176,6 +182,9 @@ func TestHistoryUsage(t *testing.T) {
 		{args: []string{sinceFlag, "100001w"}, message: "glus history: --since 100001w: expected a date"},
 		{args: []string{"--bogus"}, message: "glus history: flag provided but not defined: -bogus\n"},
 		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus history: "},
+		{args: []string{"--running", "--average"}, message: "glus history: --average, --running and --predict go "},
+		{args: []string{"--predict"}, message: "glus history: --predict needs PACKAGE"},
+		{args: []string{"--predict", "=app-misc/foo"}, message: "glus history: parse arguments: package: "},
 	} {
 		status, stdout, stderr := runAt(t, test.args...)
 		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) {

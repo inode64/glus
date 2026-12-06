@@ -11,8 +11,8 @@ import (
 	"github.com/inode64/glus/portage/emergelog"
 )
 
-// log has a run that merges foo, replacing foo-1, and bar and baz at once, where a first try of bar failed; a
-// depclean of qux; and lines that are left out.
+// log has a run that merges foo from its binary package, replacing foo-1, and bar and baz at once, where a first try
+// of bar failed; a depclean of qux; and lines that are left out.
 const log = `1700000000: Started emerge on: Nov 14, 2023 22:13:20
 1700000000:  *** emerge --update world
 1700000001:  >>> emerge (1 of 3) app-misc/bar-2 to /
@@ -22,7 +22,10 @@ const log = `1700000000: Started emerge on: Nov 14, 2023 22:13:20
 1700000100: Started emerge on: Nov 14, 2023 22:15:00
 1700000100:  *** emerge --update --jobs=2 world
 1700000110:  >>> emerge (1 of 3) app-misc/foo-2 to /
+1700000111:  === (1 of 3) Merging Binary (app-misc/foo-2::/var/cache/binpkgs/app-misc/foo-2.tbz2)
 1700000120:  >>> emerge (2 of 3) app-misc/bar-2 to /
+1700000121:  === (2 of 3) Compiling/Merging (app-misc/bar-2::/var/db/repos/gentoo/app-misc/bar/bar-2.ebuild)
+1700000122:  === (9 of 9) Merging Binary
 1700000130:  >>> emerge (3 of 3) app-misc/baz-1.0-r1 to /
 1700000150:  >>> AUTOCLEAN: app-misc/foo:0
 1700000150:  === Unmerging... (app-misc/foo-1)
@@ -52,8 +55,13 @@ x:  >>> emerge (1 of 1) app-misc/bad-1 to /
 func describe(actions []emergelog.Action) []string {
 	described := make([]string, 0, len(actions))
 	for _, action := range actions {
-		described = append(described, strconv.FormatInt(action.Started.Unix(), 10)+" "+string(action.Kind)+" "+
-			action.CPV.String()+" "+action.Elapsed.String()+" run "+strconv.FormatInt(action.Run.Unix(), 10))
+		line := strconv.FormatInt(action.Started.Unix(), 10) + " " + string(action.Kind) + " " +
+			action.CPV.String() + " " + action.Elapsed.String() + " run " + strconv.FormatInt(action.Run.Unix(), 10)
+		if action.Binary {
+			line += " binary"
+		}
+
+		described = append(described, line)
 	}
 
 	return described
@@ -62,23 +70,96 @@ func describe(actions []emergelog.Action) []string {
 func TestRead(t *testing.T) {
 	t.Parallel()
 
-	actions, err := emergelog.Read(strings.NewReader(log))
+	read, err := emergelog.Read(strings.NewReader(log))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	want := []string{
 		"1700000150 autoclean app-misc/foo-1 2s run 1700000100",
-		"1700000110 merge app-misc/foo-2 45s run 1700000100",
+		"1700000110 merge app-misc/foo-2 45s run 1700000100 binary",
 		"1700000130 merge app-misc/baz-1.0-r1 30s run 1700000100",
-		// The first try of bar, which failed, is left out.
 		"1700000120 merge app-misc/bar-2 50s run 1700000100",
 		"1700000205 unmerge app-misc/qux-3 2s run 1700000200",
 	}
 
-	got := describe(actions)
+	got := describe(read.Actions)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("Read() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// The first try of bar failed, and its run ended.
+	if len(read.Unfinished) != 0 {
+		t.Fatalf("Read() left unfinished\n%s", strings.Join(describe(read.Unfinished), "\n"))
+	}
+}
+
+func TestReadSettlesWhenEveryRunEnded(t *testing.T) {
+	t.Parallel()
+
+	// Two runs at once: the first fails to merge foo and ends, while the second merges bar; then it ends too.
+	lines := []string{
+		"1700000000:  *** emerge --oneshot app-misc/foo",
+		"1700000001:  >>> emerge (1 of 1) app-misc/foo-1 to /",
+		"1700000002:  *** emerge --oneshot app-misc/bar",
+		"1700000003:  >>> emerge (1 of 1) app-misc/bar-1 to /",
+		"1700000004:  *** exiting unsuccessfully with status '1'.",
+		"1700000004:  *** terminating.",
+		"1700000005:  *** terminating.",
+		"1700000006:  >>> emerge (1 of 1) app-misc/baz-1 to /",
+	}
+
+	for _, test := range []struct {
+		want  string
+		lines int
+	}{
+		{lines: 4, want: "app-misc/foo-1 app-misc/bar-1"},
+		{lines: 6, want: "app-misc/foo-1 app-misc/bar-1"},
+		{lines: 7, want: ""},
+		// The log begins within a run: its first end ends it.
+		{lines: 8, want: "app-misc/baz-1"},
+	} {
+		text := strings.Join(lines[:test.lines], "\n")
+		if test.lines == len(lines) {
+			text = strings.Join(lines[5:], "\n")
+		}
+
+		read, err := emergelog.Read(strings.NewReader(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(read.Unfinished))
+		for _, action := range read.Unfinished {
+			names = append(names, action.CPV.String())
+		}
+
+		if strings.Join(names, " ") != test.want {
+			t.Errorf("Read() of %d lines left unfinished %q; want %q", test.lines, names, test.want)
+		}
+	}
+}
+
+func TestReadTellsUnfinishedInTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	read, err := emergelog.Read(strings.NewReader(`1700000000:  *** emerge --jobs=3 world
+1700000001:  >>> emerge (1 of 3) app-misc/foo-1 to /
+1700000001:  >>> emerge (2 of 3) app-misc/bar-1 to /
+1700000001:  === (2 of 3) Merging Binary (app-misc/bar-1::/var/cache/binpkgs/app-misc/bar-1.tbz2)
+1700000002: === Unmerging... (app-misc/qux-1)
+1700000003:  >>> emerge (3 of 3) app-misc/baz-1 to /
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := strings.Join(describe(read.Unfinished), "\n")
+	if got != `1700000001 merge app-misc/bar-1 0s run 1700000000 binary
+1700000001 merge app-misc/foo-1 0s run 1700000000
+1700000002 unmerge app-misc/qux-1 0s run 1700000000
+1700000003 merge app-misc/baz-1 0s run 1700000000` {
+		t.Fatalf("Read() left unfinished\n%s", got)
 	}
 }
 
@@ -90,9 +171,9 @@ func TestReadLongLines(t *testing.T) {
 		"1700000001:  >>> emerge (1 of 1) app-misc/foo-1 to /\n" +
 		"1700000002:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n"
 
-	actions, err := emergelog.Read(strings.NewReader(long))
-	if err != nil || len(actions) != 1 {
-		t.Fatalf("Read() of a long line = %v, %v", describe(actions), err)
+	read, err := emergelog.Read(strings.NewReader(long))
+	if err != nil || len(read.Actions) != 1 {
+		t.Fatalf("Read() of a long line = %v, %v", describe(read.Actions), err)
 	}
 
 	_, err = emergelog.Read(strings.NewReader("1:" + strings.Repeat("x", 16<<20+1)))
@@ -110,14 +191,20 @@ func FuzzRead(f *testing.F) {
 	f.Add(log)
 
 	f.Fuzz(func(t *testing.T, text string) {
-		actions, err := emergelog.Read(strings.NewReader(text))
+		read, err := emergelog.Read(strings.NewReader(text))
 		if err != nil {
 			return
 		}
 
-		for _, action := range actions {
-			if action.Elapsed < 0 || action.CPV.Name == "" {
+		for _, action := range append(read.Actions, read.Unfinished...) {
+			if action.Elapsed < 0 || action.CPV.Name == "" || action.Binary && action.Kind != emergelog.Merge {
 				t.Fatalf("Read(%q) = %+v", text, action)
+			}
+		}
+
+		for _, action := range read.Unfinished {
+			if action.Elapsed != 0 {
+				t.Fatalf("Read(%q) left unfinished %+v", text, action)
 			}
 		}
 	})
