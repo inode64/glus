@@ -141,6 +141,44 @@ func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "it backs /dev/loop0")
 }
 
+func TestRemoveRefusesWhatIsUsedWhereABindMountShowsIt(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	cfg := tree.config(t)
+	dir := tree.root.Dir()
+
+	// /var/www shows /usr/share/foo, which holds the leftovers: a process holds a file below them by the path of
+	// /var/www, as /proc tells it, and a service names them by it.
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
+		"23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n" +
+		"41 23 0:22 /usr/share/foo " + dir + "/var/www rw - ext4 /dev/sdc1 rw\n"
+
+	err := os.WriteFile(mountinfo, []byte(table), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.MountInfo = mountinfo
+	scanner, seen := lostInfo(t, cfg)
+
+	for name, target := range map[string]string{
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": hostNamespace,
+		daemonProc + "/exe":    daemonPath,
+		daemonProc + "/fd/3":   "/var/www/leftover/sub/two",
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	vdbtest.File(t, dir, daemonProc+"/comm", "daemond\n")
+	vdbtest.File(t, dir, "/etc/conf.d/www", "DOCROOT=/var/www/leftover\n")
+
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "held open by daemond (pid 110)",
+		"/etc/conf.d/www:1 names /var/www/leftover")
+}
+
 func TestRemoveRefusesWhatAProcessOfAnotherNamespaceHolds(t *testing.T) {
 	t.Parallel()
 

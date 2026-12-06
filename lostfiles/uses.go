@@ -51,19 +51,47 @@ func (*UseError) Unwrap() error {
 // uses tells what uses name, a lost path that is a directory when isDir, or a path below it, as the system is now:
 // mounts, the kernel, the processes of <root>/proc and the services of OpenRC and systemd.
 func (s *Scanner) uses(name string, isDir bool) []string {
-	reasons := s.mountUses(name)
-	reasons = append(reasons, kernelUses(s.cfg.Root, name)...)
+	// The mount table is read again, since a mount may come after the scan.
+	mounts, _ := readMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
+	reasons := s.mountUses(mounts, name)
 
-	// The kernel tells the paths that processes hold as the running system sees them: with --root, below the
-	// directory of the tree. Those of the tree itself count too, at worst for a path of the running system alike,
-	// and so do the processes of other mount namespaces, as the services that systemd runs with PrivateTmp or
-	// ProtectSystem: a path they see alike is worth a refusal.
-	open := readOpenFiles(s.cfg.Root, s.index, false, true)
-	processes := open.held(name, isDir)
+	// What uses another path where a bind mount shows name, as /var/www/x when /var/www shows the directory that
+	// holds it, uses name.
+	shown := append([]string{name}, s.aliases(mounts, name)...)
 
-	if host := s.cfg.Root.Host(name); host != name {
-		processes = append(processes, open.held(host, isDir)...)
+	for _, other := range shown {
+		reasons = append(reasons, kernelUses(s.cfg.Root, other)...)
 	}
+
+	reasons = append(reasons, s.heldReasons(shown, isDir)...)
+
+	for _, other := range shown {
+		reasons = append(reasons, initUses(s.cfg.Root, other)...)
+	}
+
+	return reasons
+}
+
+// heldReasons tells the processes that hold one of names open, or with isDir a path below one, once each.
+//
+// The kernel tells the paths that processes hold as the running system sees them: with --root, below the directory
+// of the tree. Those of the tree itself count too, at worst for a path of the running system alike, and so do the
+// processes of other mount namespaces, as the services that systemd runs with PrivateTmp or ProtectSystem: a path
+// they see alike is worth a refusal.
+func (s *Scanner) heldReasons(names []string, isDir bool) []string {
+	open := readOpenFiles(s.cfg.Root, s.index, false, true)
+
+	var processes []Process
+
+	for _, name := range names {
+		processes = append(processes, open.held(name, isDir)...)
+
+		if host := s.cfg.Root.Host(name); host != name {
+			processes = append(processes, open.held(host, isDir)...)
+		}
+	}
+
+	var reasons []string
 
 	seen := map[int]bool{}
 
@@ -75,7 +103,28 @@ func (s *Scanner) uses(name string, isDir bool) []string {
 		}
 	}
 
-	return append(reasons, initUses(s.cfg.Root, name)...)
+	return reasons
+}
+
+// aliases are the other paths of the tree where bind mounts of mounts show name, below the directories they show.
+func (s *Scanner) aliases(mounts []Mount, name string) []string {
+	var aliases []string
+
+	for _, mount := range mounts {
+		source, bound := bindSource(mounts, mount)
+		if !bound {
+			continue
+		}
+
+		source, sourceInTree := treePath(s.cfg.Root.Dir(), source)
+		target, targetInTree := treePath(s.cfg.Root.Dir(), mount.Point)
+
+		if sourceInTree && targetInTree && source != name && fsroot.Within(name, source) {
+			aliases = append(aliases, path.Join(target, strings.TrimPrefix(name, source)))
+		}
+	}
+
+	return aliases
 }
 
 // subject names named in a reason about name: "it", or the path below it.
@@ -87,11 +136,10 @@ func subject(named, name string) string {
 	return named + " below it"
 }
 
-// mountUses tells the mounts at name or below it, and the bind mounts that show name, or a directory below it, at
-// another path too: deleting it would empty what that path shows. It reads the mount table again, since a mount may
-// come after the scan; without one, a mount below a directory is still told by its device.
-func (s *Scanner) mountUses(name string) []string {
-	mounts, _ := readMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
+// mountUses tells the mounts of mounts at name or below it, and the bind mounts that show name, or a directory below
+// it, at another path too: deleting it would empty what that path shows. Without a mount table, a mount below a
+// directory is still told by its device.
+func (s *Scanner) mountUses(mounts []Mount, name string) []string {
 	points := mountPoints(s.cfg.Root, mounts)
 
 	var reasons []string
