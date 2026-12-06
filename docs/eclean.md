@@ -36,6 +36,11 @@ It reads what each binary package is from the entry of the index for it, when
 that entry was written for a file of its size and time, as Portage trusts it;
 else from the metadata of the file.
 
+A directory at the top of `PKGDIR` with an index of its own, as the tree of
+another binary host copied there, is kept whole, with a warning: Portage
+indexes none of its packages, which lie outside the directories of their
+categories, and `eclean` does not see them either.
+
 ## The exclusion file
 
 `/etc/eclean/distfiles.exclude` and `/etc/eclean/packages.exclude` keep the

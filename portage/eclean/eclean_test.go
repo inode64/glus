@@ -220,6 +220,33 @@ func TestPackagesAreThoseThatAreNotTheInstalledBuild(t *testing.T) {
 	}
 }
 
+func TestPackagesLeaveANestedTree(t *testing.T) {
+	t.Parallel()
+
+	// The tree of another binary host, copied with its index: Portage indexes none of its packages, nor eclean.
+	tree := system(t)
+	tree.File(path.Join(pkgdir, "old-host", "Packages"), "PACKAGES: 1\nVERSION: 0\n")
+	binpkg(t, tree, "old-host/app-misc/gone-1.tbz2",
+		ecleantest.Xpak(map[string]string{category: appMisc, "PF": "gone-1"}), 1000)
+	loose := ecleantest.Xpak(map[string]string{category: devUtil, "PF": "loose-1"})
+	binpkg(t, tree, "dev-util/loose-1.tbz2", loose, 1000)
+
+	files, warnings, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{pkgdir + "/dev-util/loose-1.tbz2 " + strconv.Itoa(len(loose)) + " false"}
+	if got := describe(files); !slices.Equal(got, want) {
+		t.Errorf("Packages() =\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	wantWarnings := []string{pkgdir + "/old-host kept: a tree with its own index, as another binary host copied here"}
+	if !slices.Equal(warnings, wantWarnings) {
+		t.Errorf("Packages() warnings = %q; want %q", warnings, wantWarnings)
+	}
+}
+
 func TestRemoveTakesTheEmptyDirectoryOfAPackageToo(t *testing.T) {
 	t.Parallel()
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -44,7 +45,7 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 		return nil, nil, err
 	}
 
-	files, err := s.binaryFiles(ctx, pkgdir)
+	files, nested, err := s.binaryFiles(ctx, pkgdir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -60,6 +61,11 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 		unneeded []File
 		warnings []string
 	)
+
+	for _, dir := range nested {
+		warnings = append(warnings, path.Join(pkgdir, dir)+" kept: a tree with its own index, as another binary "+
+			"host copied here")
+	}
 
 	for _, file := range files {
 		found, err := s.describe(pkgdir, file, index)
@@ -89,27 +95,30 @@ func (b binpkg) isBuildOf(built map[atom.CPV]string) bool {
 }
 
 // binaryFiles are the binary packages below pkgdir, sorted by their paths below it, without following links to
-// directories.
-func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, error) {
+// directories; and the nested trees, whose packages it leaves out: eclean sees the packages that Portage indexes,
+// and Portage indexes none of theirs.
+func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, []string, error) {
 	// Without PKGDIR there is nothing to clean; a directory below it that cannot be read is left out.
-	_, err := s.root.ReadDir(pkgdir)
+	entries, err := s.root.ReadDir(pkgdir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("find the binary packages: %w", err)
+		return nil, nil, fmt.Errorf("find the binary packages: %w", err)
 	}
+
+	nested := s.nestedTrees(pkgdir, entries)
 
 	var found []binaryFile
 
 	for name, info := range s.root.Files(pkgdir) {
 		err = ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("find the binary packages: %w", err)
+			return nil, nil, fmt.Errorf("find the binary packages: %w", err)
 		}
 
-		if isBinary(name) {
+		if top, _, below := strings.Cut(name, "/"); isBinary(name) && (!below || !nested[top]) {
 			found = append(found, binaryFile{
 				name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: freed(info),
 			})
@@ -118,7 +127,7 @@ func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, 
 
 	slices.SortFunc(found, func(a, b binaryFile) int { return strings.Compare(a.name, b.name) })
 
-	return found, nil
+	return found, slices.Sorted(maps.Keys(nested)), nil
 }
 
 // isBinary tells whether a file is named as a binary package: xpak, in a .tbz2 or a .xpak, or gpkg.
