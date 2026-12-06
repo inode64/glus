@@ -1,0 +1,7 @@
+# A RabbitMQ node refuses to start a new minor or major version while a stable feature flag of the old one is
+# disabled. enable_feature_flag all enables the stable flags of the version that runs, never the experimental ones,
+# after each update; in a cluster whose nodes do not all support a flag yet, it fails, and the next run tries
+# again. It runs only where the service of OpenRC runs the node, as its pid file tells.
+commands:
+  - rabbitmqctl --quiet enable_feature_flag all
+if_exists: /run/rabbitmq.pid
