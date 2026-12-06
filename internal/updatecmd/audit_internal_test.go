@@ -514,6 +514,19 @@ func TestAuditTellsAGroupPasswordWithoutGshadow(t *testing.T) {
 		"               group extra: its password is in /etc/group, which everyone reads\n")
 }
 
+func TestAuditLeavesOutADirectoryThatOthersCanWriteButNotEnter(t *testing.T) {
+	t.Parallel()
+
+	// Writing a directory takes searching it too: others can neither create nor delete anything in /srv/drop.
+	fix, tree := auditFixture(t, "")
+	tree.mkdir("/srv/drop", 0o772)
+	tree.mkdir("/srv/open", 0o773)
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout, "\n  attention  world-writable: 1 path; chmod o-w them, or chmod +t a directory "+
+		"that everyone shares\n               /srv/open: a directory without the sticky bit, mode 0773\n")
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

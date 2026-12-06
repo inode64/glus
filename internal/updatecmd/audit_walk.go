@@ -263,7 +263,8 @@ func (w *walk) noteMode(name string, info fs.FileInfo) {
 	case !reachable || mode&fs.ModeSymlink != 0 || mode.Perm()&othersWrite == 0:
 	case mode.IsRegular():
 		w.writable.add(name, "", "a file, mode "+octal(mode), false)
-	case mode.IsDir() && mode&fs.ModeSticky == 0:
+	// Others write in a directory only when they can search it too.
+	case mode.IsDir() && mode&fs.ModeSticky == 0 && mode.Perm()&othersSearch != 0:
 		w.writable.add(name, "", "a directory without the sticky bit, mode "+octal(mode), true)
 	}
 }
