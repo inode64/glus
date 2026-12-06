@@ -109,19 +109,27 @@ func (s *Scanner) mountUses(name string) []string {
 }
 
 // bindSource is the path on the running system of the directory that bind shows, when it is a bind mount of a
-// directory: its root, below where the whole of its file system is mounted.
+// directory: its root, below the mount of its file system with the closest root above it. That root is not "/" when
+// the system mounts a subvolume of btrfs, as / from /@, or a container its own part of a file system.
 func bindSource(mounts []Mount, bind Mount) (string, bool) {
 	if bind.Root == "/" || strings.HasSuffix(bind.Root, deletedRoot) {
 		return "", false
 	}
 
-	for _, whole := range mounts {
-		if whole.Device == bind.Device && whole.Root == "/" {
-			return path.Join(whole.Point, bind.Root), true
+	var source *Mount
+
+	for position, other := range mounts {
+		if other.Device == bind.Device && other.Root != bind.Root && fsroot.Within(bind.Root, other.Root) &&
+			(source == nil || len(other.Root) > len(source.Root)) {
+			source = &mounts[position]
 		}
 	}
 
-	return "", false
+	if source == nil {
+		return "", false
+	}
+
+	return path.Join(source.Point, strings.TrimPrefix(bind.Root, source.Root)), true
 }
 
 // kernelUses tells the active swap files and the files behind loop devices that are name or below it: the kernel

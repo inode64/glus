@@ -141,6 +141,33 @@ func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "it backs /dev/loop0")
 }
 
+func TestRemoveRefusesTheSourceOfABindMountOfASubvolume(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	cfg := tree.config(t)
+	dir := tree.root.Dir()
+
+	// The tree is the subvolume @ of a btrfs, whose top is mounted at /mnt/top too: the bind mount of /var/www shows
+	// /@ + the leftovers' sub, which the tree shows at the leftovers' sub.
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
+		"23 22 0:30 / /mnt/top rw - btrfs /dev/sdd1 rw\n" +
+		"24 22 0:30 /@ " + dir + " rw - btrfs /dev/sdd1 rw\n" +
+		"41 24 0:30 /@" + leftover + "/sub " + dir + "/var/www rw - btrfs /dev/sdd1 rw\n"
+
+	err := os.WriteFile(mountinfo, []byte(table), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.MountInfo = mountinfo
+	scanner, seen := lostInfo(t, cfg)
+
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover],
+		leftover+"/sub below it shows at /var/www too, by a bind mount")
+}
+
 func TestRemoveRefusesTheSourceOfABindMount(t *testing.T) {
 	t.Parallel()
 
