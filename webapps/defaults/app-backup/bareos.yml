@@ -1,0 +1,8 @@
+# The Bareos director does not start while the tables of its catalog are of an older version than its own.
+# update_bareos_tables brings them up to the version of the installed director, and does nothing when they are
+# there already. It runs as postgres, which owns the catalog in the local PostgreSQL, with the director stopped,
+# as Bareos asks, and only where the director is enabled: a host with only the file daemon does not run it.
+commands:
+  - su postgres -c /usr/libexec/bareos/update_bareos_tables
+services:
+  - bareos-dir

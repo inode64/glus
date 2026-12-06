@@ -70,7 +70,10 @@ socket tells: it brings the system tables up to a new major or minor version,
 does nothing after the other updates, and fails until the server that the
 update installed runs. That of PM2 runs the `update` command of each service
 of OpenRC that runs a daemon of PM2 for a user, `pm2.USER`, which starts the
-new daemon with the processes of the old one.
+new daemon with the processes of the old one. That of Bareos runs
+`update_bareos_tables` where the director is enabled, with the director
+stopped: the director does not start while the tables of its catalog are of an
+older version.
 
 With `watch`, `emerge --config` and the `commands` also run again when one of
 the packages that it names merged since they last ran, as the `COUNTER` of

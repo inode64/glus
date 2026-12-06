@@ -75,6 +75,35 @@ func TestShippedDefinitionsLoad(t *testing.T) {
 	}
 }
 
+func TestShippedCommands(t *testing.T) {
+	t.Parallel()
+
+	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: nil, ConfigDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []struct {
+		pkg, command, ifExists string
+		services               []string
+	}{
+		{"app-backup/bareos", "su postgres -c /usr/libexec/bareos/update_bareos_tables", "", []string{"bareos-dir"}},
+	} {
+		index := slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == want.pkg })
+		if index < 0 {
+			t.Errorf("no definition of %s", want.pkg)
+
+			continue
+		}
+
+		got := definitions[index]
+		if !slices.Equal(got.Commands, []string{want.command}) || got.Config || got.IfExists != want.ifExists ||
+			!slices.Equal(got.Services, want.services) {
+			t.Errorf("%s = %+v", want.pkg, got)
+		}
+	}
+}
+
 func TestLocalDefinitionsAddToTheShippedOnes(t *testing.T) {
 	t.Parallel()
 
