@@ -1,0 +1,149 @@
+package binpkgcheckcmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	rootFlag = "--root"
+	pkgdir   = "/var/cache/binpkgs"
+	pkgPath  = "app-misc/foo-1.tbz2"
+	// index describes foo-1, of 3 bytes at 1000, with the MD5 of "foo".
+	index = "PACKAGES: 1\nVERSION: 0\n\nCPV: app-misc/foo-1\nMD5: acbd18db4cc2f85cedef654fccc4a4d8\nMTIME: 1000\n" +
+		"PATH: " + pkgPath + "\nSIZE: 3\n"
+)
+
+// system has PKGDIR with foo-1 and its index.
+func system(t *testing.T, content string) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/make.conf", "PKGDIR=\""+pkgdir+"\"\n")
+	tree.File(path.Join(pkgdir, "Packages"), index)
+	tree.File(path.Join(pkgdir, pkgPath), content)
+
+	when := time.Unix(1000, 0)
+
+	err := os.Chtimes(filepath.Join(tree.Dir, pkgdir, pkgPath), when, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return tree
+}
+
+func run(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), args, &stdout, &stderr)
+
+	return status, stdout.String(), stderr.String()
+}
+
+func TestBinpkgCheck(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "--checksums")
+	if status != cli.ExitOK || stdout != "" ||
+		stderr != "glus binpkg-check: 0 problems in "+pkgdir+", of 1 binary package and 1 entry of the index\n" {
+		t.Fatalf("binpkg-check = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	tree.File(path.Join(pkgdir, pkgPath+".old"), "a copy")
+
+	status, stdout, stderr = run(t, rootFlag, tree.Dir)
+	if status != cli.ExitFound || stdout != pkgdir+"/"+pkgPath+".old: neither a binary package nor the index\n" ||
+		strings.Contains(stderr, "emaint") {
+		t.Fatalf("binpkg-check with a stray file = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	tree = system(t, "bar")
+
+	status, stdout, stderr = run(t, rootFlag, tree.Dir, "--checksums")
+	if status != cli.ExitFound || !strings.HasPrefix(stdout, pkgdir+"/"+pkgPath+": its MD5 is ") ||
+		!strings.HasSuffix(stderr, "glus binpkg-check: emaint binhost --fix brings the index up to date\n") {
+		t.Fatalf("binpkg-check of a corrupt package = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestBinpkgCheckAsJSON(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+	tree.File(path.Join(pkgdir, "app-misc/bar-1.tbz2"), "bar")
+
+	status, stdout, _ := run(t, rootFlag, tree.Dir, "--json")
+	if status != cli.ExitFound || stdout != `{"pkgdir":"`+pkgdir+`","problems":[{"path":"app-misc/bar-1.tbz2",`+
+		`"kind":"unindexed","reason":"the index does not describe it"}],"unread":[],"packages":2,"entries":1}`+"\n" {
+		t.Fatalf("binpkg-check --json = %d, stdout %q", status, stdout)
+	}
+
+	if os.Geteuid() == 0 {
+		return
+	}
+
+	err := os.Chmod(filepath.Join(tree.Dir, pkgdir, pkgPath), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, _ = run(t, rootFlag, tree.Dir, "--json", "--checksums")
+
+	var got report
+
+	err = json.Unmarshal([]byte(stdout), &got)
+	if status != cli.ExitIncomplete || err != nil || len(got.Unread) != 1 {
+		t.Fatalf("binpkg-check of an unreadable package = %d, stdout %q: %v", status, stdout, err)
+	}
+
+	status, _, stderr := run(t, rootFlag, tree.Dir, "--checksums")
+	if status != cli.ExitIncomplete || !strings.HasPrefix(stderr, "glus binpkg-check: "+pkgPath+": ") {
+		t.Fatalf("binpkg-check of an unreadable package = %d, stderr %q", status, stderr)
+	}
+}
+
+func TestBinpkgCheckUsage(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		message string
+		args    []string
+	}{
+		{args: []string{"check"}, message: "glus binpkg-check: unexpected argument check\n\nusage: glus binpkg-check "},
+		{args: []string{"--bogus"}, message: "glus binpkg-check: flag provided but not defined: -bogus\n"},
+		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus binpkg-check: "},
+	} {
+		status, stdout, stderr := run(t, test.args...)
+		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) {
+			t.Errorf("binpkg-check %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr,
+				test.message)
+		}
+	}
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/make.conf", "PKGDIR=\"/\"\n")
+
+	status, _, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || !strings.HasPrefix(stderr, "glus binpkg-check: ") {
+		t.Fatalf("binpkg-check of PKGDIR=/ = %d, stderr %q", status, stderr)
+	}
+
+	status, stdout, _ := run(t, "--help")
+	if status != cli.ExitOK || !strings.HasPrefix(stdout, "usage: glus binpkg-check ") {
+		t.Fatalf("binpkg-check --help = %d, stdout %q", status, stdout)
+	}
+}

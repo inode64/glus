@@ -1,5 +1,6 @@
 // Package eclean finds the source archives and the binary packages that the installed packages no longer need, as
-// eclean of gentoolkit does with --deep, and removes them.
+// eclean of gentoolkit does with --deep, and removes them. It also checks the binary packages against their index,
+// as emaint binhost --check does.
 package eclean
 
 import (

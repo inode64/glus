@@ -61,6 +61,11 @@ that other projects can use to read a Gentoo system:
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again. See [docs/revdep.md](docs/revdep.md);
+* `glus binpkg-check`, which checks the binary packages of `PKGDIR` against
+  their index, as `emaint binhost --check` does: the entries whose packages are
+  gone, the packages that it does not describe or that changed, their
+  checksums, and the files left behind. See
+  [docs/binpkg-check.md](docs/binpkg-check.md);
 * `glus eclean`, which removes the distfiles and the binary packages that the
   installed packages no longer need, as `eclean --deep` does. See
   [docs/eclean.md](docs/eclean.md);

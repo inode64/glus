@@ -75,8 +75,8 @@ func TestRunDispatchesCommands(t *testing.T) {
 	t.Parallel()
 
 	for _, command := range []string{
-		"clean", "config-check", "emerge", "etc-update", "history", "logs", "lostfiles", "maintain", "qcheck", "query",
-		"security", statusCommand, "sync", updateCommand, "webapps",
+		"binpkg-check", "clean", "config-check", "emerge", "etc-update", "history", "logs", "lostfiles", "maintain",
+		"qcheck", "query", "security", statusCommand, "sync", updateCommand, "webapps",
 	} {
 		var stdout, stderr bytes.Buffer
 

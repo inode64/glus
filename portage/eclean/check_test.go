@@ -1,0 +1,184 @@
+package eclean_test
+
+import (
+	"context"
+	"crypto/md5" //nolint:gosec // The index of Portage records MD5.
+	"encoding/hex"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/eclean"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	good     = "good"
+	goodPath = "app-misc/good-1.tbz2"
+)
+
+// checked is a PKGDIR with a package of each problem that CheckPackages tells, and one without any.
+func checked(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := system(t)
+	md5Line := "MD5: " + md5Of(good) + "\n"
+
+	binpkg(t, tree, goodPath, []byte(good), 1000)
+	binpkg(t, tree, "app-misc/corrupt-1.tbz2", []byte("evil"), 1000)
+	binpkg(t, tree, "app-misc/outdated-1.tbz2", []byte("rebuilt"), 2000)
+	binpkg(t, tree, "app-misc/new/new-1-1.gpkg.tar", []byte("new"), 1000)
+	tree.File(path.Join(pkgdir, "Packagesabc12345"), "an index that was not written whole")
+	tree.File(path.Join(pkgdir, "app-misc/foo-1.tbz2.old"), "a copy")
+	tree.File(path.Join(pkgdir, "Packages"), "PACKAGES: 4\nVERSION: 0\n\n"+
+		indexEntry("app-misc/good-1", goodPath, "2", len(good), 1000)+md5Line+"\n"+
+		indexEntry("app-misc/corrupt-1", "app-misc/corrupt-1.tbz2", "1", len(good), 1000)+md5Line+"\n"+
+		indexEntry("app-misc/outdated-1", "app-misc/outdated-1.tbz2", "1", len(good), 1000)+"\n"+
+		indexEntry("app-misc/gone-1", "app-misc/gone-1.tbz2", "1", len(good), 1000))
+	binpkg(t, tree, "Packages.gz", []byte("compressed"), 3000)
+
+	return tree
+}
+
+func describeProblems(problems []eclean.Problem) []string {
+	described := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		described = append(described, problem.Name+" "+problem.Kind+": "+problem.Reason)
+	}
+
+	return described
+}
+
+func TestCheckPackages(t *testing.T) {
+	t.Parallel()
+
+	tree := checked(t)
+
+	check, err := open(t, tree).CheckPackages(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"Packages.gz index: it was not written with Packages: binary hosts that read it get another index",
+		"Packagesabc12345 stray: neither a binary package nor the index",
+		"app-misc/foo-1.tbz2.old stray: neither a binary package nor the index",
+		"app-misc/gone-1.tbz2 missing: the index names it, but there is no such file",
+		"app-misc/new/new-1-1.gpkg.tar unindexed: the index does not describe it",
+		"app-misc/outdated-1.tbz2 outdated: the index describes another file: of 4 bytes and time 1000, where " +
+			"this one has 7 bytes and time 2000",
+	}
+
+	if got := describeProblems(check.Problems); !slices.Equal(got, want) {
+		t.Fatalf("CheckPackages() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	if check.Dir != pkgdir || check.Packages != 4 || check.Entries != 4 || check.Unread != nil {
+		t.Fatalf("CheckPackages() = %+v", check)
+	}
+
+	check, err = open(t, tree).CheckPackages(t.Context(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	corrupt := "app-misc/corrupt-1.tbz2 checksum: its MD5 is "
+	if got := describeProblems(check.Problems); len(got) != len(want)+1 || !strings.HasPrefix(got[2], corrupt) ||
+		!strings.HasSuffix(got[2], ", where the index records "+md5Of(good)) {
+		t.Fatalf("CheckPackages() with checksums =\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func md5Of(text string) string {
+	sum := md5.Sum([]byte(text)) //nolint:gosec // See the import.
+
+	return hex.EncodeToString(sum[:])
+}
+
+func TestCheckPackagesWithoutIndex(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	check, err := open(t, tree).CheckPackages(t.Context(), true)
+	if err != nil || check.Problems != nil || check.Packages != 0 {
+		t.Fatalf("CheckPackages() without PKGDIR = %+v, %v", check, err)
+	}
+
+	binpkg(t, tree, goodPath, []byte(good), 1000)
+
+	check, err = open(t, tree).CheckPackages(t.Context(), true)
+
+	want := []string{
+		"Packages index: there is no index of the binary packages",
+		goodPath + " unindexed: the index does not describe it",
+	}
+	if got := describeProblems(check.Problems); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("CheckPackages() without an index = %q, %v", got, err)
+	}
+}
+
+func TestCheckPackagesTellsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+
+	tree := checked(t)
+
+	err := os.Chmod(filepath.Join(tree.Dir, pkgdir, goodPath), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check, err := open(t, tree).CheckPackages(t.Context(), true)
+	if err != nil || len(check.Unread) != 1 || !strings.HasPrefix(check.Unread[0], goodPath+": ") {
+		t.Fatalf("CheckPackages() of an unreadable package = %+v, %v", check, err)
+	}
+}
+
+func TestCheckPackagesStops(t *testing.T) {
+	t.Parallel()
+
+	tree := checked(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := open(t, tree).CheckPackages(ctx, false)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("CheckPackages() error = %v; want context.Canceled", err)
+	}
+
+	tree.File("/etc/portage/make.conf", "PKGDIR=\"/\"\n")
+
+	_, err = open(t, tree).CheckPackages(t.Context(), false)
+	if err == nil {
+		t.Fatal("CheckPackages() of PKGDIR=/ succeeded")
+	}
+
+	tree.File("/etc/portage/make.conf", "PKGDIR=\""+pkgdir+"\"\n")
+
+	err = os.Chmod(filepath.Join(tree.Dir, pkgdir), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		chmodErr := os.Chmod(filepath.Join(tree.Dir, pkgdir), 0o755) //nolint:gosec // The test tree must be removable.
+		if chmodErr != nil {
+			t.Error(chmodErr)
+		}
+	})
+
+	if os.Geteuid() != 0 {
+		_, err = open(t, tree).CheckPackages(t.Context(), false)
+		if err == nil {
+			t.Fatal("CheckPackages() of an unreadable PKGDIR succeeded")
+		}
+	}
+}

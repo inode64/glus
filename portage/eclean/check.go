@@ -1,0 +1,227 @@
+package eclean
+
+import (
+	"context"
+	"crypto/md5"  //nolint:gosec // Portage records MD5 and SHA1 of each binary package: they are checked, not trusted.
+	"crypto/sha1" //nolint:gosec // See above.
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"maps"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// The problems that CheckPackages tells.
+const (
+	// ProblemMissing is an entry of the index whose binary package is gone.
+	ProblemMissing = "missing"
+	// ProblemUnindexed is a binary package that the index does not describe.
+	ProblemUnindexed = "unindexed"
+	// ProblemOutdated is a binary package that the index describes with another size or time.
+	ProblemOutdated = "outdated"
+	// ProblemChecksum is a binary package whose checksum is not that of the index.
+	ProblemChecksum = "checksum"
+	// ProblemStray is a file of PKGDIR that is neither a binary package nor the index.
+	ProblemStray = "stray"
+	// ProblemIndex is an index that is missing, or compressed from another version.
+	ProblemIndex = "index"
+)
+
+// compressedIndex is the compressed copy of the index that FEATURES=compress-index keeps.
+const compressedIndex = indexFile + ".gz"
+
+// Problem is a file of PKGDIR, or an entry of its index, that is not as Portage keeps them.
+type Problem struct {
+	// Name is the path below PKGDIR.
+	Name   string
+	Kind   string
+	Reason string
+}
+
+// PackageCheck is what CheckPackages found.
+type PackageCheck struct {
+	// Dir is PKGDIR.
+	Dir      string
+	Problems []Problem
+	// Unread are the binary packages whose checksums could not be computed.
+	Unread []string
+	// Packages counts the binary packages, and Entries the entries of the index.
+	Packages int
+	Entries  int
+}
+
+// hashes are the checksums that the index records and that are computed, by their keys.
+func hashes() map[string]func() hash.Hash {
+	return map[string]func() hash.Hash{"MD5": md5.New, "SHA1": sha1.New, "SHA256": sha256.New, "SHA512": sha512.New}
+}
+
+// CheckPackages checks the binary packages of PKGDIR against their index, as emaint binhost --check does: the
+// entries of the index whose packages are gone, the packages that it does not describe or describes with another
+// size or time, and the files that are neither; with checksums, also the checksums that the index records for
+// each package, such as MD5 and SHA1.
+func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageCheck, error) {
+	pkgdir, err := s.dir("PKGDIR")
+	if err != nil {
+		return PackageCheck{}, err
+	}
+
+	check := PackageCheck{Dir: pkgdir, Problems: nil, Unread: nil, Packages: 0, Entries: 0}
+
+	_, err = s.root.ReadDir(pkgdir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return check, nil
+	}
+
+	if err != nil {
+		return check, fmt.Errorf("read the binary packages: %w", err)
+	}
+
+	index := s.readIndex(pkgdir)
+	indexFiles := map[string]fs.FileInfo{}
+	found := map[string]bool{}
+
+	for name, info := range s.root.Files(pkgdir) {
+		err = ctx.Err()
+		if err != nil {
+			return check, fmt.Errorf("read the binary packages: %w", err)
+		}
+
+		switch {
+		case name == indexFile || name == compressedIndex:
+			indexFiles[name] = info
+		case !isBinary(name):
+			check.Problems = append(check.Problems, Problem{
+				Name: name, Kind: ProblemStray, Reason: "neither a binary package nor the index",
+			})
+		default:
+			check.Packages++
+			found[name] = true
+			s.checkPackage(&check, binaryFile{name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: 0},
+				index[name], checksums)
+		}
+	}
+
+	for name, entries := range index {
+		check.Entries += len(entries)
+
+		if !found[name] {
+			check.Problems = append(check.Problems, Problem{
+				Name: name, Kind: ProblemMissing, Reason: "the index names it, but there is no such file",
+			})
+		}
+	}
+
+	check.Problems = append(check.Problems, checkIndex(indexFiles, check.Packages)...)
+	slices.SortFunc(check.Problems, func(a, b Problem) int { return strings.Compare(a.Name, b.Name) })
+	slices.Sort(check.Unread)
+
+	return check, nil
+}
+
+// checkPackage checks a binary package against the entries of the index for its path.
+func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []map[string]string, checksums bool) {
+	if len(entries) == 0 {
+		check.Problems = append(check.Problems, Problem{
+			Name: file.name, Kind: ProblemUnindexed, Reason: "the index does not describe it",
+		})
+
+		return
+	}
+
+	for _, entry := range entries {
+		if entry["SIZE"] != strconv.FormatInt(file.size, 10) || entry["MTIME"] != strconv.FormatInt(file.mtime, 10) {
+			continue
+		}
+
+		if checksums {
+			s.checkSums(check, path.Join(check.Dir, file.name), file.name, entry)
+		}
+
+		return
+	}
+
+	check.Problems = append(check.Problems, Problem{
+		Name: file.name, Kind: ProblemOutdated, Reason: "the index describes another file: of " + entries[0]["SIZE"] +
+			" bytes and time " + entries[0]["MTIME"] + ", where this one has " + strconv.FormatInt(file.size, 10) +
+			" bytes and time " + strconv.FormatInt(file.mtime, 10),
+	})
+}
+
+// checkSums computes the checksums of the binary package at name, whose path below PKGDIR is short, that its
+// entry of the index records.
+func (s *System) checkSums(check *PackageCheck, name, short string, entry map[string]string) {
+	type checksum struct {
+		sum hash.Hash
+		key string
+	}
+
+	all := hashes()
+
+	var (
+		sums    []checksum
+		writers []io.Writer
+	)
+
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		if entry[key] != "" {
+			sums = append(sums, checksum{sum: all[key](), key: key})
+			writers = append(writers, sums[len(sums)-1].sum)
+		}
+	}
+
+	if len(sums) == 0 {
+		return
+	}
+
+	file, err := s.root.Open(name)
+	if err != nil {
+		check.Unread = append(check.Unread, short+": "+err.Error())
+
+		return
+	}
+
+	_, err = io.Copy(io.MultiWriter(writers...), file)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		check.Unread = append(check.Unread, short+": "+err.Error())
+
+		return
+	}
+
+	for _, item := range sums {
+		if got := hex.EncodeToString(item.sum.Sum(nil)); !strings.EqualFold(got, entry[item.key]) {
+			check.Problems = append(check.Problems, Problem{
+				Name: short, Kind: ProblemChecksum, Reason: "its " + item.key + " is " + got +
+					", where the index records " + entry[item.key],
+			})
+		}
+	}
+}
+
+// checkIndex checks the index and its compressed copy: Portage writes both at once.
+func checkIndex(files map[string]fs.FileInfo, packages int) []Problem {
+	index, indexed := files[indexFile]
+	compressed, isCompressed := files[compressedIndex]
+
+	switch {
+	case !indexed && packages > 0:
+		return []Problem{{Name: indexFile, Kind: ProblemIndex, Reason: "there is no index of the binary packages"}}
+	// Portage sets the time of both to the same second, as emaint binhost --check expects.
+	case indexed && isCompressed && index.ModTime().Unix() != compressed.ModTime().Unix():
+		return []Problem{{
+			Name: compressedIndex, Kind: ProblemIndex, Reason: "it was not written with " + indexFile +
+				": binary hosts that read it get another index",
+		}}
+	default:
+		return nil
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/inode64/glus/internal/binpkgcheckcmd"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/configcheckcmd"
@@ -39,6 +40,7 @@ usage: glus COMMAND [options]
 
 Commands:
   audit         check the accounts, the logins and the permissions of the files, without changing anything
+  binpkg-check  check the binary packages of PKGDIR against their index, without changing anything
   clean         remove the packages that nothing needs and the archives no package uses
   clients       install the binary packages of this host on its clients over SSH
   config-check  tell the lines of the package files of /etc/portage that are obsolete, repeated or not needed
@@ -92,6 +94,7 @@ type command func(ctx context.Context, args []string, stdout, stderr io.Writer) 
 func commands() map[string]command {
 	return map[string]command{
 		"audit":        updatecmd.Audit,
+		"binpkg-check": binpkgcheckcmd.Run,
 		"config-check": configcheckcmd.Run,
 		"doctor":       updatecmd.Doctor,
 		"eclean":       ecleancmd.Run,
