@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/portagetest"
@@ -97,6 +99,29 @@ func TestRunningForgetsTheRunsThatTheBootEnded(t *testing.T) {
 	status, stdout, _ := runOn(t, builds(t, "", proc, false), rootFlag, tree.Dir, runningFlag)
 	if status != cli.ExitOK || stdout != "" {
 		t.Fatalf("history --running after a run that the boot ended = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestRunningTellsAMergeWithTheUnmergeOfTheVersionItReplaces(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(logFile, "1700000000:  *** emerge --update app-misc/foo\n"+
+		"1700000010:  >>> emerge (1 of 1) app-misc/foo-2 to /\n"+
+		"1700003010:  >>> AUTOCLEAN: app-misc/foo:0\n"+
+		"1700003010:  === Unmerging... (app-misc/foo-1)\n")
+
+	sys := host{
+		now:        time.Unix(1700003100, 0).UTC(),
+		stdin:      strings.NewReader(""),
+		proc:       t.TempDir(),
+		privileged: false,
+	}
+
+	_, stdout, _ := runOn(t, sys, rootFlag, tree.Dir, runningFlag, "--autoclean")
+	if !strings.HasPrefix(stdout, "2023-11-14T22:13:30 >>> app-misc/foo-2: ") ||
+		!strings.Contains(stdout, "\n2023-11-14T23:03:30 <<< app-misc/foo-1: ") {
+		t.Fatalf("history --running --autoclean = stdout %q", stdout)
 	}
 }
 

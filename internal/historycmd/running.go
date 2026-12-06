@@ -90,8 +90,9 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 	return max(cli.Write(stdout, text, status), cli.Write(stderr, strings.Join(notes, ""), status))
 }
 
-// unfinished are the actions that may be running: the last of each package that began less than staleAfter ago,
-// of those that the options ask for, in the order they began.
+// unfinished are the actions that may be running: the last of each package and kind that began less than staleAfter
+// ago, of those that the options ask for, in the order they began. A merge runs while it unmerges the version that
+// it replaces.
 func unfinished(actions []emergelog.Action, opts options, now time.Time) []emergelog.Action {
 	cutoff := now.Add(-staleAfter)
 	seen := map[string]bool{}
@@ -100,7 +101,7 @@ func unfinished(actions []emergelog.Action, opts options, now time.Time) []emerg
 	var chosen []emergelog.Action
 
 	for _, action := range slices.Backward(actions) {
-		name := action.CPV.CP()
+		name := string(action.Kind) + " " + action.CPV.CP()
 		if action.Started.Before(cutoff) || seen[name] || action.Kind == emergelog.Autoclean && !opts.autoclean ||
 			!matches(opts.packages, action.CPV, matched) {
 			continue
