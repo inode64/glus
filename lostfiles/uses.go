@@ -30,8 +30,9 @@ const (
 var ErrInUse = errors.New("in use")
 
 // pathToken is an absolute path that a line of a script or a unit names: after a character that does not continue
-// a name or a variable, so that "-/usr/bin/foo" of ExecStart names /usr/bin/foo and "${dir}/foo" names nothing.
-var pathToken = regexp.MustCompile(`(?:^|[^\w.~})$/])(/[\w.+@%~/-]*)`)
+// a name or a variable, so that "-/usr/bin/foo" of ExecStart names /usr/bin/foo and "${dir}/foo" names nothing, or
+// after a short option, as "-d/var/lib/foo".
+var pathToken = regexp.MustCompile(`(?:^|[^\w.~})$/]|(?:^|[\s"'=])-\w)(/[\w.+@%~/-]*)`)
 
 // UseError tells what uses a lost path that Remove does not delete.
 type UseError struct {
@@ -351,9 +352,18 @@ func namedIn(root *fsroot.Root, file, name string) string {
 // through the links of its directories, as /sbin/foo names /usr/bin/foo on a merged-usr system.
 func namedPath(root *fsroot.Root, line, name string) string {
 	for _, match := range pathToken.FindAllStringSubmatch(line, -1) {
-		named := fsroot.Clean(match[1])
-		if fsroot.Within(named, name) || fsroot.Within(vdb.Canonical(root, named), name) {
-			return named
+		// A sentence may end after the path, as in a message of the script; "/." and ".." name directories.
+		sentence := match[1]
+		if strings.HasSuffix(sentence, ".") && !strings.HasSuffix(sentence, "/.") &&
+			!strings.HasSuffix(sentence, "..") {
+			sentence = strings.TrimSuffix(sentence, ".")
+		}
+
+		for _, token := range []string{match[1], sentence} {
+			named := fsroot.Clean(token)
+			if fsroot.Within(named, name) || fsroot.Within(vdb.Canonical(root, named), name) {
+				return named
+			}
 		}
 	}
 

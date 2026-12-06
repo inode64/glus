@@ -120,6 +120,21 @@ func TestRemoveRefusesWhatServicesName(t *testing.T) {
 	}
 }
 
+func TestRemoveRefusesWhatServicesNameAmidText(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	scanner, seen := lostInfo(t, tree.config(t))
+	dir := tree.root.Dir()
+
+	// A sentence ends after the path, and an option takes it without a space.
+	vdbtest.File(t, dir, "/etc/init.d/stray", "#!/sbin/openrc-run\newarn \"Its data lives in "+leftover+".\"\n")
+	vdbtest.File(t, dir, "/etc/conf.d/stray", `command_args="-d`+leftover+`"`+"\n")
+
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "/etc/init.d/stray:2 names "+leftover,
+		"/etc/conf.d/stray:1 names "+leftover)
+}
+
 func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 	t.Parallel()
 
