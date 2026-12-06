@@ -44,10 +44,6 @@ const (
 	LabelSystem = "system"
 )
 
-// depKeys are the dependency variables an installed package records, all of which emerge --deep follows with
-// --with-bdeps=y, as glus.sh ran it.
-var depKeys = []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"} //nolint:gochecknoglobals // Fixed.
-
 // ErrNoMatch reports a target that matches no installed package and no ebuild.
 var ErrNoMatch = errors.New("no package matches")
 

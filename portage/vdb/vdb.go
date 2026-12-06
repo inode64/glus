@@ -158,6 +158,12 @@ func (db *DB) Var(pkg Package, name string) string {
 	return db.readMetadata(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), name), maxVarSize)
 }
 
+// DependencyKeys are the metadata files in which an installed package records its dependencies, for Var: with
+// the conditions on USE flags resolved, but the "|| ( )" groups kept.
+func DependencyKeys() []string {
+	return []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"}
+}
+
 // eachPackageDir calls visit for every directory inside every category directory.
 func (db *DB) eachPackageDir(ctx context.Context, visit func(category, name string) error) error {
 	categories, err := db.root.ReadDir(db.dir)

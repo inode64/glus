@@ -67,7 +67,8 @@ func (c *Checker) dependencies(pkg vdb.Package) []vdb.Package {
 
 	var found []vdb.Package
 
-	for _, key := range depKeys {
+	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
+	for _, key := range vdb.DependencyKeys() {
 		tree, err := atom.ParseDepString(c.db.Var(pkg, key))
 		if err != nil {
 			c.Problems = append(c.Problems, pkg.CPV.String()+": "+key+": "+err.Error())

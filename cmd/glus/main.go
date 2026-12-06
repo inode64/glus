@@ -47,7 +47,7 @@ Commands:
   maintain      check the system and rebuild what updates broke, without updating packages
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
-  query         tell which package records a path, the paths of a package and the USE flags it was built with
+  query         tell which package records a path or depends on a package, its paths and its USE flags
   revdep        rebuild the packages whose programs and libraries need a library that is gone
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update the Portage repositories as the maintenance run does, with its hooks, lock and logs

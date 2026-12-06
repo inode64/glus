@@ -2,11 +2,12 @@
 
 `glus query` tells what the database of installed packages, `/var/db/pkg`,
 records, as `equery` and the applets of portage-utils do, without running
-Portage: which package records a path, which paths a package recorded, and
-which USE flags it was built with.
+Portage: which package records a path, which packages depend on a package,
+which paths a package recorded, and which USE flags it was built with.
 
 ```sh
 glus query belongs /usr/bin/emerge /bin/sh # the packages that record each path
+glus query depends dev-libs/openssl        # the packages that depend on it
 glus query files zlib                      # the paths that zlib recorded
 glus query files --type obj,sym openssh    # its files and links, without directories
 glus query uses sys-apps/portage           # the USE flags it was built with
@@ -39,6 +40,36 @@ of `CONTENTS` that records the path, when it is not the path itself:
 For each package the strongest claim is told: the entry for the path, then the
 target of a link, then a directory above an entry. A path that no package
 records is told on standard error. The database is read once for every path.
+
+## depends
+
+`glus query depends PACKAGE...` writes the installed packages that depend on
+each package, as `equery depends` does: a line for each atom of their
+dependencies that names one of the packages, with the variables that hold it:
+
+```text
+app-admin/sudo-1.9.17_p2-r1: dev-libs/openssl:0/3= (DEPEND, RDEPEND)
+app-arch/libarchive-3.8.11: dev-libs/openssl:0/3=[abi_x86_64(-)] (DEPEND, RDEPEND)
+x11-drivers/nvidia-drivers-595.112.07-r2: dev-libs/openssl:0/3 (RDEPEND in || ( ))
+```
+
+The dependencies are those that each package recorded when it was built, in
+`DEPEND`, `RDEPEND`, `PDEPEND`, `BDEPEND` and `IDEPEND`, with the conditions on
+its USE flags resolved. `in || ( )` marks an atom of a group that another of its
+members can satisfy: that package does not need this one if it has another.
+Blockers do not count, and neither does a sub-slot: the one before `=` is the
+sub-slot that the package was built against, and a package built against an
+older one still depends on the package, until it is rebuilt against the new
+one.
+
+Unlike `equery depends`, a dependency under a USE flag that the package was
+built without does not count: built without `tls-compression`, `openssl` does
+not depend on `zlib`. The dependencies of a virtual package are its own:
+`depends sys-libs/zlib` tells `virtual/zlib`, not the packages that depend on
+`virtual/zlib`.
+
+A package that no installed package depends on is told on standard error, and
+the exit status is 1, so a script can tell whether something needs it.
 
 ## files
 
@@ -101,6 +132,22 @@ the packages that record it, how and through which entry:
 link and `parent` for a directory above an entry. A path that no package
 records has an empty list of owners.
 
+For `depends`, a list of the packages that depend on those asked about, each
+with the atoms of its dependencies that name them, one for each variable that
+holds it, and the packages asked about that each atom names:
+
+```json
+{"dependents": [{
+  "package": "app-admin/sudo-1.9.17_p2-r1", "slot": "0", "repository": "gentoo",
+  "dependencies": [
+    {"atom": "dev-libs/openssl:0/3=", "variable": "DEPEND",
+     "matches": ["dev-libs/openssl-3.5.9"], "any_of": false},
+    {"atom": "dev-libs/openssl:0/3=", "variable": "RDEPEND",
+     "matches": ["dev-libs/openssl-3.5.9"], "any_of": false}
+  ]
+}]}
+```
+
 For `files` and `uses`, a list of the packages, each with its entries of
 `CONTENTS` or its flags:
 
@@ -136,7 +183,7 @@ JSON holds text alone: a byte of a path that is not UTF-8 becomes U+FFFD.
 
 | Status | Meaning |
 | --- | --- |
-| 0 | Every path is recorded by a package, or every atom matches an installed package. |
-| 1 | Some path is recorded by no package, or some atom matches no installed package. |
+| 0 | Every path is recorded and every atom matches an installed package, which, for `depends`, another needs. |
+| 1 | Some path is recorded by no package, some atom matches nothing installed, or for `depends`, nothing needs it. |
 | 2 | Usage or configuration errors, such as a relative path or a malformed atom. |
 | 3 | Incomplete: the database could not be read whole, or the query was interrupted; standard error tells which. |

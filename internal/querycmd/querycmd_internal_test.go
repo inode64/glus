@@ -245,8 +245,8 @@ func TestQueryUsage(t *testing.T) {
 		message string
 		args    []string
 	}{
-		{args: nil, message: "glus query: ask belongs, files or uses\n"},
-		{args: []string{"depends", bash}, message: "glus query: unknown question depends: ask belongs, files or uses\n"},
+		{args: nil, message: "glus query: ask belongs, depends, files or uses\n"},
+		{args: []string{"needs", bash}, message: "glus query: unknown question needs: ask belongs, depends, files or uses\n"},
 		{args: []string{"belongs"}, message: "glus query: belongs needs a PATH\n"},
 		{args: []string{"uses"}, message: "glus query: uses needs a PACKAGE\n"},
 		{args: []string{"belongs", "bin/bash"}, message: "glus query: PATH is not absolute: bin/bash\n"},
@@ -270,5 +270,93 @@ func TestQueryUsage(t *testing.T) {
 	status, _, stderr = query(t, usesQuestion, rootFlag, t.TempDir(), bash)
 	if status != cli.ExitUsage || !strings.Contains(stderr, "no installed-package database") {
 		t.Fatalf("query without a database = %d, stderr %q", status, stderr)
+	}
+}
+
+// dependents adds to the tree at dir packages that depend on libfoo: through two atoms, one of them in a
+// "|| ( )" group and one with the sub-slot it was built against, under a USE flag it was built with and one it
+// was built without, through a version that is not installed and through a blocker.
+func dependents(t *testing.T, dir string) {
+	t.Helper()
+
+	vdbtest.Install(t, dir, "app-misc/user-1", "0")
+	vdbtest.File(t, dir, pkgdir+"app-misc/user-1/DEPEND", "dev-libs/libfoo\n")
+	vdbtest.File(t, dir, pkgdir+"app-misc/user-1/RDEPEND",
+		"!<dev-libs/libfoo-1 dev-libs/libfoo:0/0= || ( app-misc/other dev-libs/libfoo ) app-shells/bash\n")
+	vdbtest.Install(t, dir, "app-misc/ssl-1", "0")
+	vdbtest.File(t, dir, pkgdir+"app-misc/ssl-1/RDEPEND", "ssl? ( >=dev-libs/libfoo-1 ) !ssl? ( dev-lang/foo:1 )\n")
+	vdbtest.File(t, dir, pkgdir+"app-misc/ssl-1/USE", "amd64 ssl\n")
+	vdbtest.Install(t, dir, "app-misc/nossl-1", "0")
+	vdbtest.File(t, dir, pkgdir+"app-misc/nossl-1/RDEPEND", "ssl? ( dev-libs/libfoo )\n")
+	vdbtest.Install(t, dir, "app-misc/newer-1", "0")
+	vdbtest.File(t, dir, pkgdir+"app-misc/newer-1/RDEPEND", ">=dev-libs/libfoo-2\n")
+}
+
+func TestDepends(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	dependents(t, dir)
+
+	want := "app-misc/ssl-1: >=dev-libs/libfoo-1 (RDEPEND)\n" +
+		"app-misc/user-1: dev-libs/libfoo (DEPEND, RDEPEND in || ( ))\n" +
+		"app-misc/user-1: dev-libs/libfoo:0/0= (RDEPEND)\n"
+
+	status, stdout, stderr := query(t, dependsQuestion, rootFlag, dir, "libfoo")
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("query depends = %d, stdout %q, stderr %q; want %q", status, stdout, stderr, want)
+	}
+
+	// The atom tells which of the packages asked about it names; foo-1 alone has a dependent.
+	status, stdout, stderr = query(t, dependsQuestion, rootFlag, dir, "libfoo", "foo", "dev-lang/foo:2", "zsh")
+	if status != cli.ExitFound || stdout != want ||
+		stderr != "glus query: no installed package matches zsh\nglus query: no installed package depends on foo\n"+
+			"glus query: no installed package depends on dev-lang/foo:2\n" {
+		t.Fatalf("query depends = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestDependsAsJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	dependents(t, dir)
+
+	status, stdout, _ := query(t, dependsQuestion, jsonFlag, rootFlag, dir, "dev-libs/libfoo", bash)
+
+	var report dependsReport
+
+	err := json.Unmarshal([]byte(stdout), &report)
+	if status != cli.ExitOK || err != nil || len(report.Dependents) != 2 {
+		t.Fatalf("query depends --json = %d, %q: %v", status, stdout, err)
+	}
+
+	user := report.Dependents[1]
+	if user.Package != "app-misc/user-1" || len(user.Dependencies) != 4 {
+		t.Fatalf("query depends --json dependent = %+v", user)
+	}
+
+	anyOf := user.Dependencies[2]
+	if anyOf.Atom != "dev-libs/libfoo" || anyOf.Variable != "RDEPEND" || !anyOf.AnyOf ||
+		len(anyOf.Matches) != 1 || anyOf.Matches[0] != libfooCPV {
+		t.Fatalf("query depends --json dependency = %+v", anyOf)
+	}
+
+	if user.Dependencies[3].Atom != "app-shells/bash" || user.Dependencies[3].Matches[0] != bashCPV {
+		t.Fatalf("query depends --json dependency on bash = %+v", user.Dependencies[3])
+	}
+}
+
+func TestDependsOnAMalformedStringIsIncomplete(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	dependents(t, dir)
+	vdbtest.File(t, dir, pkgdir+"app-misc/newer-1/RDEPEND", "|| ( dev-libs/libfoo\n")
+
+	status, stdout, stderr := query(t, dependsQuestion, rootFlag, dir, "libfoo")
+	if status != cli.ExitIncomplete || !strings.Contains(stdout, "app-misc/user-1: ") ||
+		!strings.HasPrefix(stderr, "glus query: app-misc/newer-1: RDEPEND: ") {
+		t.Fatalf("query depends = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }

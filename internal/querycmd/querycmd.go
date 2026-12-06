@@ -20,11 +20,13 @@ const (
 	command = "glus query"
 
 	belongsQuestion = "belongs"
+	dependsQuestion = "depends"
 	filesQuestion   = "files"
 	usesQuestion    = "uses"
 )
 
 const usage = `usage: glus query belongs [options] PATH...
+       glus query depends [options] PACKAGE...
        glus query files [options] PACKAGE...
        glus query uses [options] PACKAGE...
 
@@ -32,6 +34,7 @@ Tells what the database of installed packages, /var/db/pkg, records, as equery a
 do, without running Portage:
 
   belongs  the packages that record each PATH, as equery belongs and qfile do
+  depends  the installed packages that depend on each PACKAGE, as equery depends does
   files    the paths that each PACKAGE recorded, as equery files and qlist do
   uses     the USE flags that the ebuild of each PACKAGE declares, and which of them it was built with
 
@@ -45,16 +48,19 @@ Options:
   --type LIST   for files, list only these kinds of path, separated by commas: dir, obj, sym, dev and fif
 
 belongs writes a line for each package that records a PATH: the package and the path, then between parentheses
-the entry of CONTENTS that records it when that entry is not the path itself. files writes a path per line, with
-the target of a link after " -> ", and uses a flag per line, after + when it was enabled and - when not. When
-several packages match, each line of files and uses starts with the package.
+the entry of CONTENTS that records it when that entry is not the path itself. depends writes a line for each atom
+of the recorded dependencies of a package that names a PACKAGE: the package and the atom, then between parentheses
+the variables that hold it, such as RDEPEND, marked "in || ( )" where another package can take its place. files
+writes a path per line, with the target of a link after " -> ", and uses a flag per line, after + when it was
+enabled and - when not. When several packages match, each line of files and uses starts with the package.
 
-Exit status: 0 each PATH or PACKAGE was found, 1 some PATH is recorded by no package or some PACKAGE matches no
-installed package, 2 usage or configuration errors, 3 incomplete: the database could not be read whole.
+Exit status: 0 each PATH or PACKAGE was found, 1 some PATH is recorded by no package, some PACKAGE matches no
+installed package or, for depends, no installed package depends on it, 2 usage or configuration errors,
+3 incomplete: the database could not be read whole.
 `
 
 var (
-	errNoQuestion       = errors.New("ask belongs, files or uses")
+	errNoQuestion       = errors.New("ask belongs, depends, files or uses")
 	errUnknownQuestion  = errors.New("unknown question")
 	errNoPath           = errors.New("belongs needs a PATH")
 	errNoPackage        = errors.New("needs a PACKAGE")
@@ -152,7 +158,7 @@ func (o *options) check(kinds string) error {
 		}
 
 		return nil
-	case filesQuestion, usesQuestion:
+	case dependsQuestion, filesQuestion, usesQuestion:
 		if len(o.args) == 0 {
 			return fmt.Errorf("%s %w", o.question, errNoPackage)
 		}
@@ -238,13 +244,14 @@ func (o *output) run(ctx context.Context, opts *options) {
 		o.problem(errNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
 	}
 
-	if opts.question == usesQuestion {
+	switch opts.question {
+	case dependsQuestion:
+		o.depends(ctx, database, installed, chosen, opts, unmatched)
+	case usesQuestion:
 		o.uses(database, chosen, opts.asJSON)
-
-		return
+	default:
+		o.files(ctx, database, chosen, opts)
 	}
-
-	o.files(ctx, database, chosen, opts)
 }
 
 func (o *output) line(text string) {
