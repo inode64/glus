@@ -55,8 +55,10 @@ func (s *Scanner) uses(name string, isDir bool) []string {
 	reasons = append(reasons, kernelUses(s.cfg.Root, name)...)
 
 	// The kernel tells the paths that processes hold as the running system sees them: with --root, below the
-	// directory of the tree. Those of the tree itself count too, at worst for a path of the running system alike.
-	open := readOpenFiles(s.cfg.Root, s.index, false)
+	// directory of the tree. Those of the tree itself count too, at worst for a path of the running system alike,
+	// and so do the processes of other mount namespaces, as the services that systemd runs with PrivateTmp or
+	// ProtectSystem: a path they see alike is worth a refusal.
+	open := readOpenFiles(s.cfg.Root, s.index, false, true)
 	processes := open.held(name, isDir)
 
 	if host := s.cfg.Root.Host(name); host != name {

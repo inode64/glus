@@ -51,18 +51,18 @@ func TestRemoveRefusesWhatProcessesHold(t *testing.T) {
 
 	// Processes that start after the scan count: daemond holds the stray file, and bash works below the leftovers.
 	for name, target := range map[string]string{
-		selfNamespace:      hostNamespace,
-		"/proc/110/ns/mnt": hostNamespace,
-		"/proc/110/exe":    daemonPath,
-		"/proc/110/fd/3":   strayPath,
-		"/proc/210/ns/mnt": hostNamespace,
-		"/proc/210/exe":    bashPath,
-		"/proc/210/cwd":    leftover + "/sub",
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": hostNamespace,
+		daemonProc + "/exe":    daemonPath,
+		daemonProc + "/fd/3":   strayPath,
+		"/proc/210/ns/mnt":     hostNamespace,
+		"/proc/210/exe":        bashPath,
+		"/proc/210/cwd":        leftover + "/sub",
 	} {
 		vdbtest.Link(t, tree.root.Dir(), name, target)
 	}
 
-	vdbtest.File(t, tree.root.Dir(), "/proc/110/comm", "daemond\n")
+	vdbtest.File(t, tree.root.Dir(), daemonProc+"/comm", "daemond\n")
 
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "held open by daemond (pid 110)")
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "held open by bash (pid 210)")
@@ -141,6 +141,28 @@ func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "it backs /dev/loop0")
 }
 
+func TestRemoveRefusesWhatAProcessOfAnotherNamespaceHolds(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	// systemd runs a service with PrivateTmp or ProtectSystem in a mount namespace of its own, which sees the same
+	// /usr/bin/stray.
+	for name, target := range map[string]string{
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": otherNamespace,
+		daemonProc + "/exe":    daemonPath,
+		daemonProc + "/fd/3":   strayPath,
+	} {
+		vdbtest.Link(t, tree.root.Dir(), name, target)
+	}
+
+	vdbtest.File(t, tree.root.Dir(), daemonProc+"/comm", "daemond\n")
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "held open by daemond (pid 110)")
+}
+
 func TestRemoveRefusesWhatTheRunningSystemUsesByItsOwnPaths(t *testing.T) {
 	t.Parallel()
 
@@ -153,15 +175,15 @@ func TestRemoveRefusesWhatTheRunningSystemUsesByItsOwnPaths(t *testing.T) {
 		dir+leftover+"/sub/two file\t1024\t0\t-3\n")
 
 	for name, target := range map[string]string{
-		selfNamespace:      hostNamespace,
-		"/proc/110/ns/mnt": hostNamespace,
-		"/proc/110/exe":    dir + daemonPath,
-		"/proc/110/fd/3":   dir + strayPath,
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": hostNamespace,
+		daemonProc + "/exe":    dir + daemonPath,
+		daemonProc + "/fd/3":   dir + strayPath,
 	} {
 		vdbtest.Link(t, dir, name, target)
 	}
 
-	vdbtest.File(t, dir, "/proc/110/comm", "daemond\n")
+	vdbtest.File(t, dir, daemonProc+"/comm", "daemond\n")
 
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], leftover+"/sub/two below it is an active swap file")
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "held open by daemond (pid 110)")

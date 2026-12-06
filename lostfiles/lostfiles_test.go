@@ -21,7 +21,11 @@ const (
 	hostNamespace = "mnt:[1]"
 	// selfNamespace is the link to the mount namespace of the scan.
 	selfNamespace = "/proc/self/ns/mnt"
-	daemonPath    = "/usr/sbin/daemond"
+	// otherNamespace is a mount namespace that is not the scan's, as a container's.
+	otherNamespace = "mnt:[2]"
+	// daemonProc is the /proc entry of a daemon that holds files.
+	daemonProc = "/proc/110"
+	daemonPath = "/usr/sbin/daemond"
 	// copiedPath is a lost file that processes which vouch for nothing hold open.
 	copiedPath = "/usr/share/foo/leftover/sub/two"
 	// serviceStat and sessionStat are /proc/PID/stat after the name of the program: tty_nr is the fifth field.
@@ -598,7 +602,7 @@ func TestInUseTellsWhoHoldsLostPaths(t *testing.T) {
 		"/proc/100/cwd":    "/usr/share/foo/leftover/sub",
 		"/proc/100/fd/3":   strayPath,
 		"/proc/100/fd/4":   "socket:[42]",
-		"/proc/200/ns/mnt": "mnt:[2]",
+		"/proc/200/ns/mnt": otherNamespace,
 		"/proc/200/exe":    bashPath,
 		"/proc/200/fd/3":   "/var/cache/old/x",
 		"/proc/300/ns/mnt": hostNamespace,
@@ -715,7 +719,7 @@ func serviceLinks() map[string]string {
 		"/proc/400/ns/mnt": hostNamespace,
 		"/proc/400/exe":    bashPath,
 		"/proc/400/fd/1":   fifoPath,
-		"/proc/500/ns/mnt": "mnt:[2]",
+		"/proc/500/ns/mnt": otherNamespace,
 		"/proc/500/exe":    daemonPath,
 		"/proc/500/fd/3":   "/usr/lib/modules/5.0.0-old/y.ko",
 		"/proc/600/ns/mnt": hostNamespace,

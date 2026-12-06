@@ -64,10 +64,10 @@ type held struct {
 }
 
 // readOpenFiles lists what the processes of <root>/proc hold open: descriptors, working directories and mapped
-// files. Processes in another mount namespace, such as containers, see other files under the same paths and are
-// left out, as are those that end or cannot be read meanwhile. With accept it also collects the files that
-// services of installed packages hold, as servicePackage tells them.
-func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept bool) *openFiles {
+// files. Unless everyNamespace, processes in another mount namespace, such as containers, see other files under the
+// same paths and are left out; those that end or cannot be read meanwhile are left out too. With accept it also
+// collects the files that services of installed packages hold, as servicePackage tells them.
+func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept, everyNamespace bool) *openFiles {
 	open := &openFiles{holders: map[string][]int{}, accepted: map[string]string{}, paths: nil, processes: nil}
 
 	namespace, err := root.Readlink(procDir + "/self/ns/mnt")
@@ -87,7 +87,7 @@ func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept bool) *openFiles 
 	}
 
 	for _, entry := range entries {
-		open.read(root, index, entry.Name(), namespace, accept && entry.Name() != self)
+		open.read(root, index, entry.Name(), namespace, everyNamespace, accept && entry.Name() != self)
 	}
 
 	for name := range open.holders {
@@ -99,9 +99,9 @@ func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept bool) *openFiles 
 	return open
 }
 
-// read adds what the process of the /proc entry name holds open, when it runs in namespace, and with accept
-// takes what it holds as a service of a package as that package's.
-func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace string, accept bool) {
+// read adds what the process of the /proc entry name holds open, when it runs in namespace or everyNamespace, and
+// with accept takes what it holds as a service of a package as that package's.
+func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace string, everyNamespace, accept bool) {
 	pid, err := strconv.Atoi(name)
 	if err != nil {
 		return
@@ -110,7 +110,7 @@ func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace st
 	dir := path.Join(procDir, name)
 
 	mounts, err := root.Readlink(dir + "/ns/mnt")
-	if err != nil || mounts != namespace {
+	if err != nil || mounts != namespace && !everyNamespace {
 		return
 	}
 

@@ -285,7 +285,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 
 	accept := cfg.AcceptOpen && !cfg.Strict
 	if cfg.InUse || accept {
-		open := readOpenFiles(cfg.Root, index, accept)
+		open := readOpenFiles(cfg.Root, index, accept, false)
 		if cfg.InUse {
 			scanner.open = open
 		}
