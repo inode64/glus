@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"regexp"
@@ -78,8 +79,6 @@ var (
 const (
 	day  = 24 * time.Hour
 	week = 7 * day
-	// maxAgo bounds a time ago, so that the duration cannot overflow.
-	maxAgo = 100000
 )
 
 // options are the options and arguments of the command.
@@ -281,12 +280,13 @@ func when(text string, now time.Time) (time.Time, error) {
 	}
 
 	if parts := ago.FindStringSubmatch(text); parts != nil {
+		unit := map[string]time.Duration{"h": time.Hour, "d": day, "w": week}[parts[2]]
+
+		// A duration holds some 292 years: a longer one would wrap around, as 20000 weeks to a time ahead.
 		count, err := strconv.Atoi(parts[1])
-		if err != nil || count > maxAgo {
+		if err != nil || count > int(math.MaxInt64/unit) {
 			return time.Time{}, errWhen
 		}
-
-		unit := map[string]time.Duration{"h": time.Hour, "d": day, "w": week}[parts[2]]
 
 		return now.Add(-time.Duration(count) * unit), nil
 	}

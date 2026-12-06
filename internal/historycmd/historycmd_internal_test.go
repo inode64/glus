@@ -180,6 +180,8 @@ func TestHistoryUsage(t *testing.T) {
 		{args: []string{sinceFlag, "99999999999999999999d"}, message: "glus history: --since 99999999999999999999d: "},
 		{args: []string{"=app-misc/foo"}, message: "glus history: parse arguments: package: "},
 		{args: []string{sinceFlag, "100001w"}, message: "glus history: --since 100001w: expected a date"},
+		// Some 383 years, beyond what a duration holds.
+		{args: []string{sinceFlag, "20000w"}, message: "glus history: --since 20000w: expected a date"},
 		{args: []string{"--bogus"}, message: "glus history: flag provided but not defined: -bogus\n"},
 		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus history: "},
 		{args: []string{"--running", "--average"}, message: "glus history: --average, --running and --predict go "},
