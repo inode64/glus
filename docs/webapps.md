@@ -68,7 +68,9 @@ package, where it is in use. Those that fail run again in the next run. The
 definition of MariaDB runs `mariadb-upgrade` where the server runs, as its
 socket tells: it brings the system tables up to a new major or minor version,
 does nothing after the other updates, and fails until the server that the
-update installed runs.
+update installed runs. That of PM2 runs the `update` command of each service
+of OpenRC that runs a daemon of PM2 for a user, `pm2.USER`, which starts the
+new daemon with the processes of the old one.
 
 ## Definitions
 

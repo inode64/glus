@@ -1,0 +1,6 @@
+# The daemon of PM2 that each service of OpenRC runs for its user, pm2.USER, keeps running the old PM2 after an
+# update. The update command of the service saves the processes of the daemon, starts the new one and restores
+# them. The services that do not run stay as they are; under systemd, where PM2 runs as a service of its user,
+# this finds none.
+commands:
+  - for s in /etc/init.d/pm2.*; do [ ! -e "$s" ] || ! "$s" --quiet status || "$s" update || exit; done

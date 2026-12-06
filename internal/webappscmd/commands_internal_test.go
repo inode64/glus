@@ -68,3 +68,18 @@ func TestCommandsRunAfterAnUpdate(t *testing.T) {
 		t.Errorf("--check:\n%s", got.stdout)
 	}
 }
+
+func TestPM2UpdatesItsDaemons(t *testing.T) {
+	t.Parallel()
+
+	dir := fixture(t)
+	vdbtest.Install(t, dir, "sys-process/pm2-7.1.4", "0")
+
+	got := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "pm2")
+	if !slices.Equal(got.ran, []string{
+		`for s in /etc/init.d/pm2.*; do [ ! -e "$s" ] || ! "$s" --quiet status || "$s" update || exit; done`,
+	}) ||
+		!strings.Contains(got.stdout, "configured: sys-process/pm2-7.1.4\n") {
+		t.Errorf("status %d, ran %v\n%s", got.status, got.ran, got.stdout)
+	}
+}
