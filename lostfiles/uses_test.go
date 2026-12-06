@@ -51,13 +51,13 @@ func TestRemoveRefusesWhatProcessesHold(t *testing.T) {
 
 	// Processes that start after the scan count: daemond holds the stray file, and bash works below the leftovers.
 	for name, target := range map[string]string{
-		"/proc/self/ns/mnt": hostNamespace,
-		"/proc/110/ns/mnt":  hostNamespace,
-		"/proc/110/exe":     daemonPath,
-		"/proc/110/fd/3":    strayPath,
-		"/proc/210/ns/mnt":  hostNamespace,
-		"/proc/210/exe":     bashPath,
-		"/proc/210/cwd":     leftover + "/sub",
+		selfNamespace:      hostNamespace,
+		"/proc/110/ns/mnt": hostNamespace,
+		"/proc/110/exe":    daemonPath,
+		"/proc/110/fd/3":   strayPath,
+		"/proc/210/ns/mnt": hostNamespace,
+		"/proc/210/exe":    bashPath,
+		"/proc/210/cwd":    leftover + "/sub",
 	} {
 		vdbtest.Link(t, tree.root.Dir(), name, target)
 	}
@@ -139,6 +139,32 @@ func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], leftover+"/sub/two below it is an active swap file")
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "it backs /dev/loop0")
+}
+
+func TestRemoveRefusesWhatTheRunningSystemUsesByItsOwnPaths(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	scanner, seen := lostInfo(t, tree.config(t))
+	dir := tree.root.Dir()
+
+	// With --root, the kernel tells the paths as the running system sees them: below the directory of the tree.
+	vdbtest.File(t, dir, "/proc/swaps", "Filename\tType\tSize\tUsed\tPriority\n"+
+		dir+leftover+"/sub/two file\t1024\t0\t-3\n")
+
+	for name, target := range map[string]string{
+		selfNamespace:      hostNamespace,
+		"/proc/110/ns/mnt": hostNamespace,
+		"/proc/110/exe":    dir + daemonPath,
+		"/proc/110/fd/3":   dir + strayPath,
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	vdbtest.File(t, dir, "/proc/110/comm", "daemond\n")
+
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], leftover+"/sub/two below it is an active swap file")
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "held open by daemond (pid 110)")
 }
 
 func TestRemoveRefusesTheSourceOfABindMountOfASubvolume(t *testing.T) {

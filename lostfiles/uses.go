@@ -54,9 +54,23 @@ func (s *Scanner) uses(name string, isDir bool) []string {
 	reasons := s.mountUses(name)
 	reasons = append(reasons, kernelUses(s.cfg.Root, name)...)
 
-	for _, process := range readOpenFiles(s.cfg.Root, s.index, false).held(name, isDir) {
-		reasons = append(reasons, "held open by "+cmp.Or(process.Comm, path.Base(process.Exe))+" (pid "+
-			strconv.Itoa(process.PID)+")")
+	// The kernel tells the paths that processes hold as the running system sees them: with --root, below the
+	// directory of the tree. Those of the tree itself count too, at worst for a path of the running system alike.
+	open := readOpenFiles(s.cfg.Root, s.index, false)
+	processes := open.held(name, isDir)
+
+	if host := s.cfg.Root.Host(name); host != name {
+		processes = append(processes, open.held(host, isDir)...)
+	}
+
+	seen := map[int]bool{}
+
+	for _, process := range processes {
+		if !seen[process.PID] {
+			seen[process.PID] = true
+			reasons = append(reasons, "held open by "+cmp.Or(process.Comm, path.Base(process.Exe))+" (pid "+
+				strconv.Itoa(process.PID)+")")
+		}
 	}
 
 	return append(reasons, initUses(s.cfg.Root, name)...)
@@ -146,8 +160,8 @@ func kernelUses(root *fsroot.Root, name string) []string {
 		}
 
 		file, err := unescapeMount(fields[0])
-		if err == nil && fsroot.Within(file, name) {
-			reasons = append(reasons, subject(file, name)+" is an active swap file")
+		if err == nil && fsroot.Within(inTree(root, file), name) {
+			reasons = append(reasons, subject(inTree(root, file), name)+" is an active swap file")
 		}
 	}
 
@@ -163,12 +177,22 @@ func kernelUses(root *fsroot.Root, name string) []string {
 
 		file := strings.TrimSuffix(string(readSmall(root, path.Join(sysBlock, entry.Name(), "loop/backing_file"),
 			smallLimit)), "\n")
-		if strings.HasPrefix(file, "/") && fsroot.Within(file, name) {
-			reasons = append(reasons, subject(file, name)+" backs /dev/"+entry.Name())
+		if strings.HasPrefix(file, "/") && fsroot.Within(inTree(root, file), name) {
+			reasons = append(reasons, subject(inTree(root, file), name)+" backs /dev/"+entry.Name())
 		}
 	}
 
 	return reasons
+}
+
+// inTree is the path within root of file, a path of the running system as the kernel tells it, or file itself when
+// it lies outside root.
+func inTree(root *fsroot.Root, file string) string {
+	if inside, within := treePath(root.Dir(), file); within {
+		return inside
+	}
+
+	return file
 }
 
 // initDirs are where OpenRC and systemd find the services, their settings and the links that start them.

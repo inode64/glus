@@ -19,6 +19,8 @@ const (
 	strayPath     = "/usr/bin/stray"
 	fifoPath      = "/etc/fifo"
 	hostNamespace = "mnt:[1]"
+	// selfNamespace is the link to the mount namespace of the scan.
+	selfNamespace = "/proc/self/ns/mnt"
 	daemonPath    = "/usr/sbin/daemond"
 	// copiedPath is a lost file that processes which vouch for nothing hold open.
 	copiedPath = "/usr/share/foo/leftover/sub/two"
@@ -590,16 +592,16 @@ func TestInUseTellsWhoHoldsLostPaths(t *testing.T) {
 	// Process 100 runs bash, holds a lost file open and works in a lost directory; 200 runs in a container and 300
 	// is a kernel thread.
 	for name, target := range map[string]string{
-		"/proc/self/ns/mnt": hostNamespace,
-		"/proc/100/ns/mnt":  hostNamespace,
-		"/proc/100/exe":     "/usr/bin/bash (deleted)",
-		"/proc/100/cwd":     "/usr/share/foo/leftover/sub",
-		"/proc/100/fd/3":    strayPath,
-		"/proc/100/fd/4":    "socket:[42]",
-		"/proc/200/ns/mnt":  "mnt:[2]",
-		"/proc/200/exe":     bashPath,
-		"/proc/200/fd/3":    "/var/cache/old/x",
-		"/proc/300/ns/mnt":  hostNamespace,
+		selfNamespace:      hostNamespace,
+		"/proc/100/ns/mnt": hostNamespace,
+		"/proc/100/exe":    "/usr/bin/bash (deleted)",
+		"/proc/100/cwd":    "/usr/share/foo/leftover/sub",
+		"/proc/100/fd/3":   strayPath,
+		"/proc/100/fd/4":   "socket:[42]",
+		"/proc/200/ns/mnt": "mnt:[2]",
+		"/proc/200/exe":    bashPath,
+		"/proc/200/fd/3":   "/var/cache/old/x",
+		"/proc/300/ns/mnt": hostNamespace,
 	} {
 		vdbtest.Link(t, dir, name, target)
 	}
