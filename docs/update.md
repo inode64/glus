@@ -161,10 +161,11 @@ glus maintain --plan
   [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:
   `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
-  `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`,
-  `glus perl-cleaner`, `glus revdep` (with `--check`), `glus qcheck` (with
-  `--qcheck`), `GLUS_AFTER_COMPILE`, `emaint world` and the check of systemd. It
-  removes nothing, whatever `GLUS_CLEAN` says.
+  `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, the build of
+  Nokogiri when it warns that libxml2 or libxslt changed, `glus perl-cleaner`,
+  `glus revdep` (with `--check`), `glus qcheck` (with `--qcheck`),
+  `GLUS_AFTER_COMPILE`, `emaint world` and the check of systemd. It removes
+  nothing, whatever `GLUS_CLEAN` says.
 
 Each command checks only the hooks that it runs. Its run directories are named
 after it, `sync-…`, `clean-…`, `maintain-…` and `clients-…`, beside the `run-…` of the

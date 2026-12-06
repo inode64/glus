@@ -230,6 +230,10 @@ func (j *job) planMaintenance() {
 
 	j.add("Rebuild preserved packages", func() int { return j.emergeAction("@preserved-rebuild") })
 
+	if len(j.libraryCheckers()) > 0 {
+		j.add("Rebuild packages built against older libraries", j.rebuildAgainstLibraries)
+	}
+
 	if set.pretend != yes {
 		j.add("Update Perl packages", j.rebuildPerl)
 
