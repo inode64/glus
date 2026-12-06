@@ -309,6 +309,29 @@ func TestCheckDeep(t *testing.T) {
 	}
 }
 
+func TestCheckDeepGoesPastASubSlotThatAnUpdateLeftBehind(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	// app-misc/top was built against the sub-slot 77 of icu, which an update of icu alone left behind: emerge
+	// rebuilds it against the icu that it chooses in the slot, through the ":=" of its ebuild, and updates icu. A
+	// sub-slot named without "=" is a dependency of its own, which no installed version satisfies.
+	tree.Installed(top+"-1", "0", map[string]string{rdepend: "dev-libs/icu:0/77= app-misc/pinned:0/1"})
+	tree.Installed("dev-libs/icu-78", "0/78", nil)
+	tree.Installed("app-misc/pinned-2", "0/2", nil)
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, rdepend: "dev-libs/icu:="})
+	tree.Ebuild(portagetest.Main, "dev-libs/icu-79", map[string]string{keywordsVar: stable, slotVar: "0/79"})
+	tree.Ebuild(portagetest.Main, "app-misc/pinned-3", map[string]string{keywordsVar: stable, slotVar: "0/3"})
+
+	_, results := check(t, tree, true, top)
+
+	want := []string{topCurrent, "U dev-libs/icu:0 78 -> 79::gentoo"}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("deep results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestCheckTakesOnePackageForAnAtomOfASetOrADependency(t *testing.T) {
 	t.Parallel()
 

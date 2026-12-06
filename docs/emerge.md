@@ -44,7 +44,10 @@ each package recorded when it was installed (`DEPEND`, `RDEPEND`, `PDEPEND`,
 first member that installed packages satisfy is followed. Of the installed
 packages that an atom matches, only the version that emerge chooses is
 followed, as below, as emerge satisfies a dependency with one package: another
-slot kept installed, such as an older compiler, is not reached through it.
+slot kept installed, such as an older compiler, is not reached through it. A
+dependency built against a sub-slot that an update left behind, such as
+`dev-libs/icu:0/77=` with icu now in `0/78`, is followed in its slot, as emerge
+rebuilds the package against the version that it chooses there.
 
 ## How a version is chosen
 
