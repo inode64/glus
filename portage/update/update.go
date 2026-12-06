@@ -333,13 +333,14 @@ func (c *Checker) checkTarget(item target) []Result {
 	}
 
 	// emerge satisfies an atom of a set with one package, as one of a dependency: the new slot that it installs, or
-	// else the highest installed version. It leaves alone the other slots kept installed, such as an older compiler.
+	// else the installed version it chooses. It leaves alone the other slots kept installed, such as an older
+	// compiler.
 	if !item.greedy {
 		if len(added) > 0 {
 			return added
 		}
 
-		matched = highest(matched)
+		matched = c.chosen(matched, &dep)
 	}
 
 	results := make([]Result, 0, len(matched)+len(added))

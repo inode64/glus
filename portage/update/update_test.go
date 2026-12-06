@@ -23,6 +23,10 @@ const (
 	slotted        = "slotted"
 	slotOneCurrent = "current dev-lang/slotted:1 1.1 -> 1.1::gentoo"
 	slotTwoUpdate  = "U dev-lang/slotted:2 2.0 -> 2.1::gentoo @world"
+	world          = "@world"
+	rdepend        = "RDEPEND"
+	top            = "app-misc/top"
+	topCurrent     = "current app-misc/top:0 1 -> 1::gentoo"
 )
 
 // system is a tree with one package for each status emerge --update can give.
@@ -193,7 +197,7 @@ func TestCheckTargets(t *testing.T) {
 		{args: []string{"app-misc/new", "app-misc/hidden"}, want: []string{
 			"unavailable app-misc/hidden:", "N app-misc/new:0 -> 1::gentoo",
 		}},
-		{args: []string{"@world"}, want: []string{
+		{args: []string{world}, want: []string{
 			"current app-misc/current:0 1 -> 1::gentoo @system", "U app-misc/updated:0 1 -> 2::gentoo @world",
 			slotTwoUpdate,
 		}},
@@ -260,11 +264,11 @@ func TestCheckDeep(t *testing.T) {
 	}
 
 	tree.Installed("app-misc/top-1", "0", map[string]string{
-		"RDEPEND": "app-misc/lib || ( app-misc/alt-none app-misc/alt-a app-misc/alt-b ) !app-misc/blocked",
+		rdepend:   "app-misc/lib || ( app-misc/alt-none app-misc/alt-a app-misc/alt-b ) !app-misc/blocked",
 		"BDEPEND": "dev-util/tool",
 		"DEPEND":  "x? ( app-misc/off ) !y? ( app-misc/lib )", "PDEPEND": "app-misc/broken )", "USE": "y",
 	})
-	tree.Installed("app-misc/lib-1", "0", map[string]string{"RDEPEND": ">=app-misc/leaf-1"})
+	tree.Installed("app-misc/lib-1", "0", map[string]string{rdepend: ">=app-misc/leaf-1"})
 	tree.Installed("app-misc/leaf-1", "0", nil)
 	tree.Installed("app-misc/alt-a-1", "0", nil)
 	tree.Installed("app-misc/alt-b-1", "0", nil)
@@ -279,20 +283,20 @@ func TestCheckDeep(t *testing.T) {
 		ebuild(cpv)
 	}
 
-	checker, results := check(t, tree, true, "app-misc/top")
+	checker, results := check(t, tree, true, top)
 
 	reached := make([]string, 0, len(results))
 	for _, result := range results {
 		reached = append(reached, describe(result))
 
-		if result.Deep == (result.CP == "app-misc/top") {
+		if result.Deep == (result.CP == top) {
 			t.Errorf("%s: Deep = %v", result.CP, result.Deep)
 		}
 	}
 
 	want := []string{
 		"U app-misc/alt-a:0 1 -> 2::gentoo", "U app-misc/leaf:0 1 -> 2::gentoo",
-		"current app-misc/lib:0 1 -> 1::gentoo", "current app-misc/top:0 1 -> 1::gentoo",
+		"current app-misc/lib:0 1 -> 1::gentoo", topCurrent,
 		"current dev-util/tool:0 1 -> 1::gentoo",
 	}
 
@@ -330,10 +334,10 @@ func TestCheckTakesOnePackageForAnAtomOfASetOrADependency(t *testing.T) {
 		want []string
 		deep bool
 	}{
-		{args: []string{"app-misc/top"}, deep: true, want: []string{
-			"current app-misc/top:0 1 -> 1::gentoo", newest,
+		{args: []string{top}, deep: true, want: []string{
+			topCurrent, newest,
 		}},
-		{args: []string{"@world"}, deep: false, want: []string{
+		{args: []string{world}, deep: false, want: []string{
 			newest, "NS sys-kernel/sources:6.6 -> 6.6::gentoo @world",
 		}},
 		{args: []string{"sys-devel/cc"}, deep: false, want: []string{
@@ -349,6 +353,44 @@ func TestCheckTakesOnePackageForAnAtomOfASetOrADependency(t *testing.T) {
 
 		if !slices.Equal(reached, test.want) {
 			t.Errorf("%v: results\n%s\nwant\n%s", test.args, strings.Join(reached, "\n"), strings.Join(test.want, "\n"))
+		}
+	}
+}
+
+func TestCheckLeavesAnInstalledVersionThatEmergeWouldNotChoose(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	// The newest slot of two is masked now, and the ebuilds of that of three are gone: once a visible ebuild matches
+	// an atom, emerge leaves out such an installed version, and updates the older slot.
+	tree.Installed("app-misc/top-1", "0", map[string]string{rdepend: "app-misc/two app-misc/three"})
+	tree.Ebuild(portagetest.Main, "app-misc/top-1", map[string]string{keywordsVar: stable})
+
+	for _, name := range []string{"two", "three"} {
+		tree.Installed("app-misc/"+name+"-1.5", "1", nil)
+		tree.Installed("app-misc/"+name+"-2.0", "2", nil)
+		tree.Ebuild(portagetest.Main, "app-misc/"+name+"-1.6", map[string]string{slotVar: "1", keywordsVar: stable})
+	}
+
+	tree.Ebuild(portagetest.Main, "app-misc/two-1.5", map[string]string{slotVar: "1", keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/two-2.0", map[string]string{slotVar: "2", keywordsVar: stable})
+	tree.File("/etc/portage/package.mask/two", "app-misc/two:2\n")
+	tree.File("/var/lib/portage/world", "app-misc/two\napp-misc/three\n")
+
+	three, two := "U app-misc/three:1 1.5 -> 1.6::gentoo @world", "U app-misc/two:1 1.5 -> 1.6::gentoo @world"
+
+	for _, test := range []struct {
+		args []string
+		want []string
+		deep bool
+	}{
+		{args: []string{world}, deep: false, want: []string{three, two}},
+		{args: []string{top}, deep: true, want: []string{three, topCurrent, two}},
+	} {
+		_, results := check(t, tree, test.deep, test.args...)
+		if got := describeAll(results); !slices.Equal(got, test.want) {
+			t.Errorf("%v: results\n%s\nwant\n%s", test.args, strings.Join(got, "\n"), strings.Join(test.want, "\n"))
 		}
 	}
 }

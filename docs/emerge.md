@@ -42,9 +42,9 @@ recursively, as `emerge --deep --with-bdeps=y` does. The dependencies are those
 each package recorded when it was installed (`DEPEND`, `RDEPEND`, `PDEPEND`,
 `BDEPEND`, `IDEPEND`), evaluated with its USE flags; of a `|| ( )` group, the
 first member that installed packages satisfy is followed. Of the installed
-packages that an atom matches, only the highest version is followed, as emerge
-satisfies a dependency with one package: another slot kept installed, such as
-an older compiler, is not reached through it.
+packages that an atom matches, only the version that emerge chooses is
+followed, as below, as emerge satisfies a dependency with one package: another
+slot kept installed, such as an older compiler, is not reached through it.
 
 ## How a version is chosen
 
@@ -52,7 +52,11 @@ An atom given as an argument matches every installed slot, as the atoms of
 emerge's command line do. An atom of a set, such as `@world` or `@system`,
 stands for one package, as emerge satisfies it: the new slot that it would
 install, or else the highest installed version; another slot kept installed,
-such as an older compiler, is left alone. Each slot is checked on its own:
+such as an older compiler, is left alone. Once a visible ebuild matches the
+atom, an installed version that is masked, or whose own ebuild is gone or
+masked, is left out of that choice too, as emerge would replace it: with the
+newest slot masked, the atom takes the slot below. Each slot is checked on its
+own:
 
 1. The ebuilds of the package in every repository are read from the metadata
    cache: the repository's `metadata/md5-cache`, or Portage's own cache in

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -132,5 +133,34 @@ func (c *Checker) matchLeaf(text string) []vdb.Package {
 		return nil
 	}
 
-	return highest(c.installedMatches(dep))
+	return c.chosen(c.installedMatches(dep), &dep)
+}
+
+// chosen is the installed package of matched, those that dep matches, that emerge takes for dep, an atom of a set or
+// of a dependency, as its _wrapped_select_pkg_highest_available_imp does: the highest of the visible ebuilds and of
+// the installed versions. Once an ebuild is visible, it leaves out an installed version that is masked, or whose
+// own ebuild is gone or masked, as one that an update replaces. An ebuild stands for the installed version of its
+// slot; in another slot, the highest installed version stays, and newSlot tells the ebuild.
+func (c *Checker) chosen(matched []vdb.Package, dep *atom.Dep) []vdb.Package {
+	best := bestVisible(c.candidates(dep.CP(), func(ebuild repo.Ebuild) bool { return dep.Matches(ebuild.Match()) }))
+	if best == nil {
+		return highest(matched)
+	}
+
+	visible := highest(slices.DeleteFunc(slices.Clone(matched), func(pkg vdb.Package) bool {
+		return len(c.installedMasks(pkg)) > 0 || bestVisible(c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
+			return ebuild.CPV.Compare(pkg.CPV) == 0
+		})) == nil
+	}))
+	if len(visible) > 0 && visible[0].CPV.Compare(best.CPV) >= 0 {
+		return visible
+	}
+
+	for _, pkg := range matched {
+		if pkg.Slot.Main == best.Slot.Main {
+			return []vdb.Package{pkg}
+		}
+	}
+
+	return highest(matched)
 }
