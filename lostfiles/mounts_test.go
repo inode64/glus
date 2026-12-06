@@ -45,6 +45,21 @@ func TestParseMountInfo(t *testing.T) {
 	}
 }
 
+func TestParseMountInfoReadsALongLine(t *testing.T) {
+	t.Parallel()
+
+	// The options of an overlay with many layers name every layer: the line passes 64 KiB.
+	lower := strings.Repeat("/var/lib/containers/storage/overlay/l/ABCDEFGHIJKLMNOPQRSTUVWXYZ:", 1200)
+	table := "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n" +
+		"31 22 0:41 / /var/lib/containers/m rw - overlay containers rw,lowerdir=" + lower + "\n" +
+		"32 22 0:42 / /mnt/net rw - nfs4 server:/x rw\n"
+
+	mounts, err := lostfiles.ParseMountInfo(strings.NewReader(table))
+	if err != nil || len(mounts) != 3 || mounts[2].FSType != "nfs4" {
+		t.Fatalf("ParseMountInfo of a line of %d bytes = %d mounts, %v", len(lower), len(mounts), err)
+	}
+}
+
 func TestParseMountInfoRejectsMalformedLines(t *testing.T) {
 	t.Parallel()
 

@@ -22,6 +22,9 @@ const (
 	minMountFields  = 6
 	octalEscapeLen  = 4
 	octalBase       = 8
+	// maxMountLine bounds a line of the mount table: the options of an overlay name each of its layers, up to
+	// hundreds, and bufio.Scanner stops at 64 KiB by default.
+	maxMountLine = 16 << 20
 )
 
 // ErrMountInfo reports a malformed mount table.
@@ -53,6 +56,8 @@ func ParseMountInfo(r io.Reader) ([]Mount, error) {
 	var mounts []Mount
 
 	scanner := bufio.NewScanner(r)
+	scanner.Buffer(nil, maxMountLine)
+
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
