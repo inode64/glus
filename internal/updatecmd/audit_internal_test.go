@@ -475,6 +475,28 @@ func TestAuditGoesOnWhenAFileGoesAwayDuringTheWalk(t *testing.T) {
 	assertStatus(t, got, cli.ExitOK)
 }
 
+func TestAuditCannotTellASetuidFileThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	// su is installed 4711: a user may run it, not read it, so its content cannot be compared with its package's.
+	fix, tree := auditFixture(t, "")
+	tree.file("/usr/bin/su", "su changed\n", fs.ModeSetuid|0o311)
+	t.Cleanup(func() { tree.chmod("/usr/bin/su", 0o755) })
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    setuid-files: 1 setuid or setgid file, each as its package installed "+
+			"it, but 1 path could not be read; run it as root\n",
+	)
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

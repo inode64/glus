@@ -356,12 +356,13 @@ func (a *audit) walkSkipped(name string) (finding, bool) {
 	}
 }
 
-// walkTally is the finding of a check of the walk: unknown, rather than ok, when some paths could not be read.
-func (a *audit) walkTally(name, okSummary, one, many, hint string, problems []string) finding {
+// walkTally is the finding of a check of the walk: unknown, rather than ok, when some paths could not be read, by
+// the walk or, unread more, by the check.
+func (a *audit) walkTally(name, okSummary, one, many, hint string, problems []string, unread int) finding {
 	result := tally(name, okSummary, one, many, hint, problems)
 
-	if a.walked.unreadable > 0 {
-		unread := cli.Plural(a.walked.unreadable, "path", "paths") + " could not be read"
+	if unread += a.walked.unreadable; unread > 0 {
+		unread := cli.Plural(unread, "path", "paths") + " could not be read"
 		if result.State == stateOK {
 			return found(name, stateUnknown, okSummary+", but "+unread, "run it as root", nil)
 		}
@@ -386,7 +387,7 @@ func (a *audit) unownedFiles() finding {
 	}
 
 	return a.walkTally(name, cli.Plural(a.walked.files, "path", "paths")+" walked, each with its user and group",
-		"path", "paths", "give them an owner with chown, or delete them", a.walked.unowned.words())
+		"path", "paths", "give them an owner with chown, or delete them", a.walked.unowned.words(), 0)
 }
 
 // setuidFiles tells the setuid and setgid files that no package installed, or whose content differs from what
@@ -404,7 +405,10 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 		return found(name, stateUnknown, err.Error(), "", nil)
 	}
 
-	var problems []string
+	var (
+		problems []string
+		unread   int
+	)
 
 	byPackage := map[int][]setuidFile{}
 
@@ -420,14 +424,16 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 	}
 
 	for position, files := range byPackage {
-		problems = append(problems, a.changedSetuid(ctx, index.Packages()[position], files)...)
+		changed, unreadable := a.changedSetuid(ctx, index.Packages()[position], files)
+		problems = append(problems, changed...)
+		unread += unreadable
 	}
 
 	slices.Sort(problems)
 
 	result := a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
 		", each as its package installed it", "file", "files",
-		"reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs", problems)
+		"reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs", problems, unread)
 
 	if a.walked.inertSetuid > 0 {
 		result.Summary += "; " + cli.Plural(a.walked.inertSetuid, "more", "more") +
@@ -437,8 +443,9 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 	return result
 }
 
-// changedSetuid are the files of pkg among files whose content differs from what it installed.
-func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setuidFile) []string {
+// changedSetuid are the files of pkg among files whose content differs from what it installed, and how many of them
+// could not be read, as a file installed 4711 by a user.
+func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setuidFile) ([]string, int) {
 	wanted := map[string]setuidFile{}
 	for _, file := range files {
 		wanted[file.name] = file
@@ -453,20 +460,28 @@ func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setu
 		NoChecksum: false, NoMTime: true,
 	})
 	if err != nil {
-		return []string{err.Error()}
+		return []string{err.Error()}, 0
 	}
 
-	var problems []string
+	var (
+		problems []string
+		unread   int
+	)
 
 	for _, difference := range verified.Differences {
-		if file, isWanted := wanted[vdb.Canonical(a.root, difference.Entry.Path)]; isWanted &&
-			difference.Change == vdb.Checksum {
+		file, isWanted := wanted[vdb.Canonical(a.root, difference.Entry.Path)]
+
+		switch {
+		case !isWanted:
+		case difference.Change == vdb.Checksum:
 			problems = append(problems, a.setuidWords(file)+", which differs from what "+pkg.CPV.String()+
 				" installed")
+		case difference.Change == vdb.Unreadable:
+			unread++
 		}
 	}
 
-	return problems
+	return problems, unread
 }
 
 // setuidWords tells the path of file and as whom it runs.
@@ -497,5 +512,5 @@ func (a *audit) worldWritable() finding {
 
 	return a.walkTally(name, "no file that everyone can write, and the sticky bit on the directories that everyone "+
 		"can write", "path", "paths", "chmod o-w them, or chmod +t a directory that everyone shares",
-		a.walked.writable.words())
+		a.walked.writable.words(), 0)
 }
