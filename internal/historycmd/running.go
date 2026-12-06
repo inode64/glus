@@ -36,8 +36,6 @@ type runningReport struct {
 
 // procView is what proc tells of the builds.
 type procView struct {
-	// booted is when the system booted, or the zero time when that is unknown.
-	booted time.Time
 	// builds are the packages, as category/name, that build; complete tells whether they are all.
 	builds   map[string]bool
 	complete bool
@@ -47,7 +45,7 @@ type procView struct {
 func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Writer) int {
 	view := viewProc(sys.proc, sys.privileged)
 	candidates := slices.DeleteFunc(unfinished(log.Unfinished, opts, sys.now), func(action emergelog.Action) bool {
-		return action.Started.Before(view.booted) || view.complete && !view.builds[action.CPV.CP()]
+		return view.complete && !view.builds[action.CPV.CP()]
 	})
 
 	var notes []string
@@ -195,14 +193,12 @@ func describeRunning(reports []runningReport, location *time.Location) string {
 // As in qlop, a build shows as a sandbox that names it, "[cat/pkg-1] sandbox", or as a process that writes its
 // build log.
 func viewProc(proc string, privileged bool) procView {
-	view := procView{booted: time.Time{}, builds: map[string]bool{}, complete: false}
+	view := procView{builds: map[string]bool{}, complete: false}
 
 	root, err := fsroot.New(proc)
 	if err != nil {
 		return view
 	}
-
-	view.booted = booted(root)
 
 	entries, err := root.ReadDir("/")
 	if err != nil {
@@ -220,9 +216,14 @@ func viewProc(proc string, privileged bool) procView {
 	return view
 }
 
-// booted is when the system booted, from the btime line of /proc/stat, or the zero time when that is unknown:
+// booted is when the system booted, from the btime line of stat in proc, or the zero time when that is unknown:
 // nothing that began before runs, as after the system went down in the middle of a run.
-func booted(root *fsroot.Root) time.Time {
+func booted(proc string) time.Time {
+	root, err := fsroot.New(proc)
+	if err != nil {
+		return time.Time{}
+	}
+
 	stat, err := root.ReadFile("/stat")
 	if err != nil {
 		return time.Time{}

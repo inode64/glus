@@ -143,7 +143,7 @@ func run(args []string, sys host, stdout, stderr io.Writer) int {
 		}
 	}
 
-	log, err := read(opts)
+	log, err := read(opts, booted(sys.proc))
 	if err != nil {
 		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
 	}
@@ -294,8 +294,8 @@ func when(text string, now time.Time) (time.Time, error) {
 	return time.Time{}, errWhen
 }
 
-// read reads the log.
-func read(opts options) (emergelog.Log, error) {
+// read reads the log of a system that booted at booted.
+func read(opts options, booted time.Time) (emergelog.Log, error) {
 	var none emergelog.Log
 
 	root, err := fsroot.New(opts.root)
@@ -313,7 +313,7 @@ func read(opts options) (emergelog.Log, error) {
 		return none, fmt.Errorf("read the log: %w", err)
 	}
 
-	log, err := emergelog.Read(file)
+	log, err := emergelog.Read(file, booted)
 	closeErr := file.Close()
 
 	if err != nil {

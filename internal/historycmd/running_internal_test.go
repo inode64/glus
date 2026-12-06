@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/portagetest"
 )
 
 // The actions that run, as the text tells them at 1h48m20s after gcc began.
@@ -70,6 +71,32 @@ func TestRunningSinceBoot(t *testing.T) {
 	status, stdout, _ := runOn(t, builds(t, "", proc, false), rootFlag, buildsTree(t), runningFlag)
 	if status != cli.ExitOK || stdout != runningOld {
 		t.Fatalf("history --running after a boot = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestRunningForgetsTheRunsThatTheBootEnded(t *testing.T) {
+	t.Parallel()
+
+	// The system went down in a run, which never logged its end; after the boot, a build failed in a run that
+	// ended.
+	tree := portagetest.New(t)
+	tree.File(logFile, "1700000000:  *** emerge --update world\n"+
+		"1700000010:  >>> emerge (1 of 1) app-misc/killed-1 to /\n"+
+		"1700500000:  *** emerge --oneshot app-misc/foo\n"+
+		"1700500010:  >>> emerge (1 of 1) app-misc/foo-2 to /\n"+
+		"1700500020:  *** exiting unsuccessfully with status '1'.\n"+
+		"1700500020:  *** terminating.\n")
+
+	proc := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(proc, "stat"), []byte("btime 1700400000\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, _ := runOn(t, builds(t, "", proc, false), rootFlag, tree.Dir, runningFlag)
+	if status != cli.ExitOK || stdout != "" {
+		t.Fatalf("history --running after a run that the boot ended = %d, stdout %q", status, stdout)
 	}
 }
 

@@ -102,6 +102,8 @@ type reader struct {
 	// begun when no run was open last: those that did not finish never will. As in qlop, a log that begins within a
 	// run ends it at its first end.
 	open, begun, settled int
+	// boot is when the system booted, or 0 when that is unknown or past.
+	boot int64
 }
 
 type startedUnmerge struct {
@@ -112,10 +114,17 @@ type startedUnmerge struct {
 // Read reads the actions of an emerge.log. A merge or an unmerge that began and never finished, as a build that
 // failed, is unfinished; one that the log ends before it begins, as when the clock went back, is left out, and so
 // are the lines that are not understood. Unlike qlop, the lines after the clock went back are read.
-func Read(log io.Reader) (Log, error) {
+//
+// booted is when the system booted, or the zero time when that is unknown: a run open then ended with the system,
+// though it could not log its end, and what it left unfinished never finishes.
+func Read(log io.Reader, booted time.Time) (Log, error) {
 	state := reader{
 		merges: map[string][]started{}, unmerges: map[string][]startedUnmerge{}, versions: map[string]atom.CPV{},
-		binary: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0,
+		binary: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0, boot: 0,
+	}
+
+	if !booted.IsZero() {
+		state.boot = booted.Unix()
 	}
 
 	scanner := bufio.NewScanner(log)
@@ -129,6 +138,9 @@ func Read(log io.Reader) (Log, error) {
 	if err != nil {
 		return Log{Actions: nil, Unfinished: nil}, fmt.Errorf("read emerge.log: %w", err)
 	}
+
+	// The log ends before the boot: every run open at its end went down with the system.
+	state.rebooted(math.MaxInt64)
 
 	return Log{Actions: state.actions, Unfinished: state.unfinished()}, nil
 }
@@ -155,6 +167,8 @@ func (r *reader) line(line []byte) {
 
 	when := int64(stamp)
 
+	r.rebooted(when)
+
 	switch {
 	case bytes.HasPrefix(text, []byte(emergeRun)):
 		r.run = when
@@ -176,6 +190,14 @@ func (r *reader) line(line []byte) {
 		r.beginUnmerge(when, Autoclean, text[len(autocleanStart):])
 	default:
 		r.endUnmerge(when, string(text[len(unmergeEnd):]))
+	}
+}
+
+// rebooted ends the runs that are open once when is past the boot: they went down with the system, without logging
+// their end, and would keep every later run from settling.
+func (r *reader) rebooted(when int64) {
+	if r.boot != 0 && when >= r.boot {
+		r.open, r.settled, r.boot = 0, r.begun, 0
 	}
 }
 

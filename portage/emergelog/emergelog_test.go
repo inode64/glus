@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/inode64/glus/portage/emergelog"
 )
@@ -70,7 +71,7 @@ func describe(actions []emergelog.Action) []string {
 func TestRead(t *testing.T) {
 	t.Parallel()
 
-	read, err := emergelog.Read(strings.NewReader(log))
+	read, err := emergelog.Read(strings.NewReader(log), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestReadSettlesWhenEveryRunEnded(t *testing.T) {
 			text = strings.Join(lines[5:], "\n")
 		}
 
-		read, err := emergelog.Read(strings.NewReader(text))
+		read, err := emergelog.Read(strings.NewReader(text), time.Time{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +150,7 @@ func TestReadTellsUnfinishedInTheirOrder(t *testing.T) {
 1700000001:  === (2 of 3) Merging Binary (app-misc/bar-1::/var/cache/binpkgs/app-misc/bar-1.tbz2)
 1700000002: === Unmerging... (app-misc/qux-1)
 1700000003:  >>> emerge (3 of 3) app-misc/baz-1 to /
-`))
+`), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,17 +172,17 @@ func TestReadLongLines(t *testing.T) {
 		"1700000001:  >>> emerge (1 of 1) app-misc/foo-1 to /\n" +
 		"1700000002:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n"
 
-	read, err := emergelog.Read(strings.NewReader(long))
+	read, err := emergelog.Read(strings.NewReader(long), time.Time{})
 	if err != nil || len(read.Actions) != 1 {
 		t.Fatalf("Read() of a long line = %v, %v", describe(read.Actions), err)
 	}
 
-	_, err = emergelog.Read(strings.NewReader("1:" + strings.Repeat("x", 16<<20+1)))
+	_, err = emergelog.Read(strings.NewReader("1:"+strings.Repeat("x", 16<<20+1)), time.Time{})
 	if err == nil {
 		t.Fatal("Read() of a line beyond 16 MiB succeeded")
 	}
 
-	_, err = emergelog.Read(iotest.ErrReader(io.ErrUnexpectedEOF))
+	_, err = emergelog.Read(iotest.ErrReader(io.ErrUnexpectedEOF), time.Time{})
 	if !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("Read() error = %v; want %v", err, io.ErrUnexpectedEOF)
 	}
@@ -191,7 +192,7 @@ func FuzzRead(f *testing.F) {
 	f.Add(log)
 
 	f.Fuzz(func(t *testing.T, text string) {
-		read, err := emergelog.Read(strings.NewReader(text))
+		read, err := emergelog.Read(strings.NewReader(text), time.Time{})
 		if err != nil {
 			return
 		}
@@ -217,7 +218,7 @@ func BenchmarkRead(b *testing.B) {
 	b.SetBytes(int64(len(text)))
 
 	for b.Loop() {
-		_, err := emergelog.Read(strings.NewReader(text))
+		_, err := emergelog.Read(strings.NewReader(text), time.Time{})
 		if err != nil {
 			b.Fatal(err)
 		}

@@ -84,7 +84,9 @@ those merges, and once past that too, by how much:
 
 The log keeps what each run left unfinished, as a build that failed; once every
 run that began has ended, as each logs `*** terminating.`, those are not
-running, and neither is what began before the system booted, or 10 days ago.
+running, and neither is what began before the system booted, or 10 days ago. A
+run that the system went down in counts as ended at the boot, though it could
+not log its end.
 Root also sees in `/proc` which packages build, as `qlop` does, by the sandbox
 that names each one or the build log that it writes, and tells only those; other
 users see their own processes only, and get what the log alone tells.
