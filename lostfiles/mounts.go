@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 // DefaultMountInfo is the mount table of the running process.
@@ -25,6 +27,11 @@ const (
 	// maxMountLine bounds a line of the mount table: the options of an overlay name each of its layers, up to
 	// hundreds, and bufio.Scanner stops at 64 KiB by default.
 	maxMountLine = 16 << 20
+	// fstabMaxSize bounds the read of /etc/fstab: a few lines.
+	fstabMaxSize = 1 << 20
+	// The fields of an fstab line follow fstab(5): the device, the mount point, the type and the options.
+	fstabPointField   = 1
+	fstabOptionsField = 3
 )
 
 // ErrMountInfo reports a malformed mount table.
@@ -159,4 +166,44 @@ func localFS(fsType string) bool {
 	default:
 		return false
 	}
+}
+
+// OnDemand are the mount points of the entries of the fstab of root with the option noauto, which the system mounts
+// only when something asks, as a /usr/portage shared over NFS that glus update mounts while it runs. They are
+// sorted, a parent before the mounts within it; an fstab that cannot be read gives none.
+func OnDemand(root *fsroot.Root) []string {
+	handle, err := root.Open("/etc/fstab")
+	if err != nil {
+		return nil
+	}
+
+	content, err := io.ReadAll(io.LimitReader(handle, fstabMaxSize))
+	closeErr := handle.Close()
+
+	if err != nil || closeErr != nil {
+		return nil
+	}
+
+	var points []string
+
+	for line := range strings.Lines(string(content)) {
+		fields := strings.Fields(line)
+		if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+
+		// The root is the system itself, and an escaped mount point, as \040 for a space, names no tree of Portage.
+		point := fields[fstabPointField]
+		if !strings.HasPrefix(point, "/") || point == "/" || strings.Contains(point, `\`) {
+			continue
+		}
+
+		if slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto") {
+			points = append(points, fsroot.Clean(point))
+		}
+	}
+
+	slices.Sort(points)
+
+	return slices.Compact(points)
 }

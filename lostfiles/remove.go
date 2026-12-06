@@ -20,14 +20,15 @@ var (
 	ErrNotLost = errors.New("not lost")
 )
 
-// Lost tells whether a scan reports the path: one that nothing records or expects, or a broken link where the scan
-// looks for them, even one that a package records or a rule or a policy expects.
+// Lost tells whether a scan reports the path: one that nothing records or expects, a broken link where the scan
+// looks for them, even one that a package records or a rule or a policy expects, or the directory of an
+// interrupted merge.
 func (e Explanation) Lost() bool {
 	if !e.Exists || e.Mount != "" {
 		return false
 	}
 
-	if e.Broken && e.linkSearched {
+	if e.Broken && e.linkSearched || e.Merge != nil {
 		return true
 	}
 
@@ -55,14 +56,16 @@ func (e Explanation) Lost() bool {
 //     of a lost directory serves nothing without them.
 //
 // It never follows a symbolic link, and it deletes only within the directory that holds name. After a deletion, it
-// tells what names name in the services that neither run nor start, which starting them again would miss.
+// tells what names name in the services that neither run nor start, which starting them again would miss. The
+// deletion of the directory of an interrupted merge changes the package database, which counts as the one New
+// read from then on.
 func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) ([]string, error) {
 	// Without what the scan saw, nothing tells that the path is the one it judged.
 	if info == nil {
 		return nil, fmt.Errorf("%s: %w: no file information from the scan", name, ErrChanged)
 	}
 
-	err := s.stillLost(ctx, name)
+	merge, err := s.stillLost(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -79,32 +82,42 @@ func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) ([]
 		return nil, err
 	}
 
+	// The removal changed the category directory of the merge, which the fingerprint reads. When it cannot be
+	// read again, the next removal asks for a new scan.
+	if merge {
+		fingerprint, err := s.db.Fingerprint()
+		if err == nil {
+			s.fingerprint = fingerprint
+		}
+	}
+
 	return unused, nil
 }
 
-// stillLost checks the package database and that name is still lost.
-func (s *Scanner) stillLost(ctx context.Context, name string) error {
+// stillLost checks the package database and that name is still lost, and tells whether it is the directory of an
+// interrupted merge.
+func (s *Scanner) stillLost(ctx context.Context, name string) (bool, error) {
 	err := s.unchanged(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if name == "/" || path.Clean(name) != name || !path.IsAbs(name) {
-		return fmt.Errorf("%w: %q is not a path below /", ErrNotLost, name)
+		return false, fmt.Errorf("%w: %q is not a path below /", ErrNotLost, name)
 	}
 
 	explanation, err := s.Explain(ctx, name)
 
 	switch {
 	case err != nil:
-		return err
+		return false, err
 	case !explanation.Exists || explanation.Path != name:
-		return fmt.Errorf("%s: %w", name, ErrChanged)
+		return false, fmt.Errorf("%s: %w", name, ErrChanged)
 	// A broken link that a package records is the package's to fix: reinstalling it puts the link back.
 	case !explanation.Lost() || len(explanation.Owners) > 0:
-		return fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
+		return false, fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
 	default:
-		return nil
+		return explanation.Merge != nil, nil
 	}
 }
 

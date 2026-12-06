@@ -69,6 +69,11 @@ a tree that is not the running system, scanned with `--root`, a link into them
 that a package records or a rule or a policy expects, such as `/var/lock` to
 `/run/lock`, is not reported.
 
+Nor is a link into a file system that `/etc/fstab` of the tree mounts on
+demand, with the option `noauto`, while it is not mounted: what it leads to
+cannot be told, as for `/etc/portage/make.profile` into a `/usr/portage`
+shared over NFS that [`glus update`](update.md) mounts while it runs.
+
 ### Mounts
 
 The mount table is read before any entry is touched: opening an automount
@@ -85,6 +90,20 @@ and a lost directory is removed only from the file system of its parent.
 Files that a running `emerge` is merging are on disk but not yet recorded, so a
 scan refuses to start while a merge is in progress (`--force` overrides it), and
 reports an incomplete scan when the package database changes during the scan.
+
+A merge that stopped, because `emerge` was killed or the system went down,
+leaves its `-MERGING-` directory in `/var/db/pkg`, which Portage removes only
+when it merges that version again. It is no merge in progress once no `emerge`
+or `ebuild` process runs, as `/proc` of the tree shows, and the directory has
+not changed for an hour: the files that the merge copied are lost. Where the
+processes of root cannot be seen, as by a user while `/proc` has `hidepid`,
+every `-MERGING-` directory counts as a merge in progress. A scan that reaches
+`/var/db/pkg` reports the directory of such a merge with the hint
+`interrupted_merge`, though the rules cover the database: Portage reads it for
+nothing, and it can be removed like any lost path. `--explain` tells whether
+the package is installed in another version; one that is not, as after an
+install that did not end, may be wanted again, and merging that version
+replaces the directory. [`glus doctor`](doctor.md) lists them.
 
 ### Init system
 
@@ -587,6 +606,8 @@ Hints:
 * `unknown_owner`: a user or group that `/etc/passwd` or `/etc/group` of the
   tree does not define;
 * `kernel_build_outputs`: see [Policies](#policies);
+* `interrupted_merge`: the directory of a merge that stopped, see
+  [Merges in progress](#merges-in-progress);
 * `in_use` (with `--in-use`): a running process holds the path, or something
   below the directory, open.
 

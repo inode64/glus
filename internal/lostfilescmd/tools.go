@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/lostfiles"
@@ -49,6 +50,16 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 
 	if explanation.Mount != "" {
 		lines = append(lines, "not scanned: "+explanation.MountType+" mount at "+cli.Quote(explanation.Mount))
+	}
+
+	if merge := explanation.Merge; merge != nil {
+		installed := merge.CPV.CP() + " not installed"
+		if len(merge.Installed) > 0 {
+			installed = merge.CPV.CP() + " " + strings.Join(merge.Installed, ", ") + " installed"
+		}
+
+		lines = append(lines, "interrupted merge: "+merge.CPV.String()+", left "+
+			merge.Changed.Format(time.DateTime)+", "+installed)
 	}
 
 	for _, holder := range explanation.OpenBy {

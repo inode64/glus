@@ -204,6 +204,8 @@ type Explanation struct {
 	Owners []vdb.Ownership
 	// OpenBy are the processes that hold the path open, or a path below it, with Config.InUse.
 	OpenBy []Process
+	// Merge is the interrupted merge whose directory the path is, when a scan reports it, or nil.
+	Merge *vdb.Merge
 	// Rule is the rule that covers Path, at RuleAt, when Covered.
 	Rule    rules.Rule
 	Exists  bool
@@ -227,7 +229,10 @@ type Scanner struct {
 	index    *vdb.Index
 	set      *rules.Set
 	mounts   map[string]string
-	pruned   map[string]string
+	// unmounted are the mount points of fstab that the system mounts on demand and that are not mounted, below
+	// which a scan cannot tell what a link leads to.
+	unmounted []string
+	pruned    map[string]string
 	// unusedSources are recorded kernel source trees that no installed kernel builds from.
 	unusedSources map[string]struct{}
 	// known are paths a scan takes as recorded, with the reason.
@@ -264,6 +269,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		index:         index,
 		set:           nil,
 		mounts:        nil,
+		unmounted:     nil,
 		pruned:        map[string]string{},
 		unusedSources: map[string]struct{}{},
 		known:         map[string]string{},
@@ -288,6 +294,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		Init: scanner.info.Init,
 	})
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
+	scanner.unmounted = unmountedOnDemand(cfg.Root, scanner.mounts)
 	scanner.notePrunedDirs()
 
 	accept := cfg.AcceptOpen && !cfg.Strict
@@ -364,11 +371,16 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 		return Explanation{}, err
 	}
 
+	merge, err := s.leftMerge(ctx, canonical)
+	if err != nil {
+		return Explanation{}, err
+	}
+
 	rule, ruleAt, covered := s.set.Explain(canonical, isDir)
 	explanation := Explanation{
 		Path: canonical, RuleAt: ruleAt, Pruned: "", PrunedAt: "", Expected: s.known[canonical], Mount: "",
-		MountType: "", Target: target, Owners: owners, OpenBy: s.open.held(canonical, isDir), Rule: rule,
-		Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
+		MountType: "", Target: target, Owners: owners, OpenBy: s.open.held(canonical, isDir), Merge: merge,
+		Rule: rule, Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
 	}
 
 	s.explainAbove(&explanation, isDir)
@@ -558,6 +570,16 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 	mounts, known := readMountTable(table)
 
 	return mountPoints(root, mounts), known
+}
+
+// unmountedOnDemand are the mount points that the fstab of root mounts on demand and that mounts, the mount table
+// within the tree, lacks; without a mount table, none of them counts as mounted.
+func unmountedOnDemand(root *fsroot.Root, mounts map[string]string) []string {
+	return slices.DeleteFunc(OnDemand(root), func(point string) bool {
+		_, mounted := mounts[point]
+
+		return mounted
+	})
 }
 
 // readMountTable reads the mount table at table, and reports whether it could.

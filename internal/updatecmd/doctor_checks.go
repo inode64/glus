@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/vdb"
 )
 
 const (
@@ -252,6 +253,48 @@ func (d *doctor) preservedLibs() finding {
 
 	return found(name, stateAttention, cli.Plural(len(items), "file", "files")+" kept", "emerge @preserved-rebuild",
 		items)
+}
+
+// merges tells the merges that stopped and left their directory in the package database: Portage removes one only
+// when it merges that version again, and until then the files that it copied are no package's.
+func (d *doctor) merges(ctx context.Context) finding {
+	const name = "merges"
+
+	database, err := vdb.Open(d.root)
+	if err != nil {
+		return found(name, stateUnknown, err.Error(), "", nil)
+	}
+
+	merges, err := database.Merges(ctx)
+	if err != nil {
+		return found(name, stateUnknown, err.Error(), "", nil)
+	}
+
+	var items []string
+
+	for _, merge := range merges {
+		if !merge.Interrupted {
+			continue
+		}
+
+		installed := "not installed"
+		if len(merge.Installed) > 0 {
+			installed = strings.Join(merge.Installed, ", ") + " installed"
+		}
+
+		items = append(items, merge.CPV.String()+", left "+merge.Changed.Format(timeOfDayLayout)+"; "+installed)
+	}
+
+	switch {
+	case len(items) > 0:
+		return found(name, stateAttention, cli.Plural(len(items), "merge", "merges")+" interrupted",
+			"emerge again those wanted, and remove the others with glus lostfiles --interactive /var/db/pkg",
+			items)
+	case len(merges) > 0:
+		return found(name, stateOK, cli.Plural(len(merges), "merge", "merges")+" in progress", "", nil)
+	default:
+		return found(name, stateOK, "none interrupted", "", nil)
+	}
 }
 
 // noEbuild tells the installed packages that no repository has any more: nothing updates them.

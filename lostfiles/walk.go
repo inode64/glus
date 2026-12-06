@@ -12,13 +12,16 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/portage/vdb"
 )
 
 // scan is the state of one Scan call.
 type scan struct {
-	sink         Sink
-	summary      *Summary
-	open         *openFiles
+	sink    Sink
+	summary *Summary
+	open    *openFiles
+	// merges are the directories of interrupted merges that the scan reports, as leftMerges tells.
+	merges       []vdb.Merge
 	reportPruned bool
 }
 
@@ -41,15 +44,20 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 		}
 	}
 
+	merges, err := s.leftMerges(ctx)
+	if err != nil {
+		return summary, err
+	}
+
 	top := len(paths) == 0
 	if top {
 		paths = DefaultPaths()
 	}
 
-	run := &scan{sink: sink, summary: &summary, open: s.open, reportPruned: s.cfg.ReportPruned}
+	run := &scan{sink: sink, summary: &summary, open: s.open, merges: merges, reportPruned: s.cfg.ReportPruned}
 	s.scanned = s.roots(paths)
 
-	err := s.scanRoots(ctx, run, top)
+	err = s.scanRoots(ctx, run, top)
 	if err != nil {
 		summary.Incomplete = append(summary.Incomplete, "interrupted")
 

@@ -2,6 +2,8 @@ package lostfiles_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +101,54 @@ func TestScanReportsBrokenLinksThatAreRecordedOrExpected(t *testing.T) {
 	events, _ = scan(t, cfg, "/etc/systemd/system/multi-user.target.wants")
 	if got := broken(events); !slices.Equal(got, want[:1]) {
 		t.Fatalf("scan of the hidden directory: %q", got)
+	}
+}
+
+func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	profile := "/etc/portage/make.profile"
+
+	// /usr/portage is shared over NFS and mounted on demand, and /srv/data at boot. The fixture mounts /usr/portage;
+	// without it, it is an empty directory.
+	vdbtest.File(t, dir, "/etc/fstab", "server:/usr/portage /usr/portage nfs ro,noauto 0 0\n"+
+		"/dev/sdb1 /srv/data ext4 defaults 0 2\n")
+	vdbtest.Link(t, dir, profile, "../../usr/portage/profiles/default/linux/amd64/23.0")
+	vdbtest.Link(t, dir, "/etc/data", "/srv/data/missing")
+
+	file, err := rules.Parse("portage.conf", strings.NewReader("/etc/portage/\n/etc/data\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := tree.config(t)
+	cfg.Rules = append(cfg.Rules, file)
+
+	// The mount table of the fixture without /usr/portage.
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+
+	err = os.WriteFile(mountinfo, []byte("22 1 0:21 / / rw - ext4 /dev/root rw\n23 22 0:22 / "+dir+
+		" rw - ext4 /dev/sdc1 rw\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.MountInfo = mountinfo
+
+	// What the profile leads to cannot be told until /usr/portage is mounted; /srv/data has no such excuse.
+	events, _ := scan(t, cfg)
+	if got, want := broken(events), []string{"broken /etc/data [expected]", danglingLost}; !slices.Equal(got, want) {
+		t.Fatalf("not mounted: broken links %q; want %q", got, want)
+	}
+
+	cfg.MountInfo = tree.mountinfo
+	events, _ = scan(t, cfg)
+
+	want := []string{"broken /etc/data [expected]", "broken " + profile + " [expected]", danglingLost}
+	if got := broken(events); !slices.Equal(got, want) {
+		t.Fatalf("mounted: broken links %q; want %q", got, want)
 	}
 }
 

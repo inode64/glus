@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
@@ -35,8 +36,9 @@ func searchesLinks(dir string) bool {
 	return false
 }
 
-// brokenTarget reads the link name and tells whether its target is missing. In a tree that is not the running
-// system, a target below runtimeDirs is unknown, so such a link is not broken.
+// brokenTarget reads the link name and tells whether its target is missing. A target is unknown, so the link is not
+// broken, below a file system that fstab mounts on demand and that is not mounted, as a /usr/portage shared over NFS
+// that glus update mounts while it runs, and, in a tree that is not the running system, below runtimeDirs.
 func (s *Scanner) brokenTarget(name string) (string, bool) {
 	target, err := s.cfg.Root.Readlink(name)
 	if err != nil {
@@ -48,17 +50,18 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 		return target, false
 	}
 
-	if s.cfg.Root.Dir() != "/" {
-		absolute := target
-		if !path.IsAbs(target) {
-			absolute = path.Join(path.Dir(name), target)
-		}
+	absolute := target
+	if !path.IsAbs(target) {
+		absolute = path.Join(path.Dir(name), target)
+	}
 
-		for _, dir := range runtimeDirs() {
-			if fsroot.Within(path.Clean(absolute), dir) {
-				return target, false
-			}
-		}
+	unknown := s.unmounted
+	if s.cfg.Root.Dir() != "/" {
+		unknown = slices.Concat(unknown, runtimeDirs())
+	}
+
+	if slices.ContainsFunc(unknown, func(dir string) bool { return fsroot.Within(path.Clean(absolute), dir) }) {
+		return target, false
 	}
 
 	return target, true
@@ -94,7 +97,7 @@ func (s *Scanner) linksSearched(name string) bool {
 }
 
 // hide prunes name, which a rule or a policy hides with everything below it. A broken link is reported all the
-// same, and a directory below linkDirs is searched for broken links.
+// same, as is the directory of an interrupted merge, and a directory below linkDirs is searched for broken links.
 func (s *Scanner) hide(ctx context.Context, run *scan, name string, entry fs.DirEntry, reason string) error {
 	if entry.Type()&fs.ModeSymlink != 0 {
 		reported, err := s.reportBroken(run, name, entry)
@@ -103,7 +106,15 @@ func (s *Scanner) hide(ctx context.Context, run *scan, name string, entry fs.Dir
 		}
 	}
 
+	if entry.IsDir() && run.isLeftMerge(name) {
+		return s.reportMerges(ctx, run, name)
+	}
+
 	err := run.prune(name, reason)
+	if err == nil && entry.IsDir() {
+		err = s.reportMerges(ctx, run, name)
+	}
+
 	if err != nil || !entry.IsDir() || !searchesLinks(name) {
 		return err
 	}

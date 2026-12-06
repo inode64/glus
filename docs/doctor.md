@@ -18,6 +18,7 @@ GLUS doctor on host: 3 checks need attention
   attention  news: 2 unread; eselect news read
   ok         etc-update: no configuration updates pending
   ok         preserved-libs: none
+  ok         merges: none interrupted
   ok         no-ebuild: every installed package has its ebuild
   skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients
   attention  restart: 1 service runs replaced files; restart them
@@ -39,6 +40,7 @@ directories of `/etc`, and the checks that need them say so.
 | `news` | Gentoo news wait to be read |
 | `etc-update` | Portage set aside updates of configuration files |
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
+| `merges` | a merge stopped and left its directory in `/var/db/pkg`, as [glus lostfiles](lostfiles.md#merges-in-progress) tells |
 | `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
 | `binpkgs` | installed packages have no binary package in `PKGDIR` |
 | `restart` | services or processes run programs or libraries that were replaced |

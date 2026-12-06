@@ -70,6 +70,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         news: none unread\n",
 		"\n  ok         etc-update: no configuration updates pending\n",
 		"\n  ok         preserved-libs: none\n",
+		"\n  ok         merges: none interrupted\n",
 		"\n  ok         no-ebuild: every installed package has its ebuild\n",
 		"\n  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients\n",
 		"\n  ok         restart: no process runs replaced files\n",
@@ -103,6 +104,17 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	)
 	root.File("/boot/vmlinuz-6.12.10-gentoo", "")
 
+	// A merge of kept-2 stopped two hours ago, and nothing merges now.
+	root.File("/proc/1/comm", "init\n")
+	root.File("/var/db/pkg/app-misc/-MERGING-kept-2/COUNTER", "12\n")
+
+	left := time.Now().Add(-2 * time.Hour)
+
+	err := os.Chtimes(filepath.Join(root.Dir, "var", "db", "pkg", "app-misc", "-MERGING-kept-2"), left, left)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// The last update failed.
 	run := filepath.Join("logs", "run-20261201T030000Z-42")
 	fix.write(t, filepath.Join(run, marker), "")
@@ -133,7 +145,7 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitFound)
-	assertContains(t, got.stdout, ": 11 checks need attention\n",
+	assertContains(t, got.stdout, ": 12 checks need attention\n",
 		"\n  attention  profile: "+portagetest.Profile+" is deprecated; eselect profile set default/linux/amd64/23.0\n",
 		"\n  attention  tree: gentoo synced ", ", 10 days ago; glus sync\n",
 		"\n  attention  update: the last one, started ", ", ended failed (exit 1); glus logs update\n",
@@ -141,6 +153,8 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 		"\n  attention  etc-update: 1 file with updates pending; glus etc-update\n               /etc/foo.conf\n",
 		"\n  attention  preserved-libs: 1 file kept; emerge @preserved-rebuild\n"+
 			"               /usr/lib64/libold.so.1 (dev-libs/old-1)\n",
+		"\n  attention  merges: 1 merge interrupted; emerge again those wanted, and remove the others with "+
+			"glus lostfiles --interactive /var/db/pkg\n               app-misc/kept-2, left ", "; 1 installed\n",
 		"\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; replace or remove them\n"+
 			"               app-misc/gone-1\n",
 		"\n  attention  binpkgs: 1 package without binary package in "+filepath.Join(fix.dir, "packages")+
@@ -168,11 +182,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	}
 
 	want := []string{
-		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "no-ebuild", "binpkgs", "restart",
-		"kernel", "free-space",
+		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "binpkgs",
+		"restart", "kernel", "free-space",
 	}
-	if report.Attention != 11 || report.Host == "" || !slices.Equal(names, want) ||
-		!slices.Equal(report.Checks[7].Items, []string{"=app-misc/gone-1"}) {
+	if report.Attention != 12 || report.Host == "" || !slices.Equal(names, want) ||
+		!slices.Equal(report.Checks[8].Items, []string{"=app-misc/gone-1"}) {
 		t.Errorf("report %+v", report)
 	}
 }

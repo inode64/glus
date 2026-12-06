@@ -89,13 +89,25 @@ func (db *DB) Packages(ctx context.Context) ([]Package, error) {
 	return packages, err
 }
 
-// Busy lists the package directories of merges in progress: "-MERGING-" directories and package directories
-// without a CONTENTS file. Their files are on disk but not yet recorded.
+// Busy lists the package directories of merges in progress: "-MERGING-" directories, but those of interrupted
+// merges, and package directories without a CONTENTS file. Their files are on disk but not yet recorded.
 func (db *DB) Busy(ctx context.Context) ([]string, error) {
+	merges, err := db.Merges(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	stopped := map[string]bool{}
+
+	for _, merge := range merges {
+		stopped[merge.Dir] = merge.Interrupted
+	}
+
 	var busy []string
 
-	err := db.eachPackageDir(ctx, func(category, name string) error {
-		if strings.HasPrefix(name, mergingPrefix) || !db.hasContents(category, name) {
+	err = db.eachPackageDir(ctx, func(category, name string) error {
+		merging := strings.HasPrefix(name, mergingPrefix)
+		if merging && !stopped[path.Join(db.dir, category, name)] || !merging && !db.hasContents(category, name) {
 			busy = append(busy, category+"/"+name)
 		}
 

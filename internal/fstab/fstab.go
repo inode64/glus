@@ -4,25 +4,14 @@ package fstab
 
 import (
 	"errors"
-	"io"
 	"os"
-	"slices"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
 )
 
-const (
-	// MountInfo is the mount table of the running process.
-	MountInfo = "/proc/self/mountinfo"
-	file      = "/etc/fstab"
-	// maxSize bounds the fstab read: a few lines.
-	maxSize = 1 << 20
-	// minFields are the device and the mount point; the type and the options may follow.
-	minFields    = 2
-	optionsField = 3
-)
+// MountInfo is the mount table of the running process.
+const MountInfo = "/proc/self/mountinfo"
 
 // ErrNotMounted reports a directory whose file system is not mounted: what lies below its mount point is an empty
 // directory or an old copy, not what the system mounts there.
@@ -35,7 +24,7 @@ var ErrNotMounted = errors.New("is not mounted; mount it first: glus update moun
 // Only the entries with noauto count: the system mounts the others when it boots, and for a system mounted
 // elsewhere, as with --root, they are mounted where that system runs, not here.
 func Check(root *fsroot.Root, mountInfo string, dirs ...string) error {
-	points := onDemand(root)
+	points := lostfiles.OnDemand(root)
 	if len(points) == 0 {
 		return nil
 	}
@@ -80,45 +69,6 @@ func (e *notMountedError) Error() string {
 
 func (*notMountedError) Unwrap() error {
 	return ErrNotMounted
-}
-
-// onDemand are the mount points of the entries of the fstab of root with the option noauto, sorted, a parent before
-// the mounts within it, so that the outermost one that is not mounted is told.
-func onDemand(root *fsroot.Root) []string {
-	handle, err := root.Open(file)
-	if err != nil {
-		return nil
-	}
-
-	content, err := io.ReadAll(io.LimitReader(handle, maxSize))
-	closeErr := handle.Close()
-
-	if err != nil || closeErr != nil {
-		return nil
-	}
-
-	var points []string
-
-	for line := range strings.Lines(string(content)) {
-		fields := strings.Fields(line)
-		if len(fields) <= optionsField || strings.HasPrefix(fields[0], "#") {
-			continue
-		}
-
-		// The root is the system itself, and an escaped mount point, as \040 for a space, names no tree of Portage.
-		point := fields[minFields-1]
-		if !strings.HasPrefix(point, "/") || point == "/" || strings.Contains(point, `\`) {
-			continue
-		}
-
-		if slices.Contains(strings.Split(fields[optionsField], ","), "noauto") {
-			points = append(points, fsroot.Clean(point))
-		}
-	}
-
-	slices.Sort(points)
-
-	return slices.Compact(points)
 }
 
 // mountedPoints are the mount points of the mount table, as the running system sees them, and whether it could be

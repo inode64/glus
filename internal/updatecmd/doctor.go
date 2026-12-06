@@ -273,8 +273,8 @@ func runOutput(ctx context.Context, env []string, program string, args ...string
 // checks are the checks of the system, in the order that the report gives them.
 func (d *doctor) checks(ctx context.Context) []finding {
 	return []finding{
-		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.noEbuild(ctx),
-		d.binaryPackages(), d.restart(), d.kernel(), d.freeSpace(),
+		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
+		d.noEbuild(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.freeSpace(),
 	}
 }
 
