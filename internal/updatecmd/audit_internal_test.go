@@ -424,6 +424,32 @@ func TestAuditWalksTheLocalFileSystems(t *testing.T) {
 			"               /srv/open: a directory without the sticky bit, mode 0777, and 1 path below it\n")
 }
 
+func TestAuditWalksAFileSystemMountedOverAnAutomount(t *testing.T) {
+	t.Parallel()
+
+	// systemd mounts /boot on its first access over the automount that waits there; /srv/net is an automount of the
+	// network that is mounted; /srv/gone was a local file system that an automount now hides.
+	fix, tree := auditFixture(t, "")
+	fix.write(
+		t,
+		"mountinfo",
+		"40 22 0:50 / "+filepath.Join(tree.dir, "boot")+" rw - autofs systemd-1 rw,direct\n"+
+			"41 40 259:1 / "+filepath.Join(tree.dir, "boot")+" rw,relatime - ext4 /dev/nvme0n1p1 rw\n"+
+			"42 22 0:51 / "+filepath.Join(tree.dir, "srv", "net")+" rw - autofs systemd-1 rw,direct\n"+
+			"43 42 0:52 / "+filepath.Join(tree.dir, "srv", "net")+" rw - nfs4 server:/x rw\n"+
+			"44 22 8:1 / "+filepath.Join(tree.dir, "srv", "gone")+" rw - ext4 /dev/sda1 rw\n"+
+			"45 44 0:53 / "+filepath.Join(tree.dir, "srv", "gone")+" rw - autofs systemd-1 rw,direct\n",
+	)
+
+	tree.file("/boot/sneaky", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/net/remote", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/gone/hidden", "", fs.ModeSetuid|0o755)
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout, "\n  attention  setuid-files: 1 file; ",
+		"\n               /boot/sneaky: setuid root, which no package installed\n")
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

@@ -126,41 +126,52 @@ func (a *audit) walk(ctx context.Context) *walk {
 // /proc and /sys whatever the mount table says, and the excluded directories; and the mount points of the others,
 // with whether they are mounted nosuid or noexec.
 func (a *audit) leftOut() (map[string]string, map[string]bool) {
-	leave := map[string]string{"/proc": "proc", "/sys": "sysfs"}
+	leave := map[string]string{}
 	inert := map[string]bool{}
-
-	for _, dir := range a.exclude {
-		leave[dir] = "excluded"
-	}
-
-	file, err := os.Open(a.sys.mountInfo)
-	if err != nil {
-		return leave, inert
-	}
-
-	mounts, err := lostfiles.ParseMountInfo(file)
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
-		return leave, inert
-	}
 
 	top := a.root.Dir()
 
-	// A mount over another one on the same point comes after it, and hides it.
-	for _, mount := range mounts {
+	// A mount over another one on the same point comes after it, and hides it: a file system that systemd mounts
+	// over its automount, on the first access, is walked.
+	for _, mount := range a.mounts() {
 		inside := treeName(top, mount.Point)
 
 		switch {
 		case inside == "":
 		case skippedFS(mount.FSType):
 			leave[inside] = mount.FSType
+			delete(inert, inside)
 		default:
+			delete(leave, inside)
 			inert[inside] = mount.Option("nosuid") || mount.Option("noexec")
 		}
 	}
 
+	leave["/proc"] = "proc"
+	leave["/sys"] = "sysfs"
+
+	for _, dir := range a.exclude {
+		leave[dir] = "excluded"
+	}
+
 	return leave, inert
+}
+
+// mounts is the mount table of the running system, or none when it cannot be read.
+func (a *audit) mounts() []lostfiles.Mount {
+	file, err := os.Open(a.sys.mountInfo)
+	if err != nil {
+		return nil
+	}
+
+	mounts, err := lostfiles.ParseMountInfo(file)
+	closeErr := file.Close()
+
+	if err != nil || closeErr != nil {
+		return nil
+	}
+
+	return mounts
 }
 
 // rootlessStorage tells whether dir holds the containers that podman or docker keep in a home, without root: their
