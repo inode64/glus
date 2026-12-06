@@ -189,14 +189,13 @@ func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 		}
 	}
 
-	var later []string
-
 	for _, point := range points {
 		if mount := shown[point]; !skippedFS(mount.FSType) && closest[mount.Device] != point {
 			leave[point] = mountedElsewhere
-			later = append(later, point)
 		}
 	}
+
+	later := a.later(points, shown, leave)
 
 	leave["/proc"] = "proc"
 	leave["/sys"] = "sysfs"
@@ -205,10 +204,25 @@ func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 		leave[dir] = "excluded"
 	}
 
-	later = slices.DeleteFunc(later, func(point string) bool { return leftAbove(leave, point) })
+	return leave, inert, later
+}
+
+// later are the mount points of points, which show the mounts of shown, that the walk leaves for after the rest, the
+// outermost first: those that leave tells mounted elsewhere, and those of a local file system mounted within a
+// skipped one, as the tmpfs of /dev/shm within the devtmpfs of /dev.
+func (a *audit) later(points []string, shown map[string]lostfiles.Mount, leave map[string]string) []string {
+	var later []string
+
+	for _, point := range points {
+		if !skippedFS(shown[point].FSType) && !a.excluded(point) &&
+			(leave[point] == mountedElsewhere || skippedAbove(leave, point)) {
+			later = append(later, point)
+		}
+	}
+
 	slices.SortStableFunc(later, func(one, other string) int { return depth(one) - depth(other) })
 
-	return leave, inert, later
+	return later
 }
 
 // shownMounts are the mount points within the system, in the order of the mount table, and the mount that each
@@ -241,12 +255,16 @@ func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount) {
 // the root too.
 const mountedElsewhere = "mounted elsewhere"
 
-// leftAbove tells whether leave leaves out point, or a directory above it, for another reason than mountedElsewhere.
-func leftAbove(leave map[string]string, point string) bool {
-	if leave[point] != mountedElsewhere {
-		return true
-	}
+// excluded tells whether the walk leaves out dir whatever is mounted there: it lies within /proc, /sys or a
+// directory of audit_exclude.
+func (a *audit) excluded(dir string) bool {
+	return slices.ContainsFunc(append([]string{"/proc", "/sys"}, a.exclude...), func(out string) bool {
+		return fsroot.Within(dir, out)
+	})
+}
 
+// skippedAbove tells whether a directory above point is the mount point of a skipped file system, by leave.
+func skippedAbove(leave map[string]string, point string) bool {
 	for above := range ancestors(point) {
 		if why := leave[above]; why != "" && why != mountedElsewhere {
 			return true

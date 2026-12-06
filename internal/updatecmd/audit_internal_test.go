@@ -610,6 +610,26 @@ func TestAuditWalksAFileSystemMountedTwiceWhereItIsClosestToTheRoot(t *testing.T
 	assertLacks(t, got.stdout, "/opt/chroot", "/mnt/ro")
 }
 
+func TestAuditWalksALocalFileSystemMountedWithinASkippedOne(t *testing.T) {
+	t.Parallel()
+
+	// /dev/shm is a tmpfs within the devtmpfs of /dev; what /proc, /sys or audit_exclude hold stays out.
+	fix, tree := auditFixture(t, "audit_exclude:\n  - /srv/backup\n")
+	fix.write(t, "mountinfo", "25 22 0:5 / "+filepath.Join(tree.dir, "dev")+" rw,nosuid - devtmpfs udev rw\n"+
+		"26 25 0:23 / "+filepath.Join(tree.dir, "dev", "shm")+" rw,nodev - tmpfs shm rw\n"+
+		"27 22 0:24 / "+filepath.Join(tree.dir, "sys", "fs", "cgroup")+" rw - tmpfs cgroup rw\n"+
+		"28 22 0:25 / "+filepath.Join(tree.dir, "srv", "backup", "live")+" rw - ext4 /dev/sdb1 rw\n")
+	tree.file("/dev/null", "", 0o666)
+	tree.file("/dev/shm/sneaky", "", fs.ModeSetuid|0o755)
+	tree.file("/sys/fs/cgroup/sneaky", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/backup/live/sneaky", "", fs.ModeSetuid|0o755)
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout, "\n  attention  setuid-files: 1 file; ",
+		"\n               /dev/shm/sneaky: setuid root, which no package installed\n")
+	assertLacks(t, got.stdout, "/dev/null", "/sys/fs", "/srv/backup")
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

@@ -138,7 +138,9 @@ closest to the root (`/usr` rather than the `/usr` of a chroot), and leaves
 out:
 
 * the virtual file systems of the kernel, such as `proc`, `sysfs` and
-  `devtmpfs`, those of FUSE and those of the network, such as NFS and CIFS;
+  `devtmpfs`, those of FUSE and those of the network, such as NFS and CIFS,
+  but not a local file system mounted within one of them, as the `tmpfs` of
+  `/dev/shm`, unless it lies in `/proc`, `/sys` or a directory left out;
 * the storage of containers, `/var/lib/docker`, `/var/lib/containers`,
   `/var/lib/lxc`, `/var/lib/lxd`, `/var/lib/incus` and `/var/lib/machines`,
   and that of the rootless containers of each home,
