@@ -151,6 +151,23 @@ total: about 5h2m16s for 6 of 7 packages, merged one after another
 	}
 }
 
+func TestPredictGoesByTheVersionsThatAnOperatorTakes(t *testing.T) {
+	t.Parallel()
+
+	// go 1.25.0 built in 10s and 1.25.1 in 21s.
+	status, stdout, _ := runOn(t, builds(t, "", "", false), rootFlag, buildsTree(t), predictFlag,
+		"<dev-lang/go-1.25.1", ">dev-lang/go-1.25.0", "=dev-lang/go-1.25*")
+	want := `dev-lang/go-1.25.1: about 10s, its last merge of <1.25.1
+dev-lang/go-1.25.0: about 21s, its last merge of >1.25.0
+dev-lang/go-1.25*: about 16s, the median of its last 2 merges of 1.25*
+total: about 47s for 3 packages, merged one after another
+`
+
+	if status != cli.ExitOK || stdout != want {
+		t.Fatalf("history --predict with operators = %d, stdout\n%s", status, stdout)
+	}
+}
+
 func TestPredictTellsWhatItCannot(t *testing.T) {
 	t.Parallel()
 

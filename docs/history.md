@@ -94,7 +94,10 @@ users see their own processes only, and get what the log alone tells.
 `--predict` tells how long merging each package would take. A package of the
 arguments, such as `gcc` or `=sys-devel/gcc-14.3.0`, merges as its last merge
 did, built or binary; with `-`, the lines that `emerge --pretend` writes say
-which, as `[ebuild` or `[binary`. With several packages, it adds them up, as if
+which, as `[ebuild` or `[binary`. It goes by the merges of the same version,
+without its revision, or else of older versions, or else of any; with another
+operator, as `>=sys-devel/gcc-15` or `=sys-devel/gcc-15*`, by those of the
+versions that it takes first. With several packages, it adds them up, as if
 they merged one after another: with `--jobs`, they take less.
 
 ```text

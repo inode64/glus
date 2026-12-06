@@ -48,9 +48,11 @@ type target struct {
 	label string
 	// version is the version to merge, without its revision, or empty for any.
 	version string
-	// dep chooses the merges of the package, whatever their version.
-	dep   atom.Dep
-	build build
+	// dep chooses the merges of the package, whatever their version, and versions, when its Op is not OpNone, the
+	// versions to go by first, as >=cat/pkg-15 or =cat/pkg-15* take them.
+	dep      atom.Dep
+	versions atom.Dep
+	build    build
 }
 
 // estimate is how long an action is expected to take, from the last ones like it.
@@ -93,8 +95,16 @@ func predictTargets(opts options, stdin io.Reader) ([]target, error) {
 		version, _, _ := strings.Cut(dep.Version, "-")
 		anyVersion := dep
 		anyVersion.Op, anyVersion.Version = atom.OpNone, ""
+
+		// = and ~ go by the version without its revision, as version does.
+		versions := atom.Dep{}
+		if dep.Op != atom.OpEqual && dep.Op != atom.OpTilde {
+			versions = dep
+		}
+
 		targets = append(targets, target{
-			dep: anyVersion, label: strings.TrimLeft(opts.names[index], "<>=~"), version: version, build: asLast,
+			dep: anyVersion, versions: versions, label: strings.TrimLeft(opts.names[index], "<>=~"), version: version,
+			build: asLast,
 		})
 	}
 
@@ -142,7 +152,9 @@ func readPretend(input io.Reader) ([]target, error) {
 			continue
 		}
 
-		targets = append(targets, target{dep: dep, label: cpv.String(), version: cpv.Version, build: how})
+		targets = append(targets, target{
+			dep: dep, versions: atom.Dep{}, label: cpv.String(), version: cpv.Version, build: how,
+		})
 	}
 
 	err := scanner.Err()
@@ -226,9 +238,30 @@ func predict(actions []emergelog.Action, wanted target) prediction {
 		return result
 	}
 
+	if wanted.versions.Op != atom.OpNone {
+		bounded := slices.DeleteFunc(slices.Clone(own), func(action emergelog.Action) bool {
+			return !wanted.versions.Matches(atom.Match{Slot: atom.Slot{Main: "", Sub: ""}, Repo: "", CPV: action.CPV})
+		})
+		if len(bounded) > 0 {
+			result.estimate = estimateFrom(bounded, "")
+			result.estimate.scope = "of " + bound(wanted.versions)
+
+			return result
+		}
+	}
+
 	result.estimate = estimateFrom(own, wanted.version)
 
 	return result
+}
+
+// bound is how versions, with an operator, writes the versions it takes: "1.2*" or ">=1.2".
+func bound(versions atom.Dep) string {
+	if versions.Op == atom.OpGlob {
+		return versions.Version + "*"
+	}
+
+	return strings.TrimSuffix(versions.Text, strings.TrimLeft(versions.Text, "<>=")) + versions.Version
 }
 
 // estimateFrom estimates an action of version, without its revision, or of any version when it is empty, from
