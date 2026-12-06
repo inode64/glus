@@ -445,23 +445,27 @@ func (a *audit) shadow() finding {
 		"problem", "problems", "pwck -r and grpck -r list them too", problems)
 }
 
-// groupSecrets are the problems of gshadow, which a system may not have.
+// groupSecrets are the passwords of groups in group, and the problems of gshadow, which a system may not have: a
+// password in group counts with it or without it.
 func (a *audit) groupSecrets() []string {
-	if errors.Is(a.accounts.gshadowErr, fs.ErrNotExist) {
-		return nil
-	}
-
-	if a.accounts.gshadowErr != nil {
-		return []string{a.accounts.gshadowErr.Error()}
-	}
-
-	problems := slices.Clone(a.accounts.malformed[gshadowFile])
+	var problems []string
 
 	for _, entry := range a.accounts.groups {
 		if entry.password != "x" && entry.password != "*" && entry.password != "!" && entry.password != "" {
 			problems = append(problems, "group "+entry.name+": its password is in "+groupFile+", which everyone reads")
 		}
+	}
 
+	switch {
+	case errors.Is(a.accounts.gshadowErr, fs.ErrNotExist):
+		return problems
+	case a.accounts.gshadowErr != nil:
+		return append(problems, a.accounts.gshadowErr.Error())
+	}
+
+	problems = append(problems, a.accounts.malformed[gshadowFile]...)
+
+	for _, entry := range a.accounts.groups {
 		if _, found := secretOf(a.accounts.gshadow, entry.name); !found {
 			problems = append(problems, "group "+entry.name+": no line in "+gshadowFile)
 		}

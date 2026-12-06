@@ -497,6 +497,23 @@ func TestAuditCannotTellASetuidFileThatItCannotRead(t *testing.T) {
 	)
 }
 
+func TestAuditTellsAGroupPasswordWithoutGshadow(t *testing.T) {
+	t.Parallel()
+
+	// Without gshadow, a hash in group, which everyone reads, is the only password of the group.
+	fix, tree := auditFixture(t, "")
+	tree.file(groupFile, strings.Replace(auditGroup, "extra:x:300:svc", "extra:$6$salt$hash:300:svc", 1), 0o644)
+
+	err := os.Remove(filepath.Join(tree.dir, gshadowFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.audit(t, "--quick")
+	assertContains(t, got.stdout, "\n  attention  shadow: 1 problem; pwck -r and grpck -r list them too\n"+
+		"               group extra: its password is in /etc/group, which everyone reads\n")
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 
