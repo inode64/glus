@@ -23,9 +23,11 @@ const (
 	buildTime = "BUILD_TIME"
 	category  = "CATEGORY"
 	appMisc   = "app-misc"
-	devUtil   = "dev-util"
-	distdir   = "/var/cache/distfiles"
-	pkgdir    = "/var/cache/binpkgs"
+	// goneVersion is the PF of a package that is not installed.
+	goneVersion = "gone-1"
+	devUtil     = "dev-util"
+	distdir     = "/var/cache/distfiles"
+	pkgdir      = "/var/cache/binpkgs"
 	// exclusions keep a package, a category but for one of its packages, and the distfiles named like oldname.
 	exclusions = "# kept\napp-misc/kept\ndev-util/*\n!dev-util/spare\n^oldname\n"
 )
@@ -227,7 +229,7 @@ func TestPackagesLeaveANestedTree(t *testing.T) {
 	tree := system(t)
 	tree.File(path.Join(pkgdir, "old-host", "Packages"), "PACKAGES: 1\nVERSION: 0\n")
 	binpkg(t, tree, "old-host/app-misc/gone-1.tbz2",
-		ecleantest.Xpak(map[string]string{category: appMisc, "PF": "gone-1"}), 1000)
+		ecleantest.Xpak(map[string]string{category: appMisc, "PF": goneVersion}), 1000)
 	loose := ecleantest.Xpak(map[string]string{category: devUtil, "PF": "loose-1"})
 	binpkg(t, tree, "dev-util/loose-1.tbz2", loose, 1000)
 
@@ -244,6 +246,56 @@ func TestPackagesLeaveANestedTree(t *testing.T) {
 	wantWarnings := []string{pkgdir + "/old-host kept: a tree with its own index, as another binary host copied here"}
 	if !slices.Equal(warnings, wantWarnings) {
 		t.Errorf("Packages() warnings = %q; want %q", warnings, wantWarnings)
+	}
+}
+
+func TestPackagesLeaveAPackageWherePortageDoesNotLookForIt(t *testing.T) {
+	t.Parallel()
+
+	// Without an entry of the index, Portage indexes a binary package in the directory of its category, or of old
+	// in All, under the name of its version; or in that of its package with a build id.
+	tree := system(t)
+	gone := ecleantest.Xpak(map[string]string{category: appMisc, "PF": goneVersion})
+
+	for _, name := range []string{"app-misc/gone-1.tbz2", "All/gone-1.tbz2", "app-misc/gone/gone-1-2.xpak"} {
+		binpkg(t, tree, name, gone, 1000)
+	}
+
+	misplaced := []string{
+		"backup/app-misc/gone-1.tbz2",
+		"gone-1.tbz2",
+		"app-misc/other-1.tbz2",
+		"app-misc/gone-1-2.xpak",
+	}
+	for _, name := range misplaced {
+		binpkg(t, tree, name, gone, 1000)
+	}
+
+	files, warnings, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	size := " " + strconv.Itoa(len(gone)) + " false"
+	want := []string{
+		pkgdir + "/All/gone-1.tbz2" + size, pkgdir + "/app-misc/gone-1.tbz2" + size,
+		pkgdir + "/app-misc/gone/gone-1-2.xpak" + size,
+	}
+
+	if got := describe(files); !slices.Equal(got, want) {
+		t.Errorf("Packages() =\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	slices.Sort(misplaced)
+
+	wantWarnings := make([]string, 0, len(misplaced))
+	for _, name := range misplaced {
+		wantWarnings = append(wantWarnings, pkgdir+"/"+name+" kept: the index does not describe it, and Portage "+
+			"does not index it there, outside the directory of its category or under another name than its version")
+	}
+
+	if !slices.Equal(warnings, wantWarnings) {
+		t.Errorf("Packages() warnings =\n%s\nwant\n%s", strings.Join(warnings, "\n"), strings.Join(wantWarnings, "\n"))
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/portage/eclean"
+	"github.com/inode64/glus/portage/eclean/ecleantest"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -105,6 +106,31 @@ func md5Of(text string) string {
 	sum := md5.Sum([]byte(text)) //nolint:gosec // See the import.
 
 	return hex.EncodeToString(sum[:])
+}
+
+func TestCheckPackagesTellsAPackageWherePortageDoesNotLookForIt(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	gone := ecleantest.Xpak(map[string]string{"CATEGORY": "app-misc", "PF": goneVersion})
+	binpkg(t, tree, "app-misc/gone-1.tbz2", gone, 1000)
+	binpkg(t, tree, "backup/app-misc/gone-1.tbz2", gone, 1000)
+	tree.File(path.Join(pkgdir, "Packages"), "PACKAGES: 0\nVERSION: 0\n")
+
+	check, err := open(t, tree).CheckPackages(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"app-misc/gone-1.tbz2 unindexed: the index does not describe it",
+		"backup/app-misc/gone-1.tbz2 misplaced: the index does not describe it, and Portage does not index it " +
+			"there, outside the directory of its category or under another name than its version",
+	}
+
+	if got := describeProblems(check.Problems); !slices.Equal(got, want) {
+		t.Fatalf("CheckPackages() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 func TestCheckPackagesWithoutIndex(t *testing.T) {

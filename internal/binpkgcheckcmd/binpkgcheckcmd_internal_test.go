@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/portage/eclean/ecleantest"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -69,13 +70,19 @@ func TestBinpkgCheck(t *testing.T) {
 	// The tree of another binary host, copied with its index, is one problem, and emaint indexes none of it.
 	tree.File(path.Join(pkgdir, "old-host", "Packages"), "PACKAGES: 1\n")
 	tree.File(path.Join(pkgdir, "old-host", pkgPath), "foo")
+	// Nor a package where Portage does not look for it.
+	tree.File(path.Join(pkgdir, "backup", pkgPath),
+		string(ecleantest.Xpak(map[string]string{"CATEGORY": "app-misc", "PF": "foo-1"})))
 
 	status, stdout, stderr = run(t, rootFlag, tree.Dir)
 	if status != cli.ExitFound || stdout != pkgdir+"/"+pkgPath+".old: neither a binary package nor the index\n"+
+		pkgdir+"/backup/"+pkgPath+": the index does not describe it, and Portage does not index it there, "+
+		"outside the directory of its category or under another name than its version\n"+
 		pkgdir+"/old-host: a tree with its own index and 1 binary package, as another binary host copied here: "+
 		"Portage indexes none of them, as they lie outside the directories of their categories\n" ||
-		stderr != "glus binpkg-check: 2 problems in "+pkgdir+", of 1 binary package and 1 entry of the index\n" {
-		t.Fatalf("binpkg-check with a stray file and a nested tree = %d, stdout %q, stderr %q", status, stdout, stderr)
+		stderr != "glus binpkg-check: 3 problems in "+pkgdir+", of 2 binary packages and 1 entry of the index\n" {
+		t.Fatalf("binpkg-check with a stray file, a misplaced package and a nested tree = %d, stdout %q, stderr %q",
+			status, stdout, stderr)
 	}
 
 	tree = system(t, "bar")

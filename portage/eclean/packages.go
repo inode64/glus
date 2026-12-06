@@ -21,6 +21,11 @@ const debugTarballs = "/usr/lib/debug/.tarball"
 // with zstd by default, which glus does not read.
 var errUnread = errors.New("the index does not describe it; emaint binhost --fix adds it")
 
+// errMisplaced reports a binary package that the index does not describe, where Portage does not look for it: it
+// leaves the package out of the index, and eclean out of what it removes.
+var errMisplaced = errors.New("the index does not describe it, and Portage does not index it there, outside the " +
+	"directory of its category or under another name than its version")
+
 // binaryFile is a binary package below PKGDIR: its path below it, its size and time, and what removing it frees.
 type binaryFile struct {
 	name  string
@@ -71,7 +76,7 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 		found, err := s.describe(pkgdir, file, index)
 
 		switch {
-		case errors.Is(err, errUnread):
+		case errors.Is(err, errUnread), errors.Is(err, errMisplaced):
 			warnings = append(warnings, path.Join(pkgdir, file.name)+" kept: "+err.Error())
 		case err != nil:
 			warnings = append(warnings, path.Join(pkgdir, file.name)+" is not a valid binary package: "+err.Error())
@@ -166,7 +171,27 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 		return binpkg{}, fmt.Errorf("%w", err)
 	}
 
+	if !placed(file.name, cpv) {
+		return binpkg{}, errMisplaced
+	}
+
 	return binpkg{cpv: cpv, buildTime: metadata["BUILD_TIME"], buildID: metadata["BUILD_ID"]}, nil
+}
+
+// placed tells whether Portage looks for the binary package of cpv at name, below PKGDIR, when the index does not
+// describe it, as its _populate_local does: cat/pkg-1.tbz2, or All/pkg-1.tbz2 of old, and cat/pkg/pkg-1-2.xpak
+// with a build id.
+func placed(name string, cpv atom.CPV) bool {
+	dir, base := path.Split(name)
+
+	if build, found := strings.CutSuffix(base, ".xpak"); found {
+		build, found = strings.CutPrefix(build, cpv.PF()+"-")
+		id, err := strconv.Atoi(build)
+
+		return found && err == nil && id > 0 && strconv.Itoa(id) == build && dir == cpv.CP()+"/"
+	}
+
+	return base == cpv.PF()+".tbz2" && (dir == cpv.Category+"/" || dir == "All/")
 }
 
 // debugTarball is the debug tarball of the package found, when there is one.

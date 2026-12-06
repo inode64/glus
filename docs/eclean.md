@@ -39,7 +39,9 @@ else from the metadata of the file.
 A directory at the top of `PKGDIR` with an index of its own, as the tree of
 another binary host copied there, is kept whole, with a warning: Portage
 indexes none of its packages, which lie outside the directories of their
-categories, and `eclean` does not see them either.
+categories, and `eclean` does not see them either. So is a binary package
+that the index does not describe, where Portage does not look for it: outside
+the directory of its category, or under another name than its version.
 
 ## The exclusion file
 

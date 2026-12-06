@@ -34,6 +34,11 @@ glus binpkg-check: emaint binhost --fix brings the index up to date
 * `stray`: a file that is neither a binary package nor the index, as the
   temporary copy of an index that was not written whole, a download that did
   not end, or a package that failed its checksum when it was fetched;
+* `misplaced`: a binary package that the index does not describe, where Portage
+  does not look for it: outside the directory of its category, or under another
+  name than its version. Without an entry of the index, Portage takes
+  `cat/pkg-1.tbz2`, or `All/pkg-1.tbz2` of old, and `cat/pkg/pkg-1-2.xpak` with
+  a build id, and leaves the others out;
 * `nested`: a directory at the top of `PKGDIR` with an index of its own, as the
   tree of another binary host copied there. It is told once, with the number
   of binary packages it holds, and what it holds is not checked: Portage looks
@@ -45,7 +50,8 @@ The kind is in the JSON answer; the text tells the reason alone.
 `emaint binhost --fix` brings the index up to date for the first four kinds,
 and `glus eclean packages` runs it after it removes packages. A package whose
 checksum fails is to be built again, as with `emerge --buildpkg --oneshot`.
-The stray files and the nested trees are to be moved or removed by hand.
+The stray files, the misplaced packages and the nested trees are to be moved
+or removed by hand.
 
 A package and its entry go together when the entry has the path of the package,
 as `PATH`, or its version followed by `.tbz2` without it; the size and time are

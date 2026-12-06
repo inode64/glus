@@ -25,6 +25,9 @@ const (
 	ProblemMissing = "missing"
 	// ProblemUnindexed is a binary package that the index does not describe.
 	ProblemUnindexed = "unindexed"
+	// ProblemMisplaced is a binary package that the index does not describe, where Portage does not look for it:
+	// emaint does not index it.
+	ProblemMisplaced = "misplaced"
 	// ProblemOutdated is a binary package that the index describes with another size or time.
 	ProblemOutdated = "outdated"
 	// ProblemChecksum is a binary package whose checksum is not that of the index.
@@ -187,9 +190,14 @@ func (s *System) nestedTrees(pkgdir string, entries []fs.DirEntry) map[string]bo
 // checkPackage checks a binary package against the entries of the index for its path.
 func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []map[string]string, checksums bool) {
 	if len(entries) == 0 {
-		check.Problems = append(check.Problems, Problem{
-			Name: file.name, Kind: ProblemUnindexed, Reason: "the index does not describe it",
-		})
+		problem := Problem{Name: file.name, Kind: ProblemUnindexed, Reason: "the index does not describe it"}
+
+		_, err := s.describe(check.Dir, file, nil)
+		if errors.Is(err, errMisplaced) {
+			problem.Kind, problem.Reason = ProblemMisplaced, err.Error()
+		}
+
+		check.Problems = append(check.Problems, problem)
 
 		return
 	}
