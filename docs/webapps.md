@@ -76,7 +76,9 @@ stopped: the director does not start while the tables of its catalog are of an
 older version. That of RabbitMQ enables the stable feature flags of the node
 that runs, which the next minor or major version needs to start. That of
 SpamAssassin runs `sa-update` with spamd stopped: the package installs no
-rules, and spamd does not start until they are there for its version.
+rules, and spamd does not start until they are there for its version. That of
+Open vSwitch converts the database of ovsdb-server online, while it runs, when
+the schema of the installed version differs.
 
 With `watch`, `emerge --config` and the `commands` also run again when one of
 the packages that it names merged since they last ran, as the `COUNTER` of

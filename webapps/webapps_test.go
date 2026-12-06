@@ -90,6 +90,10 @@ func TestShippedCommands(t *testing.T) {
 		{"app-backup/bareos", "su postgres -c /usr/libexec/bareos/update_bareos_tables", "", []string{"bareos-dir"}},
 		{"net-misc/rabbitmq-server", "rabbitmqctl --quiet enable_feature_flag all", "/run/rabbitmq.pid", nil},
 		{"mail-filter/spamassassin", "sa-update || [ $? -eq 1 ]", "", []string{"spamd", "spamassassin"}},
+		{
+			"net-misc/openvswitch", "s=/usr/share/openvswitch/vswitch.ovsschema; ovsdb-client needs-conversion $s | " +
+				"grep -q no || ovsdb-client convert $s", "/run/openvswitch/db.sock", nil,
+		},
 	} {
 		index := slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == want.pkg })
 		if index < 0 {

@@ -1,0 +1,8 @@
+# ovsdb-server keeps the database in the schema of the version that created or last converted it, and an update
+# whose schema adds columns leaves them out of it until it converts. ovsdb-client converts it online, while the
+# server runs and the bridges forward: its clients connect again and find the new schema. It converts only when the
+# schema of the installed version differs, as needs-conversion tells, and only where the server runs, as its socket
+# tells.
+commands:
+  - s=/usr/share/openvswitch/vswitch.ovsschema; ovsdb-client needs-conversion $s | grep -q no || ovsdb-client convert $s
+if_exists: /run/openvswitch/db.sock
