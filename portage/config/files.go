@@ -10,10 +10,11 @@ import (
 	"github.com/inode64/glus/portage/atom"
 )
 
-// line is a line of a list file such as package.mask, with the file it comes from.
+// line is a line of a list file such as package.mask, with the file it comes from and its number there.
 type line struct {
 	text   string
 	source string
+	number int
 }
 
 // entry is an atom of a package file with the values that follow it on its line, such as keywords.
@@ -80,9 +81,13 @@ func readLines(root *fsroot.Root, name string) []line {
 			continue
 		}
 
+		number := 0
+
 		for text := range strings.Lines(string(content)) {
+			number++
+
 			if words := withoutComment(text); words != "" {
-				lines = append(lines, line{text: words, source: file})
+				lines = append(lines, line{text: words, source: file, number: number})
 			}
 		}
 	}

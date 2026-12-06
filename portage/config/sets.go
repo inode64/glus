@@ -50,7 +50,7 @@ func (c *Config) loadSets(nodes []profileNode) {
 
 	for _, item := range stack(system, false) {
 		if member, isSystem := strings.CutPrefix(item.text, "*"); isSystem {
-			c.systemSet = append(c.systemSet, line{text: member, source: item.source})
+			c.systemSet = append(c.systemSet, line{text: member, source: item.source, number: item.number})
 		}
 	}
 
@@ -108,9 +108,9 @@ func (c *Config) setMembers(name string) ([]line, error) {
 	switch name {
 	case SetWorld:
 		return []line{
-			{text: setPrefix + SetProfile, source: ""},
-			{text: setPrefix + SetSelected, source: ""},
-			{text: setPrefix + SetSystem, source: ""},
+			{text: setPrefix + SetProfile, source: "", number: 0},
+			{text: setPrefix + SetSelected, source: "", number: 0},
+			{text: setPrefix + SetSystem, source: "", number: 0},
 		}, nil
 	case SetSelected:
 		packages, err := c.readSetFile(worldFile)

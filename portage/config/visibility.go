@@ -87,6 +87,11 @@ func (c *Config) maskAtom(match atom.Match) (Mask, bool) {
 // missingKeywords are the KEYWORDS the user would need to accept, or "**" for an ebuild without any, as in
 // Portage's KeywordsManager.
 func (c *Config) missingKeywords(match atom.Match, keywords []string) []string {
+	return c.missingKeywordsFrom(match, keywords, true)
+}
+
+// missingKeywordsFrom is missingKeywords with or without the package.accept_keywords of /etc/portage.
+func (c *Config) missingKeywordsFrom(match atom.Match, keywords []string, user bool) []string {
 	own := deleteString(slices.Clone(keywords), "-*")
 	accepted := slices.Clone(c.keywords)
 
@@ -99,7 +104,12 @@ func (c *Config) missingKeywords(match atom.Match, keywords []string) []string {
 		defaults[index] = testingOf(c.keywords)
 	}
 
-	for _, index := range append(slices.Clone(c.profileAcceptKeywords), c.acceptKeywords) {
+	indexes := slices.Clone(c.profileAcceptKeywords)
+	if user {
+		indexes = append(indexes, c.acceptKeywords)
+	}
+
+	for _, index := range indexes {
 		for _, found := range index.bySpecificity(match) {
 			if len(found.values) == 0 {
 				extra = append(extra, defaults[index]...)

@@ -1,0 +1,168 @@
+package config_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	userKeywords = "/etc/portage/package.accept_keywords/"
+	userUse      = "/etc/portage/package.use"
+	stableOne    = "app-misc/stable-1"
+	testingOne   = "app-misc/testing-1"
+)
+
+// reviewed is a system whose package files of /etc/portage hold a line of each kind that Check tells, and lines
+// that it must not tell.
+func reviewed(t *testing.T) *config.Config {
+	t.Helper()
+
+	tree := portagetest.New(t)
+
+	for cpv, keywords := range map[string]string{
+		stableOne: stableKeywords, "app-misc/stable-2": stableKeywords,
+		testingOne: stableKeywords, "app-misc/testing-2": testingKeywords,
+		"app-misc/live-9999": "", "app-misc/masked-1": stableKeywords,
+	} {
+		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: keywords})
+	}
+
+	tree.Ebuild(portagetest.Main, "app-misc/nometa-1", nil)
+	tree.Installed(stableOne, "0", nil)
+	tree.Installed("app-misc/old-1", "0", nil)
+	tree.File(baseProfile+"/package.mask", "app-misc/masked\n")
+
+	tree.File("/etc/portage/package.keywords", "app-misc/testing\n")
+	tree.File(userKeywords+"a", strings.Join([]string{
+		"# The first line is a comment.",
+		"app-misc/stable",
+		"=app-misc/testing-1 ~amd64",
+		"app-misc/testing ~amd64",
+		"app-misc/live **",
+		"app-misc/stable -amd64 ~amd64",
+		"=app-misc/stable-3",
+		"=app-misc/old-1",
+		"app-misc/* ~amd64",
+	}, "\n")+"\n")
+	tree.File(userKeywords+"b", "app-misc/testing # again\n")
+	tree.File("/etc/portage/package.mask", "-app-misc/gone\n>=app-misc/testing-2\n")
+	tree.File("/etc/portage/package.unmask", "app-misc/masked\napp-misc/stable\n")
+	tree.File(userUse, "not/an/atom foo\napp-misc/testing ssl\napp-misc/nometa foo\n")
+	tree.File("/etc/portage/package.env", "app-misc/stable missing.conf present.conf\n")
+	tree.File("/etc/portage/env/present.conf", "FEATURES=\"-test\"\n")
+
+	return load(t, tree)
+}
+
+func describeFindings(findings []config.Finding) []string {
+	described := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		described = append(described, finding.File+":"+strconv.Itoa(finding.Line)+" "+finding.Entry+": "+
+			finding.Kind+": "+finding.Reason)
+	}
+
+	return described
+}
+
+func TestCheckTellsTheLinesToReview(t *testing.T) {
+	t.Parallel()
+
+	cfg := reviewed(t)
+
+	cpvs := []string{stableOne, "app-misc/old-1"}
+	installed := make([]atom.Match, 0, len(cpvs))
+
+	for _, cpv := range cpvs {
+		parsed, err := atom.ParseCPV(cpv)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		installed = append(
+			installed,
+			atom.Match{Slot: atom.Slot{Main: "0", Sub: ""}, Repo: portagetest.Main, CPV: parsed},
+		)
+	}
+
+	review, err := cfg.Check(t.Context(), config.CheckOptions{Installed: installed, Uninstalled: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		userKeywords + "a:2 app-misc/stable: not-needed: not needed: each version it matches is accepted without it: 1, 2",
+		userKeywords + "a:3 =app-misc/testing-1 ~amd64: not-needed: not needed: each version it matches is accepted " +
+			"without it: 1",
+		userKeywords + "a:7 =app-misc/stable-3: no-ebuild: nothing matches it, neither an ebuild of the repositories " +
+			"nor an installed package",
+		userKeywords + "a:8 =app-misc/old-1: no-ebuild: no ebuild of the repositories matches it, only the installed " +
+			"app-misc/old-1",
+		userKeywords + "b:1 app-misc/testing: duplicate: repeats /etc/portage/package.keywords:1",
+		"/etc/portage/package.unmask:2 app-misc/stable: not-needed: not needed: no version it matches is masked: 1, 2",
+		userUse + ":1 not/an/atom foo: invalid: Portage skips it: ",
+		"/etc/portage/package.env:1 app-misc/stable missing.conf present.conf: missing-file: no file " +
+			"/etc/portage/env/missing.conf",
+	}
+
+	got := describeFindings(review.Findings)
+	if len(got) != len(want) {
+		t.Fatalf("Check() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	for index := range want {
+		if !strings.HasPrefix(got[index], want[index]) {
+			t.Errorf("finding %d = %q; want %q", index, got[index], want[index])
+		}
+	}
+
+	if review.Lines != 18 || len(review.Problems) != 1 || !strings.Contains(review.Problems[0], "app-misc/nometa-1") {
+		t.Fatalf("Check() reviewed %d lines with problems %q; want 18 and the metadata of nometa", review.Lines,
+			review.Problems)
+	}
+}
+
+func TestCheckTellsUninstalledEntriesOnRequest(t *testing.T) {
+	t.Parallel()
+
+	review, err := reviewed(t).Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var uninstalled []string
+
+	for _, finding := range review.Findings {
+		if finding.Kind == config.FindingUninstalled {
+			uninstalled = append(uninstalled, finding.File+":"+strconv.Itoa(finding.Line))
+		}
+	}
+
+	// Neither the mask of testing-2 nor the lines told for another reason.
+	want := []string{
+		"/etc/portage/package.keywords:1", userKeywords + "a:4", userKeywords + "a:5", userKeywords + "a:6",
+		"/etc/portage/package.unmask:1", userUse + ":2", "/etc/portage/package.env:1",
+	}
+	if !slices.Equal(uninstalled, want) {
+		t.Fatalf("uninstalled entries = %q; want %q", uninstalled, want)
+	}
+}
+
+func TestCheckStopsWhenCanceled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := reviewed(t).Check(ctx, config.CheckOptions{Installed: nil, Uninstalled: false})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Check() error = %v; want context.Canceled", err)
+	}
+}

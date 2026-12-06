@@ -22,7 +22,7 @@ func TestEntriesApplyFromTheLeastSpecific(t *testing.T) {
 
 	lines := make([]line, 0, len(texts))
 	for _, text := range texts {
-		lines = append(lines, line{text: text, source: "package.license"})
+		lines = append(lines, line{text: text, source: "package.license", number: 0})
 	}
 
 	index := newIndex(lines, true, func(bad line, err error) { t.Errorf("%s: %v", bad.text, err) })

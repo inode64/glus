@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/configcheckcmd"
 	"github.com/inode64/glus/internal/ecleancmd"
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
@@ -38,6 +39,7 @@ Commands:
   audit         check the accounts, the logins and the permissions of the files, without changing anything
   clean         remove the packages that nothing needs and the archives no package uses
   clients       install the binary packages of this host on its clients over SSH
+  config-check  tell the lines of the package files of /etc/portage that are obsolete, repeated or not needed
   doctor        tell what the system needs, without changing anything
   eclean        remove the distfiles or the binary packages that no installed package needs
   emerge        tell which packages emerge --update would update, without running emerge
@@ -86,6 +88,7 @@ type command func(ctx context.Context, args []string, stdout, stderr io.Writer) 
 func commands() map[string]command {
 	return map[string]command{
 		"audit":        updatecmd.Audit,
+		"config-check": configcheckcmd.Run,
 		"doctor":       updatecmd.Doctor,
 		"eclean":       ecleancmd.Run,
 		"emerge":       emergecmd.Run,
