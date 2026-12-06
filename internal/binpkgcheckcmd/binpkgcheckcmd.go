@@ -25,7 +25,8 @@ const usage = `usage: glus binpkg-check [options]
 Checks the binary packages of PKGDIR against their index, Packages, as emaint binhost --check does, and changes
 nothing: the entries of the index whose packages are gone, the packages that it does not describe or describes
 with another size or time, a compressed index written apart from it, and the files that are neither, as those
-that a fetch or a write left behind. emaint binhost --fix brings the index up to date; the other files are to be
+that a fetch or a write left behind. A directory with an index of its own, as the tree of another binary host
+copied into PKGDIR, is one problem. emaint binhost --fix brings the index up to date; the other files are to be
 removed by hand.
 
 Options:
@@ -162,10 +163,10 @@ func summary(check eclean.PackageCheck) string {
 		cli.Quote(check.Dir)+", of "+cli.Plural(check.Packages, "binary package", "binary packages")+" and "+
 		cli.Plural(check.Entries, "entry", "entries")+" of the index\n")
 
-	if slices.ContainsFunc(
-		check.Problems,
-		func(found eclean.Problem) bool { return found.Kind != eclean.ProblemStray },
-	) {
+	// emaint indexes neither a stray file nor the packages of a nested tree.
+	if slices.ContainsFunc(check.Problems, func(found eclean.Problem) bool {
+		return found.Kind != eclean.ProblemStray && found.Kind != eclean.ProblemNested
+	}) {
 		lines = append(lines, command+": emaint binhost --fix brings the index up to date\n")
 	}
 

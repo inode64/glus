@@ -41,6 +41,12 @@ func checked(t *testing.T) *portagetest.Tree {
 		indexEntry("app-misc/gone-1", "app-misc/gone-1.tbz2", "1", len(good), 1000))
 	binpkg(t, tree, "Packages.gz", []byte("compressed"), 3000)
 
+	// The tree of another binary host, copied with its index.
+	tree.File(path.Join(pkgdir, "old-host", "Packages"), "PACKAGES: 2\nVERSION: 0\n")
+	binpkg(t, tree, "old-host/app-misc/foo-1.tbz2", []byte("foo"), 1000)
+	binpkg(t, tree, "old-host/app-misc/bar-1.tbz2", []byte("bar"), 1000)
+	tree.File(path.Join(pkgdir, "old-host", "app-misc", "bar-1.tbz2.part"), "a download")
+
 	return tree
 }
 
@@ -71,6 +77,8 @@ func TestCheckPackages(t *testing.T) {
 		"app-misc/new/new-1-1.gpkg.tar unindexed: the index does not describe it",
 		"app-misc/outdated-1.tbz2 outdated: the index describes another file: of 4 bytes and time 1000, where " +
 			"this one has 7 bytes and time 2000",
+		"old-host nested: a tree with its own index and 2 binary packages, as another binary host copied here: " +
+			"Portage indexes none of them, as they lie outside the directories of their categories",
 	}
 
 	if got := describeProblems(check.Problems); !slices.Equal(got, want) {

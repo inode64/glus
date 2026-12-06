@@ -33,6 +33,9 @@ const (
 	ProblemStray = "stray"
 	// ProblemIndex is an index that is missing, or compressed from another version.
 	ProblemIndex = "index"
+	// ProblemNested is a directory of PKGDIR with an index of its own, such as the tree of another binary host
+	// copied there: Portage indexes none of its packages.
+	ProblemNested = "nested"
 )
 
 // compressedIndex is the compressed copy of the index that FEATURES=compress-index keeps.
@@ -75,7 +78,7 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 
 	check := PackageCheck{Dir: pkgdir, Problems: nil, Unread: nil, Packages: 0, Entries: 0}
 
-	_, err = s.root.ReadDir(pkgdir)
+	entries, err := s.root.ReadDir(pkgdir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return check, nil
 	}
@@ -85,28 +88,10 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 	}
 
 	index := s.readIndex(pkgdir)
-	indexFiles := map[string]fs.FileInfo{}
-	found := map[string]bool{}
 
-	for name, info := range s.root.Files(pkgdir) {
-		err = ctx.Err()
-		if err != nil {
-			return check, fmt.Errorf("read the binary packages: %w", err)
-		}
-
-		switch {
-		case name == indexFile || name == compressedIndex:
-			indexFiles[name] = info
-		case !isBinary(name):
-			check.Problems = append(check.Problems, Problem{
-				Name: name, Kind: ProblemStray, Reason: "neither a binary package nor the index",
-			})
-		default:
-			check.Packages++
-			found[name] = true
-			s.checkPackage(&check, binaryFile{name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: 0},
-				index[name], checksums)
-		}
+	found, err := s.checkFiles(ctx, &check, index, s.nestedTrees(pkgdir, entries), checksums)
+	if err != nil {
+		return check, err
 	}
 
 	for name, entries := range index {
@@ -119,11 +104,84 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 		}
 	}
 
-	check.Problems = append(check.Problems, checkIndex(indexFiles, check.Packages)...)
 	slices.SortFunc(check.Problems, func(a, b Problem) int { return strings.Compare(a.Name, b.Name) })
 	slices.Sort(check.Unread)
 
 	return check, nil
+}
+
+// checkFiles checks the files of check.Dir against index, and tells the binary packages found. The trees of nested
+// count as one problem each, with the binary packages they hold.
+func (s *System) checkFiles(ctx context.Context, check *PackageCheck, index map[string][]map[string]string,
+	nested map[string]bool, checksums bool,
+) (map[string]bool, error) {
+	indexFiles := map[string]fs.FileInfo{}
+	found := map[string]bool{}
+	held := map[string]int{}
+
+	for name, info := range s.root.Files(check.Dir) {
+		err := ctx.Err()
+		if err != nil {
+			return nil, fmt.Errorf("read the binary packages: %w", err)
+		}
+
+		top, _, below := strings.Cut(name, "/")
+
+		switch {
+		case below && nested[top]:
+			if isBinary(name) {
+				held[top]++
+			}
+		case name == indexFile || name == compressedIndex:
+			indexFiles[name] = info
+		case !isBinary(name):
+			check.Problems = append(check.Problems, Problem{
+				Name: name, Kind: ProblemStray, Reason: "neither a binary package nor the index",
+			})
+		default:
+			check.Packages++
+			found[name] = true
+			s.checkPackage(check, binaryFile{name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: 0},
+				index[name], checksums)
+		}
+	}
+
+	for dir := range nested {
+		packages := strconv.Itoa(held[dir]) + " binary packages"
+		if held[dir] == 1 {
+			packages = "1 binary package"
+		}
+
+		check.Problems = append(check.Problems, Problem{
+			Name: dir, Kind: ProblemNested, Reason: "a tree with its own index and " + packages + ", as another " +
+				"binary host copied here: Portage indexes none of them, as they lie outside the directories of " +
+				"their categories",
+		})
+	}
+
+	check.Problems = append(check.Problems, checkIndex(indexFiles, check.Packages)...)
+
+	return found, nil
+}
+
+// nestedTrees are the directories at the top of pkgdir, whose entries are given, that hold an index of their own:
+// the trees of other binary hosts, copied there. Portage looks for a binary package in the directory of its
+// category, and indexes none of theirs.
+func (s *System) nestedTrees(pkgdir string, entries []fs.DirEntry) map[string]bool {
+	nested := map[string]bool{}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		info, err := s.root.Lstat(path.Join(pkgdir, entry.Name(), indexFile))
+		if err == nil && info.Mode().IsRegular() {
+			nested[entry.Name()] = true
+		}
+	}
+
+	return nested
 }
 
 // checkPackage checks a binary package against the entries of the index for its path.

@@ -66,10 +66,16 @@ func TestBinpkgCheck(t *testing.T) {
 
 	tree.File(path.Join(pkgdir, pkgPath+".old"), "a copy")
 
+	// The tree of another binary host, copied with its index, is one problem, and emaint indexes none of it.
+	tree.File(path.Join(pkgdir, "old-host", "Packages"), "PACKAGES: 1\n")
+	tree.File(path.Join(pkgdir, "old-host", pkgPath), "foo")
+
 	status, stdout, stderr = run(t, rootFlag, tree.Dir)
-	if status != cli.ExitFound || stdout != pkgdir+"/"+pkgPath+".old: neither a binary package nor the index\n" ||
-		strings.Contains(stderr, "emaint") {
-		t.Fatalf("binpkg-check with a stray file = %d, stdout %q, stderr %q", status, stdout, stderr)
+	if status != cli.ExitFound || stdout != pkgdir+"/"+pkgPath+".old: neither a binary package nor the index\n"+
+		pkgdir+"/old-host: a tree with its own index and 1 binary package, as another binary host copied here: "+
+		"Portage indexes none of them, as they lie outside the directories of their categories\n" ||
+		stderr != "glus binpkg-check: 2 problems in "+pkgdir+", of 1 binary package and 1 entry of the index\n" {
+		t.Fatalf("binpkg-check with a stray file and a nested tree = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 
 	tree = system(t, "bar")
