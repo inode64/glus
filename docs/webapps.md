@@ -74,7 +74,9 @@ new daemon with the processes of the old one. That of Bareos runs
 `update_bareos_tables` where the director is enabled, with the director
 stopped: the director does not start while the tables of its catalog are of an
 older version. That of RabbitMQ enables the stable feature flags of the node
-that runs, which the next minor or major version needs to start.
+that runs, which the next minor or major version needs to start. That of
+SpamAssassin runs `sa-update` with spamd stopped: the package installs no
+rules, and spamd does not start until they are there for its version.
 
 With `watch`, `emerge --config` and the `commands` also run again when one of
 the packages that it names merged since they last ran, as the `COUNTER` of

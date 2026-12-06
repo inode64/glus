@@ -1,0 +1,9 @@
+# SpamAssassin reads the rules that sa-update downloads for its own version, and the package installs none: after
+# an update, spamd does not start until sa-update has run for the new version. It runs with spamd stopped, which
+# starts again with the new rules, and only where spamd is enabled, as spamd under OpenRC and as spamassassin under
+# systemd. sa-update exits with 1 when there are no new rules, which is no failure.
+commands:
+  - sa-update || [ $? -eq 1 ]
+services:
+  - spamd
+  - spamassassin
