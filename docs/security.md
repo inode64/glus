@@ -79,11 +79,18 @@ the ebuilds that could not be read:
 ]}], "applied": [], "problems": [], "checked": 3872}
 ```
 
+When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
+that is not mounted, such as a `/usr/portage` shared over NFS that
+`glus update` mounts only while it runs, `glus security` stops with status 2
+and names the mount point: below it lies an empty directory or an old copy, not
+the tree. Entries without `noauto` are mounted when the system boots, and are
+not checked.
+
 ## Exit status
 
 | Status | Meaning |
 | --- | --- |
 | 0 | No advisory affects the system. |
 | 1 | Some advisories affect the system. |
-| 2 | Usage or configuration errors, such as a system without a main repository. |
+| 2 | Usage or configuration errors, such as a system without a main repository or a tree that is not mounted. |
 | 3 | Incomplete: some advisories or ebuilds could not be read. |

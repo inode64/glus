@@ -109,11 +109,18 @@ whose ebuilds could not be read:
 }], "problems": [], "lines": 527}
 ```
 
+When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
+that is not mounted, such as a `/usr/portage` shared over NFS that
+`glus update` mounts only while it runs, `glus config-check` stops with status
+2 and names the mount point: below it lies an empty directory or an old copy,
+not the tree. Entries without `noauto` are mounted when the system boots, and
+are not checked.
+
 ## Exit status
 
 | Status | Meaning |
 | --- | --- |
 | 0 | Nothing to review. |
 | 1 | Some lines to review. |
-| 2 | Usage or configuration errors, such as a profile that cannot be read. |
+| 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
 | 3 | Incomplete: the metadata of an ebuild could not be read, and the entries of its package were not judged. |

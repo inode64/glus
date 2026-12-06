@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/glsa"
 	"github.com/inode64/glus/portage/portagetest"
 )
@@ -161,6 +162,19 @@ func TestSecurityWithoutMainRepository(t *testing.T) {
 	status, _, stderr := run(t, rootFlag, tree.Dir)
 	if status != cli.ExitUsage || stderr != "glus security: no main repository holds the advisories\n" {
 		t.Fatalf("security without a main repository = %d, stderr %q", status, stderr)
+	}
+}
+
+func TestSecurityRefusesATreeThatIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/etc/fstab", "server:/var/db/repos /var/db/repos nfs noauto 0 0\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || stdout != "" ||
+		stderr != "glus security: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Fatalf("security with the tree not mounted = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 

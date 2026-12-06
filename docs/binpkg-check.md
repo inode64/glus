@@ -67,11 +67,17 @@ the packages that changed since they were indexed. `emaint` also tells a
 `Packages.gz` that `FEATURES` does not ask for, with `compress-index`;
 `glus binpkg-check` does not read `FEATURES` for that.
 
+When `PKGDIR` lies on an entry of `/etc/fstab` with `noauto` that is not
+mounted, such as a `/usr/portage` shared over NFS that `glus update` mounts
+only while it runs, `glus binpkg-check` stops with status 2 and names the mount
+point: below it lies an empty directory or an old copy, not the tree. Entries
+without `noauto` are mounted when the system boots, and are not checked.
+
 ## Exit status
 
 | Status | Meaning |
 | --- | --- |
 | 0 | Nothing to fix. |
 | 1 | Some problems. |
-| 2 | Usage or configuration errors, such as a `PKGDIR` that cannot be read. |
+| 2 | Usage or configuration errors, such as a `PKGDIR` that cannot be read or is not mounted. |
 | 3 | Incomplete: some packages could not be read for their checksums. |

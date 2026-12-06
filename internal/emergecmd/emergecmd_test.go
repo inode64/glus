@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/emergecmd"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -70,6 +71,19 @@ func TestRunListsUpdates(t *testing.T) {
 
 	if status != cli.ExitOK || stdout != want {
 		t.Errorf("run missing = %d\n%s\nwant\n%s", status, stdout, want)
+	}
+}
+
+func TestRunRefusesATreeThatIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/etc/fstab", "server:/var/db/repos /var/db/repos nfs noauto 0 0\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || stdout != "" ||
+		stderr != "glus emerge: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Errorf("run with the tree not mounted = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 

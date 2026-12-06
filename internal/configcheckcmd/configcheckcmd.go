@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
@@ -113,6 +114,11 @@ func check(ctx context.Context, opts options, stderr io.Writer) (config.Review, 
 	empty := config.Review{Findings: nil, Problems: nil, Lines: 0}
 
 	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return empty, fail(stderr, err, cli.ExitUsage)
+	}
+
+	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
 	if err != nil {
 		return empty, fail(stderr, err, cli.ExitUsage)
 	}

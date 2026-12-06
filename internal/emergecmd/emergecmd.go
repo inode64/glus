@@ -12,6 +12,8 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/update"
 )
 
@@ -81,6 +83,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer) int {
 	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
 	if err != nil {
 		return fail(stderr, err, cli.ExitUsage)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/glsa"
@@ -113,16 +114,31 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return max(cli.Write(stdout, describe(checked), status), cli.Write(stderr, summary(checked), status))
 }
 
+// load reads the configuration of the system at rootDir, unless its tree is not mounted.
+func load(rootDir string) (*fsroot.Root, *config.Config, error) {
+	root, err := fsroot.New(rootDir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cfg, err := config.Load(root)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return root, cfg, nil
+}
+
 // check reads the configuration, the installed packages and the advisories, and finds those that affect the system.
 func check(ctx context.Context, rootDir string) (report, error) {
 	checked := report{Advisories: []advisoryReport{}, Applied: []string{}, Problems: []string{}, Checked: 0}
 
-	root, err := fsroot.New(rootDir)
-	if err != nil {
-		return checked, err
-	}
-
-	cfg, err := config.Load(root)
+	root, cfg, err := load(rootDir)
 	if err != nil {
 		return checked, err
 	}

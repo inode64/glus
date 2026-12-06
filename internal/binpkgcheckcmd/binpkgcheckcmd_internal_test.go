@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -113,6 +114,19 @@ func TestBinpkgCheckAsJSON(t *testing.T) {
 	status, _, stderr := run(t, rootFlag, tree.Dir, "--checksums")
 	if status != cli.ExitIncomplete || !strings.HasPrefix(stderr, "glus binpkg-check: "+pkgPath+": ") {
 		t.Fatalf("binpkg-check of an unreadable package = %d, stderr %q", status, stderr)
+	}
+}
+
+func TestBinpkgCheckRefusesAPkgdirThatIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+	tree.File("/etc/fstab", "server:/var/cache/binpkgs "+pkgdir+" nfs noauto 0 0\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || stdout != "" ||
+		stderr != "glus binpkg-check: "+pkgdir+" "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Fatalf("binpkg-check with PKGDIR not mounted = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 

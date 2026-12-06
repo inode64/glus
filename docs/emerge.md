@@ -124,13 +124,20 @@ Every line is an object with a `type`:
 
 Every checked slot has a `package` line, current ones too.
 
+When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
+that is not mounted, such as a `/usr/portage` shared over NFS that
+`glus update` mounts only while it runs, `glus emerge` stops with status 2 and
+names the mount point: below it lies an empty directory or an old copy, not the
+tree. Entries without `noauto` are mounted when the system boots, and are not
+checked.
+
 ## Exit status
 
 | Status | Meaning |
 | --- | --- |
 | 0 | Nothing to install. |
 | 1 | Updates, downgrades, new slots or new packages found. |
-| 2 | Usage or configuration errors: an unknown target or set, a profile or `make.conf` that cannot be read. |
+| 2 | Usage or configuration errors: an unknown target or set, an unreadable profile, a tree not mounted. |
 | 3 | Incomplete check: ebuilds without current metadata, a broken dependency, an interruption. |
 
 With `--check`, 0 and 1 swap places, so that success means there is

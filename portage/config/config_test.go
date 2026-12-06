@@ -247,6 +247,37 @@ func TestProfileOfOldSystems(t *testing.T) {
 	}
 }
 
+func TestDirsNameATreeThatIsNotThere(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.File(makeConf, "PORTDIR_OVERLAY=\"/usr/local/portage relative\"\n")
+	vdbtest.Link(t, tree.Dir, "/etc/make.profile", "/var/db/repos/old/profiles/default")
+
+	// The main repository is gone, as below a mount point of NFS that is not mounted: Load fails, repos.conf drops
+	// it, and the link of the profile still names it.
+	err := os.RemoveAll(filepath.Join(tree.Dir, "var", "db", "repos", "gentoo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = config.Load(tree.Root())
+	if !errors.Is(err, config.ErrProfile) {
+		t.Errorf("Load without the main repository: %v; want ErrProfile", err)
+	}
+
+	got := config.Dirs(tree.Root())
+	want := []string{
+		"/usr/local/portage", portagetest.MainLocation + "/profiles/" + portagetest.Profile,
+		"/var/db/repos/old/profiles/default", overlayLocation,
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("Dirs %v; want %v", got, want)
+	}
+}
+
 func TestOwnProfileNamesItsParentByRepository(t *testing.T) {
 	t.Parallel()
 

@@ -84,6 +84,50 @@ func ProfileDir(root *fsroot.Root) (string, error) {
 	return "", fmt.Errorf("%w: %s: %w", ErrProfile, makeProfile, problem)
 }
 
+// Dirs are the directories that Load reads of root: those of the repositories that are there, the PORTDIR and
+// PORTDIR_OVERLAY of make.conf, and where the links of the profile point, whether they exist or not. A caller tells
+// with them why Load cannot read a tree that is not there, such as one that is not mounted: repos.conf drops a
+// repository whose location is missing, and the link of the profile, into the main repository, still names it.
+// Settings that cannot be read add nothing.
+func Dirs(root *fsroot.Root) []string {
+	vars, err := Vars(root)
+	if err != nil {
+		vars = map[string]string{}
+	}
+
+	dirs := append([]string{vars["PORTDIR"]}, strings.Fields(vars["PORTDIR_OVERLAY"])...)
+
+	repos, err := repo.Load(root, vars)
+	if err == nil {
+		for _, item := range repos.Repos() {
+			dirs = append(dirs, item.Location)
+		}
+	}
+
+	// The links are read, not followed: their target may be missing.
+	for _, link := range []string{makeProfile, legacyProfile} {
+		target, err := root.Readlink(link)
+		if err != nil {
+			continue
+		}
+
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(link), target)
+		}
+
+		dirs = append(dirs, target)
+	}
+
+	dirs = slices.DeleteFunc(dirs, func(dir string) bool { return !path.IsAbs(dir) })
+	for position, dir := range dirs {
+		dirs[position] = fsroot.Clean(dir)
+	}
+
+	slices.Sort(dirs)
+
+	return slices.Compact(dirs)
+}
+
 type profileLoader struct {
 	root  *fsroot.Root
 	repos *repo.Set

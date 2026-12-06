@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -113,6 +114,20 @@ func TestConfigCheckAsJSON(t *testing.T) {
 	status, stdout, _ = run(t, rootFlag, tree.Dir, "--json")
 	if status != cli.ExitOK || stdout != `{"findings":[],"problems":[],"lines":1}`+"\n" {
 		t.Fatalf("config-check --json of a clean configuration = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestConfigCheckRefusesATreeThatIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	// The repositories are shared over NFS and mounted on demand: below the mount point lies an old copy.
+	tree := system(t)
+	tree.File("/etc/fstab", "server:/var/db/repos /var/db/repos nfs noauto 0 0\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || stdout != "" ||
+		stderr != "glus config-check: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Fatalf("config-check with the tree not mounted = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 

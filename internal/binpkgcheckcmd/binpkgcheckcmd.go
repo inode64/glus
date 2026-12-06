@@ -13,6 +13,8 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/eclean"
 )
 
@@ -95,6 +97,15 @@ func check(ctx context.Context, rootDir string, checksums bool) (eclean.PackageC
 	root, err := fsroot.New(rootDir)
 	if err != nil {
 		return eclean.PackageCheck{}, err
+	}
+
+	// Settings that cannot be read leave PKGDIR empty, and Open tells why.
+	vars, varsErr := config.Vars(root)
+	if varsErr == nil {
+		err = fstab.Check(root, fstab.MountInfo, vars["PKGDIR"])
+		if err != nil {
+			return eclean.PackageCheck{}, err
+		}
 	}
 
 	system, err := eclean.Open(ctx, root)
