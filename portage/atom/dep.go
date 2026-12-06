@@ -82,7 +82,13 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 
 	rest, dep.Repo, _ = strings.Cut(rest, "::")
 	if colon := strings.LastIndexByte(rest, ':'); colon >= 0 {
-		dep.Slot, dep.SubSlot = parseSlotDep(rest[colon+1:])
+		var err error
+
+		dep.Slot, dep.SubSlot, err = parseSlotDep(rest[colon+1:])
+		if err != nil {
+			return Dep{}, fmt.Errorf("%w: atom %q", err, text)
+		}
+
 		rest = rest[:colon]
 	}
 
@@ -100,17 +106,19 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 	return dep, nil
 }
 
-// parseSlotDep reads a slot dependency: "slot", "slot/sub", "slot=", "=" or "*". Only the slot and the sub-slot
-// restrict which packages match.
-func parseSlotDep(text string) (string, string) {
-	text = strings.TrimSuffix(text, "=")
-	if text == "*" {
-		return "", ""
+// parseSlotDep reads a slot dependency: "slot", "slot/sub", "slot=", "slot/sub=", "=" or "*". Only the slot and the
+// sub-slot restrict which packages match; an empty slot or sub-slot is not one, as Portage rejects "foo:".
+func parseSlotDep(text string) (string, string, error) {
+	if text == "*" || text == "=" {
+		return "", "", nil
 	}
 
-	slot, sub, _ := strings.Cut(text, "/")
+	slot, sub, hasSub := strings.Cut(strings.TrimSuffix(text, "="), "/")
+	if !slotPattern.MatchString(slot) || hasSub && !slotPattern.MatchString(sub) {
+		return "", "", fmt.Errorf("%w: slot %q", ErrInvalid, text)
+	}
 
-	return slot, sub
+	return slot, sub, nil
 }
 
 func cutOperator(text string) (Operator, string) {

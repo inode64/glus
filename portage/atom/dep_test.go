@@ -106,7 +106,10 @@ func TestDepExtensions(t *testing.T) {
 		t.Fatalf("ParseDep(blocker) = %+v, %v", dep, err)
 	}
 
-	for _, bad := range []string{"dev-lang/*", "!dev-lang/go", "dev-lang", ">=dev-lang/go", "dev-lang/go::bad/repo", ""} {
+	for _, bad := range []string{
+		"dev-lang/*", "!dev-lang/go", "dev-lang", ">=dev-lang/go", "dev-lang/go::bad/repo", "", "dev-lang/go:",
+		"dev-lang/go:1/", "dev-lang/go:/1", "dev-lang/go:*=", "dev-lang/go:=1", "dev-lang/go:1 2",
+	} {
 		_, err := atom.ParseDep(bad, atom.DepOptions{Wildcards: false, Blockers: false})
 		if err == nil {
 			t.Errorf("ParseDep(%q) succeeded", bad)
