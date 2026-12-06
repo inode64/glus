@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"strings"
 )
@@ -30,12 +31,16 @@ const (
 // errXpak reports a binary package whose metadata is not where and as the xpak format keeps it.
 var errXpak = errors.New("no metadata in the xpak format")
 
-// readIndex reads the entries of the index of pkgdir by the paths of their packages below it; a missing or
-// unreadable index has none, as each package is read then.
-func (s *System) readIndex(pkgdir string) map[string][]map[string]string {
+// readIndex reads the entries of the index of pkgdir by the paths of their packages below it; a missing index has
+// none.
+func (s *System) readIndex(pkgdir string) (map[string][]map[string]string, error) {
 	data, err := s.root.ReadFile(path.Join(pkgdir, indexFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string][]map[string]string{}, nil
+	}
+
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("read the index: %w", err)
 	}
 
 	entries := map[string][]map[string]string{}
@@ -63,7 +68,7 @@ func (s *System) readIndex(pkgdir string) map[string][]map[string]string {
 		entries[name] = append(entries[name], entry)
 	}
 
-	return entries
+	return entries, nil
 }
 
 // readXpak reads the metadata that a binary package of the xpak format keeps at its end, each value without the

@@ -5,6 +5,7 @@ import (
 	"crypto/md5" //nolint:gosec // The index of Portage records MD5.
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -173,6 +174,27 @@ func TestCheckPackagesTellsWhatItCannotRead(t *testing.T) {
 	check, err := open(t, tree).CheckPackages(t.Context(), true)
 	if err != nil || len(check.Unread) != 1 || !strings.HasPrefix(check.Unread[0], goodPath+": ") {
 		t.Fatalf("CheckPackages() of an unreadable package = %+v, %v", check, err)
+	}
+}
+
+func TestCheckPackagesFailsWithAnIndexThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+
+	tree := checked(t)
+
+	err := os.Chmod(filepath.Join(tree.Dir, pkgdir, "Packages"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Without its entries, every package would seem not indexed.
+	check, err := open(t, tree).CheckPackages(t.Context(), false)
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("CheckPackages() with an index that cannot be read = %v, %q", err, describeProblems(check.Problems))
 	}
 }
 

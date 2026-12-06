@@ -91,5 +91,5 @@ without `noauto` are mounted when the system boots, and are not checked.
 | --- | --- |
 | 0 | Nothing to fix. |
 | 1 | Some problems. |
-| 2 | Usage or configuration errors, such as a `PKGDIR` that cannot be read or is not mounted. |
+| 2 | Usage or configuration errors, such as a `PKGDIR` or an index that cannot be read, or a `PKGDIR` not mounted. |
 | 3 | Incomplete: some packages could not be read for their checksums. |

@@ -90,7 +90,11 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 		return check, fmt.Errorf("read the binary packages: %w", err)
 	}
 
-	index := s.readIndex(pkgdir)
+	// Without its entries, every package would seem not indexed.
+	index, err := s.readIndex(pkgdir)
+	if err != nil {
+		return check, err
+	}
 
 	found, err := s.checkFiles(ctx, &check, index, s.nestedTrees(pkgdir, entries), checksums)
 	if err != nil {

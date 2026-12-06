@@ -55,17 +55,22 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 		return nil, nil, err
 	}
 
-	index := s.readIndex(pkgdir)
+	var (
+		unneeded []File
+		warnings []string
+	)
+
+	// Without an index that can be read, each package is read itself, and one of the gpkg format kept.
+	index, err := s.readIndex(pkgdir)
+	if err != nil {
+		warnings = append(warnings, err.Error()+": each binary package is read itself")
+	}
+
 	built := map[atom.CPV]string{}
 
 	for _, pkg := range s.installed {
 		built[pkg.CPV] = s.db.Var(pkg, "BUILD_TIME")
 	}
-
-	var (
-		unneeded []File
-		warnings []string
-	)
 
 	for _, dir := range nested {
 		warnings = append(warnings, path.Join(pkgdir, dir)+" kept: a tree with its own index, as another binary "+
