@@ -93,7 +93,8 @@ matches has it, eclasses included, or when the profile lets every ebuild use
 it, as `IUSE_IMPLICIT` and the values of `USE_EXPAND_IMPLICIT`, such as the
 architecture, `elibc_glibc` and `kernel_linux`. As in Portage, `NAME:` names the
 `USE_EXPAND` variable of the flags that follow it on the line, so that
-`PYTHON_TARGETS: python3_13` is the flag `python_targets_python3_13`. A line of
+`PYTHON_TARGETS: python3_13` is the flag `python_targets_python3_13`; that of a
+variable without prefix too: `ARCH: amd64` is `arch_amd64`, not `amd64`. A line of
 `package.license` that takes licenses away, such as `-GPL-2`, changes what the
 others accept: it is never told as not needed.
 

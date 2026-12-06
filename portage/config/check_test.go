@@ -21,6 +21,10 @@ const (
 	testingOne   = "app-misc/testing-1"
 	iuseVar      = "IUSE"
 	sslFlag      = "ssl"
+	// stableUse is a line of package.use with flags of each kind. "ARCH: amd64" is arch_amd64, though the profile
+	// lets every ebuild use amd64.
+	stableUse = "app-misc/stable gtk -gtk amd64 kernel_linux -ssl prefix abi_x86_64 ELIBC: glibc ARCH: amd64 " +
+		"PYTHON_TARGETS: python3_13"
 )
 
 // reviewed is a system whose package files of /etc/portage hold a line of each kind that Check tells, and lines
@@ -68,8 +72,7 @@ func reviewed(t *testing.T) *config.Config {
 	tree.File(userKeywords+"b", "app-misc/testing # again\n")
 	tree.File("/etc/portage/package.mask", "-app-misc/gone\n>=app-misc/testing-2\n")
 	tree.File("/etc/portage/package.unmask", "app-misc/masked\napp-misc/stable\n")
-	tree.File(userUse, "not/an/atom foo\napp-misc/testing ssl\napp-misc/nometa foo\n"+
-		"app-misc/stable gtk -gtk ELIBC: glibc ARCH: amd64 kernel_linux -ssl prefix abi_x86_64 PYTHON_TARGETS: python3_13\n")
+	tree.File(userUse, "not/an/atom foo\napp-misc/testing ssl\napp-misc/nometa foo\n"+stableUse+"\n")
 	tree.File("/etc/portage/package.license", strings.Join([]string{
 		"app-misc/stable Proprietary",
 		"=app-misc/stable-1 Proprietary Unused-1 @FREE",
@@ -147,8 +150,8 @@ func TestCheckTellsTheLinesToReview(t *testing.T) {
 		"/etc/portage/package.license:3 app-misc/testing MIT: not-needed: not needed: ACCEPT_LICENSE accepts every " +
 			"license of each version it matches: 1, 2",
 		userUse + ":1 not/an/atom foo: invalid: Portage skips it: ",
-		userUse + ":4 app-misc/stable gtk -gtk ELIBC: glibc ARCH: amd64 kernel_linux -ssl prefix abi_x86_64 " +
-			"PYTHON_TARGETS: python3_13: unused: no version it matches has the USE flags gtk, python_targets_python3_13: 1, 2",
+		userUse + ":4 " + stableUse + ": unused: no version it matches has the USE flags gtk, arch_amd64, " +
+			"python_targets_python3_13: 1, 2",
 		"/etc/portage/package.env:1 app-misc/stable missing.conf present.conf: missing-file: no file " +
 			"/etc/portage/env/missing.conf",
 	}

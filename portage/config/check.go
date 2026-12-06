@@ -346,7 +346,7 @@ func judgeUse(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, stri
 
 	var unused []string
 
-	for _, flag := range cfg.useFlags(values) {
+	for _, flag := range useFlags(values) {
 		if !declared[flag] && !cfg.implicitFlag(flag) && !slices.Contains(unused, flag) {
 			unused = append(unused, flag)
 		}
@@ -367,16 +367,15 @@ func takesAway(values []string) bool {
 
 // useFlags are the flags that the values of a package.use line set or unset, without their sign. "NAME:" names
 // the USE_EXPAND variable of the values that follow, as "PYTHON_TARGETS: python3_13" sets python_targets_python3_13.
-func (c *Config) useFlags(values []string) []string {
+// As in Portage's UseManager, the prefix is that of any variable, even one of USE_EXPAND_UNPREFIXED: "ARCH: amd64"
+// sets arch_amd64, not amd64.
+func useFlags(values []string) []string {
 	prefix := ""
 	flags := make([]string, 0, len(values))
 
 	for _, value := range values {
 		if name, found := strings.CutSuffix(value, ":"); found {
 			prefix = strings.ToLower(name) + "_"
-			if slices.Contains(c.useExpandUnprefixed, name) {
-				prefix = ""
-			}
 
 			continue
 		}
