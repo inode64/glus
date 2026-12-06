@@ -450,6 +450,31 @@ func TestAuditWalksAFileSystemMountedOverAnAutomount(t *testing.T) {
 		"\n               /boot/sneaky: setuid root, which no package installed\n")
 }
 
+func TestAuditGoesOnWhenAFileGoesAwayDuringTheWalk(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/tmp/churn/a", "", 0o644)
+	tree.file("/tmp/churn/b", "", 0o644)
+
+	// The walk lists a directory before it looks at what it holds: b goes away in between, as the files of /tmp, /run
+	// or a build do.
+	owner := tree.owner
+	fix.sys.owner = func(info fs.FileInfo) (uint32, uint32) {
+		if info.Name() == "a" {
+			err := os.Remove(filepath.Join(tree.dir, "tmp", "churn", "b"))
+			if err != nil {
+				t.Error(err)
+			}
+		}
+
+		return owner(info)
+	}
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitOK)
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

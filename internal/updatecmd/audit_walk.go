@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path"
@@ -94,14 +95,14 @@ func (a *audit) walk(ctx context.Context) *walk {
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case err != nil:
-			return walked.unread()
+			return walked.unread(err)
 		case entry.IsDir() && (leave[name] != "" || rootlessStorage(name)):
 			return filepath.SkipDir
 		}
 
 		info, err := entry.Info()
 		if err != nil {
-			return walked.unread()
+			return walked.unread(err)
 		}
 
 		// A directory mounted twice, by a bind mount, is walked once.
@@ -199,9 +200,12 @@ func treeName(top, host string) string {
 	return "/" + inside
 }
 
-// unread counts a path that the walk could not read, and goes on with the others.
-func (w *walk) unread() error {
-	w.unreadable++
+// unread counts a path that the walk could not read, for err, and goes on with the others. A path that went away
+// since its directory was listed, as the files of /tmp or of a build do, is no path to read.
+func (w *walk) unread(err error) error {
+	if !errors.Is(err, fs.ErrNotExist) {
+		w.unreadable++
+	}
 
 	return nil
 }
