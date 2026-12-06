@@ -553,6 +553,20 @@ func TestAuditFollowsTheLinksOfTheSSHFiles(t *testing.T) {
 	)
 }
 
+func TestAuditChecksWhereALinkedBaseDirectoryLeads(t *testing.T) {
+	t.Parallel()
+
+	// /usr/local/bin is in the PATH of root: whoever writes where /usr/local leads replaces what root runs.
+	fix, tree := auditFixture(t, "")
+	tree.mkdir("/data/local", 0o775)
+	tree.own("local", 1000, 1000)
+	tree.link("/usr/local", "../data/local")
+
+	got := fix.audit(t, "--quick")
+	assertContains(t, got.stdout, "\n  attention  base-layout: 1 directory\n"+
+		"               /usr/local, a link to ../data/local: owned by alice, mode 0775: its group can write\n")
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

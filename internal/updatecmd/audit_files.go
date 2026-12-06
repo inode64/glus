@@ -136,30 +136,38 @@ func (a *audit) layoutProblem(dir layoutDir) string {
 	case err != nil:
 		return err.Error()
 	case info.Mode()&fs.ModeSymlink != 0:
-		target, err := a.statFollowed(dir.path)
-		if err == nil && target.IsDir() {
-			return ""
-		}
-
 		link, err := a.root.Readlink(dir.path)
 		if err != nil {
 			return err.Error()
 		}
 
-		return dir.path + ": a link to " + link + ", which is not a directory"
-	case !info.IsDir():
-		return dir.path + ": not a directory"
-	case dir.shared:
-		uid, _ := a.sys.owner(info)
-		if uid != superuser || info.Mode().Perm() != fs.ModePerm || info.Mode()&fs.ModeSticky == 0 {
-			return dir.path + ": owned by " + a.userName(uid) + ", mode " + octal(info.Mode()) +
-				"; root and 1777 wanted"
+		// What the system uses is where the link leads: it needs the owner and mode of the base directory.
+		target, err := a.statFollowed(dir.path)
+		if err != nil || !target.IsDir() {
+			return dir.path + ": a link to " + link + ", which is not a directory"
 		}
 
-		return ""
+		return a.layoutMode(dir, dir.path+", a link to "+link, target)
+	case !info.IsDir():
+		return dir.path + ": not a directory"
 	default:
-		return a.misfit(dir.path, info, pathRule{owners: nil, groups: nil, forbidden: dir.forbidden})
+		return a.layoutMode(dir, dir.path, info)
 	}
+}
+
+// layoutMode tells what is wrong with the owner and mode of the base directory dir, named name and described by
+// info, or is empty.
+func (a *audit) layoutMode(dir layoutDir, name string, info fs.FileInfo) string {
+	if !dir.shared {
+		return a.misfit(name, info, pathRule{owners: nil, groups: nil, forbidden: dir.forbidden})
+	}
+
+	uid, _ := a.sys.owner(info)
+	if uid != superuser || info.Mode().Perm() != fs.ModePerm || info.Mode()&fs.ModeSticky == 0 {
+		return name + ": owned by " + a.userName(uid) + ", mode " + octal(info.Mode()) + "; root and 1777 wanted"
+	}
+
+	return ""
 }
 
 // sensitiveFiles tells the files that decide who logs in and what root runs, and that someone else than root can
