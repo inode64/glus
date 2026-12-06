@@ -31,6 +31,8 @@ type Rule struct {
 	// Generated marks a "generated" rule: it covers what it matches, but does not keep a lost directory that holds
 	// it from deletion.
 	Generated bool
+	// Foreign marks the tree of another root, whose links a scan does not check.
+	Foreign bool
 }
 
 // Set is a group of rule files compiled for one system. It is safe for concurrent use.
@@ -81,15 +83,7 @@ func Digest(files []*File) string {
 			text = append(text, "["+section.Condition.String()+"]\n"...)
 
 			for _, pattern := range section.Patterns {
-				if pattern.Known {
-					text = append(text, knownPrefix...)
-				}
-
-				if pattern.Generated {
-					text = append(text, generatedPrefix...)
-				}
-
-				text = append(text, pattern.Text+"\n"...)
+				text = append(text, digestPrefix(pattern)+pattern.Text+"\n"...)
 			}
 		}
 	}
@@ -97,6 +91,26 @@ func Digest(files []*File) string {
 	sum := sha256.Sum256(text)
 
 	return hex.EncodeToString(sum[:])
+}
+
+// digestPrefix is what Digest writes before the text of pattern: its "dir" and "generated" words, and for the tree
+// of another root, which no line sets, a word that no line can start with.
+func digestPrefix(pattern Pattern) string {
+	prefix := ""
+
+	if pattern.Known {
+		prefix += knownPrefix
+	}
+
+	if pattern.Generated {
+		prefix += generatedPrefix
+	}
+
+	if pattern.Foreign {
+		prefix += "foreign "
+	}
+
+	return prefix
 }
 
 // Rules lists every rule, active or not, in order.
@@ -139,6 +153,31 @@ func (s *Set) Explain(name string, isDir bool) (Rule, string, bool) {
 	return Rule{}, "", false
 }
 
+// Foreign reports whether an active rule marks the directory name as the tree of another root, even below a
+// directory that another rule covers.
+func (s *Set) Foreign(name string) bool {
+	cursor := s.Root()
+	names := strings.Split(strings.Trim(path.Clean("/"+name), "/"), "/")
+
+	for position, child := range names {
+		if child == "" {
+			return false
+		}
+
+		var (
+			rule    Rule
+			matched bool
+		)
+
+		cursor, rule, matched = cursor.Child(child, true)
+		if position == len(names)-1 {
+			return matched && rule.Foreign
+		}
+	}
+
+	return false
+}
+
 // addPattern adds the rules of a pattern. A pattern with macros becomes one rule for each version that its
 // condition gives; without one, it is listed as written, inactive.
 func (s *Set) addPattern(file string, condition Condition, pattern Pattern, active bool, env Env) {
@@ -171,6 +210,7 @@ func (s *Set) add(file string, condition Condition, pattern Pattern, active bool
 		Active:    active,
 		Known:     pattern.Known,
 		Generated: pattern.Generated,
+		Foreign:   pattern.Foreign,
 	})
 	s.patterns = append(s.patterns, pattern.resolved(realDir))
 
@@ -199,8 +239,8 @@ func (c Cursor) Empty() bool {
 }
 
 // Child moves the cursor to the entry name of its directory. When an active rule matches the entry, it returns
-// the first such rule, preferring one that covers the entry and everything below it, then a "generated" one, which
-// covers them too, to a "dir" rule.
+// the first such rule, preferring one that marks the tree of another root, then one that covers the entry and
+// everything below it, then a "generated" one, which covers them too, to a "dir" rule.
 func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	// etc-update or dispatch-conf has to merge a pending update, so no rule hides one.
 	if !isDir && PendingUpdate(name) {
@@ -210,7 +250,7 @@ func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	var (
 		next []state
 		// The first rule of each kind that matches the entry.
-		first = [kindCount]int{-1, -1, -1}
+		first = [kindCount]int{-1, -1, -1, -1}
 	)
 
 	for _, current := range c.states {
@@ -254,7 +294,8 @@ func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 
 // The kinds of rule that can match an entry, in the order Child prefers them.
 const (
-	kindCovers = iota
+	kindForeign = iota
+	kindCovers
 	kindGenerated
 	kindKnown
 	kindCount
@@ -263,6 +304,8 @@ const (
 // kind is the kind of rule of the pattern.
 func (p Pattern) kind() int {
 	switch {
+	case p.Foreign:
+		return kindForeign
 	case p.Known:
 		return kindKnown
 	case p.Generated:

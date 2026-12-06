@@ -192,7 +192,7 @@ func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.Di
 
 	child, rule, matched := cursor.Child(entry.Name(), isDir)
 	if matched && !rule.Known {
-		return s.hide(ctx, run, name, entry, "rule "+rule.String())
+		return s.hideByRule(ctx, run, name, entry, rule)
 	}
 
 	if reason, pruned := s.pruned[name]; pruned && isDir {

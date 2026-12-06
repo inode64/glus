@@ -91,6 +91,9 @@ type Pattern struct {
 	// Generated is set by a "generated" line: it covers what a tool makes from the files around it, which serves
 	// nothing once the directory that holds it is lost, so it does not keep such a directory.
 	Generated bool
+	// Foreign marks the tree of another root, as the initramfs overlay of genkernel, which no line sets: glus
+	// expects it from a configuration. Its links point into that root, so a scan does not look for broken ones in it.
+	Foreign bool
 	// versioned is set by the macros of a version: Compile matches the pattern once for each installed version.
 	versioned bool
 }
@@ -276,6 +279,7 @@ func parsePlain(text string) (Pattern, error) {
 
 	return Pattern{
 		Text: text, parts: parts, Line: 0, DirOnly: strings.HasSuffix(text, "/"), Known: false, Generated: false,
+		Foreign:   false,
 		versioned: false,
 	}, nil
 }
@@ -413,6 +417,7 @@ func (p Pattern) expand(condition Condition, env Env) []Pattern {
 		if err == nil {
 			expanded.Line, expanded.Known, expanded.Generated, expanded.DirOnly = p.Line, p.Known, p.Generated,
 				p.DirOnly
+			expanded.Foreign = p.Foreign
 			patterns = append(patterns, expanded)
 		}
 	}

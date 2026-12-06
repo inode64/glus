@@ -8,6 +8,7 @@ import (
 	"path"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles/rules"
 )
 
 // linkDirs are where a scan looks for broken links in the directories that rules and policies hide: the
@@ -73,11 +74,16 @@ func (s *Scanner) brokenLink(name string, info fs.FileInfo) (string, bool) {
 }
 
 // linksSearched reports whether a scan looks for broken links at name: it stops at the highest directory above
-// name that a rule or a policy hides, and searches that directory for broken links only below linkDirs.
+// name that a rule or a policy hides, and searches that directory for broken links only below linkDirs and outside
+// the trees of another root.
 func (s *Scanner) linksSearched(name string) bool {
 	hiddenAt := ""
 
 	for dir := path.Dir(name); dir != name; name, dir = dir, path.Dir(dir) {
+		if s.set.Foreign(dir) {
+			return false
+		}
+
 		_, pruned := s.pruned[dir]
 		if rule, ruleAt, covered := s.set.Explain(dir, true); pruned || (covered && !rule.Known && ruleAt == dir) {
 			hiddenAt = dir
@@ -105,6 +111,17 @@ func (s *Scanner) hide(ctx context.Context, run *scan, name string, entry fs.Dir
 	return s.searchLinks(ctx, run, name)
 }
 
+// hideByRule hides name, which rule covers, as hide does, unless the rule marks the tree of another root: its links
+// point into that root, so none is checked.
+func (s *Scanner) hideByRule(ctx context.Context, run *scan, name string, entry fs.DirEntry, rule rules.Rule) error {
+	reason := "rule " + rule.String()
+	if rule.Foreign {
+		return run.prune(name, reason)
+	}
+
+	return s.hide(ctx, run, name, entry, reason)
+}
+
 // searchLinks reports the broken links below dir, a directory that a rule or a policy hides. Like a scan, it does
 // not enter the mounts that a scan does not enter.
 func (s *Scanner) searchLinks(ctx context.Context, run *scan, dir string) error {
@@ -129,7 +146,7 @@ func (s *Scanner) searchLinks(ctx context.Context, run *scan, dir string) error 
 		switch {
 		case entry.Type()&fs.ModeSymlink != 0:
 			_, err = s.reportBroken(run, name, entry)
-		case entry.IsDir() && !s.otherDevice(name, entry):
+		case entry.IsDir() && !s.otherDevice(name, entry) && !s.set.Foreign(name):
 			err = s.searchLinks(ctx, run, name)
 		}
 
