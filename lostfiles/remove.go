@@ -44,9 +44,9 @@ func (e Explanation) Lost() bool {
 //   - name is still lost, as Explain tells, and no package records it, as one may record a broken link
 //     (ErrNotLost);
 //   - nothing uses name, or a path below it, as the system is now (ErrInUse, with a UseError that tells every use):
-//     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file nor
-//     the file behind a loop device; no process of <root>/proc holds it open; and no script, setting or link of
-//     OpenRC, nor unit of systemd, names it;
+//     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file, the
+//     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; and no
+//     script, setting or link of OpenRC, nor unit of systemd, names it, unless its service neither runs nor starts;
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, nor on another file system, as its device tells without a mount table (ErrNotLost): the scan
 //     reports a directory without
@@ -54,26 +54,32 @@ func (e Explanation) Lost() bool {
 //     reaches it, which it does not below a lost one. Nor is a "generated" one: what a tool made from the files
 //     of a lost directory serves nothing without them.
 //
-// It never follows a symbolic link, and it deletes only within the directory that holds name.
-func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) error {
+// It never follows a symbolic link, and it deletes only within the directory that holds name. After a deletion, it
+// tells what names name in the services that neither run nor start, which starting them again would miss.
+func (s *Scanner) Remove(ctx context.Context, name string, info fs.FileInfo) ([]string, error) {
 	// Without what the scan saw, nothing tells that the path is the one it judged.
 	if info == nil {
-		return fmt.Errorf("%s: %w: no file information from the scan", name, ErrChanged)
+		return nil, fmt.Errorf("%s: %w: no file information from the scan", name, ErrChanged)
 	}
 
 	err := s.stillLost(ctx, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	parent, err := os.OpenRoot(s.cfg.Root.Host(path.Dir(name)))
 	if err != nil {
-		return fmt.Errorf("remove %s: %w", name, err)
+		return nil, fmt.Errorf("remove %s: %w", name, err)
 	}
 
-	err = s.removeIn(ctx, parent, name, info)
+	unused, err := s.removeIn(ctx, parent, name, info)
 
-	return errors.Join(err, closeRoot(parent, name))
+	err = errors.Join(err, closeRoot(parent, name))
+	if err != nil {
+		return nil, err
+	}
+
+	return unused, nil
 }
 
 // stillLost checks the package database and that name is still lost.
@@ -102,32 +108,33 @@ func (s *Scanner) stillLost(ctx context.Context, name string) error {
 	}
 }
 
-// removeIn removes name from parent, the directory that holds it.
-func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, info fs.FileInfo) error {
+// removeIn removes name from parent, the directory that holds it, and tells what names it in services that do not
+// run.
+func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, info fs.FileInfo) ([]string, error) {
 	base := path.Base(name)
 
 	// The directory opened above may be another one if a link replaced a directory on the way; then the entry
 	// in it is not the file the scan saw.
 	current, err := parent.Lstat(base)
 	if err != nil || !os.SameFile(current, info) || current.Mode().Type() != info.Mode().Type() {
-		return fmt.Errorf("%s: %w", name, ErrChanged)
+		return nil, fmt.Errorf("%s: %w", name, ErrChanged)
 	}
 
 	// A file system may give a new file the inode of one removed a moment before, and SameFile compares only
 	// inodes: the size and the time of the last write tell a replaced or rewritten file apart.
 	if current.Mode().IsRegular() && (current.Size() != info.Size() || !current.ModTime().Equal(info.ModTime())) {
-		return fmt.Errorf("%s: %w: written since the scan", name, ErrChanged)
+		return nil, fmt.Errorf("%s: %w: written since the scan", name, ErrChanged)
 	}
 
-	reasons := s.uses(name, current.IsDir())
+	reasons, unused := s.uses(ctx, name, current.IsDir())
 	if len(reasons) > 0 {
-		return &UseError{Path: name, Reasons: reasons}
+		return nil, &UseError{Path: name, Reasons: reasons}
 	}
 
 	if current.IsDir() {
 		err = s.checkBelow(ctx, parent, name, current)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		err = parent.RemoveAll(base)
@@ -136,10 +143,10 @@ func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, in
 	}
 
 	if err != nil {
-		return fmt.Errorf("remove %s: %w", name, err)
+		return nil, fmt.Errorf("remove %s: %w", name, err)
 	}
 
-	return nil
+	return unused, nil
 }
 
 func closeRoot(root *os.Root, name string) error {

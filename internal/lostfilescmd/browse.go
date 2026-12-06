@@ -34,6 +34,8 @@ const (
 	packagesHelp  = "↑↓ PgUp PgDn Home End: move  p q Esc: back to the lost paths"
 	helpPageHelp  = "↑↓ PgUp PgDn Home End: move  ? q Esc: back to the lost paths"
 	refusedHelp   = "↑↓ PgUp PgDn Home End: move  q Esc: back to the lost paths"
+	// namedByIdle tells that services that neither run nor start name a deleted path.
+	namedByIdle = "named by services that do not run"
 	// keyWidth is the width of the key column of the help page.
 	keyWidth = 14
 	// maxEditBytes is the size of the largest file that Enter edits: the editor holds the whole text.
@@ -62,8 +64,9 @@ func (by column) words() [3]string {
 
 // actions change the system from the interactive list.
 type actions interface {
-	// remove deletes a lost path, after checking that it is still lost.
-	remove(ctx context.Context, event lostfiles.Event) error
+	// remove deletes a lost path, after checking that it is still lost, and tells what names it in services that
+	// neither run nor start.
+	remove(ctx context.Context, event lostfiles.Event) ([]string, error)
 	// exclude adds a pattern to the settings file, and reports false when it is already there.
 	exclude(pattern string) (bool, error)
 	// packages are the installed packages that record a directory, a link to it or a path below it.
@@ -90,6 +93,12 @@ type page struct {
 type item struct {
 	owner string
 	event lostfiles.Event
+}
+
+// idleNames is what names a deleted path in services that neither run nor start.
+type idleNames struct {
+	path   string
+	unused []string
 }
 
 // question waits for "y" before it runs an action.
@@ -564,9 +573,9 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 	removal := &question{
 		text: "delete " + displayName(event) + " (" + what + ")",
 		run: func(ctx context.Context, _ func()) string {
-			err := b.actions.remove(ctx, event)
+			unused, err := b.actions.remove(ctx, event)
 			if err != nil {
-				b.showRefused([]error{err}, "not deleted: "+displayName(event))
+				b.showDeletions("not deleted: "+displayName(event), []error{err}, nil)
 
 				return "not deleted: " + err.Error()
 			}
@@ -575,7 +584,14 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 			b.freed += bytesOf(event)
 			b.drop(event.Path)
 
-			return "deleted " + displayName(event)
+			if len(unused) == 0 {
+				return "deleted " + displayName(event)
+			}
+
+			status := "deleted " + displayName(event) + ", " + namedByIdle
+			b.showDeletions(status, nil, []idleNames{{path: event.Path, unused: unused}})
+
+			return status
 		},
 	}
 
@@ -599,12 +615,15 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 	removal := &question{
 		text: "delete " + what,
 		run: func(ctx context.Context, redraw func()) string {
-			deleted, refused := b.removeEach(ctx, events, redraw)
+			deleted, refused, idle := b.removeEach(ctx, events, redraw)
 			// The path after the deleted ones takes the place of the first.
 			b.cursor = max(min(first, len(b.items)-1), 0)
 
-			if len(refused) > 0 {
-				b.showRefused(refused, fmt.Sprintf("%d of %d paths not deleted", len(refused), len(events)))
+			switch {
+			case len(refused) > 0:
+				b.showDeletions(fmt.Sprintf("%d of %d paths not deleted", len(refused), len(events)), refused, idle)
+			case len(idle) > 0:
+				b.showDeletions("deleted "+countPaths(deleted)+", some "+namedByIdle, nil, idle)
 			}
 
 			return deletedSummary(deleted, len(events), refused)
@@ -619,12 +638,15 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 	)
 }
 
-// removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted and why it
-// did not delete the others. It stops when ctx ends.
-func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []error) {
+// removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted, why it
+// did not delete the others, and what names the deleted ones in services that do not run. It stops when ctx ends.
+func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []error,
+	[]idleNames,
+) {
 	var (
 		deleted int
 		refused []error
+		idle    []idleNames
 	)
 
 	for index, event := range events {
@@ -636,11 +658,15 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 
 		redraw()
 
-		err := b.actions.remove(ctx, event)
+		unused, err := b.actions.remove(ctx, event)
 		if err != nil {
 			refused = append(refused, err)
 
 			continue
+		}
+
+		if len(unused) > 0 {
+			idle = append(idle, idleNames{path: event.Path, unused: unused})
 		}
 
 		deleted++
@@ -649,7 +675,7 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 		b.drop(event.Path)
 	}
 
-	return deleted, refused
+	return deleted, refused, idle
 }
 
 // deletedSummary tells how many of count paths were deleted, and why the first refused one was not.
@@ -671,9 +697,10 @@ func deletedSummary(deleted, count int, refused []error) string {
 	return text
 }
 
-// showRefused lists why the deletions of refused did not happen, under header: a line for each, and for a path in
-// use one for each of its uses, which the status line has no room for.
-func (b *browser) showRefused(refused []error, header string) {
+// showDeletions lists under header why the deletions of refused did not happen, a line for each and for a path in
+// use one for each of its uses, which the status line has no room for; and then what names each deleted path of
+// idle in services that do not run, which starting them again would miss.
+func (b *browser) showDeletions(header string, refused []error, idle []idleNames) {
 	var lines []string
 
 	for _, err := range refused {
@@ -686,6 +713,13 @@ func (b *browser) showRefused(refused []error, header string) {
 
 		lines = append(lines, cli.Quote(used.Path)+": "+lostfiles.ErrInUse.Error()+":")
 		for _, reason := range used.Reasons {
+			lines = append(lines, "  "+reason)
+		}
+	}
+
+	for _, deleted := range idle {
+		lines = append(lines, cli.Quote(deleted.path)+": deleted, "+namedByIdle+":")
+		for _, reason := range deleted.unused {
 			lines = append(lines, "  "+reason)
 		}
 	}

@@ -459,14 +459,16 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
 * nothing uses the path, nor a path below a directory, as the system is when
   the deletion comes, with or without `--in-use`: it is not a mount point and
   holds none, nor is it what a bind mount shows at another path too; it is not
-  an active swap file nor the file behind a loop device; no running process
-  holds it open, as a descriptor, a working directory or a mapped file (only
-  root sees the processes of every user); and no file of OpenRC or systemd names
-  it or links to it, whichever of them boots the system: the init scripts, their
-  settings and the local scripts of `/etc/init.d`, `/etc/conf.d` and
-  `/etc/local.d`, the runlevels of `/etc/runlevels`, and the units, their
-  drop-ins and the links that start them below `/etc/systemd`, `/run/systemd`
-  and `/usr/lib/systemd`;
+  an active swap file, the file behind a loop device nor a directory that the
+  NFS server exports, as `/proc/fs/nfs/exports` lists them while it runs; no
+  running process holds it open, as a descriptor, a working directory or a
+  mapped file (only root sees the processes of every user); and no file of
+  OpenRC or systemd names it or links to it, whichever of them boots the system,
+  unless its service neither runs nor starts ([below](#services-that-do-not-run)):
+  the init scripts, their settings and the local scripts of `/etc/init.d`,
+  `/etc/conf.d` and `/etc/local.d`, the runlevels of `/etc/runlevels`, and the
+  units, their drop-ins and the links that start them below `/etc/systemd`,
+  `/run/systemd` and `/usr/lib/systemd`;
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, nor on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file
@@ -492,6 +494,43 @@ with the file and the line that name the path. `q` or `Esc` go back to the list,
 whose status line keeps the reason. Leaving the list
 prints what was deleted and excluded on standard error; the exit status counts
 the lost paths still listed.
+
+#### Services that do not run
+
+What a file names keeps the path only while its service may run: the service
+of a script of `/etc/init.d`, of its settings in `/etc/conf.d` and of its link
+in a runlevel; `local` for `/etc/local.d`; and for systemd the unit, the
+unit of a drop-in directory such as `foo.service.d`, or the unit that a link of
+`foo.target.wants` starts. A generated file counts for its unit:
+`nfs-server-generator` writes
+`/run/systemd/generator/nfs-server.service.d/order-with-mounts.conf` from
+`/etc/exports` whether the server runs or not, and it keeps the exported
+directories only while `nfs-server.service` may run.
+
+* A service of OpenRC does not run when neither it nor a link to its script,
+  as `net.eth0` to `net.lo`, is started, starting, stopping, inactive, failed,
+  scheduled to start after another or in a runlevel. That is known while
+  OpenRC runs the tree, from `/run/openrc`, or while systemd does, which starts
+  no service of OpenRC.
+* A unit of systemd does not run, as `systemctl show` tells on the running
+  system, when it is inactive and its unit file is gone or masked; or when it
+  is disabled or static and the units that start it (`WantedBy`, `RequiredBy`,
+  `BoundBy`, `UpheldBy`, `TriggeredBy`, `OnFailureOf`, `OnSuccessOf`) do not
+  run either, as `nfs-server.service` and `nfs-mountd.service`, which start
+  each other. A static unit that no other one starts may start on demand, as
+  D-Bus starts some, and keeps what it names, as does a failed one.
+
+What glus cannot tell keeps the path: a template of systemd such as
+`getty@.service`, whose instances run apart, the user units, a file of
+`/etc/init.d` that `openrc-run` does not run such as `functions.sh`, settings
+without a script, the units of a tree other than the running system, and the
+services of a tree where neither OpenRC nor systemd runs. A service that is
+started by hand or by a script is not seen: the deletion still waits for its
+`y`, and the page after it names the service.
+
+A deletion that only such services name goes ahead, and then a page lists what
+they name, with the file and the line: starting them again needs the path back,
+or their files changed, as `/etc/exports` for the NFS server.
 
 #### Editor
 

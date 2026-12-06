@@ -19,7 +19,7 @@ func refusedAsUsed(t *testing.T, scanner *lostfiles.Scanner, root *fsroot.Root, 
 ) {
 	t.Helper()
 
-	err := scanner.Remove(t.Context(), name, info)
+	_, err := scanner.Remove(t.Context(), name, info)
 
 	used, isUsed := errors.AsType[*lostfiles.UseError](err)
 	if !isUsed || !errors.Is(err, lostfiles.ErrInUse) || used.Path != name || !slices.Equal(used.Reasons, reasons) {
@@ -67,7 +67,7 @@ func TestRemoveRefusesWhatProcessesHold(t *testing.T) {
 	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "held open by daemond (pid 110)")
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "held open by bash (pid 210)")
 
-	err := scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
+	_, err := scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
 	if err != nil {
 		t.Errorf("Remove(%s), which no process holds = %v", fifoPath, err)
 	}
@@ -112,7 +112,7 @@ func TestRemoveRefusesWhatServicesName(t *testing.T) {
 	// Once nothing names them, the leftovers go.
 	err := os.Remove(tree.root.Host("/etc/conf.d/stray"))
 	if err == nil {
-		err = scanner.Remove(t.Context(), leftover, seen[leftover])
+		_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
 	}
 
 	if err != nil || exists(t, tree.root, leftover) {
@@ -296,7 +296,7 @@ func TestRemoveRefusesTheSourceOfABindMount(t *testing.T) {
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover],
 		leftover+"/sub below it shows at /var/www too, by a bind mount")
 
-	err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	_, err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
 	if err != nil {
 		t.Errorf("Remove(%s), which no bind mount shows = %v", strayPath, err)
 	}

@@ -218,13 +218,16 @@ type Explanation struct {
 // Scanner finds lost paths in one tree. It reads the package database once, when it is created.
 type Scanner struct {
 	// open is nil without Config.InUse.
-	open   *openFiles
-	cfg    Config
-	db     *vdb.DB
-	index  *vdb.Index
-	set    *rules.Set
-	mounts map[string]string
-	pruned map[string]string
+	open *openFiles
+	// showUnit reads the properties of a unit from the systemd that runs the system; it is nil when the tree is
+	// another one, of which systemctl tells nothing.
+	showUnit func(ctx context.Context, unit string) (map[string]string, error)
+	cfg      Config
+	db       *vdb.DB
+	index    *vdb.Index
+	set      *rules.Set
+	mounts   map[string]string
+	pruned   map[string]string
 	// unusedSources are recorded kernel source trees that no installed kernel builds from.
 	unusedSources map[string]struct{}
 	// known are paths a scan takes as recorded, with the reason.
@@ -269,6 +272,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		groups:        readIDs(cfg.Root, "/etc/group"),
 		fingerprint:   fingerprint,
 		open:          nil,
+		showUnit:      unitsOf(cfg.Root),
 		info: Info{
 			Installed:   installedNames(index),
 			Init:        cmp.Or(cfg.Init, DetectInit(cfg.Root, index.Installed)),

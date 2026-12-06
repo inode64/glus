@@ -143,12 +143,12 @@ func TestRemoveLeavesRecordedBrokenLinks(t *testing.T) {
 	tree, cfg := linksFixture(t)
 	scanner, seen := lostInfo(t, cfg)
 
-	err := scanner.Remove(t.Context(), recordedLink, seen[recordedLink])
+	_, err := scanner.Remove(t.Context(), recordedLink, seen[recordedLink])
 	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, recordedLink) {
 		t.Errorf("Remove(%s) = %v; want ErrNotLost, as a package records it", recordedLink, err)
 	}
 
-	err = scanner.Remove(t.Context(), goneService, seen[goneService])
+	_, err = scanner.Remove(t.Context(), goneService, seen[goneService])
 	if err != nil || exists(t, tree.root, goneService) {
 		t.Errorf("Remove(%s) = %v; want it gone", goneService, err)
 	}

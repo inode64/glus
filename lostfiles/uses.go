@@ -2,6 +2,7 @@ package lostfiles
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"io/fs"
 	"maps"
@@ -24,6 +25,8 @@ const (
 	// deletedRoot ends the root of a bind mount whose directory was deleted: it shows nothing that a path holds.
 	deletedRoot = "//deleted"
 	sysBlock    = "/sys/block"
+	// nfsExports lists what the NFS server of the kernel exports while it runs, one line for each client.
+	nfsExports = procDir + "/fs/nfs/exports"
 )
 
 // ErrInUse reports a lost path that the system uses: Remove leaves it, and a UseError tells what uses it.
@@ -50,8 +53,9 @@ func (*UseError) Unwrap() error {
 }
 
 // uses tells what uses name, a lost path that is a directory when isDir, or a path below it, as the system is now:
-// mounts, the kernel, the processes of <root>/proc and the services of OpenRC and systemd.
-func (s *Scanner) uses(name string, isDir bool) []string {
+// mounts, the kernel, the processes of <root>/proc and the services of OpenRC and systemd. Apart, as unused, it tells
+// what services that neither run nor start name: they keep nothing.
+func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, []string) {
 	// The mount table is read again, since a mount may come after the scan.
 	mounts, _ := readMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
 	reasons := s.mountUses(mounts, name)
@@ -66,11 +70,17 @@ func (s *Scanner) uses(name string, isDir bool) []string {
 
 	reasons = append(reasons, s.heldReasons(shown, isDir)...)
 
+	var unused []string
+
+	known := map[service]string{}
+
 	for _, other := range shown {
-		reasons = append(reasons, initUses(s.cfg.Root, other)...)
+		used, idle := s.initUses(ctx, other, known)
+		reasons = append(reasons, used...)
+		unused = append(unused, idle...)
 	}
 
-	return reasons
+	return reasons, unused
 }
 
 // heldReasons tells the processes that hold one of names open, or with isDir a path below one, once each.
@@ -197,11 +207,11 @@ func bindSource(mounts []Mount, bind Mount) (string, bool) {
 	return path.Join(source.Point, strings.TrimPrefix(bind.Root, source.Root)), true
 }
 
-// kernelUses tells the active swap files and the files behind loop devices that are name or below it: the kernel
-// holds them without a descriptor that /proc shows. Deleting a swap file fails, and would stop a directory half
-// deleted.
+// kernelUses tells the active swap files, the files behind loop devices and the directories that the NFS server
+// exports that are name or below it: the kernel holds them without a descriptor that /proc shows. Deleting a swap
+// file fails, and would stop a directory half deleted; an export would go from under its clients.
 func kernelUses(root *fsroot.Root, name string) []string {
-	var reasons []string
+	reasons := nfsUses(root, name)
 
 	// /proc/swaps escapes the path as the mount table does; a partition has the type "partition".
 	for line := range strings.Lines(string(readSmall(root, procDir+"/swaps", smallLimit))) {
@@ -246,45 +256,98 @@ func inTree(root *fsroot.Root, file string) string {
 	return file
 }
 
-// initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
-func initDirs() []string {
-	return []string{
-		"/etc/init.d", "/etc/conf.d", "/etc/local.d", "/etc/runlevels",
-		"/etc/systemd/system", "/etc/systemd/user", "/run/systemd/system", "/run/systemd/transient",
-		"/run/systemd/generator", "/run/systemd/generator.early", "/run/systemd/generator.late",
-		"/usr/local/lib/systemd/system", "/usr/lib/systemd/system", "/usr/lib/systemd/user", "/lib/systemd/system",
-		"/lib/systemd/user",
-	}
-}
-
-// initUses tells the files of OpenRC and systemd that name name, or a path below it, and their links that lead
-// there, as that of a runlevel to an init script: a service needs it, under either init system. A file that is
-// name, or below it, goes with it.
-func initUses(root *fsroot.Root, name string) []string {
+// nfsUses tells the directories that the NFS server exports that are name or below it, once each. The kernel
+// escapes their paths as the mount table does.
+func nfsUses(root *fsroot.Root, name string) []string {
 	var reasons []string
 
 	seen := map[string]bool{}
 
-	for _, dir := range initDirs() {
-		// On a merged-usr system, /lib/systemd/system is /usr/lib/systemd/system.
-		resolved := root.RealDir(dir)
-		if !seen[resolved] {
-			seen[resolved] = true
-			reasons = append(reasons, initDirUses(root, resolved, name, initDepth)...)
+	for line := range strings.Lines(string(readSmall(root, nfsExports, smallLimit))) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
 		}
+
+		exported, err := unescapeMount(fields[0])
+		if err != nil || seen[exported] || !fsroot.Within(inTree(root, exported), name) {
+			continue
+		}
+
+		seen[exported] = true
+		reasons = append(reasons, subject(inTree(root, exported), name)+" is exported by the NFS server")
 	}
 
 	return reasons
 }
 
-// initDirUses tells what the files of dir, and of its directories depth levels below, name of name.
-func initDirUses(root *fsroot.Root, dir, name string, depth int) []string {
+// initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
+func initDirs() []initDir {
+	return []initDir{
+		{path: initScripts, init: initOpenRC},
+		{path: "/etc/conf.d", init: initOpenRC},
+		{path: localScripts, init: initOpenRC},
+		{path: runlevelsDir, init: initOpenRC},
+		{path: "/etc/systemd/system", init: initSystemd},
+		{path: "/etc/systemd/user", init: ""},
+		{path: systemdBooted, init: initSystemd},
+		{path: "/run/systemd/transient", init: initSystemd},
+		{path: "/run/systemd/generator", init: initSystemd},
+		{path: "/run/systemd/generator.early", init: initSystemd},
+		{path: "/run/systemd/generator.late", init: initSystemd},
+		{path: "/usr/local/lib/systemd/system", init: initSystemd},
+		{path: "/usr/lib/systemd/system", init: initSystemd},
+		{path: "/usr/lib/systemd/user", init: ""},
+		{path: "/lib/systemd/system", init: initSystemd},
+		{path: "/lib/systemd/user", init: ""},
+	}
+}
+
+// initUses tells the files of OpenRC and systemd that name name, or a path below it, and their links that lead
+// there, as that of a runlevel to an init script: a service needs it, under either init system. A file that is
+// name, or below it, goes with it. Those of a service that neither runs nor starts, as idle tells with known, come
+// apart as unused: they keep nothing, but whoever starts the service again needs the path back.
+func (s *Scanner) initUses(ctx context.Context, name string, known map[service]string) ([]string, []string) {
+	var used, unused []string
+
+	seen := map[string]bool{}
+
+	for _, dir := range initDirs() {
+		// On a merged-usr system, /lib/systemd/system is /usr/lib/systemd/system.
+		resolved := s.cfg.Root.RealDir(dir.path)
+		if seen[resolved] {
+			continue
+		}
+
+		seen[resolved] = true
+
+		for _, use := range initDirUses(s.cfg.Root, resolved, name, initDepth) {
+			svc, served := serviceOf(dir, resolved, use.file)
+
+			why := ""
+			if served {
+				why = s.idle(ctx, svc, known)
+			}
+
+			if why == "" {
+				used = append(used, use.reason)
+			} else {
+				unused = append(unused, use.reason+", but "+why)
+			}
+		}
+	}
+
+	return used, unused
+}
+
+// initDirUses tells which files of dir, and of its directories depth levels below, name name.
+func initDirUses(root *fsroot.Root, dir, name string, depth int) []initUse {
 	entries, err := root.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 
-	var reasons []string
+	var uses []initUse
 
 	for _, entry := range entries {
 		file := path.Join(dir, entry.Name())
@@ -294,21 +357,21 @@ func initDirUses(root *fsroot.Root, dir, name string, depth int) []string {
 		case entry.Type()&fs.ModeSymlink != 0:
 			target, err := root.Readlink(file)
 			if err == nil && fsroot.Within(vdb.LinkTarget(root, file, target), name) {
-				reasons = append(reasons, file+" links to "+target)
+				uses = append(uses, initUse{file: file, reason: file + " links to " + target})
 			}
 		case entry.IsDir():
 			if depth > 0 {
-				reasons = append(reasons, initDirUses(root, file, name, depth-1)...)
+				uses = append(uses, initDirUses(root, file, name, depth-1)...)
 			}
 		case entry.Type().IsRegular():
 			reason := namedIn(root, file, name)
 			if reason != "" {
-				reasons = append(reasons, reason)
+				uses = append(uses, initUse{file: file, reason: reason})
 			}
 		}
 	}
 
-	return reasons
+	return uses
 }
 
 // namedIn tells the first line of file that names name, or a path below it, as "file:line names path", and how many

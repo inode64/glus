@@ -36,7 +36,7 @@ that other projects can use to read a Gentoo system:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them, leaving and
   telling why what a mount, the kernel, a process or a service of OpenRC or
-  systemd uses. See
+  systemd that may run uses. See
   [docs/lostfiles.md](docs/lostfiles.md);
 * `glus emerge`, which tells which packages `emerge --update` would install,
   every slot of each one included, from the repositories and the configuration

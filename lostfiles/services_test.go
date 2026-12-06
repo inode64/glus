@@ -1,0 +1,196 @@
+package lostfiles_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	notStarted = ", but stray is neither started nor in a runlevel"
+	noStarter  = " and inactive, and the units that start it do not run"
+	// States of systemd units, as systemctl show gives them.
+	unitLoaded   = "loaded"
+	unitInactive = "inactive"
+	unitStatic   = "static"
+)
+
+var errNoUnit = errors.New("no such unit")
+
+// units are the properties of systemd units, as systemctl show gives them.
+type units map[string]map[string]string
+
+// unitOf has the properties of a unit in the load, active and unit file states, and the starters, pairs of a
+// property such as TriggeredBy and the units that it names.
+func unitOf(load, active, file string, starters ...string) map[string]string {
+	properties := map[string]string{"LoadState": load, "ActiveState": active, "UnitFileState": file}
+	for pair := range slices.Chunk(starters, 2) {
+		properties[pair[0]] = pair[1]
+	}
+
+	return properties
+}
+
+func (u units) show(_ context.Context, unit string) (map[string]string, error) {
+	properties, found := u[unit]
+	if !found {
+		return nil, fmt.Errorf("%s: %w", unit, errNoUnit)
+	}
+
+	return properties, nil
+}
+
+// removedDespite checks that Remove deletes name, which the scan saw as info, and tells unused: what names it in
+// services that do not run.
+func removedDespite(t *testing.T, scanner *lostfiles.Scanner, root *fsroot.Root, name string, info fs.FileInfo,
+	unused ...string,
+) {
+	t.Helper()
+
+	got, err := scanner.Remove(t.Context(), name, info)
+	if err != nil || !slices.Equal(got, unused) {
+		t.Errorf("Remove(%s) = %q, %v; want %q", name, got, err, unused)
+	}
+
+	if exists(t, root, name) {
+		t.Errorf("%s was not removed", name)
+	}
+}
+
+func removeFiles(t *testing.T, root *fsroot.Root, names ...string) {
+	t.Helper()
+
+	for _, name := range names {
+		err := os.Remove(root.Host(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRemoveRefusesWhatTheNFSServerExports(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	// The kernel lists an export once for each of its clients.
+	vdbtest.File(t, tree.root.Dir(), "/proc/fs/nfs/exports", "# Version 1.1\n# Path Client(Flags) # IPs\n"+
+		leftover+"/sub\tclient1(rw,sync)\n"+leftover+"/sub\tclient2(ro)\n")
+
+	refusedAsUsed(
+		t,
+		scanner,
+		tree.root,
+		leftover,
+		seen[leftover],
+		leftover+"/sub below it is exported by the NFS server",
+	)
+	removedDespite(t, scanner, tree.root, strayPath, seen[strayPath])
+}
+
+func TestRemoveLeavesWhatOpenRCServicesThatDoNotRunName(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	// The tree resolves its directories once, so /run is there before the scan, as on a system that runs.
+	vdbtest.Dir(t, dir, "/run/openrc/started")
+	vdbtest.Dir(t, dir, "/etc/runlevels/default")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	// OpenRC runs the tree and has started stray.alt, a link to the script of stray. functions.sh, which the
+	// scripts source, is no service.
+	for name, content := range map[string]string{
+		"/etc/init.d/stray":        "#!/sbin/openrc-run\ncommand_args=\"--data " + leftover + "\"\n",
+		"/etc/conf.d/stray":        "STRAY_LOG=" + leftover + "/one\n",
+		"/etc/init.d/functions.sh": "STRAY_CACHE=" + leftover + "/sub\n",
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	vdbtest.Link(t, dir, "/etc/init.d/stray.alt", "stray")
+	vdbtest.Link(t, dir, "/run/openrc/started/stray.alt", "/etc/init.d/stray.alt")
+
+	reasons := []string{
+		"/etc/init.d/functions.sh:1 names " + leftover + "/sub", "/etc/init.d/stray:2 names " + leftover,
+		"/etc/conf.d/stray:1 names " + leftover + "/one",
+	}
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], reasons...)
+
+	// A runlevel starts it.
+	removeFiles(t, tree.root, "/run/openrc/started/stray.alt")
+	vdbtest.Link(t, dir, "/etc/runlevels/default/stray", "/etc/init.d/stray")
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], reasons...)
+
+	// Nothing starts it: only functions.sh keeps the leftovers, and then nothing.
+	removeFiles(t, tree.root, "/etc/runlevels/default/stray")
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], reasons[0])
+	removeFiles(t, tree.root, "/etc/init.d/functions.sh")
+	removedDespite(t, scanner, tree.root, leftover, seen[leftover], reasons[1]+notStarted, reasons[2]+notStarted)
+}
+
+func TestRemoveLeavesWhatSystemdUnitsThatDoNotRunName(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	generated := "/run/systemd/generator/nfs-server.service.d/order-with-mounts.conf"
+
+	// The tree resolves its directories once, so /run is there before the scan, as on a system that runs.
+	vdbtest.File(t, dir, generated, "[Unit]\nRequiresMountsFor="+leftover+"/sub\n")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	// nfs-server.service and nfs-mountd.service start each other, and nothing else starts them. stray.socket, which
+	// runs, starts stray.service; something such as D-Bus may start lone.service, which no unit starts;
+	// old.service is masked; and nothing tells which instances of getty@.service run.
+	known := units{
+		"nfs-server.service": unitOf(unitLoaded, unitInactive, "disabled", "BoundBy", "nfs-mountd.service"),
+		"nfs-mountd.service": unitOf(unitLoaded, unitInactive, unitStatic, "RequiredBy", "nfs-server.service"),
+		"stray.service":      unitOf(unitLoaded, unitInactive, unitStatic, "TriggeredBy", "stray.socket"),
+		"stray.socket":       unitOf(unitLoaded, "active", "enabled"),
+		"lone.service":       unitOf(unitLoaded, unitInactive, unitStatic),
+		"old.service":        unitOf("masked", unitInactive, "masked"),
+	}
+	lostfiles.ShowUnits(scanner, known.show)
+
+	for name, content := range map[string]string{
+		"/etc/systemd/system/old.service.d/override.conf": "[Service]\nExecStart=" + strayPath + "\n",
+		"/usr/lib/systemd/system/getty@.service":          "[Service]\nExecStart=" + strayPath + "\n",
+		"/usr/lib/systemd/system/lone.service":            "[Service]\nExecStart=" + strayPath + "\n",
+		"/usr/lib/systemd/system/stray.service":           "[Service]\nExecStart=" + strayPath + "\n",
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	// Until systemd runs the tree, systemctl tells nothing of it.
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], generated+":2 names "+leftover+"/sub")
+
+	vdbtest.Dir(t, dir, "/run/systemd/system")
+	removedDespite(t, scanner, tree.root, leftover, seen[leftover],
+		generated+":2 names "+leftover+"/sub, but nfs-server.service is disabled"+noStarter)
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath],
+		"/usr/lib/systemd/system/getty@.service:2 names "+strayPath,
+		"/usr/lib/systemd/system/lone.service:2 names "+strayPath,
+		"/usr/lib/systemd/system/stray.service:2 names "+strayPath)
+
+	// Once the socket stops and the other units go, the stray file goes.
+	known["stray.socket"] = unitOf(unitLoaded, unitInactive, "disabled")
+
+	removeFiles(t, tree.root, "/usr/lib/systemd/system/getty@.service", "/usr/lib/systemd/system/lone.service")
+	removedDespite(t, scanner, tree.root, strayPath, seen[strayPath],
+		"/etc/systemd/system/old.service.d/override.conf:2 names "+strayPath+", but old.service is masked",
+		"/usr/lib/systemd/system/stray.service:2 names "+strayPath+", but stray.service is static"+noStarter)
+}

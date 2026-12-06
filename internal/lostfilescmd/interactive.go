@@ -27,7 +27,7 @@ type systemActions struct {
 	root    *fsroot.Root
 }
 
-func (a systemActions) remove(ctx context.Context, event lostfiles.Event) error {
+func (a systemActions) remove(ctx context.Context, event lostfiles.Event) ([]string, error) {
 	return a.scanner.Remove(ctx, event.Path, event.Info)
 }
 

@@ -42,24 +42,32 @@ const (
 
 var errRefused = errors.New("refused")
 
+const (
+	// idleNote is what a service that does not run names of leftover.
+	idleNote   = "/etc/init.d/foo:2 names " + leftover + ", but foo is neither started nor in a runlevel"
+	idleHeader = leftover + ": deleted, named by services that do not run:"
+)
+
 // fakeActions records what the list asks for, and fails the paths of refuse. packagesOf are those of each directory,
-// and contents the files that read gives and write replaces.
+// contents the files that read gives and write replaces, and unused what names each deleted path in services that
+// do not run.
 type fakeActions struct {
 	packagesOf map[string][]string
 	contents   map[string]string
+	unused     map[string][]string
 	refuse     string
 	removed    []string
 	excluded   []string
 }
 
-func (f *fakeActions) remove(_ context.Context, event lostfiles.Event) error {
+func (f *fakeActions) remove(_ context.Context, event lostfiles.Event) ([]string, error) {
 	if event.Path == f.refuse {
-		return errRefused
+		return nil, errRefused
 	}
 
 	f.removed = append(f.removed, event.Path)
 
-	return nil
+	return f.unused[event.Path], nil
 }
 
 func (f *fakeActions) exclude(pattern string) (bool, error) {
@@ -274,6 +282,7 @@ func TestListShowsThePackagesOfTheDirectory(t *testing.T) {
 		removed:    nil,
 		excluded:   nil,
 		contents:   nil,
+		unused:     nil,
 	}
 
 	// The first path is /etc/fifo. The packages take a while to read, so the screen says so first.
@@ -318,7 +327,14 @@ func TestListShowsNoPackages(t *testing.T) {
 
 	list, _, _ := fixtureList(t)
 	packagesOf := map[string][]string{"/var/cache": {"app-misc/cache-1"}}
-	list.actions = &fakeActions{packagesOf: packagesOf, refuse: "/usr/bin", removed: nil, excluded: nil, contents: nil}
+	list.actions = &fakeActions{
+		packagesOf: packagesOf,
+		refuse:     "/usr/bin",
+		removed:    nil,
+		excluded:   nil,
+		unused:     nil,
+		contents:   nil,
+	}
 
 	press(t, list, "p")
 
@@ -527,7 +543,7 @@ func TestListDeletesAfterAYes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil, contents: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil, unused: nil, contents: nil}
 	list.actions = actions
 
 	// Down to /usr/share/foo/leftover, the seventh path.
@@ -557,12 +573,46 @@ func TestListDeletesAfterAYes(t *testing.T) {
 	}
 }
 
+// A deletion that services which do not run name tells what they name, on a page that q leaves.
+func TestListTellsWhatNamesADeletedPath(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t)
+	list.actions = &fakeActions{
+		packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: map[string][]string{leftover: {idleNote}},
+		contents: nil,
+	}
+
+	// Down to /usr/share/foo/leftover, the seventh path.
+	press(t, list, "j", "j", "j", "j", "j", "j", "d", "y")
+
+	status := "deleted " + leftover + "/, named by services that do not run"
+	if list.status != status || slices.Contains(paths(list), leftover) || list.page == nil ||
+		list.page.header != "glus lostfiles  "+status ||
+		!slices.Equal(list.page.lines, []string{idleHeader, "  " + idleNote}) {
+		t.Fatalf("after y: %q, paths %q, page %+v", list.status, paths(list), list.page)
+	}
+
+	press(t, list, "q")
+
+	if list.page != nil {
+		t.Error("q left the page of the deletion open")
+	}
+}
+
 // A refused deletion keeps the path and tells why, on a page that q leaves.
 func TestListTellsWhyADeletionIsRefused(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	list.actions = &fakeActions{packagesOf: nil, refuse: cacheOld, removed: nil, excluded: nil, contents: nil}
+	list.actions = &fakeActions{
+		packagesOf: nil,
+		refuse:     cacheOld,
+		removed:    nil,
+		excluded:   nil,
+		unused:     nil,
+		contents:   nil,
+	}
 
 	press(t, list, "G", "d", "y")
 
@@ -588,7 +638,7 @@ func TestListTellsEveryUseOfARefusedPath(t *testing.T) {
 		Reasons: []string{"held open by bash (pid 200)", "/etc/conf.d/foo:1 names " + leftover + "/one"},
 	}
 
-	list.showRefused([]error{used, errRefused}, "2 of 2 paths not deleted")
+	list.showDeletions("2 of 2 paths not deleted", []error{used, errRefused}, nil)
 
 	screen := list.View(rows, columns)
 	want := []string{
@@ -607,7 +657,7 @@ func TestListDeletesAtOnce(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t, atOnceFlag)
-	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: nil, contents: nil}
 	list.actions = actions
 
 	lines := list.View(rows, columns)
@@ -647,7 +697,7 @@ func TestListSelectsWithShift(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	list.actions = &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+	list.actions = &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil, unused: nil}
 
 	// From /etc/fifo down to /usr/bin/stray: three paths, which show as the cursor does.
 	press(t, list, tui.KeyShiftDown, tui.KeyShiftDown)
@@ -694,10 +744,14 @@ func TestListDeletesTheSelection(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: kernelBuild, removed: nil, excluded: nil}
+	unused := map[string][]string{leftover: {idleNote}}
+	actions := &fakeActions{
+		packagesOf: nil, contents: nil, refuse: kernelBuild, removed: nil, excluded: nil, unused: unused,
+	}
 	list.actions = actions
 
-	// From /usr/bin/\xffname a page down, to the kernel tree, which is refused: d asks once for the five paths.
+	// From /usr/bin/\xffname a page down, to the kernel tree, which is refused: d asks once for the five paths. A
+	// service that does not run names the leftovers.
 	press(t, list, "j", "j", "j", tui.KeyShiftPageDown, "d")
 
 	if list.pending == nil || !strings.Contains(list.status, "Delete the 5 selected paths, ") ||
@@ -715,7 +769,7 @@ func TestListDeletesTheSelection(t *testing.T) {
 	if !slices.Equal(actions.removed, want) || list.removed != 4 || list.anchor != -1 ||
 		list.status != "deleted 4 of 5 paths; not deleted: "+errRefused.Error() || list.page == nil ||
 		list.page.header != "glus lostfiles  1 of 5 paths not deleted" ||
-		!slices.Equal(list.page.lines, []string{errRefused.Error()}) {
+		!slices.Equal(list.page.lines, []string{errRefused.Error(), idleHeader, "  " + idleNote}) {
 		t.Fatalf("after y: removed %q (%d), %q, page %+v", actions.removed, list.removed, list.status, list.page)
 	}
 
@@ -729,7 +783,7 @@ func TestListAsksForTheSelection(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil, unused: nil}
 	list.actions = actions
 
 	// A selection that n cancels is gone; one of a single path asks as d alone does.
@@ -758,7 +812,7 @@ func TestListSwitchesTheQuestion(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t)
-	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil}
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil, unused: nil}
 	list.actions = actions
 
 	keyLine := func() string {
@@ -834,7 +888,14 @@ func TestListEditsATextFile(t *testing.T) {
 
 	list, _, _ := fixtureList(t)
 	contents := map[string]string{strayEntry: "x\n"}
-	list.actions = &fakeActions{packagesOf: nil, contents: contents, refuse: "", removed: nil, excluded: nil}
+	list.actions = &fakeActions{
+		packagesOf: nil,
+		contents:   contents,
+		refuse:     "",
+		removed:    nil,
+		excluded:   nil,
+		unused:     nil,
+	}
 
 	// /usr/bin/stray opens in the editor, where q is a letter. Ctrl-S saves; the list takes the new file for the one
 	// the scan saw, and Escape goes back to it.
@@ -867,7 +928,14 @@ func TestListEditsOnlyTextFiles(t *testing.T) {
 
 	list, _, _ := fixtureList(t)
 	contents := map[string]string{}
-	list.actions = &fakeActions{packagesOf: nil, contents: contents, refuse: pendingEntry, removed: nil, excluded: nil}
+	list.actions = &fakeActions{
+		packagesOf: nil,
+		contents:   contents,
+		refuse:     pendingEntry,
+		removed:    nil,
+		excluded:   nil,
+		unused:     nil,
+	}
 
 	large, err := infoOf(make([]byte, 2*maxEditBytes))
 	if err != nil {
@@ -945,7 +1013,7 @@ func TestSystemActionsReadAndWrite(t *testing.T) {
 	// With what write returned, the new file counts as the one the scan saw: a deletion is not refused.
 	event.Info = info
 
-	err = actions.remove(t.Context(), event)
+	_, err = actions.remove(t.Context(), event)
 	if err != nil {
 		t.Errorf("remove after write: %v", err)
 	}
@@ -961,7 +1029,7 @@ func TestListExcludes(t *testing.T) {
 	t.Parallel()
 
 	list, _, _ := fixtureList(t, "--expand")
-	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil}
+	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: nil, contents: nil}
 	list.actions = actions
 
 	// /usr/bin/dangling, a file: excluded at once.
@@ -1119,7 +1187,7 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 		root,
 		opts,
 		&stderr,
-		&fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, contents: nil},
+		&fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: nil, contents: nil},
 	)
 	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "--interactive needs a terminal") ||
 		stdout.Len() > 0 {

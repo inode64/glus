@@ -61,7 +61,7 @@ func TestRemoveDeletesLostPaths(t *testing.T) {
 	scanner, seen := lostInfo(t, tree.config(t))
 
 	for _, name := range []string{strayPath, leftover, "/usr/bin/dangling", fifoPath} {
-		err := scanner.Remove(t.Context(), name, seen[name])
+		_, err := scanner.Remove(t.Context(), name, seen[name])
 		if err != nil || exists(t, tree.root, name) {
 			t.Errorf("Remove(%s) = %v; want it gone", name, err)
 		}
@@ -107,7 +107,7 @@ func TestRemoveRefusesWhatIsNotLost(t *testing.T) {
 			info = bash
 		}
 
-		err := scanner.Remove(t.Context(), name, info)
+		_, err := scanner.Remove(t.Context(), name, info)
 		if !errors.Is(err, lostfiles.ErrNotLost) || !strings.Contains(err.Error(), want) {
 			t.Errorf("Remove(%s) = %v; want ErrNotLost with %q", name, err, want)
 		}
@@ -155,7 +155,7 @@ func TestRemoveIgnoresDirAndGeneratedRulesBelow(t *testing.T) {
 			t.Fatalf("rules %q: the scan did not report %s", test.rules, leftover)
 		}
 
-		err = scanner.Remove(t.Context(), leftover, seen[leftover])
+		_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
 
 		switch {
 		case test.want == "" && (err != nil || exists(t, tree.root, leftover)):
@@ -188,7 +188,7 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	cfg.MountInfo = mountinfo
 	scanner, seen := lostInfo(t, cfg)
 
-	err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrInUse) || !strings.HasSuffix(err.Error(), "/sub below it is a mount point (ext4)") {
 		t.Errorf("Remove() = %v; want the mount refused", err)
 	}
@@ -202,7 +202,7 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	scanner, seen = lostInfo(t, cfg)
 	sub := leftover + "/sub"
 
-	err = scanner.Remove(t.Context(), sub, seen[sub])
+	_, err = scanner.Remove(t.Context(), sub, seen[sub])
 	if !errors.Is(err, lostfiles.ErrInUse) || !strings.HasSuffix(err.Error(), ": in use: it is a mount point (ext4)") ||
 		!exists(t, tree.root, sub+"/two") {
 		t.Errorf("Remove(mount point) = %v; want it refused", err)
@@ -240,7 +240,7 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 
 	scanner, seen := lostInfo(t, cfg)
 
-	err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrInUse) || !exists(t, tree.root, leftover+"/sub/two") {
 		t.Errorf("Remove() = %v; want the mount below it refused", err)
 	}
@@ -323,7 +323,7 @@ func TestRemoveRefusesADirectoryOnAnotherDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = scanner.Remove(t.Context(), leftover, info)
+	_, err = scanner.Remove(t.Context(), leftover, info)
 	if !errors.Is(err, lostfiles.ErrNotLost) || !exists(t, tree.root, leftover+"/two") {
 		t.Errorf("Remove() = %v; want the other device refused", err)
 	}
@@ -365,7 +365,7 @@ func TestRemoveTakesThePathsOfTheScan(t *testing.T) {
 		t.Fatalf("Scan() = %v, saw %v; want %s", err, seen, junk)
 	}
 
-	err = scanner.Remove(t.Context(), junk, seen[junk])
+	_, err = scanner.Remove(t.Context(), junk, seen[junk])
 	if err != nil || exists(t, tree.root, junk) {
 		t.Errorf("Remove(%s) = %v; want it gone, as the scan reported it", junk, err)
 	}
@@ -384,7 +384,7 @@ func TestRemoveRefusesChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	_, err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
 	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, strayPath) {
 		t.Errorf("Remove(written file) = %v; want ErrChanged", err)
 	}
@@ -397,7 +397,7 @@ func TestRemoveRefusesChanges(t *testing.T) {
 
 	vdbtest.File(t, tree.root.Dir(), strayPath, "new")
 
-	err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	_, err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
 	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, strayPath) {
 		t.Errorf("Remove(replaced file) = %v; want ErrChanged", err)
 	}
@@ -410,7 +410,7 @@ func TestRemoveRefusesChanges(t *testing.T) {
 
 	vdbtest.Link(t, tree.root.Dir(), "/var/cache/old", leftover)
 
-	err = scanner.Remove(t.Context(), "/var/cache/old", seen["/var/cache/old"])
+	_, err = scanner.Remove(t.Context(), "/var/cache/old", seen["/var/cache/old"])
 	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, leftover+"/sub/two") {
 		t.Errorf("Remove(link in place of a directory) = %v; want ErrChanged", err)
 	}
@@ -421,12 +421,12 @@ func TestRemoveRefusesChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
+	_, err = scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
 	if !errors.Is(err, lostfiles.ErrChanged) {
 		t.Errorf("Remove(gone) = %v; want ErrChanged", err)
 	}
 
-	err = scanner.Remove(t.Context(), strayPath, nil)
+	_, err = scanner.Remove(t.Context(), strayPath, nil)
 	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, strayPath) {
 		t.Errorf("Remove(no file information) = %v; want ErrChanged", err)
 	}
@@ -442,7 +442,7 @@ func TestRemoveRefusesDatabaseChanges(t *testing.T) {
 	merging := filepath.Join(tree.root.Dir(), "var", "db", "pkg", "app-misc", "-MERGING-bar-1")
 	vdbtest.Dir(t, tree.root.Dir(), "/var/db/pkg/app-misc/-MERGING-bar-1")
 
-	err := scanner.Remove(t.Context(), leftover, seen[leftover])
+	_, err := scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrBusy) {
 		t.Errorf("Remove() during a merge = %v; want ErrBusy", err)
 	}
@@ -454,7 +454,7 @@ func TestRemoveRefusesDatabaseChanges(t *testing.T) {
 
 	vdbtest.Install(t, tree.root.Dir(), "app-misc/new-1", "0", "dir /opt")
 
-	err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrChanged) || !exists(t, tree.root, leftover) {
 		t.Errorf("Remove() after a merge = %v; want ErrChanged", err)
 	}
