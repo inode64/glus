@@ -77,6 +77,8 @@ jobs:
             target: FuzzParseVars
           - package: ./portage/glsa
             target: FuzzParse
+          - package: ./portage/emergelog
+            target: FuzzRead
           - package: ./portage/vdb
             target: FuzzParseContentsLine
           - package: ./portage/vdb

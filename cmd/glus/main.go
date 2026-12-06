@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/ecleancmd"
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
 	"github.com/inode64/glus/internal/perlcleanercmd"
 	"github.com/inode64/glus/internal/qcheckcmd"
@@ -45,6 +46,7 @@ Commands:
   eclean        remove the distfiles or the binary packages that no installed package needs
   emerge        tell which packages emerge --update would update, without running emerge
   etc-update    review and merge the configuration updates that Portage sets aside
+  history       tell what emerge merged and unmerged, and how long it took, from emerge.log
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles     list the files that no installed package records
   maintain      check the system and rebuild what updates broke, without updating packages
@@ -95,6 +97,7 @@ func commands() map[string]command {
 		"eclean":       ecleancmd.Run,
 		"emerge":       emergecmd.Run,
 		"etc-update":   etcupdatecmd.Run,
+		"history":      historycmd.Run,
 		"logs":         updatecmd.Logs,
 		"lostfiles":    lostfilescmd.Run,
 		"perl-cleaner": perlcleanercmd.Run,

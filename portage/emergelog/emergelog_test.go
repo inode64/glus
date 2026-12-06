@@ -1,0 +1,124 @@
+package emergelog_test
+
+import (
+	"errors"
+	"io"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/iotest"
+
+	"github.com/inode64/glus/portage/emergelog"
+)
+
+// log has a run that merges foo, replacing foo-1, and bar and baz at once, where a first try of bar failed; a
+// depclean of qux; and lines that are left out.
+const log = `1700000000: Started emerge on: Nov 14, 2023 22:13:20
+1700000000:  *** emerge --update world
+1700000001:  >>> emerge (1 of 3) app-misc/bar-2 to /
+1700000002:  === (1 of 3) Compiling/Merging (app-misc/bar-2::/var/db/repos/gentoo/app-misc/bar/bar-2.ebuild)
+1700000003:  *** exiting unsuccessfully with status '1'.
+1700000004:  *** terminating.
+1700000100: Started emerge on: Nov 14, 2023 22:15:00
+1700000100:  *** emerge --update --jobs=2 world
+1700000110:  >>> emerge (1 of 3) app-misc/foo-2 to /
+1700000120:  >>> emerge (2 of 3) app-misc/bar-2 to /
+1700000130:  >>> emerge (3 of 3) app-misc/baz-1.0-r1 to /
+1700000150:  >>> AUTOCLEAN: app-misc/foo:0
+1700000150:  === Unmerging... (app-misc/foo-1)
+1700000152:  >>> unmerge success: app-misc/foo-1
+1700000155:  ::: completed emerge (1 of 3) app-misc/foo-2 to /
+1700000160:  ::: completed emerge (3 of 3) app-misc/baz-1.0-r1 to /
+1700000170:  ::: completed emerge (2 of 3) app-misc/bar-2 to /
+1700000171:  *** exiting successfully.
+1700000172:  *** terminating.
+1700000200: Started emerge on: Nov 14, 2023 22:16:40
+1700000200:  *** emerge --depclean app-misc/qux
+1700000201:  >>> depclean
+1700000205: === Unmerging... (app-misc/qux-3)
+1700000207:  >>> unmerge success: app-misc/qux-3
+1700000207:  ::: completed emerge (9 of 9) app-misc/never-1 to /
+1700000207:  >>> unmerge success: app-misc/never-1
+1700000208:  >>> emerge (1 of 1) not-a-cpv to /
+1700000208:  >>> emerge (1 of 1)
+1700000208: === Unmerging... (not-a-cpv)
+1700000208: === Unmerging... (app-misc/open-1
+no time in this line
+x:  >>> emerge (1 of 1) app-misc/bad-1 to /
+1700000300:  >>> emerge (1 of 1) app-misc/clock-1 to /
+1700000250:  ::: completed emerge (1 of 1) app-misc/clock-1 to /
+`
+
+func describe(actions []emergelog.Action) []string {
+	described := make([]string, 0, len(actions))
+	for _, action := range actions {
+		described = append(described, strconv.FormatInt(action.Started.Unix(), 10)+" "+string(action.Kind)+" "+
+			action.CPV.String()+" "+action.Elapsed.String()+" run "+strconv.FormatInt(action.Run.Unix(), 10))
+	}
+
+	return described
+}
+
+func TestRead(t *testing.T) {
+	t.Parallel()
+
+	actions, err := emergelog.Read(strings.NewReader(log))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"1700000150 autoclean app-misc/foo-1 2s run 1700000100",
+		"1700000110 merge app-misc/foo-2 45s run 1700000100",
+		"1700000130 merge app-misc/baz-1.0-r1 30s run 1700000100",
+		// The first try of bar, which failed, is left out.
+		"1700000120 merge app-misc/bar-2 50s run 1700000100",
+		"1700000205 unmerge app-misc/qux-3 2s run 1700000200",
+	}
+
+	got := describe(actions)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("Read() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestReadLongLines(t *testing.T) {
+	t.Parallel()
+
+	// The arguments of an emerge run can be long; a line beyond 16 MiB is not a log.
+	long := "1700000000:  *** emerge " + strings.Repeat("app-misc/foo ", 1<<16) + "\n" +
+		"1700000001:  >>> emerge (1 of 1) app-misc/foo-1 to /\n" +
+		"1700000002:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n"
+
+	actions, err := emergelog.Read(strings.NewReader(long))
+	if err != nil || len(actions) != 1 {
+		t.Fatalf("Read() of a long line = %v, %v", describe(actions), err)
+	}
+
+	_, err = emergelog.Read(strings.NewReader("1:" + strings.Repeat("x", 16<<20+1)))
+	if err == nil {
+		t.Fatal("Read() of a line beyond 16 MiB succeeded")
+	}
+
+	_, err = emergelog.Read(iotest.ErrReader(io.ErrUnexpectedEOF))
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("Read() error = %v; want %v", err, io.ErrUnexpectedEOF)
+	}
+}
+
+func FuzzRead(f *testing.F) {
+	f.Add(log)
+
+	f.Fuzz(func(t *testing.T, text string) {
+		actions, err := emergelog.Read(strings.NewReader(text))
+		if err != nil {
+			return
+		}
+
+		for _, action := range actions {
+			if action.Elapsed < 0 || action.CPV.Name == "" {
+				t.Fatalf("Read(%q) = %+v", text, action)
+			}
+		}
+	})
+}

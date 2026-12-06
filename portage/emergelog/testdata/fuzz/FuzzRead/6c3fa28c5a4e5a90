@@ -1,0 +1,2 @@
+go test fuzz v1
+string("0:  >>> emerge (3 of 3) app-misc/baz-1.0-r1 to /\n10000000000:  ::: completed emerge (3 of 3) app-misc/baz-1.0-r1 to /")

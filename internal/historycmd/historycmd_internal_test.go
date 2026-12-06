@@ -1,0 +1,193 @@
+package historycmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	rootFlag  = "--root"
+	jsonFlag  = "--json"
+	sinceFlag = "--since"
+	untilFlag = "--until"
+	logFile   = "/var/log/emerge.log"
+	// The actions of the log, as the text tells them.
+	fooFirst = "2023-11-14T22:15:10 >>> app-misc/foo-2: 45s\n"
+	bar      = "2023-11-14T22:15:55 >>> app-misc/bar-2: 1h0m0s\n"
+	qux      = "2023-11-16T22:13:25 <<< app-misc/qux-3: 2s\n"
+	fooLast  = "2023-11-17T22:13:30 >>> app-misc/foo-2: 30s\n"
+)
+
+// log merges foo, replacing foo-1, and bar on 2023-11-14 from 22:15 UTC, and unmerges qux on 2023-11-16.
+const log = `1700000100: Started emerge on: Nov 14, 2023 22:15:00
+1700000100:  *** emerge --update world
+1700000110:  >>> emerge (1 of 2) app-misc/foo-2 to /
+1700000150:  >>> AUTOCLEAN: app-misc/foo:0
+1700000150:  === Unmerging... (app-misc/foo-1)
+1700000152:  >>> unmerge success: app-misc/foo-1
+1700000155:  ::: completed emerge (1 of 2) app-misc/foo-2 to /
+1700000155:  >>> emerge (2 of 2) app-misc/bar-2 to /
+1700003755:  ::: completed emerge (2 of 2) app-misc/bar-2 to /
+1700003756:  *** terminating.
+1700172800: Started emerge on: Nov 16, 2023 22:13:20
+1700172800:  *** emerge --depclean app-misc/qux
+1700172805: === Unmerging... (app-misc/qux-3)
+1700172807:  >>> unmerge success: app-misc/qux-3
+1700259200: Started emerge on: Nov 17, 2023 22:13:20
+1700259200:  *** emerge --update app-misc/foo
+1700259210:  >>> emerge (1 of 1) app-misc/foo-2 to /
+1700259240:  ::: completed emerge (1 of 1) app-misc/foo-2 to /
+`
+
+// now is a day after the last run.
+func now() time.Time {
+	return time.Date(2023, 11, 18, 22, 13, 20, 0, time.UTC)
+}
+
+func system(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File(logFile, log)
+
+	return tree
+}
+
+func runAt(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(args, &stdout, &stderr, now())
+
+	return status, stdout.String(), stderr.String()
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t).Dir
+
+	for _, test := range []struct {
+		want string
+		args []string
+	}{
+		{args: nil, want: fooFirst + bar + qux + fooLast},
+		{
+			args: []string{"--autoclean", untilFlag, "2023-11-14T22:15:55"},
+			want: "2023-11-14T22:15:50 <<< app-misc/foo-1: 2s\n" + fooFirst,
+		},
+		{args: []string{sinceFlag, "2023-11-15", untilFlag, "2023-11-17"}, want: qux},
+		{args: []string{sinceFlag, "1d"}, want: fooLast},
+		{args: []string{"--last"}, want: fooLast},
+		{args: []string{"bar", "app-misc/qux"}, want: bar + qux},
+		{args: []string{"--average"}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
+			"app-misc/foo: 2 merges, 37s on average, 30s the last time\n"},
+	} {
+		status, stdout, stderr := runAt(t, append([]string{rootFlag, dir}, test.args...)...)
+		if status != cli.ExitOK || stdout != test.want || stderr != "" {
+			t.Errorf("history %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr, test.want)
+		}
+	}
+
+	status, stdout, stderr := runAt(t, rootFlag, dir, "foo", "app-misc/none")
+	if status != cli.ExitFound || strings.Count(stdout, "\n") != 2 ||
+		stderr != "glus history: nothing merged or unmerged matches app-misc/none\n" {
+		t.Fatalf("history of a package never merged = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestHistoryAsJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t).Dir
+
+	status, stdout, _ := runAt(t, rootFlag, dir, jsonFlag, "--last")
+	if status != cli.ExitOK || stdout != `{"actions":[{"action":"merge","package":"app-misc/foo-2",`+
+		`"started":"2023-11-17T22:13:30Z","seconds":30}]}`+"\n" {
+		t.Fatalf("history --json = %d, stdout %q", status, stdout)
+	}
+
+	status, stdout, _ = runAt(t, rootFlag, dir, jsonFlag, "--average", "foo")
+
+	var got map[string][]averageReport
+
+	err := json.Unmarshal([]byte(stdout), &got)
+	if status != cli.ExitOK || err != nil || len(got["packages"]) != 1 || got["packages"][0] != (averageReport{
+		Package: "app-misc/foo", LastStarted: "2023-11-17T22:13:30Z", Merges: 2, Average: 37, Last: 30,
+	}) {
+		t.Fatalf("history --json --average = %d, stdout %q: %v", status, stdout, err)
+	}
+
+	status, stdout, _ = runAt(t, rootFlag, dir, jsonFlag, sinceFlag, "1h")
+	if status != cli.ExitOK || stdout != `{"actions":[]}`+"\n" {
+		t.Fatalf("history --json of nothing = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestHistoryFindsTheLog(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/make.conf", "EMERGE_LOG_DIR=\"/var/log/portage\"\n")
+	tree.File("/var/log/portage/emerge.log", log)
+	tree.File("/var/log/emerge.log.1", strings.Join(strings.Split(log, "\n")[:7], "\n")+"\n")
+
+	status, stdout, _ := runAt(t, rootFlag, tree.Dir, "--last")
+	if status != cli.ExitOK || !strings.HasPrefix(stdout, "2023-11-17T22:13:30 ") {
+		t.Fatalf("history with EMERGE_LOG_DIR = %d, stdout %q", status, stdout)
+	}
+
+	status, stdout, _ = runAt(t, rootFlag, tree.Dir, "--log", "/var/log/emerge.log.1")
+	if status != cli.ExitOK || stdout != fooFirst {
+		t.Fatalf("history --log = %d, stdout %q", status, stdout)
+	}
+
+	status, _, stderr := runAt(t, rootFlag, tree.Dir, "--log", "/var/log/none.log")
+	if status != cli.ExitUsage || !strings.HasPrefix(stderr, "glus history: read the log: ") {
+		t.Fatalf("history of a missing log = %d, stderr %q", status, stderr)
+	}
+
+	tree.File("/etc/portage/make.conf", "EMERGE_LOG_DIR=\"unclosed\n")
+
+	status, _, stderr = runAt(t, rootFlag, tree.Dir)
+	if status != cli.ExitUsage || !strings.HasPrefix(stderr, "glus history: ") {
+		t.Fatalf("history with a broken make.conf = %d, stderr %q", status, stderr)
+	}
+}
+
+func TestHistoryUsage(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		message string
+		args    []string
+	}{
+		{args: []string{sinceFlag, "yesterday"}, message: "glus history: --since yesterday: expected a date"},
+		{args: []string{untilFlag, "2023-13-01"}, message: "glus history: --until 2023-13-01: expected a date"},
+		{args: []string{sinceFlag, "99999999999999999999d"}, message: "glus history: --since 99999999999999999999d: "},
+		{args: []string{"=app-misc/foo"}, message: "glus history: parse arguments: package: "},
+		{args: []string{sinceFlag, "100001w"}, message: "glus history: --since 100001w: expected a date"},
+		{args: []string{"--bogus"}, message: "glus history: flag provided but not defined: -bogus\n"},
+		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus history: "},
+	} {
+		status, stdout, stderr := runAt(t, test.args...)
+		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) {
+			t.Errorf("history %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr,
+				test.message)
+		}
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{"--help"}, &stdout, &stderr)
+	if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), "usage: glus history ") {
+		t.Fatalf("history --help = %d, stdout %q", status, stdout.String())
+	}
+}
