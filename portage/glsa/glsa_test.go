@@ -233,3 +233,14 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func BenchmarkParse(b *testing.B) {
+	b.SetBytes(int64(len(advisory)))
+
+	for b.Loop() {
+		_, err := glsa.Parse(strings.NewReader(advisory))
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}

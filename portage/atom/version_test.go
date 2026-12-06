@@ -66,3 +66,16 @@ func FuzzCompareVersions(f *testing.F) {
 		}
 	})
 }
+
+// BenchmarkCompareVersions orders versions as sorting the ebuilds of a package does.
+func BenchmarkCompareVersions(b *testing.B) {
+	versions := []string{base, "1.0-r1", "1.0_rc1-r2", "1.3b", "1.10.3_p20240101", "2.0_beta1", "9999"}
+
+	for b.Loop() {
+		for _, left := range versions {
+			for _, right := range versions {
+				atom.CompareVersions(left, right)
+			}
+		}
+	}
+}

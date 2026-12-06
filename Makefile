@@ -35,10 +35,10 @@ export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.
 include tools/versions.mk
 
 .PHONY: install uninstall
-.PHONY: check check-static check-security tools tools-go tools-python tools-node
+.PHONY: check check-static check-security tools tools-go tools-bench tools-python tools-node
 .PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
-.PHONY: build test fuzz
+.PHONY: build test fuzz bench bench-base
 
 check: check-static check-security build test
 
@@ -48,7 +48,7 @@ check-security: publication-check privacy-check vuln retracted vuln-binaries sec
 
 tools: tools-go tools-python tools-node
 
-tools-go:
+tools-go: tools-bench
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 	GOBIN=$(CURDIR)/bin $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	GOBIN=$(CURDIR)/bin $(GO) install go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VERSION)
@@ -56,6 +56,9 @@ tools-go:
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/google/yamlfmt/cmd/yamlfmt@$(YAMLFMT_VERSION)
+
+tools-bench:
+	GOBIN=$(CURDIR)/bin $(GO) install golang.org/x/perf/cmd/benchstat@$(BENCHSTAT_VERSION)
 
 tools-python:
 	$(PYTHON) -m venv "$(TOOLS_VENV)"
@@ -148,6 +151,23 @@ FUZZ_TIME ?= 30s
 fuzz:
 	@test -n "$(FUZZ_PACKAGE)" -a -n "$(FUZZ_TARGET)" || { echo 'Set FUZZ_PACKAGE and FUZZ_TARGET.'; exit 2; }
 	$(GO) test -race -run='^$$' -fuzz='^$(FUZZ_TARGET)$$' -fuzztime=$(FUZZ_TIME) $(FUZZ_PACKAGE)
+
+# The benchmarks only inform for now: make bench runs them into bin/bench.txt and compares that with
+# bin/bench-base.txt, if there is one, with benchstat; make bench-base keeps the run as that base. A pattern in BENCH
+# limits them, such as make bench BENCH=Read.
+BENCH ?= .
+BENCH_COUNT ?= 6
+bench:
+	mkdir -p "$(BUILD_DIR)"
+	$(GO) test -run='^$$' -bench='$(BENCH)' -benchmem -count=$(BENCH_COUNT) ./... > "$(BUILD_DIR)/bench.txt"
+	@if test -f "$(BUILD_DIR)/bench-base.txt"; then \
+		benchstat "$(BUILD_DIR)/bench-base.txt" "$(BUILD_DIR)/bench.txt"; \
+	else \
+		benchstat "$(BUILD_DIR)/bench.txt"; \
+	fi
+
+bench-base: bench
+	cp "$(BUILD_DIR)/bench.txt" "$(BUILD_DIR)/bench-base.txt"
 
 fmt:
 	golangci-lint fmt ./...

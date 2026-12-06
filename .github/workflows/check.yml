@@ -76,6 +76,39 @@ jobs:
       - name: Compare versions and atoms with those of Portage
         run: go test -count=1 -run 'AsPortage$' -v ./portage/atom/
 
+  bench:
+    name: Benchmarks (informational)
+    # Shared runners are noisy: the comparison informs the review of a pull request, and fails nothing.
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.mod
+            tools/versions.mk
+      - name: Install benchstat
+        run: make tools-bench
+      # base holds its own go.mod, so ./... of the change leaves it out.
+      - name: Run the benchmarks of the base and of the change
+        run: |
+          (cd base && go test -run='^$' -bench=. -benchmem -count=6 ./... > ../bench-base.txt)
+          go test -run='^$' -bench=. -benchmem -count=6 ./... > bench-change.txt
+      - name: Compare them
+        run: |
+          { echo '```'; bin/benchstat bench-base.txt bench-change.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
     runs-on: ubuntu-24.04

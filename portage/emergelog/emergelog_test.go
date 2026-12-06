@@ -122,3 +122,17 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// BenchmarkRead reads a log of 20000 runs like those of log, as one of years of updates.
+func BenchmarkRead(b *testing.B) {
+	text := strings.Repeat(log, 20000)
+
+	b.SetBytes(int64(len(text)))
+
+	for b.Loop() {
+		_, err := emergelog.Read(strings.NewReader(text))
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}

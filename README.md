@@ -657,3 +657,6 @@ FUZZ_TARGET=…` fuzzes one of the parsers, as CI does for each of them.
 Where Python can import Portage, as on Gentoo, the tests also compare how glus
 orders versions and matches atoms with Portage itself, on the corpus of
 `portage/atom/testdata/portage`; CI runs them in a Gentoo container.
+`make bench` runs the benchmarks and compares them, with `benchstat`, with
+those that `make bench-base` kept; CI compares those of a pull request with
+those of its base, for information.
