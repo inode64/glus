@@ -39,12 +39,14 @@ const (
 // The forms of the lines, after the time and its colon. Portage logs explicit unmerges with one space before "===",
 // and those of the versions that merges replace with two; qlop tells them apart the same way. Each phase of a merge
 // has its line, such as "=== (1 of 2) Compiling/Merging (cat/pkg-1::/path)"; that of a binary package is
-// "Merging Binary".
+// "Merging Binary", after "--- (1 of 2) Fetching Binary" when emerge fetches it first, which may take long.
 const (
 	mergeStart     = "  >>> emerge ("
 	mergeEnd       = "  ::: completed emerge ("
 	mergePhase     = "  === ("
+	fetchPhase     = "  --- ("
 	binaryPhase    = "Merging Binary ("
+	fetchBinary    = "Fetching Binary ("
 	emergeRun      = "  *** emerge "
 	runEnd         = "  *** terminating."
 	unmergeStart   = " === Unmerging... ("
@@ -153,8 +155,9 @@ func (r *reader) line(line []byte) {
 
 	switch {
 	case bytes.HasPrefix(text, []byte(mergeStart)), bytes.HasPrefix(text, []byte(mergeEnd)),
-		bytes.HasPrefix(text, []byte(mergePhase)), bytes.HasPrefix(text, []byte(emergeRun)),
-		bytes.HasPrefix(text, []byte(runEnd)), bytes.HasPrefix(text, []byte(unmergeStart)),
+		bytes.HasPrefix(text, []byte(mergePhase)), bytes.HasPrefix(text, []byte(fetchPhase)),
+		bytes.HasPrefix(text, []byte(emergeRun)), bytes.HasPrefix(text, []byte(runEnd)),
+		bytes.HasPrefix(text, []byte(unmergeStart)),
 		bytes.HasPrefix(text, []byte(autocleanStart)), bytes.HasPrefix(text, []byte(unmergeEnd)):
 	default:
 		return
@@ -184,6 +187,8 @@ func (r *reader) line(line []byte) {
 		r.endMerge(when, string(text[len("  ::: completed "):]))
 	case bytes.HasPrefix(text, []byte(mergePhase)):
 		r.phase(text[len(mergePhase)-1:])
+	case bytes.HasPrefix(text, []byte(fetchPhase)):
+		r.phase(text[len(fetchPhase)-1:])
 	case bytes.HasPrefix(text, []byte(unmergeStart)):
 		r.beginUnmerge(when, Unmerge, text[len(unmergeStart):])
 	case bytes.HasPrefix(text, []byte(autocleanStart)):
@@ -223,14 +228,23 @@ func (r *reader) beginMerge(when int64, key string) {
 	r.merges[key] = append(r.merges[key], started{at: when, run: r.run, cpv: cpv, progress: progress, order: r.begun})
 }
 
-// phase records a merge of a binary package from text, "(1 of 2) Merging Binary (cat/pkg-1::/path)".
+// phase records a merge of a binary package from text, "(1 of 2) Merging Binary (cat/pkg-1::/path)", or from
+// "(1 of 2) Fetching Binary (cat/pkg-1::/path)".
 func (r *reader) phase(text []byte) {
 	count, rest, found := bytes.Cut(text, []byte(") "))
-	if !found || !bytes.HasPrefix(rest, []byte(binaryPhase)) {
+	if !found {
 		return
 	}
 
-	name, _, _ := bytes.Cut(bytes.TrimSuffix(rest[len(binaryPhase):], []byte(")")), []byte("::"))
+	described, merging := bytes.CutPrefix(rest, []byte(binaryPhase))
+	if !merging {
+		described, found = bytes.CutPrefix(rest, []byte(fetchBinary))
+		if !found {
+			return
+		}
+	}
+
+	name, _, _ := bytes.Cut(bytes.TrimSuffix(described, []byte(")")), []byte("::"))
 	r.binary[string(count)+") "+string(name)] = true
 }
 

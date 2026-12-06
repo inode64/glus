@@ -141,6 +141,24 @@ func TestReadSettlesWhenEveryRunEnded(t *testing.T) {
 	}
 }
 
+func TestReadTellsABinaryPackageThatIsFetched(t *testing.T) {
+	t.Parallel()
+
+	// emerge --getbinpkg fetches the package before it merges it, and the log tells it.
+	read, err := emergelog.Read(strings.NewReader(`1700000000:  *** emerge --getbinpkg www-client/chromium
+1700000010:  >>> emerge (1 of 1) www-client/chromium-140.0 to /
+1700000010:  --- (1 of 1) Fetching Binary (www-client/chromium-140.0::/var/cache/binpkgs/chromium-140.0.gpkg.tar)
+`), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := strings.Join(describe(read.Unfinished), "\n")
+	if got != "1700000010 merge www-client/chromium-140.0 0s run 1700000000 binary" {
+		t.Errorf("Read() left unfinished %q", got)
+	}
+}
+
 func TestReadTellsUnfinishedInTheirOrder(t *testing.T) {
 	t.Parallel()
 
