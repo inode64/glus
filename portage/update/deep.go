@@ -36,28 +36,48 @@ func (c *Checker) addDependencies(targets []target) []target {
 
 			seen[dep.CPV.String()] = true
 			queue = append(queue, dep)
-			targets = append(targets, target{dep: nil, installed: &dep, deep: true})
+			targets = append(targets, target{dep: nil, installed: &dep, deep: true, greedy: false})
 		}
 	}
 
 	return targets
 }
 
-// installedOf are the installed packages a target stands for.
+// installedOf are the installed packages a target stands for: those its atom matches, and of an atom of a set only
+// the highest version, as checkTarget checks them.
 func (c *Checker) installedOf(item target) []vdb.Package {
 	if item.installed != nil {
 		return []vdb.Package{*item.installed}
 	}
 
+	found := c.installedMatches(*item.dep)
+	if !item.greedy {
+		return highest(found)
+	}
+
+	return found
+}
+
+// installedMatches are the installed packages that dep matches.
+func (c *Checker) installedMatches(dep atom.Dep) []vdb.Package {
 	var found []vdb.Package
 
-	for _, pkg := range c.byCP[item.dep.CP()] {
-		if item.dep.Matches(installedMatch(pkg)) {
+	for _, pkg := range c.byCP[dep.CP()] {
+		if dep.Matches(installedMatch(pkg)) {
 			found = append(found, pkg)
 		}
 	}
 
 	return found
+}
+
+// highest is the package of the highest version among pkgs, or none when pkgs are empty.
+func highest(pkgs []vdb.Package) []vdb.Package {
+	if len(pkgs) == 0 {
+		return nil
+	}
+
+	return []vdb.Package{slices.MaxFunc(pkgs, func(a, b vdb.Package) int { return a.CPV.Compare(b.CPV) })}
 }
 
 // dependencies are the installed packages that satisfy the recorded dependencies of pkg.
@@ -103,20 +123,14 @@ func (c *Checker) satisfying(node atom.Node) []vdb.Package {
 	return found
 }
 
-// matchLeaf are the installed packages an atom of a dependency matches; a blocker matches none.
+// matchLeaf is the installed package that an atom of a dependency pulls in: of those it matches, the highest
+// version. emerge satisfies a dependency with one package, and leaves alone another slot kept installed, such as
+// an older compiler. A blocker matches none.
 func (c *Checker) matchLeaf(text string) []vdb.Package {
 	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 	if err != nil || dep.Blocker {
 		return nil
 	}
 
-	var found []vdb.Package
-
-	for _, pkg := range c.byCP[dep.CP()] {
-		if dep.Matches(installedMatch(pkg)) {
-			found = append(found, pkg)
-		}
-	}
-
-	return found
+	return highest(c.installedMatches(dep))
 }

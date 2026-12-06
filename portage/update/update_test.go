@@ -19,6 +19,7 @@ const (
 	stable         = "amd64"
 	testingKeyword = "~amd64"
 	keywordsVar    = "KEYWORDS"
+	slotVar        = "SLOT"
 	slotted        = "slotted"
 	slotOneCurrent = "current dev-lang/slotted:1 1.1 -> 1.1::gentoo"
 	slotTwoUpdate  = "U dev-lang/slotted:2 2.0 -> 2.1::gentoo @world"
@@ -32,7 +33,7 @@ func system(t *testing.T) *portagetest.Tree {
 	tree.Repo(overlay, "/var/db/repos/overlay", portagetest.Main)
 
 	ebuild := func(repoName, cpv, slot, keywords string) {
-		tree.Ebuild(repoName, cpv, map[string]string{"SLOT": slot, keywordsVar: keywords})
+		tree.Ebuild(repoName, cpv, map[string]string{slotVar: slot, keywordsVar: keywords})
 	}
 
 	// U, with a newer masked version.
@@ -214,7 +215,7 @@ func TestNameWithoutCategoryIsTheWholeName(t *testing.T) {
 	tree := portagetest.New(t)
 	tree.Installed("dev-lang/python-3.12.4", "3.12", nil)
 	tree.Installed("dev-lang/python-exec-2.4.10", "2", nil)
-	tree.Ebuild(portagetest.Main, "dev-lang/python-exec-2.4.10", map[string]string{"SLOT": "2", keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "dev-lang/python-exec-2.4.10", map[string]string{slotVar: "2", keywordsVar: stable})
 
 	want := []string{"current dev-lang/python-exec:2 2.4.10 -> 2.4.10::gentoo"}
 
@@ -301,6 +302,54 @@ func TestCheckDeep(t *testing.T) {
 
 	if len(checker.Problems) != 1 || !strings.Contains(checker.Problems[0], "PDEPEND") {
 		t.Errorf("problems %v; want the broken PDEPEND", checker.Problems)
+	}
+}
+
+func TestCheckTakesOnePackageForAnAtomOfASetOrADependency(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	// Two slots of a compiler are installed, each with an update, and an old kernel whose slot has no ebuild left.
+	tree.Installed("app-misc/top-1", "0", map[string]string{"BDEPEND": "sys-devel/cc"})
+	tree.Installed("sys-devel/cc-15.1", "15", nil)
+	tree.Installed("sys-devel/cc-16.1", "16", nil)
+	tree.Installed("sys-kernel/sources-6.1", "6.1", nil)
+	tree.Ebuild(portagetest.Main, "app-misc/top-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "sys-devel/cc-15.2", map[string]string{keywordsVar: stable, slotVar: "15"})
+	tree.Ebuild(portagetest.Main, "sys-devel/cc-16.2", map[string]string{keywordsVar: stable, slotVar: "16"})
+	tree.Ebuild(portagetest.Main, "sys-kernel/sources-6.6", map[string]string{keywordsVar: stable, slotVar: "6.6"})
+	tree.File("/var/lib/portage/world", "sys-devel/cc\nsys-kernel/sources\n")
+
+	const newest = "U sys-devel/cc:16 16.1 -> 16.2::gentoo @world"
+
+	// emerge satisfies an atom of a dependency or a set with one package: the highest installed version, or a new
+	// slot. Only an atom of its command line matches every installed slot.
+	for _, test := range []struct {
+		args []string
+		want []string
+		deep bool
+	}{
+		{args: []string{"app-misc/top"}, deep: true, want: []string{
+			"current app-misc/top:0 1 -> 1::gentoo", newest,
+		}},
+		{args: []string{"@world"}, deep: false, want: []string{
+			newest, "NS sys-kernel/sources:6.6 -> 6.6::gentoo @world",
+		}},
+		{args: []string{"sys-devel/cc"}, deep: false, want: []string{
+			"U sys-devel/cc:15 15.1 -> 15.2::gentoo @world", newest,
+		}},
+	} {
+		_, results := check(t, tree, test.deep, test.args...)
+
+		reached := make([]string, 0, len(results))
+		for _, result := range results {
+			reached = append(reached, describe(result))
+		}
+
+		if !slices.Equal(reached, test.want) {
+			t.Errorf("%v: results\n%s\nwant\n%s", test.args, strings.Join(reached, "\n"), strings.Join(test.want, "\n"))
+		}
 	}
 }
 

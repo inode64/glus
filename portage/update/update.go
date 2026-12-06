@@ -106,6 +106,9 @@ type target struct {
 	dep       *atom.Dep
 	installed *vdb.Package
 	deep      bool
+	// greedy tells an atom given as an argument, not by a set: as emerge's on its command line, it matches every
+	// installed slot.
+	greedy bool
 }
 
 // cp is the package that the target checks.
@@ -212,7 +215,7 @@ func (c *Checker) targets(args []string) ([]target, error) {
 	if len(args) == 0 {
 		targets := make([]target, 0, len(c.installed))
 		for position := range c.installed {
-			targets = append(targets, target{dep: nil, installed: &c.installed[position], deep: false})
+			targets = append(targets, target{dep: nil, installed: &c.installed[position], deep: false, greedy: false})
 		}
 
 		return targets, nil
@@ -226,8 +229,9 @@ func (c *Checker) targets(args []string) ([]target, error) {
 			return nil, err
 		}
 
+		greedy := !strings.HasPrefix(arg, "@")
 		for position := range deps {
-			targets = append(targets, target{dep: &deps[position], installed: nil, deep: false})
+			targets = append(targets, target{dep: &deps[position], installed: nil, deep: false, greedy: greedy})
 		}
 	}
 
@@ -318,23 +322,32 @@ func (c *Checker) checkTarget(item target) []Result {
 
 	dep := *item.dep
 
-	var results []Result
-
-	for _, pkg := range c.byCP[dep.CP()] {
-		if dep.Matches(installedMatch(pkg)) {
-			results = append(results, c.checkSlot(pkg, &dep, item.deep))
-		}
-	}
-
-	if len(results) == 0 {
+	matched := c.installedMatches(dep)
+	if len(matched) == 0 {
 		return []Result{c.notInstalled(dep)}
 	}
 
+	var added []Result
 	if dep.Slot == "" {
-		results = append(results, c.newSlot(dep.CP(), &dep)...)
+		added = c.newSlot(dep.CP(), &dep)
 	}
 
-	return results
+	// emerge satisfies an atom of a set with one package, as one of a dependency: the new slot that it installs, or
+	// else the highest installed version. It leaves alone the other slots kept installed, such as an older compiler.
+	if !item.greedy {
+		if len(added) > 0 {
+			return added
+		}
+
+		matched = highest(matched)
+	}
+
+	results := make([]Result, 0, len(matched)+len(added))
+	for _, pkg := range matched {
+		results = append(results, c.checkSlot(pkg, &dep, item.deep))
+	}
+
+	return append(results, added...)
 }
 
 func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
