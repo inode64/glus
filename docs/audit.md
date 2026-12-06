@@ -170,6 +170,11 @@ links, sockets and devices, and the directories with the sticky bit, such as
 file that no package recorded, and one whose content differs from what its
 package recorded, as `glus qcheck` compares them. Packages record no
 permissions: a file of a package that someone made setuid since does not show.
+It leaves out the files on a file system mounted `nosuid` or `noexec`, where
+the bit does nothing, such as one that keeps copies of other systems, and its
+summary tells how many: `18739 more on file systems mounted nosuid or noexec,
+where the bit does nothing`. A file system mounted within one of them without
+those options counts again.
 
 When a path could not be read, the checks of the walk say how many, and those
 that found nothing are `unknown`.

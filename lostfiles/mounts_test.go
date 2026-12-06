@@ -14,7 +14,7 @@ func TestParseMountInfo(t *testing.T) {
 	table := "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n" +
 		"\n" +
 		`40 22 0:50 /a\040dir /mnt/with\040space\134x rw master:2 propagate_from:1 - nfs4 srv:/a\040b rw` + "\n" +
-		"41 22 0:51 / /auto rw - autofs systemd-1 rw,fd=1\n"
+		"41 22 0:51 / /auto rw,nosuid,noexec - autofs systemd-1 rw,fd=1\n"
 
 	mounts, err := lostfiles.ParseMountInfo(strings.NewReader(table))
 	if err != nil {
@@ -22,9 +22,12 @@ func TestParseMountInfo(t *testing.T) {
 	}
 
 	want := []lostfiles.Mount{
-		{Point: "/", FSType: "ext4", Source: "/dev/sda1", Root: "/", Device: "8:1"},
-		{Point: `/mnt/with space\x`, FSType: "nfs4", Source: "srv:/a b", Root: "/a dir", Device: "0:50"},
-		{Point: "/auto", FSType: "autofs", Source: "systemd-1", Root: "/", Device: "0:51"},
+		{Point: "/", FSType: "ext4", Source: "/dev/sda1", Root: "/", Device: "8:1", Options: "rw,relatime"},
+		{
+			Point: `/mnt/with space\x`, FSType: "nfs4", Source: "srv:/a b", Root: "/a dir", Device: "0:50",
+			Options: "rw",
+		},
+		{Point: "/auto", FSType: "autofs", Source: "systemd-1", Root: "/", Device: "0:51", Options: "rw,nosuid,noexec"},
 	}
 	if len(mounts) != len(want) {
 		t.Fatalf("ParseMountInfo() = %+v", mounts)
@@ -34,6 +37,11 @@ func TestParseMountInfo(t *testing.T) {
 		if mount != want[position] {
 			t.Fatalf("mount %d = %+v; want %+v", position, mount, want[position])
 		}
+	}
+
+	// The options of the file system, after the separator, are not those of the mount.
+	if !mounts[2].Option("noexec") || mounts[2].Option("fd=1") || mounts[0].Option("nosuid") || mounts[2].Option("") {
+		t.Errorf("Option of %+v and %+v", mounts[0], mounts[2])
 	}
 }
 

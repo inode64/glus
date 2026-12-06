@@ -32,9 +32,16 @@ type walk struct {
 	// others can reach.
 	writable pathGroups
 	// setuid are the regular files with the setuid or setgid bit.
-	setuid     []setuidFile
-	files      int
-	unreadable int
+	setuid []setuidFile
+	// inert are the mount points of the file systems walked, and whether they are mounted nosuid or noexec.
+	inert map[string]bool
+	// mounts are the mount points that hold the path being walked, the innermost last.
+	mounts []string
+	// inertSetuid counts the setuid and setgid files on a file system mounted nosuid or noexec: the kernel ignores
+	// the bit, or runs nothing there.
+	inertSetuid int
+	files       int
+	unreadable  int
 }
 
 // pathGroups are the paths of a problem that the walk found, depth first, as few as tell them: a directory stands
@@ -71,10 +78,12 @@ func skippedFS(fsType string) bool {
 func (a *audit) walk(ctx context.Context) *walk {
 	walked := &walk{
 		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil,
-		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0,
+		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0, inert: nil, mounts: nil,
+		inertSetuid: 0,
 	}
 
-	leave := a.leftOut()
+	leave, inert := a.leftOut()
+	walked.inert = inert
 	top := a.root.Dir()
 	visited := map[[2]uint64]bool{}
 
@@ -114,9 +123,11 @@ func (a *audit) walk(ctx context.Context) *walk {
 }
 
 // leftOut are the directories that the walk does not enter, with why: the mount points of skipped file systems,
-// /proc and /sys whatever the mount table says, and the excluded directories.
-func (a *audit) leftOut() map[string]string {
+// /proc and /sys whatever the mount table says, and the excluded directories; and the mount points of the others,
+// with whether they are mounted nosuid or noexec.
+func (a *audit) leftOut() (map[string]string, map[string]bool) {
 	leave := map[string]string{"/proc": "proc", "/sys": "sysfs"}
+	inert := map[string]bool{}
 
 	for _, dir := range a.exclude {
 		leave[dir] = "excluded"
@@ -124,25 +135,32 @@ func (a *audit) leftOut() map[string]string {
 
 	file, err := os.Open(a.sys.mountInfo)
 	if err != nil {
-		return leave
+		return leave, inert
 	}
 
 	mounts, err := lostfiles.ParseMountInfo(file)
 	closeErr := file.Close()
 
 	if err != nil || closeErr != nil {
-		return leave
+		return leave, inert
 	}
 
 	top := a.root.Dir()
 
+	// A mount over another one on the same point comes after it, and hides it.
 	for _, mount := range mounts {
-		if inside := treeName(top, mount.Point); inside != "" && skippedFS(mount.FSType) {
+		inside := treeName(top, mount.Point)
+
+		switch {
+		case inside == "":
+		case skippedFS(mount.FSType):
 			leave[inside] = mount.FSType
+		default:
+			inert[inside] = mount.Option("nosuid") || mount.Option("noexec")
 		}
 	}
 
-	return leave
+	return leave, inert
 }
 
 // rootlessStorage tells whether dir holds the containers that podman or docker keep in a home, without root: their
@@ -218,19 +236,45 @@ func (w *walk) noteMode(name string, info fs.FileInfo) {
 	reachable := w.closed == ""
 
 	mode := info.Mode()
+	w.enter(name, mode.IsDir())
+
 	if mode.IsDir() && reachable && mode.Perm()&othersSearch == 0 {
 		w.closed = name
 	}
 
 	switch {
 	case mode.IsRegular() && mode&(fs.ModeSetuid|fs.ModeSetgid) != 0:
-		w.setuid = append(w.setuid, setuidFile{info: info, name: name})
+		w.noteSetuid(name, info)
 	case !reachable || mode&fs.ModeSymlink != 0 || mode.Perm()&othersWrite == 0:
 	case mode.IsRegular():
 		w.writable.add(name, "", "a file, mode "+octal(mode), false)
 	case mode.IsDir() && mode&fs.ModeSticky == 0:
 		w.writable.add(name, "", "a directory without the sticky bit, mode "+octal(mode), true)
 	}
+}
+
+// enter keeps mounts to the mount points that hold name, and adds name when it is a directory that is one.
+func (w *walk) enter(name string, dir bool) {
+	for len(w.mounts) > 0 && !fsroot.Within(name, w.mounts[len(w.mounts)-1]) {
+		w.mounts = w.mounts[:len(w.mounts)-1]
+	}
+
+	if _, isMount := w.inert[name]; dir && isMount {
+		w.mounts = append(w.mounts, name)
+	}
+}
+
+// noteSetuid notes the setuid or setgid file name, described by info, or only counts it on a file system mounted
+// nosuid or noexec, where it runs with no one's rights: a copy of a system kept there, such as a backup, would bury
+// those that matter.
+func (w *walk) noteSetuid(name string, info fs.FileInfo) {
+	if len(w.mounts) > 0 && w.inert[w.mounts[len(w.mounts)-1]] {
+		w.inertSetuid++
+
+		return
+	}
+
+	w.setuid = append(w.setuid, setuidFile{info: info, name: name})
 }
 
 // add notes name, with problem, of the kind key: below a directory noted with the same kind, or after a file of its
@@ -366,9 +410,16 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 
 	slices.Sort(problems)
 
-	return a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
+	result := a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
 		", each as its package installed it", "file", "files",
 		"reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs", problems)
+
+	if a.walked.inertSetuid > 0 {
+		result.Summary += "; " + cli.Plural(a.walked.inertSetuid, "more", "more") +
+			" on file systems mounted nosuid or noexec, where the bit does nothing"
+	}
+
+	return result
 }
 
 // changedSetuid are the files of pkg among files whose content differs from what it installed.

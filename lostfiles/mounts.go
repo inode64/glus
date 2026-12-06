@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,7 @@ const (
 	deviceField     = 2
 	rootField       = 3
 	mountPointField = 4
+	optionsField    = 5
 	minMountFields  = 6
 	octalEscapeLen  = 4
 	octalBase       = 8
@@ -36,6 +38,14 @@ type Mount struct {
 	Root string
 	// Device is the device of the file system, as major:minor.
 	Device string
+	// Options are the options of the mount, such as nosuid or noexec, separated by commas. Those of the file system,
+	// which follow the separator, are not kept.
+	Options string
+}
+
+// Option tells whether the mount has the option name.
+func (m Mount) Option(name string) bool {
+	return slices.Contains(strings.Split(m.Options, ","), name)
 }
 
 // ParseMountInfo reads a mount table in the format of /proc/self/mountinfo.
@@ -94,6 +104,7 @@ func parseMountLine(line string) (Mount, error) {
 
 		return Mount{
 			Point: point, FSType: fields[position+1], Source: source, Root: root, Device: fields[deviceField],
+			Options: fields[optionsField],
 		}, nil
 	}
 

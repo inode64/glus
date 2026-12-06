@@ -424,6 +424,34 @@ func TestAuditWalksTheLocalFileSystems(t *testing.T) {
 			"               /srv/open: a directory without the sticky bit, mode 0777, and 1 path below it\n")
 }
 
+func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	fix.write(
+		t,
+		"mountinfo",
+		"31 22 8:17 / "+filepath.Join(tree.dir, "srv", "backup")+" rw,nosuid,nodev,noexec - xfs /dev/sdb1 rw\n"+
+			"32 31 8:33 / "+filepath.Join(tree.dir, "srv", "backup", "live")+" rw,relatime - ext4 /dev/sdc1 rw\n"+
+			"33 22 8:49 / "+filepath.Join(tree.dir, "srv", "data")+" rw,noexec - ext4 /dev/sdd1 rw\n",
+	)
+
+	// The setuid bit does nothing on a file system mounted nosuid or noexec, as one that keeps copies of systems; it
+	// counts again on one mounted within it without them, and stops counting after it.
+	tree.file("/srv/backup/copy/usr/bin/passwd", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/backup/copy/var/mail", "", fs.ModeSetgid|0o750)
+	tree.file("/srv/backup/live/tool", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/backup/zz", "", fs.ModeSetuid|0o755)
+	tree.file("/srv/data/tool", "", fs.ModeSetgid|0o755)
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  setuid-files: 1 file; 4 more on file systems mounted nosuid or noexec, where the bit does "+
+			"nothing; reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs\n"+
+			"               /srv/backup/live/tool: setuid root, which no package installed\n  ")
+}
+
 func TestAuditOptions(t *testing.T) {
 	t.Parallel()
 
