@@ -39,7 +39,9 @@ of `CONTENTS` that records the path, when it is not the path itself:
 
 For each package the strongest claim is told: the entry for the path, then the
 target of a link, then a directory above an entry. A path that no package
-records is told on standard error. The database is read once for every path.
+records is told on standard error, and so is a package whose `CONTENTS` holds
+lines that cannot be read, which may record it: the answer is incomplete then.
+The database is read once for every path.
 
 ## depends
 

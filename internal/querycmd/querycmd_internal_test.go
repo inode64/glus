@@ -190,6 +190,20 @@ func TestFilesOfAnUnreadableDatabaseIsIncomplete(t *testing.T) {
 	}
 }
 
+func TestBelongsOfAnUnreadableDatabaseIsIncomplete(t *testing.T) {
+	t.Parallel()
+
+	// The line that cannot be read may record the path.
+	dir := system(t)
+	vdbtest.File(t, dir, pkgdir+bashCPV+"/CONTENTS", "obj /bin/bash 0123 1\nobj /bin/sh\n")
+
+	status, stdout, stderr := query(t, "belongs", rootFlag, dir, "/bin/sh")
+	if status != cli.ExitIncomplete || stdout != "" || stderr != "glus query: /bin/sh: recorded by no package\n"+
+		"glus query: "+bashCPV+": 1 line of CONTENTS could not be read\n" {
+		t.Fatalf("query belongs = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
 func TestFilesAsJSON(t *testing.T) {
 	t.Parallel()
 

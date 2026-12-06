@@ -19,6 +19,8 @@ const (
 	bashPath = "/usr/bin/bash"
 	bashCPV  = "app-shells/bash-5.2_p37"
 	fooDir   = "/var/lib/foo"
+	// pamCPV records a line that cannot be read.
+	pamCPV = "sys-libs/pam-1.6.1"
 )
 
 // mergedUsr is a merged-usr tree with a relative and an absolute directory link and a few packages.
@@ -33,7 +35,7 @@ func mergedUsr(t *testing.T) (*fsroot.Root, *vdb.DB) {
 
 	vdbtest.Install(t, dir, "sys-apps/baselayout-2.17", "0", "sym /bin -> usr/bin 1", "dir /var", "dir /var/lib")
 	vdbtest.Install(t, dir, bashCPV, "0", "dir /bin", "obj /bin/bash 0 1", "sym /bin/sh -> bash 1")
-	vdbtest.Install(t, dir, "sys-libs/pam-1.6.1", "0", "obj /lib64/security/pam_unix.so 0 1", "broken line")
+	vdbtest.Install(t, dir, pamCPV, "0", "obj /lib64/security/pam_unix.so 0 1", "broken line")
 	vdbtest.Install(t, dir, "app-misc/foo-1-r1", "2/2.1",
 		"dir /var/lib/foo", "obj /var/lib/foo/.keep_app-misc_foo-2 0 1", "obj /var/lib/.keep_app-misc_other-0 0 1")
 	vdbtest.Install(t, dir, "dev-database/mariadb-11.4.5", "0", "dir /var/lib/mysql", "dir /var/lib/foo")
@@ -118,7 +120,7 @@ func TestIndexDescribesTheDatabase(t *testing.T) {
 	}
 
 	stats := index.Stats()
-	malformed := []string{"sys-libs/pam-1.6.1"}
+	malformed := []string{pamCPV}
 
 	if stats.Packages != 5 || stats.Malformed != 1 || !slices.Equal(stats.MalformedPackages, malformed) {
 		t.Fatalf("Stats() = %+v", stats)
@@ -232,9 +234,11 @@ func TestFindOwnersReadsTheEntries(t *testing.T) {
 	// At once, a package that names one target keeps being read for the others.
 	targets := slices.Sorted(maps.Keys(tests))
 
-	owners, err := vdb.FindOwnersOf(t.Context(), database, targets)
-	if err != nil || len(owners) != len(targets) {
-		t.Fatalf("FindOwnersOf(%q) = %d results, %v", targets, len(owners), err)
+	// pam records a line that cannot be read.
+	owners, unread, err := vdb.FindOwnersOf(t.Context(), database, targets)
+	if err != nil || len(owners) != len(targets) || len(unread) != 1 || unread[0].Package.CPV.String() != pamCPV ||
+		unread[0].Lines != 1 {
+		t.Fatalf("FindOwnersOf(%q) = %d results, %v unread, %v", targets, len(owners), unread, err)
 	}
 
 	for index, target := range targets {

@@ -72,7 +72,7 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 		targets[index] = vdb.Canonical(root, name)
 	}
 
-	owners, err := vdb.FindOwnersOf(ctx, database, targets)
+	owners, unread, err := vdb.FindOwnersOf(ctx, database, targets)
 	if err != nil {
 		o.problem(err.Error(), cli.ExitIncomplete)
 
@@ -100,6 +100,11 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 
 			o.line(line)
 		}
+	}
+
+	for _, pkg := range unread {
+		o.problem(pkg.Package.CPV.String()+": "+cli.Plural(pkg.Lines, "line", "lines")+" of CONTENTS could not be read",
+			cli.ExitIncomplete)
 	}
 
 	if opts.asJSON {
