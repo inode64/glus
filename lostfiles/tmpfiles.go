@@ -21,8 +21,9 @@ const (
 	parentPrefix = "parent of "
 )
 
-// tmpfilesConfig is the file systemd-tmpfiles reads for one name, and the package that records a file of that name.
-type tmpfilesConfig struct {
+// packageConfig is the file that systemd reads for one name, as a tmpfiles.d file or a unit, and the package that
+// records a file of that name.
+type packageConfig struct {
 	name string
 	pkg  int
 }
@@ -48,13 +49,14 @@ func tmpfilesDirs() []string {
 	return []string{"/etc/tmpfiles.d", "/usr/local/lib/tmpfiles.d", "/usr/lib/tmpfiles.d", "/lib/tmpfiles.d"}
 }
 
-// noteTmpfiles expects what the tmpfiles.d entries of installed packages create, and the directories above it.
-// A directory they create below StatePrefixes holds the program's data, as a state directory does, unless entries
-// of another package create it too or another package records it.
+// noteTmpfiles expects what the tmpfiles.d entries of installed packages create, and under systemd the directories
+// that their units ask for, with the directories above them. A directory they create below StatePrefixes holds the
+// program's data, as a state directory does, unless entries of another package create it too or another package
+// records it.
 func (s *Scanner) noteTmpfiles() {
 	dirs := map[string]*tmpfilesDir{}
 
-	for _, config := range s.tmpfilesConfigs() {
+	for _, config := range s.packageConfigs(tmpfilesDirs(), tmpfilesSuffix) {
 		owner := s.index.Packages()[config.pkg].CPV
 		if owner.CP() == systemdPackage && s.info.Init != initSystemd {
 			continue
@@ -66,6 +68,10 @@ func (s *Scanner) noteTmpfiles() {
 		}
 	}
 
+	if s.info.Init == initSystemd {
+		s.noteUnits(dirs)
+	}
+
 	for dir, fact := range dirs {
 		recorder, recorded := s.index.Lookup(dir)
 		if !fact.shared && underStatePrefix(dir) && (!recorded || recorder.Package == fact.pkg) {
@@ -74,37 +80,38 @@ func (s *Scanner) noteTmpfiles() {
 	}
 }
 
-// tmpfilesConfigs are the files that systemd-tmpfiles reads for the names that installed packages record, sorted by
-// name. A file the administrator puts in /etc/tmpfiles.d replaces the package's, so a link to /dev/null masks it.
-func (s *Scanner) tmpfilesConfigs() []tmpfilesConfig {
-	byName := map[string]*tmpfilesConfig{}
+// packageConfigs are the files with suffix that systemd reads from dirs, by priority, for the names that installed
+// packages record, sorted by name. A file the administrator puts in /etc replaces the package's, so a link to
+// /dev/null masks it.
+func (s *Scanner) packageConfigs(dirs []string, suffix string) []packageConfig {
+	byName := map[string]*packageConfig{}
 	seenDirs := map[string]struct{}{}
 
-	for _, dir := range tmpfilesDirs() {
+	for _, dir := range dirs {
 		resolved, err := s.cfg.Root.Realpath(dir)
 		if _, seen := seenDirs[resolved]; err == nil && !seen {
 			seenDirs[resolved] = struct{}{}
-			s.addTmpfilesDir(resolved, byName)
+			s.addConfigDir(resolved, suffix, byName)
 		}
 	}
 
-	configs := make([]tmpfilesConfig, 0, len(byName))
+	configs := make([]packageConfig, 0, len(byName))
 
 	for _, config := range byName {
 		resolved, err := s.cfg.Root.Realpath(config.name)
 		if config.pkg != noPackage && err == nil {
-			configs = append(configs, tmpfilesConfig{name: resolved, pkg: config.pkg})
+			configs = append(configs, packageConfig{name: resolved, pkg: config.pkg})
 		}
 	}
 
-	slices.SortFunc(configs, func(a, b tmpfilesConfig) int { return strings.Compare(a.name, b.name) })
+	slices.SortFunc(configs, func(a, b packageConfig) int { return strings.Compare(a.name, b.name) })
 
 	return configs
 }
 
-// addTmpfilesDir adds the files of one configuration directory that no earlier directory has, and the packages that
-// record files of their names.
-func (s *Scanner) addTmpfilesDir(dir string, byName map[string]*tmpfilesConfig) {
+// addConfigDir adds the files with suffix of one configuration directory that no earlier directory has, and the
+// packages that record files of their names.
+func (s *Scanner) addConfigDir(dir, suffix string, byName map[string]*packageConfig) {
 	entries, err := s.cfg.Root.ReadDir(dir)
 	if err != nil {
 		return
@@ -112,13 +119,13 @@ func (s *Scanner) addTmpfilesDir(dir string, byName map[string]*tmpfilesConfig) 
 
 	for _, entry := range entries {
 		base := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(base, tmpfilesSuffix) {
+		if entry.IsDir() || !strings.HasSuffix(base, suffix) {
 			continue
 		}
 
 		config, found := byName[base]
 		if !found {
-			config = &tmpfilesConfig{name: path.Join(dir, base), pkg: noPackage}
+			config = &packageConfig{name: path.Join(dir, base), pkg: noPackage}
 			byName[base] = config
 		}
 
@@ -255,13 +262,13 @@ func specifier(letter byte) string {
 	case '%':
 		return "%"
 	case 'C':
-		return "/var/cache"
+		return cacheDir
 	case 'E':
 		return etcDir
 	case 'L':
-		return "/var/log"
+		return logDir
 	case 'S':
-		return "/var/lib"
+		return stateDir
 	case 'T':
 		return "/tmp"
 	case 'V':

@@ -4,7 +4,8 @@
 records and no rule expects: leftovers of removed packages, files copied by
 hand, configuration backups and other clutter. A scan only reads: besides the
 package database and the configuration it needs, such as `/etc/passwd`,
-Portage's `make.conf` and the `tmpfiles.d` files, it never opens a regular file. Nothing is deleted but from
+Portage's `make.conf`, the `tmpfiles.d` files and the units of systemd, it never opens a regular file. Nothing
+is deleted but from
 the [interactive list](#interactive-list), one path at a time, after a
 confirmation unless [`confirm_delete`](#settings-file) or `--confirm-delete=false`
 turn it off.
@@ -27,12 +28,12 @@ A scan walks the directories that packages record. For each entry:
 
 1. A rule that covers it hides it and everything below it.
 2. A state directory, keep directory, kernel tree or directory that a
-   `tmpfiles.d` entry creates for a program's data hides what it holds (see
-   [Policies](#policies)).
+   `tmpfiles.d` entry or a unit of systemd creates for a program's data hides
+   what it holds (see [Policies](#policies)).
 3. A path that a package records, as a file, a link, a link target or a
-   directory above such a path, that a `tmpfiles.d` entry creates or, with
-   `--accept-open`, that a service holds open, is not reported; such a
-   directory is entered.
+   directory above such a path, that a `tmpfiles.d` entry or a unit of systemd
+   creates or, with `--accept-open`, that a service holds open, is not
+   reported; such a directory is entered.
 4. Anything else is lost:
    * `file`: a regular file;
    * `dir`: a directory, reported alone unless `--expand` is given;
@@ -170,6 +171,19 @@ These hide paths that are expected but that no rule could describe in general.
   (`%S`, `%C`, `%L`, `%t`, `%T`, `%V`, `%E`, `%%`) are expanded; entries with
   others, such as `%m`, or with quoted paths are skipped. The files of
   `sys-apps/systemd` count only when systemd is the init system.
+
+  When systemd is the init system, the same goes for the directories that the
+  service units of installed packages make it create when it starts them:
+  `ConfigurationDirectory=` below `/etc`, `StateDirectory=` below `/var/lib`,
+  `CacheDirectory=` below `/var/cache` and `LogsDirectory=` below `/var/log`,
+  as `/etc/colord` and `/var/cache/colord` for `colord.service`. With
+  `DynamicUser=` the last three go below `private/` of their directory, and
+  their names are links to them; `dir:link` also expects the link. The units
+  read are found as the `tmpfiles.d` files are, in `/etc/systemd/system`,
+  `/usr/local/lib/systemd/system`, `/usr/lib/systemd/system` and
+  `/lib/systemd/system`; drop-ins are not read, and words with specifiers,
+  such as `%i` of a template, are skipped. What the administrator puts in a
+  configuration directory is still reported.
 * **Open files** (`--accept-open` or `accept_open: true` in the
   [settings file](#settings-file), off by default): the files that services
   of installed packages hold open, and the directories above them, count as

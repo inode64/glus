@@ -42,7 +42,8 @@ Policy:
   --no-statedirs         report what the state directories of single packages under /var hold
   --no-keepdirs          report what directories kept with a .keep_ file hold
   --no-kernels           report the modules and build trees of the kernels the system can boot
-  --no-tmpfiles          report what the tmpfiles.d entries of installed packages create
+  --no-tmpfiles          report what the tmpfiles.d entries of installed packages create, and under systemd
+                         the directories that their service units ask for
   --accept-open          take the files that services of installed packages hold open for writing as
                          recorded, like tmpfiles.d entries (needs root and --root /); by default as
                          /etc/portage/lostfiles.yml says, and --accept-open=false turns it off

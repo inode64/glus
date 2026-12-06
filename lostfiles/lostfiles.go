@@ -25,6 +25,9 @@ import (
 
 const (
 	etcDir         = "/etc"
+	cacheDir       = "/var/cache"
+	stateDir       = "/var/lib"
+	logDir         = "/var/log"
 	baselayout     = "sys-apps/baselayout"
 	systemdPackage = "sys-apps/systemd"
 	// initSystemd names systemd as rule headers and Info.Init do.
@@ -321,7 +324,7 @@ func installedVersions(index *vdb.Index) func(cp string) []string {
 // StatePrefixes are the directories whose subdirectories, recorded by a single package, hold that program's
 // state: their contents are created at run time, so a scan does not report them.
 func StatePrefixes() []string {
-	return []string{"/var/cache", "/var/db", "/var/dcc", "/var/lib", "/var/log", "/var/spool"}
+	return []string{cacheDir, "/var/db", "/var/dcc", stateDir, logDir, "/var/spool"}
 }
 
 // DefaultPaths are the roots of a scan when none are given.
