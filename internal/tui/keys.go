@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"strings"
 	"unicode/utf8"
 )
@@ -106,7 +107,11 @@ func skipSequence(data []byte) []byte {
 	}
 
 	if len(data) > 1 && data[0] == '[' && data[1] == '[' {
-		return data[min(len(data), len("[[B")):]
+		if len(data) < len("[[B") {
+			return nil
+		}
+
+		return data[len("[[B"):]
 	}
 
 	for index := 1; index < len(data); index++ {
@@ -116,4 +121,26 @@ func skipSequence(data []byte) []byte {
 	}
 
 	return nil
+}
+
+// splitKeys splits data, what reads from the terminal brought, into the keys it holds whole and what it ends with of
+// a key that a next read completes: the start of an escape sequence, or of a character of UTF-8.
+func splitKeys(data []byte) ([]byte, []byte) {
+	// skipSequence tells a sequence without its final byte yet by nil.
+	escape := bytes.LastIndexByte(data, '\x1b')
+	if rest := data[escape+1:]; escape >= 0 &&
+		(len(rest) == 0 || (rest[0] == '[' || rest[0] == 'O') && skipSequence(rest) == nil) {
+		return data[:escape], data[escape:]
+	}
+
+	start := len(data) - 1
+	for start > 0 && start > len(data)-utf8.UTFMax && !utf8.RuneStart(data[start]) {
+		start--
+	}
+
+	if start >= 0 && !utf8.FullRune(data[start:]) {
+		return data[:start], data[start:]
+	}
+
+	return data, nil
 }

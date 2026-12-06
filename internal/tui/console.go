@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"slices"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -178,6 +179,8 @@ func Run(ctx context.Context, list Model, console Console) error {
 
 	var drawErr error
 
+	held := &heldKeys{wait: nil, pending: nil}
+
 	redraw := func() {
 		if drawErr == nil {
 			rows, columns := console.Size()
@@ -192,16 +195,62 @@ func Run(ctx context.Context, list Model, console Console) error {
 			return drawErr
 		}
 
+		var data []byte
+
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-resized:
-		case data, open := <-keys:
-			if !open || pressKeys(ctx, list, console, data, redraw) {
+			continue
+		case <-held.wait:
+			data = held.flush()
+		case read, open := <-keys:
+			if !open {
+				pressKeys(ctx, list, console, held.flush(), redraw)
+
 				return drawErr
 			}
+
+			data = held.add(read)
+		}
+
+		if pressKeys(ctx, list, console, data, redraw) {
+			return drawErr
 		}
 	}
+}
+
+// keyWait is how long a key that a read left unfinished waits for the read that ends it, as the bytes of ↓ over a
+// slow link: an Escape pressed alone, which starts every sequence, counts once it passes.
+const keyWait = 100 * time.Millisecond
+
+// heldKeys keeps what a read leaves of a key until the next read or keyWait.
+type heldKeys struct {
+	// wait fires once keyWait passes with bytes held, and is nil without them.
+	wait    <-chan time.Time
+	pending []byte
+}
+
+// add returns the keys that data, the next read, ends whole, and holds the rest.
+func (h *heldKeys) add(data []byte) []byte {
+	var whole []byte
+
+	whole, h.pending = splitKeys(append(h.pending, data...))
+	h.wait = nil
+
+	if len(h.pending) > 0 {
+		h.wait = time.After(keyWait)
+	}
+
+	return whole
+}
+
+// flush returns what is held, as it is.
+func (h *heldKeys) flush() []byte {
+	data := h.pending
+	h.pending, h.wait = nil, nil
+
+	return data
 }
 
 // pressKeys hands the keys of one read to the list, and reports whether one closed it.

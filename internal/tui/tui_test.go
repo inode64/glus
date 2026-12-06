@@ -68,6 +68,18 @@ func TestDecodeKeysSkipsTheFunctionKeysOfTheLinuxConsole(t *testing.T) {
 	}
 }
 
+func TestRunJoinsAKeySplitBetweenReads(t *testing.T) {
+	t.Parallel()
+
+	// A slow link splits ↓, a ñ and F2 of the Linux console between reads; an Escape last is Escape.
+	list := &counter{keys: nil}
+
+	err := tui.Run(t.Context(), list, tuitest.New(3, 4, "a\x1b", "[B\xc3", "\xb1", "\x1b", "[[", "Bb\x1b"))
+	if want := []string{"a", tui.KeyDown, "ñ", "b", tui.KeyEscape}; err != nil || !slices.Equal(list.keys, want) {
+		t.Errorf("Run() = %v, keys %q; want %q", err, list.keys, want)
+	}
+}
+
 func TestLsMode(t *testing.T) {
 	t.Parallel()
 
