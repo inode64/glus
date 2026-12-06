@@ -1,0 +1,315 @@
+// Package querycmd implements "glus query".
+package querycmd
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const (
+	command = "glus query"
+
+	belongsQuestion = "belongs"
+	filesQuestion   = "files"
+	usesQuestion    = "uses"
+)
+
+const usage = `usage: glus query belongs [options] PATH...
+       glus query files [options] PACKAGE...
+       glus query uses [options] PACKAGE...
+
+Tells what the database of installed packages, /var/db/pkg, records, as equery and the applets of portage-utils
+do, without running Portage:
+
+  belongs  the packages that record each PATH, as equery belongs and qfile do
+  files    the paths that each PACKAGE recorded, as equery files and qlist do
+  uses     the USE flags that the ebuild of each PACKAGE declares, and which of them it was built with
+
+PATH is absolute. The links in the directories it goes through are followed, so /bin/sh finds the package that
+records /usr/bin/sh on a merged-usr system. PACKAGE is an atom, such as sys-apps/portage, portage or
+>=sys-apps/portage-3.0.
+
+Options:
+  --root DIR    query the system mounted at DIR instead of /
+  --json        write one JSON object instead of lines
+  --type LIST   for files, list only these kinds of path, separated by commas: dir, obj, sym, dev and fif
+
+belongs writes a line for each package that records a PATH: the package and the path, then between parentheses
+the entry of CONTENTS that records it when that entry is not the path itself. files writes a path per line, with
+the target of a link after " -> ", and uses a flag per line, after + when it was enabled and - when not. When
+several packages match, each line of files and uses starts with the package.
+
+Exit status: 0 each PATH or PACKAGE was found, 1 some PATH is recorded by no package or some PACKAGE matches no
+installed package, 2 usage or configuration errors, 3 incomplete: the database could not be read whole.
+`
+
+var (
+	errNoQuestion       = errors.New("ask belongs, files or uses")
+	errUnknownQuestion  = errors.New("unknown question")
+	errNoPath           = errors.New("belongs needs a PATH")
+	errNoPackage        = errors.New("needs a PACKAGE")
+	errRelative         = errors.New("PATH is not absolute")
+	errUnknownKind      = errors.New("unknown kind of path")
+	errKindsWithoutFile = errors.New("--type is for files alone")
+	errNoMatch          = errors.New("no installed package matches")
+)
+
+type options struct {
+	// kinds are the kinds of path that files lists, every kind when nil.
+	kinds    map[vdb.EntryType]bool
+	root     string
+	question string
+	args     []string
+	// deps are the atoms of args, but for belongs.
+	deps   []atom.Dep
+	asJSON bool
+}
+
+// Run runs "glus query" with args, the arguments after the command name, and returns the exit status.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	opts, err := parse(args)
+	if err != nil {
+		return cli.Usage(stdout, stderr, command, usage, err)
+	}
+
+	out := bufio.NewWriter(stdout)
+	answer := output{out: out, stderr: stderr, status: cli.ExitOK}
+	answer.run(ctx, opts)
+
+	if out.Flush() != nil && answer.status != cli.ExitUsage {
+		return cli.ExitIncomplete
+	}
+
+	return answer.status
+}
+
+func parse(args []string) (*options, error) {
+	opts := options{kinds: nil, root: "/", question: "", args: nil, deps: nil, asJSON: false}
+	kinds := ""
+
+	flags := cli.Flags(command)
+	flags.StringVar(&opts.root, "root", "/", "")
+	flags.BoolVar(&opts.asJSON, "json", false, "")
+	flags.StringVar(&kinds, "type", "", "")
+
+	// The question and its arguments may come between options.
+	var words []string
+
+	for {
+		err := flags.Parse(args)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		}
+
+		if flags.NArg() == 0 {
+			break
+		}
+
+		words = append(words, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
+
+	if len(words) == 0 {
+		return nil, errNoQuestion
+	}
+
+	opts.question, opts.args = words[0], words[1:]
+
+	err := opts.check(kinds)
+	if err != nil {
+		return nil, err
+	}
+
+	return &opts, nil
+}
+
+// check validates the question and its arguments, and reads the kinds of path of --type.
+func (o *options) check(kinds string) error {
+	if kinds != "" && o.question != filesQuestion {
+		return errKindsWithoutFile
+	}
+
+	switch o.question {
+	case belongsQuestion:
+		if len(o.args) == 0 {
+			return errNoPath
+		}
+
+		for _, name := range o.args {
+			if !strings.HasPrefix(name, "/") {
+				return fmt.Errorf("%w: %s", errRelative, cli.Quote(name))
+			}
+		}
+
+		return nil
+	case filesQuestion, usesQuestion:
+		if len(o.args) == 0 {
+			return fmt.Errorf("%s %w", o.question, errNoPackage)
+		}
+
+		var err error
+
+		o.deps, err = cli.ParseAtoms(o.args)
+		if err != nil {
+			return err
+		}
+
+		o.kinds, err = parseKinds(kinds)
+
+		return err
+	default:
+		return fmt.Errorf("%w %s: %w", errUnknownQuestion, cli.Quote(o.question), errNoQuestion)
+	}
+}
+
+// parseKinds reads a list of the keywords of CONTENTS entries, such as "obj,sym"; an empty list is every kind.
+func parseKinds(list string) (map[vdb.EntryType]bool, error) {
+	if list == "" {
+		return nil, nil //nolint:nilnil // No list selects no kind out.
+	}
+
+	kinds := make(map[vdb.EntryType]bool)
+
+	for name := range strings.SplitSeq(list, ",") {
+		found := false
+
+		for kind := vdb.Dir; kind <= vdb.Fif; kind++ {
+			if kind.String() == name {
+				kinds[kind], found = true, true
+			}
+		}
+
+		if !found {
+			return nil, fmt.Errorf("%w: %s", errUnknownKind, cli.Quote(name))
+		}
+	}
+
+	return kinds, nil
+}
+
+// output writes the answer, and keeps its exit status: the worst of what each argument found, ExitIncomplete
+// once a write fails.
+type output struct {
+	out    *bufio.Writer
+	stderr io.Writer
+	status int
+}
+
+func (o *output) run(ctx context.Context, opts *options) {
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		o.problem(err.Error(), cli.ExitUsage)
+
+		return
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		o.problem(err.Error(), cli.ExitUsage)
+
+		return
+	}
+
+	if opts.question == belongsQuestion {
+		o.belongs(ctx, root, database, opts)
+
+		return
+	}
+
+	installed, err := database.Packages(ctx)
+	if err != nil {
+		o.problem(err.Error(), cli.ExitIncomplete)
+
+		return
+	}
+
+	chosen, unmatched := cli.Select(installed, opts.deps)
+	for _, index := range unmatched {
+		o.problem(errNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
+	}
+
+	if opts.question == usesQuestion {
+		o.uses(database, chosen, opts.asJSON)
+
+		return
+	}
+
+	o.files(ctx, database, chosen, opts)
+}
+
+func (o *output) line(text string) {
+	_, err := o.out.WriteString(text + "\n")
+	if err != nil {
+		o.raise(cli.ExitIncomplete)
+	}
+}
+
+func (o *output) json(value any) {
+	content, err := json.Marshal(value)
+	if err != nil {
+		o.problem(err.Error(), cli.ExitIncomplete)
+
+		return
+	}
+
+	o.line(string(content))
+}
+
+// problem tells on stderr what kept an argument from an answer.
+func (o *output) problem(text string, status int) {
+	o.raise(status)
+
+	_, err := io.WriteString(o.stderr, command+": "+text+"\n")
+	if err != nil {
+		o.raise(cli.ExitIncomplete)
+	}
+}
+
+func (o *output) raise(status int) {
+	o.status = max(o.status, status)
+}
+
+// prefix starts each line of files and uses with the package when several packages match.
+func prefix(pkg vdb.Package, several bool) string {
+	if several {
+		return pkg.CPV.String() + ": "
+	}
+
+	return ""
+}
+
+// packageReport identifies a package in the JSON answers.
+type packageReport struct {
+	Package    string `json:"package"`
+	Slot       string `json:"slot"`
+	Repository string `json:"repository"`
+}
+
+func reportPackage(pkg vdb.Package) packageReport {
+	return packageReport{Package: pkg.CPV.String(), Slot: pkg.Slot.String(), Repository: pkg.Repo}
+}
+
+// entryReport is a CONTENTS entry in the JSON answers.
+type entryReport struct {
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	Target string `json:"target,omitempty"`
+	MD5    string `json:"md5,omitempty"`
+	MTime  int64  `json:"mtime,omitempty"`
+}
+
+func reportEntry(entry vdb.Entry) entryReport {
+	return entryReport{
+		Type: entry.Type.String(), Path: entry.Path, Target: entry.Target, MD5: entry.MD5, MTime: entry.MTime,
+	}
+}

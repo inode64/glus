@@ -1,0 +1,274 @@
+package querycmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	rootFlag   = "--root"
+	jsonFlag   = "--json"
+	typeFlag   = "--type"
+	bash       = "bash"
+	bashCPV    = "app-shells/bash-5.3"
+	bashPath   = "/usr/bin/bash"
+	libfooCPV  = "dev-libs/libfoo-1.2"
+	libfooSlot = "0/1"
+	libfooPath = "/usr/lib64/libfoo.so.1"
+	pkgdir     = "/var/db/pkg/"
+)
+
+// system is a merged-usr tree with bash, which records its files through /bin, a library whose links point to
+// it, and a package in two slots.
+func system(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	vdbtest.Dir(t, dir, "/usr/bin")
+	vdbtest.Dir(t, dir, "/usr/lib64")
+	vdbtest.Link(t, dir, "/bin", "usr/bin")
+
+	vdbtest.Install(t, dir, "sys-apps/baselayout-2.18", "0", "sym /bin -> usr/bin 1", "dir /usr", "dir /usr/bin")
+	vdbtest.Install(t, dir, bashCPV, "0", "dir /bin", "sym /bin/sh -> bash 1", "obj /bin/bash 0123 1")
+	vdbtest.Install(t, dir, libfooCPV, libfooSlot, "dir /usr/lib64/foo", "obj /usr/lib64/foo/plugin.so 0 1",
+		"sym /usr/lib64/libfoo.so -> libfoo.so.1 1", "obj "+libfooPath+" abcd 2")
+	vdbtest.File(t, dir, pkgdir+libfooCPV+"/IUSE", "+ssl static-libs -test python_targets_python3_14\n")
+	vdbtest.File(t, dir, pkgdir+libfooCPV+"/USE", "abi_x86_64 amd64 python_targets_python3_14 ssl\n")
+	vdbtest.Install(t, dir, "dev-lang/foo-1", "1", "obj /usr/bin/foo-1 0 1")
+	vdbtest.Install(t, dir, "dev-lang/foo-2", "2", "obj /usr/bin/foo-2 0 1")
+
+	return dir
+}
+
+func query(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), args, &stdout, &stderr)
+
+	return status, stdout.String(), stderr.String()
+}
+
+func TestBelongs(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	status, stdout, stderr := query(t, "belongs", rootFlag, dir, "/bin/bash", libfooPath, "/usr/lib64/foo",
+		"/usr/bin", "/usr/bin/zsh")
+
+	want := bashCPV + ": /bin/bash\n" +
+		// libfoo records the library, and a link to it, which does not count then.
+		libfooCPV + ": " + libfooPath + "\n" +
+		libfooCPV + ": /usr/lib64/foo\n" +
+		// bash records "dir /bin", which merges through the link of baselayout; foo records no directory.
+		bashCPV + ": /usr/bin (dir /bin)\n" +
+		"dev-lang/foo-1: /usr/bin (directory above obj /usr/bin/foo-1)\n" +
+		"dev-lang/foo-2: /usr/bin (directory above obj /usr/bin/foo-2)\n" +
+		"sys-apps/baselayout-2.18: /usr/bin\n"
+	if status != cli.ExitFound || stdout != want || stderr != "glus query: /usr/bin/zsh: recorded by no package\n" {
+		t.Fatalf("query belongs = %d, stdout %q, stderr %q; want stdout %q", status, stdout, stderr, want)
+	}
+
+	status, stdout, stderr = query(t, "belongs", rootFlag, dir, bashPath, "/usr/lib64")
+	want = bashCPV + ": " + bashPath + " (obj /bin/bash)\n" +
+		libfooCPV + ": /usr/lib64 (directory above dir /usr/lib64/foo)\n"
+
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("query belongs = %d, stdout %q, stderr %q; want stdout %q", status, stdout, stderr, want)
+	}
+}
+
+func TestBelongsTellsTheTargetOfALink(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	// Another package links to the library of libfoo, which records it itself.
+	vdbtest.Install(t, dir, "app-misc/other-1", "0", "sym /usr/lib64/libfoo-compat.so -> libfoo.so.1 1")
+
+	status, stdout, _ := query(t, "belongs", rootFlag, dir, libfooPath)
+
+	want := "app-misc/other-1: " + libfooPath + " (target of sym /usr/lib64/libfoo-compat.so -> libfoo.so.1)\n" +
+		libfooCPV + ": " + libfooPath + "\n"
+	if status != cli.ExitOK || stdout != want {
+		t.Fatalf("query belongs = %d, stdout %q; want %q", status, stdout, want)
+	}
+}
+
+func TestBelongsAsJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	status, stdout, _ := query(t, "belongs", jsonFlag, rootFlag, dir, "/bin/sh", "/usr/bin/zsh")
+	if status != cli.ExitFound {
+		t.Fatalf("query belongs --json = %d; want %d", status, cli.ExitFound)
+	}
+
+	var report pathsReport
+
+	err := json.Unmarshal([]byte(stdout), &report)
+	if err != nil {
+		t.Fatalf("query belongs --json wrote %q: %v", stdout, err)
+	}
+
+	if len(report.Paths) != 2 || report.Paths[1].Path != "/usr/bin/zsh" || report.Paths[1].Owners == nil ||
+		len(report.Paths[1].Owners) != 0 {
+		t.Fatalf("query belongs --json = %+v", report)
+	}
+
+	owners := report.Paths[0].Owners
+	if len(owners) != 1 || owners[0].Package != bashCPV || owners[0].Slot != "0" ||
+		owners[0].Repository != "gentoo" || owners[0].Claim != claimEntry ||
+		owners[0].Entry != (entryReport{Type: "sym", Path: "/bin/sh", Target: bash, MD5: "", MTime: 1}) {
+		t.Fatalf("query belongs --json owners of /bin/sh = %+v", owners)
+	}
+
+	if !strings.Contains(stdout, `"claim":"entry","entry":{"type":"sym","path":"/bin/sh","target":"bash"`) {
+		t.Fatalf("query belongs --json = %s", stdout)
+	}
+}
+
+func TestFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	for _, test := range []struct {
+		want string
+		args []string
+	}{
+		// Sorted, with the targets of the links.
+		{
+			args: []string{libfooCPV[:len(libfooCPV)-len("-1.2")]},
+			want: "/usr/lib64/foo\n/usr/lib64/foo/plugin.so\n/usr/lib64/libfoo.so -> libfoo.so.1\n" + libfooPath + "\n",
+		},
+		{args: []string{typeFlag, "obj,sym", "=" + libfooCPV}, want: "/usr/lib64/foo/plugin.so\n" +
+			"/usr/lib64/libfoo.so -> libfoo.so.1\n" + libfooPath + "\n"},
+		{args: []string{"--type=dir", "libfoo"}, want: "/usr/lib64/foo\n"},
+		// Several packages: each line starts with its own.
+		{args: []string{"foo"}, want: "dev-lang/foo-1: /usr/bin/foo-1\ndev-lang/foo-2: /usr/bin/foo-2\n"},
+		{args: []string{"dev-lang/foo:2", "<dev-lang/foo-2"}, want: "dev-lang/foo-1: /usr/bin/foo-1\n" +
+			"dev-lang/foo-2: /usr/bin/foo-2\n"},
+	} {
+		status, stdout, stderr := query(t, append([]string{filesQuestion, rootFlag, dir}, test.args...)...)
+		if status != cli.ExitOK || stdout != test.want || stderr != "" {
+			t.Errorf("query files %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr, test.want)
+		}
+	}
+}
+
+func TestFilesTellsWhatMatchesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	status, stdout, stderr := query(t, filesQuestion, rootFlag, dir, bash, "zsh", ">=dev-lang/foo-3")
+	if status != cli.ExitFound || stdout != "/bin\n/bin/bash\n/bin/sh -> bash\n" ||
+		stderr != "glus query: no installed package matches zsh\nglus query: no installed package matches "+
+			">=dev-lang/foo-3\n" {
+		t.Fatalf("query files = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestFilesOfAnUnreadableDatabaseIsIncomplete(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	vdbtest.File(t, dir, pkgdir+bashCPV+"/CONTENTS", "obj /bin/bash 0123 1\nbroken\n")
+
+	status, stdout, stderr := query(t, filesQuestion, rootFlag, dir, bash)
+	if status != cli.ExitIncomplete || stdout != "/bin/bash\n" ||
+		stderr != "glus query: "+bashCPV+": 1 line of CONTENTS could not be read\n" {
+		t.Fatalf("query files = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestFilesAsJSON(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	status, stdout, _ := query(t, filesQuestion, rootFlag, dir, jsonFlag, typeFlag, "obj", "libfoo", "baselayout")
+
+	var report filesReport
+
+	err := json.Unmarshal([]byte(stdout), &report)
+	if status != cli.ExitOK || err != nil {
+		t.Fatalf("query files --json = %d, %q: %v", status, stdout, err)
+	}
+
+	// baselayout records no file: its list is empty, not missing.
+	if len(report.Packages) != 2 || report.Packages[0].Package != libfooCPV ||
+		report.Packages[0].Slot != libfooSlot || report.Packages[1].Files == nil || len(report.Packages[1].Files) != 0 {
+		t.Fatalf("query files --json = %+v", report)
+	}
+
+	files := report.Packages[0].Files
+	if len(files) != 2 || files[1] != (entryReport{Type: "obj", Path: libfooPath, Target: "", MD5: "abcd", MTime: 2}) {
+		t.Fatalf("query files --json files of %s = %+v", libfooCPV, files)
+	}
+}
+
+func TestUses(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	// The flags of IUSE alone, sorted, without the sign of their default.
+	want := "+python_targets_python3_14\n+ssl\n-static-libs\n-test\n"
+
+	status, stdout, stderr := query(t, "uses", rootFlag, dir, "libfoo")
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("query uses = %d, stdout %q, stderr %q; want %q", status, stdout, stderr, want)
+	}
+
+	status, stdout, _ = query(t, usesQuestion, rootFlag, dir, jsonFlag, "libfoo", bash)
+	if status != cli.ExitOK || !strings.Contains(stdout, `{"package":"`+bashCPV+`","slot":"0","repository":"gentoo",`+
+		`"flags":[]}`) || !strings.Contains(stdout, `{"name":"ssl","enabled":true},{"name":"static-libs","enabled":false}`) {
+		t.Fatalf("query uses --json = %d, %s", status, stdout)
+	}
+}
+
+func TestQueryUsage(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+
+	for _, test := range []struct {
+		message string
+		args    []string
+	}{
+		{args: nil, message: "glus query: ask belongs, files or uses\n"},
+		{args: []string{"depends", bash}, message: "glus query: unknown question depends: ask belongs, files or uses\n"},
+		{args: []string{"belongs"}, message: "glus query: belongs needs a PATH\n"},
+		{args: []string{"uses"}, message: "glus query: uses needs a PACKAGE\n"},
+		{args: []string{"belongs", "bin/bash"}, message: "glus query: PATH is not absolute: bin/bash\n"},
+		{args: []string{filesQuestion, typeFlag, "obj,link", bash}, message: "glus query: unknown kind of path: link\n"},
+		{args: []string{usesQuestion, typeFlag, "obj", bash}, message: "glus query: --type is for files alone\n"},
+		{args: []string{filesQuestion, "dev-lang/"}, message: "glus query: package: "},
+		{args: []string{filesQuestion, "--bogus", bash}, message: "glus query: flag provided but not defined: -bogus\n"},
+	} {
+		status, stdout, stderr := query(t, append([]string{rootFlag, dir}, test.args...)...)
+		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) ||
+			!strings.Contains(stderr, "\nusage: glus query belongs ") {
+			t.Errorf("query %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr, test.message)
+		}
+	}
+
+	status, stdout, stderr := query(t, "--help")
+	if status != cli.ExitOK || !strings.HasPrefix(stdout, "usage: glus query belongs ") || stderr != "" {
+		t.Fatalf("query --help = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	status, _, stderr = query(t, usesQuestion, rootFlag, t.TempDir(), bash)
+	if status != cli.ExitUsage || !strings.Contains(stderr, "no installed-package database") {
+		t.Fatalf("query without a database = %d, stderr %q", status, stderr)
+	}
+}

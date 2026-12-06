@@ -42,6 +42,10 @@ that other projects can use to read a Gentoo system:
 * `glus qcheck`, which checks that the files of the installed packages are as
   Portage recorded them, as `qcheck` does: missing files, changed contents and
   links, leaving out configuration files. See [docs/qcheck.md](docs/qcheck.md);
+* `glus query`, which tells what the database of installed packages records,
+  as `equery` and `qfile` do: the packages that record a path, the paths of a
+  package and the USE flags it was built with, as text or JSON. See
+  [docs/query.md](docs/query.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again. See [docs/revdep.md](docs/revdep.md);

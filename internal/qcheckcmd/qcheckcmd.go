@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
-	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -199,56 +197,17 @@ func choose(installed []vdb.Package, args []string) ([]vdb.Package, error) {
 		return installed, nil
 	}
 
-	deps, err := parseAtoms(args)
+	deps, err := cli.ParseAtoms(args)
 	if err != nil {
 		return nil, err
 	}
 
-	matched := make([]bool, len(deps))
-
-	var chosen []vdb.Package
-
-	for _, pkg := range installed {
-		taken := false
-
-		for index, dep := range deps {
-			if dep.Matches(atom.Match{Slot: pkg.Slot, Repo: pkg.Repo, CPV: pkg.CPV}) {
-				matched[index], taken = true, true
-			}
-		}
-
-		if taken {
-			chosen = append(chosen, pkg)
-		}
-	}
-
-	for index := range deps {
-		if !matched[index] {
-			return nil, fmt.Errorf("%w %s", errNoMatch, args[index])
-		}
+	chosen, unmatched := cli.Select(installed, deps)
+	if len(unmatched) > 0 {
+		return nil, fmt.Errorf("%w %s", errNoMatch, args[unmatched[0]])
 	}
 
 	return chosen, nil
-}
-
-func parseAtoms(args []string) ([]atom.Dep, error) {
-	deps := make([]atom.Dep, 0, len(args))
-
-	for _, arg := range args {
-		if !strings.Contains(arg, "/") {
-			name := strings.TrimLeft(arg, "<>=~")
-			arg = arg[:len(arg)-len(name)] + "*/" + name
-		}
-
-		dep, err := atom.ParseDep(arg, atom.DepOptions{Wildcards: true, Blockers: false})
-		if err != nil {
-			return nil, fmt.Errorf("package: %w", err)
-		}
-
-		deps = append(deps, dep)
-	}
-
-	return deps, nil
 }
 
 type result struct {

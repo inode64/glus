@@ -13,7 +13,6 @@ import (
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/portage/atom"
-	"github.com/inode64/glus/portage/vdb"
 )
 
 // explain prints why a scan reports name or not, and exits with ExitFound when it would.
@@ -33,7 +32,7 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 	}
 
 	for _, owner := range explanation.Owners {
-		lines = append(lines, "recorded by: "+owner.Package.CPV.String()+" ("+claim(owner)+")")
+		lines = append(lines, "recorded by: "+owner.Package.CPV.String()+" ("+cli.Claim(owner)+")")
 	}
 
 	if explanation.Covered {
@@ -76,19 +75,6 @@ func describeProcess(holder lostfiles.Process) string {
 	}
 
 	return text
-}
-
-func claim(owner vdb.Ownership) string {
-	entry := owner.Entry.Type.String() + " " + cli.Quote(owner.Entry.Path)
-
-	switch {
-	case owner.Flags&vdb.FlagParent != 0:
-		return "directory above " + entry
-	case owner.Flags&vdb.FlagTarget != 0:
-		return "target of " + entry + " -> " + cli.Quote(owner.Entry.Target)
-	default:
-		return entry
-	}
 }
 
 func listRules(set *rules.Set, out *bufio.Writer) int {

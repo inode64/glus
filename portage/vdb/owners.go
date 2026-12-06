@@ -8,7 +8,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 )
 
-// errFound stops reading a package's CONTENTS once it names the path.
+// errFound stops reading a package's CONTENTS once it names every path sought.
 var errFound = errors.New("found")
 
 // Ownership is one package's claim on a path, with the entry that makes it.
@@ -21,78 +21,127 @@ type Ownership struct {
 // FindOwners reads every CONTENTS file to tell exactly which packages record target, spelled like Canonical,
 // and through which entry. It is slow, but unlike an Index it cannot be fooled by a hash collision.
 func FindOwners(ctx context.Context, database *DB, target string) ([]Ownership, error) {
-	target = fsroot.Clean(target)
+	owners, err := FindOwnersOf(ctx, database, []string{target})
+	if err != nil {
+		return nil, err
+	}
+
+	return owners[0], nil
+}
+
+// FindOwnersOf is FindOwners for several targets: it reads every CONTENTS file once, and returns the claims on
+// each target in the order of targets.
+func FindOwnersOf(ctx context.Context, database *DB, targets []string) ([][]Ownership, error) {
+	cleaned := make([]string, len(targets))
+	for index, target := range targets {
+		cleaned[index] = fsroot.Clean(target)
+	}
 
 	packages, err := database.Packages(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	var owners []Ownership
+	owners := make([][]Ownership, len(targets))
 
 	for _, pkg := range packages {
 		err = ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("find owners of %s: %w", target, err)
+			return nil, fmt.Errorf("find owners: %w", err)
 		}
 
-		owner, err := database.ownership(pkg, target)
+		found, err := database.ownerships(pkg, cleaned)
 		if err != nil {
 			return nil, err
 		}
 
-		if owner.Flags != 0 {
-			owners = append(owners, owner)
+		for index, owner := range found {
+			if owner.Flags != 0 {
+				owners[index] = append(owners[index], owner)
+			}
 		}
 	}
 
 	return owners, nil
 }
 
-// ownership is the strongest claim pkg makes on target: an entry for the path itself outranks a link target,
-// which outranks a directory above an entry. Flags are 0 when pkg makes none.
-func (db *DB) ownership(pkg Package, target string) (Ownership, error) {
-	var found Ownership
+// ownerships are the strongest claims pkg makes on each target: an entry for the path itself outranks a link
+// target, which outranks a directory above an entry. Flags are 0 where pkg makes none.
+func (db *DB) ownerships(pkg Package, targets []string) ([]Ownership, error) {
+	found := claims{pkg: pkg, found: make([]Ownership, len(targets)), targets: targets, settled: 0}
 
 	_, err := db.Contents(pkg, func(entry Entry) error {
-		flags := claim(db.root, entry, target)
-		if flags == 0 {
-			return nil
-		}
-
-		if found.Flags == 0 || flags&FlagParent == 0 {
-			found = Ownership{Package: pkg, Entry: entry, Flags: flags}
-		}
-
-		if flags&(FlagParent|FlagTarget) == 0 {
+		if found.add(claimPaths(db.root, entry), entry) {
 			return errFound
 		}
 
 		return nil
 	})
 	if err != nil && !errors.Is(err, errFound) {
-		return Ownership{}, err
+		return nil, err
 	}
 
-	return found, nil
+	return found.found, nil
 }
 
-// claim tells how entry accounts for the canonical path target, or 0 when it does not.
-func claim(root *fsroot.Root, entry Entry, target string) Flags {
-	raw := fsroot.Clean(entry.Path)
-	canonical := entryPath(root, entry)
+// claims gathers the strongest claims of a package on each target, entry by entry.
+type claims struct {
+	pkg     Package
+	found   []Ownership
+	targets []string
+	// settled counts the targets claimed by an entry for the path itself, which no later entry outranks.
+	settled int
+}
 
-	linked := ""
-	if entry.Type == Sym {
-		linked = LinkTarget(root, canonical, entry.Target)
+// add takes the claims of entry, whose paths are given, and reports whether every target is settled.
+func (c *claims) add(paths entryPaths, entry Entry) bool {
+	for index, target := range c.targets {
+		current := c.found[index].Flags
+		if current != 0 && current&(FlagParent|FlagTarget) == 0 {
+			continue
+		}
+
+		flags := paths.claim(entry.Type, target)
+
+		switch {
+		case flags == 0:
+		case flags&(FlagParent|FlagTarget) == 0:
+			c.found[index] = Ownership{Package: c.pkg, Entry: entry, Flags: flags}
+			c.settled++
+		case current == 0 || flags&FlagParent == 0:
+			c.found[index] = Ownership{Package: c.pkg, Entry: entry, Flags: flags}
+		}
 	}
 
+	return c.settled == len(c.targets)
+}
+
+// entryPaths are the canonical paths through which a CONTENTS entry can account for a path: the entry as
+// recorded and resolved, and the target of a sym entry.
+type entryPaths struct {
+	raw       string
+	canonical string
+	linked    string
+}
+
+func claimPaths(root *fsroot.Root, entry Entry) entryPaths {
+	paths := entryPaths{raw: fsroot.Clean(entry.Path), canonical: entryPath(root, entry), linked: ""}
+	if entry.Type == Sym {
+		paths.linked = LinkTarget(root, paths.canonical, entry.Target)
+	}
+
+	return paths
+}
+
+// claim tells how an entry of entryType with these paths accounts for the canonical path target, or 0 when it
+// does not.
+func (p entryPaths) claim(entryType EntryType, target string) Flags {
 	switch {
-	case raw == target || canonical == target:
-		return typeFlags(entry.Type)
-	case linked == target:
+	case p.raw == target || p.canonical == target:
+		return typeFlags(entryType)
+	case p.linked == target:
 		return FlagTarget
-	case fsroot.Within(canonical, target) || (linked != "" && fsroot.Within(linked, target)):
+	case fsroot.Within(p.canonical, target) || (p.linked != "" && fsroot.Within(p.linked, target)):
 		return FlagParent
 	default:
 		return 0

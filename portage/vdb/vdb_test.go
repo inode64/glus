@@ -224,13 +224,22 @@ func TestFindOwnersReadsTheEntries(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got := make([]string, 0, len(owners))
-		for _, owner := range owners {
-			got = append(got, owner.Package.CPV.String()+" "+claimName(owner.Flags)+" "+owner.Entry.Path)
-		}
-
-		if !slices.Equal(got, want) {
+		if got := describeOwners(owners); !slices.Equal(got, want) {
 			t.Fatalf("FindOwners(%q) = %q; want %q", target, got, want)
+		}
+	}
+
+	// At once, a package that names one target keeps being read for the others.
+	targets := slices.Sorted(maps.Keys(tests))
+
+	owners, err := vdb.FindOwnersOf(t.Context(), database, targets)
+	if err != nil || len(owners) != len(targets) {
+		t.Fatalf("FindOwnersOf(%q) = %d results, %v", targets, len(owners), err)
+	}
+
+	for index, target := range targets {
+		if got := describeOwners(owners[index]); !slices.Equal(got, tests[target]) {
+			t.Fatalf("FindOwnersOf() for %q = %q; want %q", target, got, tests[target])
 		}
 	}
 
@@ -283,6 +292,15 @@ func TestUnreadableContentsIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("BuildIndex() ignored an unreadable CONTENTS")
 	}
+}
+
+func describeOwners(owners []vdb.Ownership) []string {
+	described := make([]string, 0, len(owners))
+	for _, owner := range owners {
+		described = append(described, owner.Package.CPV.String()+" "+claimName(owner.Flags)+" "+owner.Entry.Path)
+	}
+
+	return described
 }
 
 func claimName(flags vdb.Flags) string {

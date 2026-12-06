@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/internal/lostfilescmd"
 	"github.com/inode64/glus/internal/perlcleanercmd"
 	"github.com/inode64/glus/internal/qcheckcmd"
+	"github.com/inode64/glus/internal/querycmd"
 	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/internal/webappscmd"
@@ -46,6 +47,7 @@ Commands:
   maintain      check the system and rebuild what updates broke, without updating packages
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
+  query         tell which package records a path, the paths of a package and the USE flags it was built with
   revdep        rebuild the packages whose programs and libraries need a library that is gone
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update the Portage repositories as the maintenance run does, with its hooks, lock and logs
@@ -92,6 +94,7 @@ func commands() map[string]command {
 		"lostfiles":    lostfilescmd.Run,
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
+		"query":        querycmd.Run,
 		"revdep":       revdepcmd.Run,
 		"status":       updatecmd.Status,
 		"webapps":      webappscmd.Run,
