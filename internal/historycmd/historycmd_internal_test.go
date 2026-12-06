@@ -185,6 +185,8 @@ func TestHistoryUsage(t *testing.T) {
 		{args: []string{"--running", "--average"}, message: "glus history: --average, --running and --predict go "},
 		{args: []string{"--predict"}, message: "glus history: --predict needs PACKAGE"},
 		{args: []string{"--predict", "=app-misc/foo"}, message: "glus history: parse arguments: package: "},
+		// FILE is of the system at --root, where the current directory is not.
+		{args: []string{"--log", "emerge.log.1"}, message: "glus history: --log emerge.log.1: not an absolute path"},
 	} {
 		status, stdout, stderr := runAt(t, test.args...)
 		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) {

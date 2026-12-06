@@ -30,7 +30,7 @@ matches that name in every category.
 | Option | Meaning |
 | --- | --- |
 | `--root DIR` | Read the log of the system mounted at `DIR` instead of `/`. |
-| `--log FILE` | Read `FILE` instead of the `emerge.log` of `EMERGE_LOG_DIR`, such as a rotated log. |
+| `--log FILE` | Read `FILE`, an absolute path at `--root` such as a rotated log, not `EMERGE_LOG_DIR/emerge.log`. |
 | `--since WHEN` | Only what began at `WHEN` or later. |
 | `--until WHEN` | Only what began before `WHEN`. |
 | `--last` | Only what the last emerge run that merged or unmerged packages did. |

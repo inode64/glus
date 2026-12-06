@@ -46,7 +46,8 @@ emerge --pretend --update @world | glus history --predict -
 
 Options:
   --root DIR      read the log of the system mounted at DIR instead of /
-  --log FILE      read FILE instead of the emerge.log of EMERGE_LOG_DIR, such as a rotated log
+  --log FILE      read FILE, an absolute path of the system at DIR, instead of the emerge.log of
+                  EMERGE_LOG_DIR, such as a rotated log
   --since WHEN    only what began at WHEN or later: a date such as 2026-12-01 or 2026-12-01T21:00, or a time
                   ago such as 12h, 3d or 2w
   --until WHEN    only what began before WHEN
@@ -68,6 +69,8 @@ var (
 	errWhen    = errors.New("expected a date such as 2026-12-01 or 2026-12-01T21:00, or a time ago such as 3d")
 	errModes   = errors.New("--average, --running and --predict go one at a time")
 	errPredict = errors.New("--predict needs PACKAGE, or - to read what emerge --pretend lists")
+	// errRelative refuses a relative --log: the log is of the system at --root, where the current directory is not.
+	errRelative = errors.New("not an absolute path")
 	// ago is a time ago: hours, days or weeks.
 	ago = regexp.MustCompile(`^(\d+)([hdw])$`)
 )
@@ -221,6 +224,10 @@ func parse(args []string, now time.Time) (options, error) {
 	err = checkModes(&opts)
 	if err != nil {
 		return options{}, err
+	}
+
+	if opts.log != "" && !path.IsAbs(opts.log) {
+		return options{}, fmt.Errorf("--log %s: %w", opts.log, errRelative)
 	}
 
 	opts.since, err = when(*since, now)
