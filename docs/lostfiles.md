@@ -18,9 +18,12 @@ glus lostfiles -i                  # browse, delete and exclude
 glus lostfiles --explain /usr/bin/foo
 ```
 
-By default it scans `/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var`. On a
-merged-usr system `/bin`, `/lib` and `/lib64` are links into `/usr`, which is
-scanned once.
+By default it scans `/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var`, and
+the entries of `/` itself: a file left there, or a directory that nothing
+expects, is reported as anywhere else. It does not enter the other directories
+of `/`, such as `/boot`, `/home` or `/srv`, nor what is mounted there: name them
+to scan them, or scan `/`. On a merged-usr system `/bin`, `/lib` and `/lib64`
+are links into `/usr`, which is scanned once.
 
 ## What a scan reports
 
@@ -57,7 +60,9 @@ the directories that rules and policies hide, and looks there for broken links
 alone, such as those in `/etc/systemd/system/*.wants` or the `build` link of
 the modules of a kernel whose sources were removed. Elsewhere it does not enter
 them: such directories, as `/var/www` or a database, can hold far more than a
-scan reads otherwise.
+scan reads otherwise. Nor does it look for them in the initramfs overlay of
+genkernel (see [Portage directories](#portage-directories)): its links point
+into the initramfs, as `usr/bin/modprobe` to `kmod`, not into the system.
 
 `/dev`, `/proc`, `/run` and `/sys` hold what the running system creates, so in
 a tree that is not the running system, scanned with `--root`, a link into them
@@ -237,9 +242,14 @@ uses, such as an old `/var/cache/distfiles` after `DISTDIR` moved, is reported.
 The rules come from the values that `make.globals` and `make.conf` give the
 variables, as `emerge` reads them but without the environment of the scan
 (profiles do not set them), and from the repositories of `repos.conf`. Where a
-variable is empty, Portage's own default applies. The rules apply when
-`sys-apps/portage` is installed, and that of `CCACHE_DIR` when
-`dev-util/ccache` is:
+variable is empty, Portage's own default applies. The logs of
+[`glus update`](update.md) and its lock come likewise from `glus.yml`, or
+`glus.conf`, in `/etc/portage`, without the environment either, and the
+initramfs overlay of genkernel from `/etc/genkernel.conf`, without running it.
+The rules apply when `sys-apps/portage` is installed, that of `CCACHE_DIR` when
+`dev-util/ccache` is and that of `INITRAMFS_OVERLAY` when
+`sys-kernel/genkernel` is; those of glus always apply, as glus may be installed
+without `emerge`:
 
 | Source | Default | Expected |
 | --- | --- | --- |
@@ -249,21 +259,34 @@ variable is empty, Portage's own default applies. The rules apply when
 | `EMERGE_LOG_DIR` | `/var/log` | `emerge.log`, `emerge-fetch.log` and their rotations, as `emerge*` |
 | `PORTAGE_TMPDIR` | | its `portage` subdirectory, where Portage builds |
 | `CCACHE_DIR` | `$PORTAGE_TMPDIR/ccache` | the directory |
+| `glus webapps`, which records each package whose `emerge --config` it ran | | `/var/lib/glus` |
+| `log_dir` of `glus.yml`, as `GLUS_LOG_DIR` | `/var/log/glus` | the directory |
+| `lock_file` of `glus.yml`, as `GLUS_LOCK_FILE` | `/run/lock/glus.lock`, on a tmpfs | the file |
+| `INITRAMFS_OVERLAY` of `/etc/genkernel.conf` | none | the directory |
 
 `make.globals` sets `DISTDIR`, `PKGDIR`, `RPMDIR` and `PORTAGE_TMPDIR`, and
 `PORTAGE_DEPCACHEDIR` defaults to `/var/cache/edb/dep`, which
 `10-portage.conf` expects with the rest of `/var/cache/edb`. Without a log
 directory Portage keeps no build log, and elog saves its messages in
-`/var/log/portage/elog`.
+`/var/log/portage/elog`. An overlay that genkernel gets with
+`--initramfs-overlay` is not known: name it in `genkernel.conf`, or write a
+rule for it.
+
+The directories that lead to each expected path count as recorded, as `dir`
+lines make them, since no package records one made for it: `/etc/genkernel`
+for `/etc/genkernel/overlay` is not reported, but what else it holds is.
 
 `--list-rules`, `--explain` and `--rules-test` name each rule after its
 source, as `DISTDIR: /srv/distfiles/` or
 `repository gentoo: /var/db/repos/gentoo/`. A variable that is not an absolute
 path, and a repository whose location does not exist, give no rule. A
 `make.conf` or `repos.conf` that cannot be read stops the command with exit
-status 2. `--no-default-rules` leaves these rules out with the shipped files,
-and so do `--check-rules` and `--rules-test` with `--installed`, which check
-rules for no tree.
+status 2, and so do a `glus.yml` that `glus update` refuses and a
+`genkernel.conf` that glus cannot read without running it, such as one whose
+`INITRAMFS_OVERLAY` runs a command.
+`--no-default-rules` leaves these rules out with the shipped files, and so do
+`--check-rules` and `--rules-test` with `--installed`, which check rules for
+no tree.
 
 ### Format
 
@@ -325,7 +348,7 @@ generated /usr/share/fonts/**/fonts.dir   made by a tool from the files around i
   its directory still does.
 * No pattern hides a [broken link](#broken-links) that it names. A rule that
   covers its directory hides it only outside `/etc`, `/lib/modules` and
-  `/usr/lib/modules`.
+  `/usr/lib/modules`, or in the initramfs overlay of genkernel.
 
 ### Testing rules
 

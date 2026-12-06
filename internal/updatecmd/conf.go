@@ -82,6 +82,27 @@ func HealthchecksURL(etc, command string, env []string, warn func(string)) (stri
 	return vars[healthchecksVariable(command)], nil
 }
 
+// Paths are the places that the runs of glus update write outside their system's temporary directories.
+type Paths struct {
+	// LogDir is the directory of the logs of the runs.
+	LogDir string
+	// LockFile is the lock that the settings name, empty when the runs take the default one, which goes below
+	// /run/lock or the temporary directory.
+	LockFile string
+}
+
+// RunPaths are the Paths that glus.yml in etc/portage, or else glus.conf, sets, with the default log directory when
+// it sets none. The environment is left out: it is that of the caller, not that of the runs. Reading a file that is
+// not valid fails, as it fails the runs.
+func RunPaths(etc string) (Paths, error) {
+	conf, _, err := loadConf(etc, map[string]string{}, func(string) {})
+	if err != nil {
+		return Paths{}, err
+	}
+
+	return Paths{LogDir: newSettings(conf).logDir, LockFile: conf["GLUS_LOCK_FILE"]}, nil
+}
+
 // loadConf reads the settings of the runs from etc/portage: glus.yml, or else glus.conf, with a warning. It returns
 // the variables that they set and the file that sets them: glus.yml when there is no file.
 func loadConf(etc string, vars map[string]string, warn func(string)) (map[string]string, string, error) {

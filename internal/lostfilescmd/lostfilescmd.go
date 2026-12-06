@@ -21,9 +21,10 @@ import (
 
 const usage = `usage: glus lostfiles [options] [PATH...]
 
-Lists the files below PATH, by default ` + "/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var" + `, that no
-installed package records and no rule expects. Nothing is deleted but from --interactive, after a "y"
-unless --confirm-delete=false or the settings file turns the question off.
+Lists the files below PATH, by default ` + "/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var" + `
+and what else / holds itself, that no installed package records and no rule expects. Nothing is deleted
+but from --interactive, after a "y" unless --confirm-delete=false or the settings file turns the question
+off.
 
 Scope and rules:
   --root DIR             scan the system mounted at DIR instead of /
@@ -31,7 +32,8 @@ Scope and rules:
                          one that /etc/portage/lostfiles.yml names, else auto
   --config-dir DIR       also read the rule files below DIR within the tree, which add to the shipped ones
                          (default /etc/portage/lostfiles.rules)
-  --no-default-rules     leave out the rules shipped with glus and those of the tree's Portage directories
+  --no-default-rules     leave out the rules shipped with glus and those of the directories that the tree's
+                         Portage configuration and glus.yml name
   -e PATTERN             also accept the paths PATTERN matches (repeatable)
   -E, --excludeconfig FILE
                          also read the rule file FILE (repeatable)
@@ -476,7 +478,17 @@ func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
 			return nil, err
 		}
 
-		files = append(files, portage...)
+		glus, err := glusRules(root)
+		if err != nil {
+			return nil, err
+		}
+
+		genkernel, err := genkernelRules(root)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(append(append(files, portage...), glus...), genkernel...)
 	}
 
 	if excludes := opts.settings.rules(); excludes != nil {
