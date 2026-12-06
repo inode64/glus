@@ -63,6 +63,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - package: ./fsroot
+            target: FuzzClean
           - package: ./portage/atom
             target: FuzzParseCPV
           - package: ./portage/atom
