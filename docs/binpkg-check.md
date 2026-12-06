@@ -47,8 +47,9 @@ glus binpkg-check: emaint binhost --fix brings the index up to date
 
 The kind is in the JSON answer; the text tells the reason alone.
 
-`emaint binhost --fix` brings the index up to date for the first four kinds,
-and `glus eclean packages` runs it after it removes packages. A package whose
+`emaint binhost --fix` brings the index up to date for `missing`, `unindexed`,
+`outdated` and `index`, and `glus eclean packages` runs it after it removes
+packages; it compares the size and the time of each package alone. A package whose
 checksum fails is to be built again, as with `emerge --buildpkg --oneshot`.
 The stray files, the misplaced packages and the nested trees are to be moved
 or removed by hand.

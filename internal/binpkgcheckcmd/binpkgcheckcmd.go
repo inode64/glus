@@ -163,11 +163,12 @@ func summary(check eclean.PackageCheck) string {
 		cli.Quote(check.Dir)+", of "+cli.Plural(check.Packages, "binary package", "binary packages")+" and "+
 		cli.Plural(check.Entries, "entry", "entries")+" of the index\n")
 
-	// emaint indexes neither a stray file, a package where Portage does not look for it, nor the packages of a
-	// nested tree.
+	// emaint compares the size and the time of each package with its entry alone, so it checks no checksum; nor
+	// does it index a stray file, a package where Portage does not look for it, or the packages of a nested tree.
+	remedied := []string{eclean.ProblemMissing, eclean.ProblemUnindexed, eclean.ProblemOutdated, eclean.ProblemIndex}
+
 	if slices.ContainsFunc(check.Problems, func(found eclean.Problem) bool {
-		return found.Kind != eclean.ProblemStray && found.Kind != eclean.ProblemMisplaced &&
-			found.Kind != eclean.ProblemNested
+		return slices.Contains(remedied, found.Kind)
 	}) {
 		lines = append(lines, command+": emaint binhost --fix brings the index up to date\n")
 	}

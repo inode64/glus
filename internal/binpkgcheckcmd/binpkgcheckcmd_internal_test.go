@@ -87,10 +87,20 @@ func TestBinpkgCheck(t *testing.T) {
 
 	tree = system(t, "bar")
 
+	// emaint compares the size and the time alone: a corrupt package is to be built again.
 	status, stdout, stderr = run(t, rootFlag, tree.Dir, "--checksums")
 	if status != cli.ExitFound || !strings.HasPrefix(stdout, pkgdir+"/"+pkgPath+": its MD5 is ") ||
-		!strings.HasSuffix(stderr, "glus binpkg-check: emaint binhost --fix brings the index up to date\n") {
+		stderr != "glus binpkg-check: 1 problem in "+pkgdir+", of 1 binary package and 1 entry of the index\n" {
 		t.Fatalf("binpkg-check of a corrupt package = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	// An outdated entry is what emaint brings up to date.
+	tree = system(t, "foo")
+	tree.File(path.Join(pkgdir, pkgPath), "food")
+
+	_, _, stderr = run(t, rootFlag, tree.Dir)
+	if !strings.HasSuffix(stderr, "glus binpkg-check: emaint binhost --fix brings the index up to date\n") {
+		t.Fatalf("binpkg-check of an outdated entry: stderr %q", stderr)
 	}
 }
 
