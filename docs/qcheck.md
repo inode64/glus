@@ -78,7 +78,7 @@ Kernel sources appear changed once patched, and missing once removed by hand.
 
 `PACKAGE` is an atom, such as `sys-apps/portage`, `portage` or
 `>=sys-apps/portage-3.0`. A name without a category matches the packages of
-that name in any category.
+that name in any category, also with a version, as `>=portage-3.0`.
 
 ## Exit status
 

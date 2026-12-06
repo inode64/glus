@@ -171,6 +171,9 @@ func TestFiles(t *testing.T) {
 		{args: []string{"foo"}, want: "dev-lang/foo-1: /usr/bin/foo-1\ndev-lang/foo-2: /usr/bin/foo-2\n"},
 		{args: []string{"dev-lang/foo:2", "<dev-lang/foo-2"}, want: "dev-lang/foo-1: /usr/bin/foo-1\n" +
 			"dev-lang/foo-2: /usr/bin/foo-2\n"},
+		// A version without a category, as in portage-utils.
+		{args: []string{">=foo-2"}, want: "/usr/bin/foo-2\n"},
+		{args: []string{"=foo-1*", "~foo-1"}, want: "/usr/bin/foo-1\n"},
 	} {
 		status, stdout, stderr := query(t, append([]string{filesQuestion, rootFlag, dir}, test.args...)...)
 		if status != cli.ExitOK || stdout != test.want || stderr != "" {

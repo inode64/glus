@@ -107,7 +107,8 @@ repositories.
 `PACKAGE` is an atom, such as `sys-apps/portage`, `portage`,
 `>=sys-apps/portage-3.0` or `dev-lang/python:3.14`. A name without a category
 matches the packages of that name in any category, as `portage` matches
-`sys-apps/portage` and `acct-user/portage`. When several packages match, each
+`sys-apps/portage` and `acct-user/portage`, and so it does with a version, as
+`>=portage-3.0`. When several packages match, each
 line of `files` and `uses` starts with the package:
 
 ```text

@@ -8,20 +8,34 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
+// anyCategory stands in for the category of a name with a version and without a category while it is parsed: the
+// atoms of Portage take "*" for a category without a version alone.
+const anyCategory = "any"
+
 // ParseAtoms parses the packages named on a command line. A name without a category matches the packages of that
-// name in any category, as the applets of portage-utils take it.
+// name in any category, as the applets of portage-utils take it, with a version too, as >=portage-3.0.
 func ParseAtoms(args []string) ([]atom.Dep, error) {
 	deps := make([]atom.Dep, 0, len(args))
 
 	for _, arg := range args {
-		if !strings.Contains(arg, "/") {
-			name := strings.TrimLeft(arg, "<>=~")
-			arg = arg[:len(arg)-len(name)] + "*/" + name
+		name := strings.TrimLeft(arg, "<>=~")
+		operator := arg[:len(arg)-len(name)]
+		anywhere := !strings.Contains(arg, "/")
+
+		switch {
+		case anywhere && operator == "":
+			arg = "*/" + name
+		case anywhere:
+			arg = operator + anyCategory + "/" + name
 		}
 
 		dep, err := atom.ParseDep(arg, atom.DepOptions{Wildcards: true, Blockers: false})
 		if err != nil {
 			return nil, fmt.Errorf("package: %w", err)
+		}
+
+		if anywhere && operator != "" {
+			dep.Category, dep.Wildcard, dep.Text = "*", true, operator+"*/"+name
 		}
 
 		deps = append(deps, dep)
