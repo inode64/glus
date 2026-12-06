@@ -527,6 +527,32 @@ func TestAuditLeavesOutADirectoryThatOthersCanWriteButNotEnter(t *testing.T) {
 		"that everyone shares\n               /srv/open: a directory without the sticky bit, mode 0773\n")
 }
 
+func TestAuditFollowsTheLinksOfTheSSHFiles(t *testing.T) {
+	t.Parallel()
+
+	// sshd follows the links: the keys that alice accepts are those of /srv/keys, which everyone can write.
+	fix, tree := auditFixture(t, "")
+
+	err := os.RemoveAll(filepath.Join(tree.dir, "home", "alice", ".ssh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.mkdir("/srv/keys", 0o777)
+	tree.file("/srv/keys/keys", "ssh-ed25519 key", 0o666)
+	tree.link("/srv/keys/authorized_keys", "keys")
+	tree.link("/home/alice/.ssh", "/srv/keys")
+
+	got := fix.audit(t, "--quick")
+	assertContains(
+		t,
+		got.stdout,
+		"\n  attention  ssh-files: 2 problems; sshd refuses those keys while StrictModes is on\n"+
+			"               /home/alice/.ssh: mode 0777: its group can write, others can write\n"+
+			"               /home/alice/.ssh/authorized_keys: mode 0666: its group can write, others can write\n",
+	)
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 

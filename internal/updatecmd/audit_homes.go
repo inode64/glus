@@ -150,11 +150,12 @@ func (a *audit) sshFiles() finding {
 	return result
 }
 
-// sshProblems are those of the directory .ssh of home, whose accounts are owners, and why it could not be read.
+// sshProblems are those of the directory .ssh of home, whose accounts are owners, and why it could not be read. sshd
+// follows the links of the directory and of the keys: those of their targets are the ones that count.
 func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 	dir := path.Join(home, ".ssh")
 
-	info, err := a.root.Lstat(dir)
+	info, err := a.statFollowed(dir)
 
 	switch {
 	// A home that is a file holds nothing.
@@ -187,7 +188,7 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 			continue
 		}
 
-		info, err := a.root.Lstat(file)
+		info, err := a.statFollowed(file)
 		if err == nil && info.Mode().IsRegular() {
 			problems = append(problems, a.misfit(file, info, rule))
 		}
