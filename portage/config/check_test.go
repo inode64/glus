@@ -20,6 +20,7 @@ const (
 	stableOne    = "app-misc/stable-1"
 	testingOne   = "app-misc/testing-1"
 	iuseVar      = "IUSE"
+	sslFlag      = "ssl"
 )
 
 // reviewed is a system whose package files of /etc/portage hold a line of each kind that Check tells, and lines
@@ -174,8 +175,8 @@ func TestCheckTellsTheAtomsThatPortageRefusesInAFile(t *testing.T) {
 
 	tree := portagetest.New(t)
 	implicitProfile(tree)
-	tree.Ebuild(portagetest.Main, testingOne, map[string]string{keywordsVar: testingKeywords, iuseVar: "ssl"})
-	tree.Ebuild(portagetest.Main, "app-misc/other-1", map[string]string{keywordsVar: stableKeywords, iuseVar: "ssl"})
+	tree.Ebuild(portagetest.Main, testingOne, map[string]string{keywordsVar: testingKeywords, iuseVar: sslFlag})
+	tree.Ebuild(portagetest.Main, "app-misc/other-1", map[string]string{keywordsVar: stableKeywords, iuseVar: sslFlag})
 
 	// A line of package.mask or package.unmask is one atom; package.accept_keywords and package.use take no USE
 	// dependencies, which package.env takes.
@@ -215,6 +216,52 @@ func TestCheckTellsTheAtomsThatPortageRefusesInAFile(t *testing.T) {
 
 	if masks := cfg.EbuildMasks(ebuilds[0]); len(masks) != 1 || masks[0].Kind != "keyword" {
 		t.Fatalf("EbuildMasks(app-misc/testing-1) = %q", masks)
+	}
+}
+
+func TestCheckTakesTheBuildOfABinaryPackageWherePortageTakesIt(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	implicitProfile(tree)
+	tree.Ebuild(portagetest.Main, testingOne, map[string]string{keywordsVar: testingKeywords, iuseVar: sslFlag})
+
+	// "=" takes the third build of the binary package alone, which no ebuild is; ">=" leaves the build aside.
+	tree.File("/etc/portage/package.mask", "=app-misc/testing-1-3\n")
+	tree.File(userKeywords+"a", ">=app-misc/testing-1-3 ~amd64\n")
+	tree.File("/etc/portage/package.license", "=app-misc/testing-1-3 MIT\n")
+	tree.File(userUse, "=app-misc/testing-1-03 ssl\n")
+
+	cfg := load(t, tree)
+
+	review, err := cfg.Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"/etc/portage/package.license:1 =app-misc/testing-1-3 MIT: invalid: Portage skips it: its atom names a " +
+			"build of a binary package, which this file does not take",
+		userUse + ":1 =app-misc/testing-1-03 ssl: invalid: Portage skips it: invalid package name: " +
+			"\"app-misc/testing-1-03\" has no version: atom \"=app-misc/testing-1-03\"",
+	}
+
+	if got := describeFindings(review.Findings); !slices.Equal(got, want) {
+		t.Fatalf("Check() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	ebuilds, errs := cfg.Repos().Ebuilds("app-misc/testing")
+	if len(ebuilds) != 1 {
+		t.Fatalf("Ebuilds(app-misc/testing) = %v, %v", ebuilds, errs)
+	}
+
+	if masks := cfg.EbuildMasks(ebuilds[0]); len(masks) != 0 {
+		t.Fatalf("EbuildMasks(app-misc/testing-1) = %q; want none", masks)
+	}
+
+	// Of the lines that a build does not keep from parsing, only that of package.license is skipped.
+	if len(cfg.Warnings) != 1 || !strings.HasPrefix(cfg.Warnings[0], "/etc/portage/package.license: ") {
+		t.Fatalf("Warnings = %q; want that of package.license", cfg.Warnings)
 	}
 }
 

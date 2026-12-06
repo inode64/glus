@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -81,14 +82,17 @@ type userFile struct {
 }
 
 func userFiles() []userFile {
-	whole, noUse, plain := syntax{whole: true, noUse: false}, syntax{whole: false, noUse: true}, syntax{}
+	whole := syntax{whole: true, noUse: false, build: true}
+	noUse := syntax{whole: false, noUse: true, build: true}
+	plain := syntax{whole: false, noUse: false, build: true}
+	license := syntax{whole: false, noUse: false, build: false}
 
 	return []userFile{
 		{judge: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup, form: noUse},
 		{judge: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup, form: noUse},
 		{judge: nil, name: maskFile, group: maskFile, form: whole},
 		{judge: unmaskNotNeeded, name: unmaskFile, group: unmaskFile, form: whole},
-		{judge: judgeLicenses, name: licenseFile, group: licenseFile, form: plain},
+		{judge: judgeLicenses, name: licenseFile, group: licenseFile, form: license},
 		{judge: judgeUse, name: useFile, group: useFile, form: noUse},
 		{judge: nil, name: envFile, group: envFile, form: plain},
 	}
@@ -153,6 +157,10 @@ func (k *checker) line(file userFile, item line) {
 	}
 
 	dep, values, err := parseLine(item.text, true, file.form)
+	if errors.Is(err, errBuild) {
+		return
+	}
+
 	if err != nil {
 		k.add(item, FindingInvalid, "Portage skips it: "+err.Error())
 

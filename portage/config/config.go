@@ -325,8 +325,10 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
 	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
 
-	c.masks = newIndex(masks, true, syntax{whole: true, noUse: false}, c.warn)
-	c.unmasks = newIndex(unmasks, true, syntax{whole: true, noUse: false}, c.warn)
+	// Portage takes the build of a binary package in the masks of a profile only when the layout.conf of its
+	// repository says so; a profile hardly names a build, and these are read as /etc/portage/package.mask is.
+	c.masks = newIndex(masks, true, syntax{whole: true, noUse: false, build: true}, c.warn)
+	c.unmasks = newIndex(unmasks, true, syntax{whole: true, noUse: false, build: true}, c.warn)
 }
 
 // repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages. A
@@ -362,15 +364,15 @@ func (c *Config) loadPackageFiles(nodes []profileNode) {
 	for _, node := range nodes {
 		lines := readLines(c.root, path.Join(node.dir, "package.accept_keywords"))
 		c.profileAcceptKeywords = append(c.profileAcceptKeywords,
-			newIndex(lines, false, syntax{whole: false, noUse: true}, c.warn))
+			newIndex(lines, false, syntax{whole: false, noUse: true, build: false}, c.warn))
 	}
 
 	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, "package.keywords")),
 		readLines(c.root, path.Join(userConfigDir, "package.accept_keywords")))
 
-	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true}, c.warn)
+	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true, build: true}, c.warn)
 	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true,
-		syntax{whole: false, noUse: false}, c.warn)
+		syntax{whole: false, noUse: false, build: false}, c.warn)
 }
 
 // warn records a skipped line once, however many times the sets that hold it are resolved.

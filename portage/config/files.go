@@ -173,11 +173,18 @@ type syntax struct {
 	whole bool
 	// noUse tells that the atom may not hold USE dependencies, as in package.use and package.accept_keywords.
 	noUse bool
+	// build tells that the version of the atom may end in the build of a binary package, "=cat/pkg-1.0-3", as in
+	// the files of /etc/portage but package.license.
+	build bool
 }
 
 var (
 	errAtoms   = errors.New("it holds more than one atom")
 	errUseDeps = errors.New("its atom holds USE dependencies, which this file does not take")
+	errBuilds  = errors.New("its atom names a build of a binary package, which this file does not take")
+	// errBuild is a line whose atom takes one build of a binary package with "=": no ebuild nor installed package
+	// is one, so it applies to none of them, and Portage takes it.
+	errBuild = errors.New("its atom takes a build of a binary package alone")
 )
 
 // parseLine parses the atom of the line text of a file of form, and returns it with the values that follow it.
@@ -191,12 +198,47 @@ func parseLine(text string, wildcards bool, form syntax) (atom.Dep, []string, er
 		return atom.Dep{}, nil, errUseDeps
 	}
 
-	dep, err := atom.ParseDep(words[0], atom.DepOptions{Wildcards: wildcards, Blockers: false})
+	opts := atom.DepOptions{Wildcards: wildcards, Blockers: false}
+
+	dep, err := atom.ParseDep(words[0], opts)
 	if err != nil {
-		return atom.Dep{}, nil, err
+		dep, err = parseBuild(words[0], opts, form.build, err)
+		if err != nil {
+			return atom.Dep{}, nil, err
+		}
 	}
 
 	return dep, words[1:], nil
+}
+
+// parseBuild parses word as an atom whose version ends in the build of a binary package, as Portage's Atom does:
+// "=cat/pkg-1.0-3" takes the third build of cat/pkg-1.0 alone, and the other operators leave the build aside. It
+// returns failed, the error of word as a plain atom, when word is not such an atom.
+func parseBuild(word string, opts atom.DepOptions, allowed bool, failed error) (atom.Dep, error) {
+	end := len(word)
+	if suffix := strings.IndexAny(word, ":["); suffix >= 0 {
+		end = suffix
+	}
+
+	version, build, found := strings.CutLast(word[:end], "-")
+	if !found || build == "" || strings.Trim(build, "0123456789") != "" || len(build) > 1 && build[0] == '0' {
+		return atom.Dep{}, failed
+	}
+
+	dep, err := atom.ParseDep(version+word[end:], opts)
+
+	switch {
+	case err != nil || dep.Op == atom.OpNone:
+		return atom.Dep{}, failed
+	case !allowed:
+		return atom.Dep{}, errBuilds
+	case dep.Op == atom.OpEqual:
+		return atom.Dep{}, errBuild
+	}
+
+	dep.Text = word
+
+	return dep, nil
 }
 
 // newIndex parses the atom of each line of a file of form; the rest of the line are its values. Lines whose atom
@@ -207,6 +249,10 @@ func newIndex(lines []line, wildcards bool, form syntax, bad func(line, error)) 
 
 	for order, item := range lines {
 		dep, values, err := parseLine(item.text, wildcards, form)
+		if errors.Is(err, errBuild) {
+			continue
+		}
+
 		if err != nil {
 			bad(item, err)
 

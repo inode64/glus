@@ -63,6 +63,10 @@ repeats: the ebuilds it matches are not listed. A line of `package.mask` or
 `package.unmask` that starts with `-` takes back a line of the profile, and is
 not judged. A line of `package.accept_keywords` that takes a keyword away, such
 as `-~amd64`, changes what the others accept: it is never told as not needed.
+An atom whose version ends in the build of a binary package, such as
+`=cat/pkg-1.0-3`, takes that binary package alone with `=`, which no ebuild is,
+and is not judged; another operator leaves the build aside. `package.license`
+takes no build: such a line is `invalid`.
 
 The keywords and the masks are those of `glus emerge`, which follows Portage's
 rules: the profile stack, the masks of the repositories, and the order and

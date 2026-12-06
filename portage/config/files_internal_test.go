@@ -25,7 +25,7 @@ func TestEntriesApplyFromTheLeastSpecific(t *testing.T) {
 		lines = append(lines, line{text: text, source: "package.license", number: 0})
 	}
 
-	index := newIndex(lines, true, syntax{whole: false, noUse: false}, func(bad line, err error) {
+	index := newIndex(lines, true, syntax{whole: false, noUse: false, build: false}, func(bad line, err error) {
 		t.Errorf("%s: %v", bad.text, err)
 	})
 
