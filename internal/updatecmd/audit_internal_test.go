@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
@@ -565,6 +566,48 @@ func TestAuditChecksWhereALinkedBaseDirectoryLeads(t *testing.T) {
 	got := fix.audit(t, "--quick")
 	assertContains(t, got.stdout, "\n  attention  base-layout: 1 directory\n"+
 		"               /usr/local, a link to ../data/local: owned by alice, mode 0775: its group can write\n")
+}
+
+// bindMount mounts source on target within tree, as mount --bind does, or skips the test when the process may not
+// mount: run the tests under "unshare -rm" to run it.
+func bindMount(t *testing.T, tree *auditTree, source, target string) string {
+	t.Helper()
+
+	tree.mkdir(target, 0o755)
+
+	host := filepath.Join(tree.dir, target)
+
+	err := syscall.Mount(filepath.Join(tree.dir, source), host, "", syscall.MS_BIND, "")
+	if err != nil {
+		t.Skip("mount --bind: ", err)
+	}
+
+	t.Cleanup(func() {
+		err := syscall.Unmount(host, syscall.MNT_DETACH)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	return host
+}
+
+func TestAuditWalksAFileSystemMountedTwiceWhereItIsClosestToTheRoot(t *testing.T) {
+	t.Parallel()
+
+	// /opt/chroot/usr shows /usr, as in a chroot, and sorts before it; /mnt/ro shows /srv/data mounted nosuid.
+	fix, tree := auditFixture(t, "")
+	tree.file("/srv/data/tool", "", fs.ModeSetuid|0o755)
+	chroot := bindMount(t, tree, "/usr", "/opt/chroot/usr")
+	readOnly := bindMount(t, tree, "/srv/data", "/mnt/ro")
+	fix.write(t, "mountinfo", "22 1 8:1 / "+tree.dir+" rw - ext4 /dev/sda1 rw\n"+
+		"30 22 8:1 /usr "+chroot+" rw - ext4 /dev/sda1 rw\n"+
+		"31 22 8:1 /srv/data "+readOnly+" rw,nosuid,noexec - ext4 /dev/sda1 rw\n")
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout, "\n  attention  setuid-files: 1 file; ",
+		"\n               /srv/data/tool: setuid root, which no package installed\n")
+	assertLacks(t, got.stdout, "/opt/chroot", "/mnt/ro")
 }
 
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {

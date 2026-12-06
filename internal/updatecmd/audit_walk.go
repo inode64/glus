@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"iter"
 	"os"
 	"path"
 	"path/filepath"
@@ -83,12 +84,13 @@ func (a *audit) walk(ctx context.Context) *walk {
 		inertSetuid: 0,
 	}
 
-	leave, inert := a.leftOut()
+	leave, inert, later := a.leftOut()
 	walked.inert = inert
 	top := a.root.Dir()
+	start := top
 	visited := map[[2]uint64]bool{}
 
-	walked.err = filepath.WalkDir(top, func(host string, entry fs.DirEntry, err error) error {
+	visit := func(host string, entry fs.DirEntry, err error) error {
 		name := treeName(top, host)
 
 		switch {
@@ -96,7 +98,7 @@ func (a *audit) walk(ctx context.Context) *walk {
 			return ctx.Err()
 		case err != nil:
 			return walked.unread(err)
-		case entry.IsDir() && (leave[name] != "" || rootlessStorage(name)):
+		case entry.IsDir() && host != start && (leave[name] != "" || rootlessStorage(name)):
 			return filepath.SkipDir
 		}
 
@@ -118,33 +120,81 @@ func (a *audit) walk(ctx context.Context) *walk {
 		a.note(walked, name, info)
 
 		return nil
-	})
+	}
+
+	walked.err = filepath.WalkDir(top, visit)
+
+	for _, point := range later {
+		if walked.err != nil {
+			break
+		}
+
+		start = a.root.Host(point)
+		walked.closed = a.closedAbove(point)
+		walked.err = filepath.WalkDir(start, visit)
+	}
 
 	return walked
 }
 
+// closedAbove is the outermost directory above dir that others cannot enter, or empty.
+func (a *audit) closedAbove(dir string) string {
+	for above := range ancestors(dir) {
+		info, err := a.root.Lstat(above)
+		if err == nil && info.IsDir() && info.Mode().Perm()&othersSearch == 0 {
+			return above
+		}
+	}
+
+	return ""
+}
+
+// ancestors are the directories above dir, the outermost first.
+func ancestors(dir string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for index := 1; index < len(dir); index++ {
+			if dir[index] == '/' && !yield(dir[:index]) {
+				return
+			}
+		}
+	}
+}
+
 // leftOut are the directories that the walk does not enter, with why: the mount points of skipped file systems,
-// /proc and /sys whatever the mount table says, and the excluded directories; and the mount points of the others,
-// with whether they are mounted nosuid or noexec.
-func (a *audit) leftOut() (map[string]string, map[string]bool) {
+// /proc and /sys whatever the mount table says, and the excluded directories; the mount points of the others, with
+// whether they are mounted nosuid or noexec; and the mount points to walk after the rest, the outermost first.
+func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 	leave := map[string]string{}
 	inert := map[string]bool{}
+	points, shown := a.shownMounts()
 
-	top := a.root.Dir()
+	// The walk enters each directory once. A file system mounted twice, as a bind mount does, is walked where it is
+	// mounted closest to the root, as /usr rather than the /usr of a chroot, or the files on it would be told by a
+	// path that no package installed, and with the options of the other mount, such as nosuid.
+	closest := map[string]string{}
 
-	// A mount over another one on the same point comes after it, and hides it: a file system that systemd mounts
-	// over its automount, on the first access, is walked.
-	for _, mount := range a.mounts() {
-		inside := treeName(top, mount.Point)
+	for _, point := range points {
+		mount := shown[point]
 
-		switch {
-		case inside == "":
-		case skippedFS(mount.FSType):
-			leave[inside] = mount.FSType
-			delete(inert, inside)
-		default:
-			delete(leave, inside)
-			inert[inside] = mount.Option("nosuid") || mount.Option("noexec")
+		if skippedFS(mount.FSType) {
+			leave[point] = mount.FSType
+
+			continue
+		}
+
+		inert[point] = mount.Option("nosuid") || mount.Option("noexec")
+
+		if other, found := closest[mount.Device]; !found || depth(point) < depth(other) {
+			closest[mount.Device] = point
+		}
+	}
+
+	var later []string
+
+	for _, point := range points {
+		if mount := shown[point]; !skippedFS(mount.FSType) && closest[mount.Device] != point {
+			leave[point] = mountedElsewhere
+			later = append(later, point)
 		}
 	}
 
@@ -155,7 +205,64 @@ func (a *audit) leftOut() (map[string]string, map[string]bool) {
 		leave[dir] = "excluded"
 	}
 
-	return leave, inert
+	later = slices.DeleteFunc(later, func(point string) bool { return leftAbove(leave, point) })
+	slices.SortStableFunc(later, func(one, other string) int { return depth(one) - depth(other) })
+
+	return leave, inert, later
+}
+
+// shownMounts are the mount points within the system, in the order of the mount table, and the mount that each
+// shows. A mount over another one on the same point comes after it, and hides it: a file system that systemd mounts
+// over its automount, on the first access, is walked.
+func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount) {
+	shown := map[string]lostfiles.Mount{}
+
+	var points []string
+
+	top := a.root.Dir()
+
+	for _, mount := range a.mounts() {
+		inside := treeName(top, mount.Point)
+		if inside == "" {
+			continue
+		}
+
+		if _, seen := shown[inside]; !seen {
+			points = append(points, inside)
+		}
+
+		shown[inside] = mount
+	}
+
+	return points, shown
+}
+
+// mountedElsewhere is why the walk leaves a mount point for after the rest: its file system is mounted closer to
+// the root too.
+const mountedElsewhere = "mounted elsewhere"
+
+// leftAbove tells whether leave leaves out point, or a directory above it, for another reason than mountedElsewhere.
+func leftAbove(leave map[string]string, point string) bool {
+	if leave[point] != mountedElsewhere {
+		return true
+	}
+
+	for above := range ancestors(point) {
+		if why := leave[above]; why != "" && why != mountedElsewhere {
+			return true
+		}
+	}
+
+	return false
+}
+
+// depth is how many directories hold dir.
+func depth(dir string) int {
+	if dir == "/" {
+		return 0
+	}
+
+	return strings.Count(dir, "/")
 }
 
 // mounts is the mount table of the running system, or none when it cannot be read.
