@@ -24,6 +24,7 @@ const (
 	testingKeywords = "~amd64 ~x86"
 	keywordsVar     = "KEYWORDS"
 	licenseVar      = "LICENSE"
+	mitLicense      = "MIT"
 	eula            = "EULA"
 	vim             = "app-editors/vim"
 	git             = "dev-vcs/git"
@@ -471,7 +472,7 @@ func TestSpecificPackageLicenseOverridesWildcards(t *testing.T) {
 	// least specific atom: its "-*" leaves the license that the line of the package accepts.
 	tree := portagetest.New(t)
 	tree.Ebuild(portagetest.Main, "sys-kernel/linux-firmware-1",
-		map[string]string{keywordsVar: stableKeywords, "LICENSE": "linux-fw-redistributable"})
+		map[string]string{keywordsVar: stableKeywords, licenseVar: "linux-fw-redistributable"})
 	tree.File(makeConf, "ACCEPT_LICENSE=\"*\"\n")
 	tree.File("/etc/portage/package.license",
 		"sys-kernel/linux-firmware linux-fw-redistributable\n*/* -* @FREE\n")
@@ -524,7 +525,11 @@ func TestAcceptLicenseOfMakeConf(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.Ebuild(portagetest.Main, "app-misc/eula-1", map[string]string{keywordsVar: stableKeywords, licenseVar: "EULA"})
-	tree.Ebuild(portagetest.Main, "app-misc/free-1", map[string]string{keywordsVar: stableKeywords, licenseVar: "MIT"})
+	tree.Ebuild(
+		portagetest.Main,
+		"app-misc/free-1",
+		map[string]string{keywordsVar: stableKeywords, licenseVar: mitLicense},
+	)
 	tree.File(makeConf, "ACCEPT_LICENSE=\"* -@FREE\"\n")
 
 	cfg := load(t, tree)

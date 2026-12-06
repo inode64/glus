@@ -105,8 +105,12 @@ func userFiles() []userFile {
 // that are missing. Atoms with wildcards are only checked for repeats: the ebuilds they match are not listed.
 func (c *Config) Check(ctx context.Context, opts CheckOptions) (Review, error) {
 	check := checker{
-		cfg: c, opts: opts, ebuilds: map[string][]repo.Ebuild{}, unread: map[string]bool{}, seen: map[string]line{},
-		review: Review{Findings: nil, Problems: nil, Lines: 0},
+		cfg:     c,
+		opts:    opts,
+		ebuilds: map[string][]repo.Ebuild{},
+		unread:  map[string]bool{},
+		since:   map[string]map[string]line{},
+		review:  Review{Findings: nil, Problems: nil, Lines: 0},
 	}
 
 	for _, file := range userFiles() {
@@ -128,8 +132,8 @@ type checker struct {
 	cfg     *Config
 	ebuilds map[string][]repo.Ebuild
 	unread  map[string]bool
-	// seen holds the first line of each text, by group.
-	seen   map[string]line
+	// since holds, by group and atom, the lines since the last one that may undo those before it, by text.
+	since  map[string]map[string]line
 	review Review
 	opts   CheckOptions
 }
@@ -141,18 +145,30 @@ func (k *checker) add(item line, kind, reason string) {
 }
 
 func (k *checker) line(file userFile, item line) {
-	key := file.group + "\x00" + item.text
-	if first, seen := k.seen[key]; seen {
+	words := strings.Fields(item.text)
+	// "-atom" takes back a mask or an unmask of the profile.
+	takesBack := strings.HasPrefix(words[0], "-") && (file.name == maskFile || file.name == unmaskFile)
+
+	// Portage joins the lines of an atom in order, and the last word wins: a line repeats an earlier one unless a
+	// line between them may undo it, as one that takes values away, or any line of package.env, whose files apply
+	// in order.
+	key := file.group + "\x00" + strings.TrimPrefix(words[0], "-")
+
+	lines := k.since[key]
+	if first, seen := lines[item.text]; seen {
 		k.add(item, FindingDuplicate, "repeats "+first.source+":"+strconv.Itoa(first.number))
 
 		return
 	}
 
-	k.seen[key] = item
-	words := strings.Fields(item.text)
+	if lines == nil || takesBack || takesAway(words[1:]) || file.name == envFile {
+		lines = map[string]line{}
+		k.since[key] = lines
+	}
 
-	// "-atom" takes back a mask or an unmask of the profile.
-	if strings.HasPrefix(words[0], "-") && (file.name == maskFile || file.name == unmaskFile) {
+	lines[item.text] = item
+
+	if takesBack {
 		return
 	}
 
@@ -259,13 +275,10 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 
 // keywordsNotNeeded: a line of package.accept_keywords changes nothing when the configuration accepts every version
 // that it matches without any such line. A line that takes keywords away changes what the others accept.
-func keywordsNotNeeded(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, string) {
-	if takesAway(values) {
-		return "", ""
-	}
-
+func keywordsNotNeeded(cfg *Config, ebuilds []repo.Ebuild, _ []string) (string, string) {
 	for _, ebuild := range ebuilds {
-		if len(cfg.missingKeywordsFrom(ebuild.Match(), ebuild.Keywords, false)) > 0 {
+		if takenAway(cfg.acceptKeywords, ebuild) || len(cfg.missingKeywordsFrom(ebuild.Match(), ebuild.Keywords,
+			false)) > 0 {
 			return "", ""
 		}
 	}
@@ -303,6 +316,7 @@ func judgeLicenses(cfg *Config, ebuilds []repo.Ebuild, values []string) (string,
 
 		licenses := tree.Leaves()
 		accepted := cfg.acceptedLicenses(cfg.acceptLicense, licenses)
+		acceptedAlready = acceptedAlready && !takenAway(cfg.packageLicense, ebuild)
 
 		for _, name := range licenses {
 			used[name] = true
@@ -363,6 +377,14 @@ func judgeUse(cfg *Config, ebuilds []repo.Ebuild, values []string) (string, stri
 // takesAway reports whether the values of a line take something away, as "-~amd64" or "-GPL-2" do.
 func takesAway(values []string) bool {
 	return slices.ContainsFunc(values, func(value string) bool { return strings.HasPrefix(value, "-") })
+}
+
+// takenAway reports whether a line of index that matches ebuild takes values away. Whether the other lines that
+// match it are needed depends then on their order, as Portage applies them in order: none is told as not needed.
+func takenAway(index *depIndex, ebuild repo.Ebuild) bool {
+	return slices.ContainsFunc(index.matching(ebuild.Match()), func(found entry) bool {
+		return takesAway(found.values)
+	})
 }
 
 // useFlags are the flags that the values of a package.use line set or unset, without their sign. "NAME:" names

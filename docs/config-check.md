@@ -50,7 +50,9 @@ It reads `package.accept_keywords` and the older `package.keywords`,
   and does nothing with it.
 * `duplicate`: it repeats an earlier line word for word, in the same file or in
   one that Portage joins with it, as `package.keywords` and
-  `package.accept_keywords`.
+  `package.accept_keywords`, and no line of its atom between them may undo it:
+  one that takes values away, such as `-gd`, `-atom` of `package.mask`, or any
+  line of `package.env`, whose files apply in order.
 * `missing-file`: a line of `package.env` names a file that `/etc/portage/env`
   does not hold.
 * `uninstalled`: with `--uninstalled`, its atom matches ebuilds but no installed
@@ -62,7 +64,8 @@ A line whose atom has wildcards, such as `dev-python/*`, is only checked for
 repeats: the ebuilds it matches are not listed. A line of `package.mask` or
 `package.unmask` that starts with `-` takes back a line of the profile, and is
 not judged. A line of `package.accept_keywords` that takes a keyword away, such
-as `-~amd64`, changes what the others accept: it is never told as not needed.
+as `-~amd64`, changes what the others accept: neither it nor the other lines
+that match its versions are told as not needed.
 An atom whose version ends in the build of a binary package, such as
 `=cat/pkg-1.0-3`, takes that binary package alone with `=`, which no ebuild is,
 and is not judged; another operator leaves the build aside. `package.license`
@@ -96,7 +99,8 @@ architecture, `elibc_glibc` and `kernel_linux`. As in Portage, `NAME:` names the
 `PYTHON_TARGETS: python3_13` is the flag `python_targets_python3_13`; that of a
 variable without prefix too: `ARCH: amd64` is `arch_amd64`, not `amd64`. A line of
 `package.license` that takes licenses away, such as `-GPL-2`, changes what the
-others accept: it is never told as not needed.
+others accept: neither it nor the other lines that match its versions are told
+as not needed.
 
 ## Options
 

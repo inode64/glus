@@ -40,7 +40,7 @@ func reviewed(t *testing.T) *config.Config {
 		testingOne: stableKeywords, "app-misc/testing-2": testingKeywords,
 		"app-misc/live-9999": "", "app-misc/masked-1": stableKeywords,
 	} {
-		license := "MIT"
+		license := mitLicense
 		if strings.HasPrefix(cpv, "app-misc/stable-") {
 			license = "GPL-2 ssl? ( Proprietary )"
 		}
@@ -48,7 +48,7 @@ func reviewed(t *testing.T) *config.Config {
 		tree.Ebuild(
 			portagetest.Main,
 			cpv,
-			map[string]string{keywordsVar: keywords, iuseVar: "+ssl test", "LICENSE": license},
+			map[string]string{keywordsVar: keywords, iuseVar: "+ssl test", licenseVar: license},
 		)
 	}
 
@@ -64,7 +64,7 @@ func reviewed(t *testing.T) *config.Config {
 		"=app-misc/testing-1 ~amd64",
 		"app-misc/testing ~amd64",
 		"app-misc/live **",
-		"app-misc/stable -amd64 ~amd64",
+		"app-misc/masked -amd64 ~amd64",
 		"=app-misc/stable-3",
 		"=app-misc/old-1",
 		"app-misc/* ~amd64",
@@ -265,6 +265,37 @@ func TestCheckTakesTheBuildOfABinaryPackageWherePortageTakesIt(t *testing.T) {
 	// Of the lines that a build does not keep from parsing, only that of package.license is skipped.
 	if len(cfg.Warnings) != 1 || !strings.HasPrefix(cfg.Warnings[0], "/etc/portage/package.license: ") {
 		t.Fatalf("Warnings = %q; want that of package.license", cfg.Warnings)
+	}
+}
+
+func TestCheckJudgesALineAfterThoseThatUndoIt(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	implicitProfile(tree)
+	tree.Ebuild(
+		portagetest.Main,
+		stableOne,
+		map[string]string{keywordsVar: stableKeywords, iuseVar: "gd", licenseVar: mitLicense},
+	)
+
+	// Portage joins the lines of an atom in order, and the last word wins: the third line of package.use turns gd
+	// back on, and only the fourth repeats it.
+	tree.File(userUse+"/10", "app-misc/stable gd\napp-misc/stable -gd\n")
+	tree.File(userUse+"/99", "app-misc/stable gd\napp-misc/stable gd\n")
+	// The second line accepts what the first takes away.
+	tree.File(userKeywords+"a", "app-misc/stable -amd64\n")
+	tree.File(userKeywords+"b", "app-misc/stable amd64\n")
+	tree.File("/etc/portage/package.license", "app-misc/stable -MIT\n=app-misc/stable-1 MIT\n")
+
+	review, err := load(t, tree).Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{userUse + "/99:2 app-misc/stable gd: duplicate: repeats " + userUse + "/99:1"}
+	if got := describeFindings(review.Findings); !slices.Equal(got, want) {
+		t.Fatalf("Check() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
