@@ -77,17 +77,20 @@ type userFile struct {
 	name  string
 	// group is the file whose lines Portage joins with this one's, so that a line can repeat a line of the other.
 	group string
+	form  syntax
 }
 
 func userFiles() []userFile {
+	whole, noUse, plain := syntax{whole: true, noUse: false}, syntax{whole: false, noUse: true}, syntax{}
+
 	return []userFile{
-		{judge: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup},
-		{judge: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup},
-		{judge: nil, name: maskFile, group: maskFile},
-		{judge: unmaskNotNeeded, name: unmaskFile, group: unmaskFile},
-		{judge: judgeLicenses, name: licenseFile, group: licenseFile},
-		{judge: judgeUse, name: useFile, group: useFile},
-		{judge: nil, name: envFile, group: envFile},
+		{judge: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup, form: noUse},
+		{judge: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup, form: noUse},
+		{judge: nil, name: maskFile, group: maskFile, form: whole},
+		{judge: unmaskNotNeeded, name: unmaskFile, group: unmaskFile, form: whole},
+		{judge: judgeLicenses, name: licenseFile, group: licenseFile, form: plain},
+		{judge: judgeUse, name: useFile, group: useFile, form: noUse},
+		{judge: nil, name: envFile, group: envFile, form: plain},
 	}
 }
 
@@ -149,7 +152,7 @@ func (k *checker) line(file userFile, item line) {
 		return
 	}
 
-	dep, err := atom.ParseDep(words[0], atom.DepOptions{Wildcards: true, Blockers: false})
+	dep, values, err := parseLine(item.text, true, file.form)
 	if err != nil {
 		k.add(item, FindingInvalid, "Portage skips it: "+err.Error())
 
@@ -157,11 +160,11 @@ func (k *checker) line(file userFile, item line) {
 	}
 
 	if file.name == envFile {
-		k.envFiles(item, words[1:])
+		k.envFiles(item, values)
 	}
 
 	if !dep.Wildcard {
-		k.judge(file, item, dep, words[1:])
+		k.judge(file, item, dep, values)
 	}
 }
 

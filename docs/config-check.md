@@ -32,7 +32,10 @@ It reads `package.accept_keywords` and the older `package.keywords`,
 `package.mask`, `package.unmask`, `package.license`, `package.use` and
 `package.env`, files or directories, in the order Portage reads them:
 
-* `invalid`: its atom does not parse, and Portage skips it with a warning.
+* `invalid`: Portage skips it with a warning: its atom does not parse, a line of
+  `package.mask` or `package.unmask` holds more than one atom, or an atom of
+  `package.use` or `package.accept_keywords` holds USE dependencies. `glus
+  emerge` skips it too.
 * `no-ebuild`: its atom matches no ebuild of the repositories. The installed
   versions that it matches, if any, are named: keywords and unmasks do nothing
   for them.

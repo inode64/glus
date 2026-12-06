@@ -325,8 +325,8 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
 	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
 
-	c.masks = newIndex(masks, true, c.warn)
-	c.unmasks = newIndex(unmasks, true, c.warn)
+	c.masks = newIndex(masks, true, syntax{whole: true, noUse: false}, c.warn)
+	c.unmasks = newIndex(unmasks, true, syntax{whole: true, noUse: false}, c.warn)
 }
 
 // repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages. A
@@ -361,14 +361,16 @@ func (c *Config) loadPackageFiles(nodes []profileNode) {
 	c.profileAcceptKeywords = make([]*depIndex, 0, len(nodes))
 	for _, node := range nodes {
 		lines := readLines(c.root, path.Join(node.dir, "package.accept_keywords"))
-		c.profileAcceptKeywords = append(c.profileAcceptKeywords, newIndex(lines, false, c.warn))
+		c.profileAcceptKeywords = append(c.profileAcceptKeywords,
+			newIndex(lines, false, syntax{whole: false, noUse: true}, c.warn))
 	}
 
 	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, "package.keywords")),
 		readLines(c.root, path.Join(userConfigDir, "package.accept_keywords")))
 
-	c.acceptKeywords = newIndex(userKeywords, true, c.warn)
-	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true, c.warn)
+	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true}, c.warn)
+	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true,
+		syntax{whole: false, noUse: false}, c.warn)
 }
 
 // warn records a skipped line once, however many times the sets that hold it are resolved.

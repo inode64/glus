@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -164,29 +165,63 @@ func withoutRepo(text string) string {
 	return before
 }
 
-// newIndex parses the atom at the start of each line; the rest of the line are its values. Lines whose atom does
-// not parse are reported through bad and skipped, as Portage warns and goes on.
-func newIndex(lines []line, wildcards bool, bad func(line, error)) *depIndex {
+// syntax is how a package file of Portage holds the atom of a line, as its grabfile_package and grabdict_package
+// read it.
+type syntax struct {
+	// whole tells that the atom is the whole line, as in package.mask and package.unmask; else it is the first word,
+	// and the values follow it.
+	whole bool
+	// noUse tells that the atom may not hold USE dependencies, as in package.use and package.accept_keywords.
+	noUse bool
+}
+
+var (
+	errAtoms   = errors.New("it holds more than one atom")
+	errUseDeps = errors.New("its atom holds USE dependencies, which this file does not take")
+)
+
+// parseLine parses the atom of the line text of a file of form, and returns it with the values that follow it.
+func parseLine(text string, wildcards bool, form syntax) (atom.Dep, []string, error) {
+	words := strings.Fields(text)
+
+	switch {
+	case form.whole && len(words) > 1:
+		return atom.Dep{}, nil, errAtoms
+	case form.noUse && strings.Contains(words[0], "["):
+		return atom.Dep{}, nil, errUseDeps
+	}
+
+	dep, err := atom.ParseDep(words[0], atom.DepOptions{Wildcards: wildcards, Blockers: false})
+	if err != nil {
+		return atom.Dep{}, nil, err
+	}
+
+	return dep, words[1:], nil
+}
+
+// newIndex parses the atom of each line of a file of form; the rest of the line are its values. Lines whose atom
+// does not parse are reported through bad and skipped, as Portage warns and goes on.
+func newIndex(lines []line, wildcards bool, form syntax, bad func(line, error)) *depIndex {
 	index := &depIndex{byCP: map[string][]entry{}, wild: nil}
 	firsts := map[string]int{}
 
 	for order, item := range lines {
-		words := strings.Fields(item.text)
-
-		dep, err := atom.ParseDep(words[0], atom.DepOptions{Wildcards: wildcards, Blockers: false})
+		dep, values, err := parseLine(item.text, wildcards, form)
 		if err != nil {
 			bad(item, err)
 
 			continue
 		}
 
-		first, seen := firsts[words[0]]
+		key := strings.Fields(item.text)[0]
+
+		first, seen := firsts[key]
 		if !seen {
 			first = order
-			firsts[words[0]] = order
+			firsts[key] = order
 		}
 
-		parsed := entry{source: item.source, values: words[1:], dep: dep, order: order, first: first}
+		parsed := entry{source: item.source, values: values, dep: dep, order: order, first: first}
 		if dep.Wildcard {
 			index.wild = append(index.wild, parsed)
 		} else {

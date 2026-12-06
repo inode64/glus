@@ -19,6 +19,7 @@ const (
 	userUse      = "/etc/portage/package.use"
 	stableOne    = "app-misc/stable-1"
 	testingOne   = "app-misc/testing-1"
+	iuseVar      = "IUSE"
 )
 
 // reviewed is a system whose package files of /etc/portage hold a line of each kind that Check tells, and lines
@@ -42,7 +43,7 @@ func reviewed(t *testing.T) *config.Config {
 		tree.Ebuild(
 			portagetest.Main,
 			cpv,
-			map[string]string{keywordsVar: keywords, "IUSE": "+ssl test", "LICENSE": license},
+			map[string]string{keywordsVar: keywords, iuseVar: "+ssl test", "LICENSE": license},
 		)
 	}
 
@@ -165,6 +166,55 @@ func TestCheckTellsTheLinesToReview(t *testing.T) {
 	if review.Lines != 23 || len(review.Problems) != 1 || !strings.Contains(review.Problems[0], "app-misc/nometa-1") {
 		t.Fatalf("Check() reviewed %d lines with problems %q; want 23 and the metadata of nometa", review.Lines,
 			review.Problems)
+	}
+}
+
+func TestCheckTellsTheAtomsThatPortageRefusesInAFile(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	implicitProfile(tree)
+	tree.Ebuild(portagetest.Main, testingOne, map[string]string{keywordsVar: testingKeywords, iuseVar: "ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/other-1", map[string]string{keywordsVar: stableKeywords, iuseVar: "ssl"})
+
+	// A line of package.mask or package.unmask is one atom; package.accept_keywords and package.use take no USE
+	// dependencies, which package.env takes.
+	tree.File("/etc/portage/package.mask", "app-misc/testing app-misc/other\n")
+	tree.File("/etc/portage/package.unmask", "app-misc/other app-misc/testing\n")
+	tree.File(userKeywords+"a", "app-misc/testing[ssl] ~amd64\n")
+	tree.File(userUse, "app-misc/testing[ssl] ssl\n")
+	tree.File("/etc/portage/package.env", "app-misc/other[ssl] present.conf\n")
+	tree.File("/etc/portage/env/present.conf", "FEATURES=\"-test\"\n")
+
+	cfg := load(t, tree)
+
+	review, err := cfg.Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refused := ": invalid: Portage skips it: "
+	want := []string{
+		userKeywords + "a:1 app-misc/testing[ssl] ~amd64" + refused + "its atom holds USE dependencies, which " +
+			"this file does not take",
+		"/etc/portage/package.mask:1 app-misc/testing app-misc/other" + refused + "it holds more than one atom",
+		"/etc/portage/package.unmask:1 app-misc/other app-misc/testing" + refused + "it holds more than one atom",
+		userUse + ":1 app-misc/testing[ssl] ssl" + refused + "its atom holds USE dependencies, which this file does " +
+			"not take",
+	}
+
+	if got := describeFindings(review.Findings); !slices.Equal(got, want) {
+		t.Fatalf("Check() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Nor are they applied.
+	ebuilds, errs := cfg.Repos().Ebuilds("app-misc/testing")
+	if len(ebuilds) != 1 {
+		t.Fatalf("Ebuilds(app-misc/testing) = %v, %v", ebuilds, errs)
+	}
+
+	if masks := cfg.EbuildMasks(ebuilds[0]); len(masks) != 1 || masks[0].Kind != "keyword" {
+		t.Fatalf("EbuildMasks(app-misc/testing-1) = %q", masks)
 	}
 }
 
