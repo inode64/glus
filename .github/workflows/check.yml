@@ -55,6 +55,27 @@ jobs:
       - name: Check the Go module and supporting files
         run: make check
 
+  portage:
+    name: Compare with Portage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Portage itself is the reference: its stage3 has the Python of Portage, which the tests ask. The image is
+    # gentoo/stage3:amd64-openrc.
+    container:
+      image: docker.io/gentoo/stage3@sha256:e3b05ba50d622d05db17d8b87bcabcadb65878ed69af08a70004b1b82f0c2ddb
+    env:
+      # The comparisons fail instead of skipping when Python cannot import Portage.
+      GLUS_REQUIRE_PORTAGE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compare versions and atoms with those of Portage
+        run: go test -count=1 -run 'AsPortage$' -v ./portage/atom/
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
     runs-on: ubuntu-24.04

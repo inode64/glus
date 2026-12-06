@@ -654,3 +654,6 @@ the operator's fleet, with the operator's private scanner
 (`PRIVACY_CHECK`, by default `../herramientas-proyectos/comprobar-privacidad.py`);
 without it, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…
 FUZZ_TARGET=…` fuzzes one of the parsers, as CI does for each of them.
+Where Python can import Portage, as on Gentoo, the tests also compare how glus
+orders versions and matches atoms with Portage itself, on the corpus of
+`portage/atom/testdata/portage`; CI runs them in a Gentoo container.
