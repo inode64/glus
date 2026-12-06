@@ -41,20 +41,19 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 		}
 	}
 
-	if len(paths) == 0 {
+	top := len(paths) == 0
+	if top {
 		paths = DefaultPaths()
 	}
 
 	run := &scan{sink: sink, summary: &summary, open: s.open, reportPruned: s.cfg.ReportPruned}
 	s.scanned = s.roots(paths)
 
-	for _, root := range s.scanned {
-		err := s.scanRoot(ctx, run, root)
-		if err != nil {
-			summary.Incomplete = append(summary.Incomplete, "interrupted")
+	err := s.scanRoots(ctx, run, top)
+	if err != nil {
+		summary.Incomplete = append(summary.Incomplete, "interrupted")
 
-			return summary, err
-		}
+		return summary, err
 	}
 
 	if summary.Errors > 0 {
@@ -67,6 +66,81 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	}
 
 	return summary, nil
+}
+
+// scanRoots scans the roots, and with top the entries of / too, in the order of their names: what is left in /
+// itself is lost as much as what is left in /etc. The directories of / that are not roots, that a package records
+// or that a policy or a "dir" rule expects, as /boot or /home, are not entered, nor what is mounted there.
+func (s *Scanner) scanRoots(ctx context.Context, run *scan, top bool) error {
+	if top {
+		return s.scanTop(ctx, run)
+	}
+
+	for _, root := range s.scanned {
+		err := s.scanRoot(ctx, run, root)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// scanTop scans the entries of /, the roots among them, and then the roots elsewhere.
+func (s *Scanner) scanTop(ctx context.Context, run *scan) error {
+	entries, err := s.cfg.Root.ReadDir("/")
+	if err != nil {
+		return run.fail("/", err)
+	}
+
+	cursor := s.set.Root()
+
+	for _, entry := range entries {
+		name := "/" + entry.Name()
+
+		switch {
+		case slices.Contains(s.scanned, name):
+			err = s.scanRoot(ctx, run, name)
+		case s.judgedAtTop(name, entry, cursor):
+			err = s.visit(ctx, run, name, entry, cursor)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	// A root elsewhere, as when /etc is a link to another directory.
+	for _, root := range s.scanned {
+		if path.Dir(root) != "/" {
+			err = s.scanRoot(ctx, run, root)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// judgedAtTop reports whether a scan of the entries of / judges name, which is not a root: a file or a link, or a
+// directory that nothing expects, which is reported as lost without being entered. What is mounted there is not
+// lost, nor the directories where the running system mounts what it creates, which a tree that is not running
+// holds as well.
+func (s *Scanner) judgedAtTop(name string, entry fs.DirEntry, cursor rules.Cursor) bool {
+	if _, mounted := s.mounts[name]; mounted || slices.Contains(runtimeDirs(), name) {
+		return false
+	}
+
+	if !entry.IsDir() {
+		return true
+	}
+
+	_, owned := s.index.Lookup(name)
+	_, known := s.known[name]
+	_, rule, matched := cursor.Child(entry.Name(), true)
+
+	return !owned && !known && (!matched || !rule.Known)
 }
 
 // roots resolves paths within the tree and drops the missing ones and those inside another, so a merged-usr
