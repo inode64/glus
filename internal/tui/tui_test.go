@@ -58,6 +58,16 @@ func TestDecodeKeys(t *testing.T) {
 	}
 }
 
+func TestDecodeKeysSkipsTheFunctionKeysOfTheLinuxConsole(t *testing.T) {
+	t.Parallel()
+
+	// The Linux console sends F1 to F5 as "[[" and a letter: F1 is help, F2 and F5 no keys.
+	got := tui.DecodeKeys([]byte("\x1b[[Ba\x1b[[Eb\x1b[[A"))
+	if want := []string{"a", "b", tui.KeyHelp}; !slices.Equal(got, want) {
+		t.Errorf("DecodeKeys() = %q; want %q", got, want)
+	}
+}
+
 func TestLsMode(t *testing.T) {
 	t.Parallel()
 

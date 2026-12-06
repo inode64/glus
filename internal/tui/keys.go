@@ -98,10 +98,15 @@ func DecodeKeys(data []byte) []string {
 	return keys
 }
 
-// skipSequence skips the rest of an escape sequence: "[" or "O", parameters, and a final letter or "~".
+// skipSequence skips the rest of an escape sequence: "[" or "O", parameters, and a final letter or "~"; or, from the
+// Linux console, "[[" and a letter, as F2 sends.
 func skipSequence(data []byte) []byte {
 	if len(data) == 0 || (data[0] != '[' && data[0] != 'O') {
 		return data
+	}
+
+	if len(data) > 1 && data[0] == '[' && data[1] == '[' {
+		return data[min(len(data), len("[[B")):]
 	}
 
 	for index := 1; index < len(data); index++ {
