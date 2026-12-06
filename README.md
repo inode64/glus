@@ -52,6 +52,9 @@ that other projects can use to read a Gentoo system:
   that depend on a package, the paths of a package and the USE flags it was
   built with, as text or JSON. See
   [docs/query.md](docs/query.md);
+* `glus security`, which tells the security advisories of Gentoo, the GLSAs,
+  that affect the installed packages, as `glsa-check -t all` does, and the
+  version that fixes each package. See [docs/security.md](docs/security.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again. See [docs/revdep.md](docs/revdep.md);

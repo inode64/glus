@@ -20,6 +20,7 @@ import (
 	"github.com/inode64/glus/internal/qcheckcmd"
 	"github.com/inode64/glus/internal/querycmd"
 	"github.com/inode64/glus/internal/revdepcmd"
+	"github.com/inode64/glus/internal/securitycmd"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/internal/webappscmd"
 )
@@ -51,6 +52,7 @@ Commands:
   qcheck        check that the files of the installed packages are as Portage recorded them
   query         tell which package records a path or depends on a package, its paths and its USE flags
   revdep        rebuild the packages whose programs and libraries need a library that is gone
+  security      tell the security advisories, the GLSAs, that affect the installed packages, and what fixes them
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update        the maintenance run: sync Portage, update the system and check it
@@ -99,6 +101,7 @@ func commands() map[string]command {
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,
 		"revdep":       revdepcmd.Run,
+		"security":     securitycmd.Run,
 		"status":       updatecmd.Status,
 		"webapps":      webappscmd.Run,
 	}

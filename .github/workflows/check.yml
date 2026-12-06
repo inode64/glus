@@ -75,6 +75,8 @@ jobs:
             target: FuzzParseDepString
           - package: ./portage/config
             target: FuzzParseVars
+          - package: ./portage/glsa
+            target: FuzzParse
           - package: ./portage/vdb
             target: FuzzParseContentsLine
           - package: ./portage/vdb
