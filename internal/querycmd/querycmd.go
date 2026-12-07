@@ -4,7 +4,6 @@ package querycmd
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -259,14 +258,7 @@ func (o *output) line(text string) {
 }
 
 func (o *output) json(value any) {
-	content, err := json.Marshal(value)
-	if err != nil {
-		o.problem(err.Error(), cli.ExitIncomplete)
-
-		return
-	}
-
-	o.line(string(content))
+	o.raise(cli.WriteJSON(o.out, o.stderr, command, value, cli.ExitOK))
 }
 
 // problem tells on stderr what kept an argument from an answer.

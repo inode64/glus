@@ -4,7 +4,6 @@ package historycmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -175,27 +174,22 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 		messages = append(messages, command+": nothing merged or unmerged matches "+opts.names[index]+"\n")
 	}
 
-	var (
-		text string
-		err  error
-	)
+	var written int
 
 	switch {
 	case opts.average && opts.asJSON:
-		text, err = encode(map[string][]averageReport{"packages": averages(actions, location)})
+		written = cli.WriteJSON(stdout, stderr, command,
+			map[string][]averageReport{"packages": averages(actions, location)}, status)
 	case opts.average:
-		text = describeAverages(averages(actions, location))
+		written = cli.Write(stdout, describeAverages(averages(actions, location)), status)
 	case opts.asJSON:
-		text, err = encode(map[string][]actionReport{"actions": reports(actions, location)})
+		written = cli.WriteJSON(stdout, stderr, command,
+			map[string][]actionReport{"actions": reports(actions, location)}, status)
 	default:
-		text = describe(actions, location)
+		written = cli.Write(stdout, describe(actions, location), status)
 	}
 
-	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitIncomplete)
-	}
-
-	return max(cli.Write(stdout, text, status), cli.Write(stderr, strings.Join(messages, ""), status))
+	return max(written, cli.Write(stderr, strings.Join(messages, ""), status))
 }
 
 func parse(args []string, now time.Time) (options, error) {
@@ -484,13 +478,4 @@ func describeAverages(reports []averageReport) string {
 	}
 
 	return strings.Join(lines, "")
-}
-
-func encode(value any) (string, error) {
-	content, err := json.Marshal(value)
-	if err != nil {
-		return "", fmt.Errorf("write JSON: %w", err)
-	}
-
-	return string(content) + "\n", nil
 }

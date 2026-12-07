@@ -189,12 +189,7 @@ func showPredictions(actions []emergelog.Action, targets []target, asJSON bool, 
 		return cli.Write(stdout, describePredictions(report), status)
 	}
 
-	text, err := encode(report)
-	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitIncomplete)
-	}
-
-	return cli.Write(stdout, text, status)
+	return cli.WriteJSON(stdout, stderr, command, report, status)
 }
 
 // predict estimates how long merging wanted takes from actions, in the order they finished.
