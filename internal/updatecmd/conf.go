@@ -29,6 +29,11 @@ const (
 
 var errShellInConf = errors.New("runs shell commands, which glus cannot do")
 
+// runsCommands tells whether value holds a command substitution, which a shell would run: errShellInConf.
+func runsCommands(value string) bool {
+	return strings.Contains(value, "$(") || strings.Contains(value, "`")
+}
+
 // Each key of glus.yml sets the variable GLUS_ and the key in capitals, as glus.conf set it.
 
 // scalarKeys are the keys that hold one value.
@@ -219,7 +224,7 @@ func (r *confReader) failf(line int, format string, args ...any) {
 
 // set sets variable to value; an empty value sets nothing.
 func (r *confReader) set(entry yamlconf.Entry, variable, value string) {
-	if strings.Contains(value, "$(") || strings.Contains(value, "`") {
+	if runsCommands(value) {
 		r.failf(entry.Line, "%s %v", entry.Key, errShellInConf)
 
 		return
@@ -289,7 +294,7 @@ func (r *confReader) export(field yamlconf.Entry, vars map[string]string) {
 		r.failf(field.Line, "set %s with its key, not in %s", field.Key, environmentKey)
 
 		return
-	case strings.Contains(field.Value, "$(") || strings.Contains(field.Value, "`"):
+	case runsCommands(field.Value):
 		r.failf(field.Line, "%s %v", field.Key, errShellInConf)
 
 		return
@@ -340,7 +345,7 @@ func readConf(name string, vars map[string]string) (map[string]string, error) {
 	}
 
 	for variable, value := range values {
-		if strings.Contains(value, "$(") || strings.Contains(value, "`") {
+		if runsCommands(value) {
 			return nil, fmt.Errorf("%s: %s %w", name, variable, errShellInConf)
 		}
 	}
