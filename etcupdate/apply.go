@@ -72,8 +72,9 @@ func (u *Updater) Automatic(update Update) (string, error) {
 
 		return ReasonSameLink, nil
 	case liveMode.IsRegular() && newMode.IsRegular() && sameOwnership(update.LiveInfo, update.NewInfo):
+		// A binary file leaves Diff empty, which Trivial would take for two equal files.
 		change, err := u.Read(update)
-		if err != nil ||
+		if err != nil || change.Binary ||
 			!Trivial([]byte(strings.Join(change.Diff.Old, "")), []byte(strings.Join(change.Diff.New, ""))) {
 			return "", err
 		}

@@ -273,6 +273,19 @@ func TestAutomaticNeedsTheSameMode(t *testing.T) {
 	}
 }
 
+func TestAutomaticReviewsBinaryFiles(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	vdbtest.File(t, dir, "/etc/db.bin", "user\x00edited\n")
+	vdbtest.File(t, dir, "/etc/._cfg0000_db.bin", "dist\x00default\n")
+
+	reason, err := updater.Automerge(find(t, updater)["/etc/db.bin"])
+	if reason != "" || err != nil || read(t, root, "/etc/db.bin") != "user\x00edited\n" {
+		t.Errorf("Automerge() of a binary file = %q, %v; want a review", reason, err)
+	}
+}
+
 func TestReplaceDiscardAndMerge(t *testing.T) {
 	t.Parallel()
 
