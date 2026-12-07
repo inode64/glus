@@ -219,7 +219,7 @@ func (j *job) copyEtc(host machine) int {
 // returns them with whether it uses Sermo.
 func (j *job) mountClient(host machine) ([]string, bool, bool) {
 	// findmnt exits with 1 when fstab lists nothing.
-	list, status := j.read(host.argv("findmnt", "--noheadings", "--output", "TARGET", "--fstab", "--raw"), 1)
+	list, status := j.read(host.argv("findmnt", fstabTargets()...), 1)
 	if status != 0 {
 		j.run.error(host.destination + ": unable to read its fstab")
 

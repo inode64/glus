@@ -125,8 +125,9 @@ func (d *doctor) tree(ctx context.Context) finding {
 		hint := "glus sync"
 
 		// glus update does not sync a shared tree either.
-		fsType, _ := runOutput(ctx, d.env, "findmnt", "--noheadings", "--output", "FSTYPE", "--first-only",
-			"--target", main.Location)
+		args := findmntColumn("FSTYPE", "--first-only", "--target", main.Location)
+		fsType, _ := runOutput(ctx, d.env, "findmnt", args...)
+
 		if networkFS(strings.TrimSpace(fsType)) {
 			hint = "the host that shares it syncs it"
 		}

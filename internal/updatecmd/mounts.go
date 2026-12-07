@@ -25,7 +25,7 @@ func (j *job) findMounts() {
 		return
 	}
 
-	j.mounts = sharedTrees(j.findmnt("TARGET", "--fstab", "--raw"))
+	j.mounts = sharedTrees(j.findmnt(fstabTargets()))
 }
 
 // sharedTrees are the targets of fstab, as findmnt lists them, below the trees that Portage may share, a parent
@@ -192,17 +192,27 @@ func (j *job) fsType(path string) string {
 	}
 
 	if best != "" && !j.run.quietly("mountpoint", "-q", "--", best) {
-		return strings.TrimSpace(j.findmnt("FSTYPE", "--fstab", "--first-only", "--mountpoint", best))
+		return strings.TrimSpace(j.findmnt(findmntColumn("FSTYPE", "--fstab", "--first-only", "--mountpoint", best)))
 	}
 
-	return strings.TrimSpace(j.findmnt("FSTYPE", "--first-only", "--target", path))
+	return strings.TrimSpace(j.findmnt(findmntColumn("FSTYPE", "--first-only", "--target", path)))
 }
 
-// findmnt is the column of findmnt's answer for args, without headings.
-func (j *job) findmnt(column string, args ...string) string {
-	out, _ := j.run.output(concat([]string{"findmnt", "--noheadings", "--output", column}, args), io.Discard)
+// findmnt is the answer of findmnt to args.
+func (j *job) findmnt(args []string) string {
+	out, _ := j.run.output(concat([]string{"findmnt"}, args), io.Discard)
 
 	return out
+}
+
+// findmntColumn are the arguments that make findmnt write column alone, without headings, followed by args.
+func findmntColumn(column string, args ...string) []string {
+	return concat([]string{"--noheadings", "--output", column}, args)
+}
+
+// fstabTargets are the arguments that make findmnt write the targets of fstab, one per line.
+func fstabTargets() []string {
+	return findmntColumn("TARGET", "--fstab", "--raw")
 }
 
 // resolveBinary turns the binary mode into emerge's option: auto modes use binary packages when PKGDIR has an
