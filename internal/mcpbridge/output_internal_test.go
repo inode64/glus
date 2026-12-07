@@ -21,6 +21,25 @@ func TestTextCredentialsInJSONLogsAndEscapedQuotes(t *testing.T) {
 	}
 }
 
+func TestNotificationURLsAreRedacted(t *testing.T) {
+	t.Parallel()
+
+	// status shows the command line of a run, with the URLs its options give.
+	for _, input := range []string{
+		"pid 4242, /usr/sbin/glus update --healthchecks https://hc-ping.com/0f1e2d3c-hidden after",
+		"glus update --healthchecks=https://hc-ping.com/PINGKEY/hidden-slug after",
+		"glus update --healthchecks http://hc.example.org/ping/hidden after",
+		"glus update --healthchecks https://monitor.example.org/check/hidden after",
+		"glus update --slack-webhook https://hooks.example.org/hidden after",
+		"update: https://hc-ping.com/hidden after",
+	} {
+		output := testPolicy().scrub(input)
+		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
+			t.Errorf("notification URL not redacted: %q -> %q", input, output)
+		}
+	}
+}
+
 func TestStructuredHyphenatedAPIKeyIsRedacted(t *testing.T) {
 	t.Parallel()
 

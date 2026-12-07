@@ -49,7 +49,11 @@ var (
 	authorization  = regexp.MustCompile(`(?i)\bauthorization[ \t]*[:=][ \t]*[^\r\n]*`)
 	urlCredentials = regexp.MustCompile(`(?i)(https?://)[^/@\s]+:[^/@\s]+@`)
 	privateKey     = regexp.MustCompile(`(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?(-----END [^-]*PRIVATE KEY-----|$)`)
-	credentialURLs = regexp.MustCompile(`https://(hooks\.slack\.com/services/|[^/\s]+/ping/)[^\s"'<>]+`)
+	// The ping URLs of Healthchecks, hosted or not, and Slack webhooks; any URL is a secret where glus takes one.
+	credentialURLs = regexp.MustCompile(
+		`https?://(hooks\.slack\.com/services/|hc-ping\.com/|[^/\s]+/ping/)[^\s"'<>]+`,
+	)
+	notificationOptions = regexp.MustCompile(`(--(?:healthchecks|slack-webhook)(?:[ \t]+|=))[^\s"'<>]+`)
 )
 
 func (p Policy) scrub(text string) string {
@@ -58,6 +62,7 @@ func (p Policy) scrub(text string) string {
 	text = credentials.ReplaceAllString(text, "$1=[REDACTED]")
 	text = urlCredentials.ReplaceAllString(text, "${1}[REDACTED]@")
 
+	text = notificationOptions.ReplaceAllString(text, "${1}[REDACTED URL]")
 	text = credentialURLs.ReplaceAllString(text, "[REDACTED URL]")
 	// Prefer complete values over their prefixes, and never scan a replacement marker again.
 	values := slices.Clone(p.Redact)
