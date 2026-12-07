@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -56,6 +57,19 @@ func WriteJSON(out, errOut io.Writer, command string, value any, status int) int
 	}
 
 	return Write(out, string(content)+"\n", status)
+}
+
+// ErrArgument reports a word left on a command line after the options, where the command takes none.
+var ErrArgument = errors.New("unexpected argument")
+
+// ParseNoArgs parses args with flags, and refuses a word left after the options with ErrArgument.
+func ParseNoArgs(flags *flag.FlagSet, args []string) error {
+	err := flags.Parse(args)
+	if err == nil && flags.NArg() > 0 {
+		err = fmt.Errorf("%w %s", ErrArgument, flags.Arg(0))
+	}
+
+	return err
 }
 
 // Flags is a flag set for the command, which returns its errors and writes nothing: the command answers them, with

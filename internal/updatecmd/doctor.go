@@ -3,7 +3,6 @@ package updatecmd
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
 	"maps"
 	"os"
@@ -98,11 +97,7 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 	asJSON := flags.Bool("json", false, "")
 	logDir := flags.String("log-dir", "", "")
 
-	err := flags.Parse(args)
-	if err == nil && flags.NArg() > 0 {
-		err = errors.New("unexpected argument " + flags.Arg(0)) //nolint:err113 // Told once, never compared.
-	}
-
+	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, "glus doctor", doctorUsage, err)
 	}

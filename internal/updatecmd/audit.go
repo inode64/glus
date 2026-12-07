@@ -2,7 +2,6 @@ package updatecmd
 
 import (
 	"context"
-	"errors"
 	"io"
 	"io/fs"
 	"maps"
@@ -114,11 +113,7 @@ func runAudit(ctx context.Context, args, env []string, stdout, stderr io.Writer,
 	asJSON := flags.Bool("json", false, "")
 	quick := flags.Bool("quick", false, "")
 
-	err := flags.Parse(args)
-	if err == nil && flags.NArg() > 0 {
-		err = errors.New("unexpected argument " + flags.Arg(0)) //nolint:err113 // Told once, never compared.
-	}
-
+	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, "glus audit", auditUsage, err)
 	}

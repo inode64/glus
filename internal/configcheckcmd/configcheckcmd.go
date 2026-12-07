@@ -3,8 +3,6 @@ package configcheckcmd
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -68,11 +66,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&opts.asJSON, "json", false, "")
 	flags.BoolVar(&opts.uninstalled, "uninstalled", false, "")
 
-	err := flags.Parse(args)
-	if err == nil && flags.NArg() > 0 {
-		err = fmt.Errorf("%w %s", errArgument, flags.Arg(0))
-	}
-
+	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
@@ -104,9 +98,6 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		cli.Write(stderr, strings.Join(messages, ""), status),
 	)
 }
-
-// errArgument reports a word that is not an option: the command takes none.
-var errArgument = errors.New("unexpected argument")
 
 // check loads the configuration and the installed packages, and reviews the package files.
 func check(ctx context.Context, opts options, stderr io.Writer) (config.Review, int) {

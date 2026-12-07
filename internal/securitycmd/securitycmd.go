@@ -4,7 +4,6 @@ package securitycmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"path"
 	"strconv"
@@ -42,9 +41,6 @@ Exit status: 0 no advisory affects the system, 1 some advisories affect it, 2 us
 3 incomplete: some advisories could not be read.
 `
 
-// errArgument reports a word that is not an option: the command takes none.
-var errArgument = errors.New("unexpected argument")
-
 // errNoAdvisories reports a system whose main repository holds no advisories.
 var errNoAdvisories = errors.New("no main repository holds the advisories")
 
@@ -77,11 +73,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	root := flags.String("root", "/", "")
 	asJSON := flags.Bool("json", false, "")
 
-	err := flags.Parse(args)
-	if err == nil && flags.NArg() > 0 {
-		err = fmt.Errorf("%w %s", errArgument, flags.Arg(0))
-	}
-
+	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}

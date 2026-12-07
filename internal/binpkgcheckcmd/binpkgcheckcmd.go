@@ -3,8 +3,6 @@ package binpkgcheckcmd
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"path"
 	"slices"
@@ -39,9 +37,6 @@ Exit status: 0 nothing to fix, 1 some problems, 2 usage or configuration errors,
 not be read.
 `
 
-// errArgument reports a word that is not an option: the command takes none.
-var errArgument = errors.New("unexpected argument")
-
 type report struct {
 	Dir      string    `json:"pkgdir"`
 	Problems []problem `json:"problems"`
@@ -63,11 +58,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	checksums := flags.Bool("checksums", false, "")
 	asJSON := flags.Bool("json", false, "")
 
-	err := flags.Parse(args)
-	if err == nil && flags.NArg() > 0 {
-		err = fmt.Errorf("%w %s", errArgument, flags.Arg(0))
-	}
-
+	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}

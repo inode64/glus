@@ -131,7 +131,7 @@ func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	if len(rest) > 0 {
-		return cli.Write(stderr, "glus status: unexpected argument "+rest[0]+"\n\n"+statusUsage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus status", statusUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[0]))
 	}
 
 	holder, err := lockHolder(procLocks, where.lock)
@@ -158,7 +158,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	if len(rest) > 2 { //nolint:mnd // RUN and STEP.
-		return cli.Write(stderr, "glus logs: unexpected argument "+rest[2]+"\n\n"+logsUsage, cli.ExitUsage)
+		return cli.Usage(stdout, stderr, "glus logs", logsUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[2]))
 	}
 
 	holder, err := lockHolder(procLocks, where.lock)
