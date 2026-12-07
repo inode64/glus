@@ -139,12 +139,7 @@ func (t *Tree) File(name, content string) {
 func (t *Tree) Root() *fsroot.Root {
 	t.tb.Helper()
 
-	root, err := fsroot.New(t.Dir)
-	if err != nil {
-		t.tb.Fatal(err)
-	}
-
-	return root
+	return vdbtest.Root(t.tb, t.Dir)
 }
 
 func (t *Tree) addRepo(name, location, layout string) {
