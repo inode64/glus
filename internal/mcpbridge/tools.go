@@ -2,6 +2,7 @@
 package mcpbridge
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -240,19 +241,10 @@ func logsCommand(args map[string]string) ([]string, error) {
 // ParseArguments refuses non-string values and unknown fields before any subprocess is started.
 func ParseArguments(tool string, raw json.RawMessage) (Request, error) {
 	request := Request{Tool: tool, Arguments: map[string]string{}, Client: ""}
-	if len(raw) > MaxRequest {
-		return request, errRequest
-	}
 
-	if len(raw) > 0 {
-		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
-			return request, errRequest
-		}
-
-		err := json.Unmarshal(raw, &request.Arguments)
-		if err != nil {
-			return request, fmt.Errorf("%w: arguments must be an object of strings", errRequest)
-		}
+	// The limits of a request of the helper hold for the arguments too: an object, of MaxRequest bytes at most.
+	if len(raw) > 0 && decodeLimited(bytes.NewReader(raw), &request.Arguments, MaxRequest) != nil {
+		return request, fmt.Errorf("%w: arguments must be an object of strings", errRequest)
 	}
 
 	_, err := request.Command()

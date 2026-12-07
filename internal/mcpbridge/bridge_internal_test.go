@@ -101,6 +101,8 @@ func TestRequestsRejectExpandedAuthority(t *testing.T) {
 		{planTool, `{"scope":"world","pretend":"false"}`},
 		{historyTool, `{"since":"10000d"}`},
 		{doctorTool, strings.Repeat(" ", MaxRequest+1)},
+		{historyTool, `{"since":"7d"} {}`},
+		{historyTool, `["7d"]`},
 	} {
 		_, err := ParseArguments(test.tool, json.RawMessage(test.args))
 		if err == nil {
