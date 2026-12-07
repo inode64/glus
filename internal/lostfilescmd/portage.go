@@ -133,27 +133,28 @@ func portageDirs(vars map[string]string) []portageDir {
 	emergeLogDir := cmp.Or(vars["EMERGE_LOG_DIR"], "/var/log")
 
 	// FEATURES=ccache caches in $PORTAGE_TMPDIR/ccache when CCACHE_DIR is empty or blank.
+	tmpDir := vars["PORTAGE_TMPDIR"]
+
 	ccacheDir := strings.TrimSpace(vars["CCACHE_DIR"])
-	if ccacheDir == "" && vars["PORTAGE_TMPDIR"] != "" {
-		ccacheDir = path.Join(vars["PORTAGE_TMPDIR"], "ccache")
+	if ccacheDir == "" && tmpDir != "" {
+		ccacheDir = path.Join(tmpDir, "ccache")
+	}
+
+	// portageVar is the directory that the variable name gives, where Portage writes below it.
+	portageVar := func(name, below string) portageDir {
+		return portageDir{pkg: portagePackage, name: name, dir: vars[name], below: below, foreign: false}
 	}
 
 	return []portageDir{
-		{pkg: portagePackage, name: "DISTDIR", dir: vars["DISTDIR"], below: "/", foreign: false},
-		{pkg: portagePackage, name: "PKGDIR", dir: vars["PKGDIR"], below: "/", foreign: false},
-		{pkg: portagePackage, name: "RPMDIR", dir: vars["RPMDIR"], below: "/", foreign: false},
-		{
-			pkg:     portagePackage,
-			name:    "PORTAGE_DEPCACHEDIR",
-			dir:     vars["PORTAGE_DEPCACHEDIR"],
-			below:   "/",
-			foreign: false,
-		},
+		portageVar("DISTDIR", "/"),
+		portageVar("PKGDIR", "/"),
+		portageVar("RPMDIR", "/"),
+		portageVar("PORTAGE_DEPCACHEDIR", "/"),
 		{pkg: portagePackage, name: "PORTAGE_LOGDIR", dir: logDir, below: logBelow, foreign: false},
 		// emerge.log and emerge-fetch.log, with their rotations: the rest of the directory is not Portage's.
 		{pkg: portagePackage, name: "EMERGE_LOG_DIR", dir: emergeLogDir, below: "/emerge*", foreign: false},
 		// Portage builds in $PORTAGE_TMPDIR/portage, and the rest of PORTAGE_TMPDIR, such as /tmp, is not its own.
-		{pkg: portagePackage, name: "PORTAGE_TMPDIR", dir: vars["PORTAGE_TMPDIR"], below: "/portage/", foreign: false},
+		portageVar("PORTAGE_TMPDIR", "/portage/"),
 		{pkg: ccachePackage, name: "CCACHE_DIR", dir: ccacheDir, below: "/", foreign: false},
 	}
 }
