@@ -690,10 +690,15 @@ func (j *job) updateSystem() int {
 	return j.compile("-u", "system")
 }
 
+// binaryOnly tells whether the run installs binary packages alone, with -K: it builds nothing from source.
+func (j *job) binaryOnly() bool {
+	return len(j.binaryArgs) > 0 && j.binaryArgs[0] == "-K"
+}
+
 // rebuildPerl builds again, with glus perl-cleaner, what a Perl update leaves behind. It builds from source: a run
 // that only installs binary packages skips it, and the others leave their binary policy out.
 func (j *job) rebuildPerl() int {
-	if len(j.binaryArgs) > 0 && j.binaryArgs[0] == "-K" {
+	if j.binaryOnly() {
 		return j.skip("Binary-only policy prevents rebuilding Perl packages from source")
 	}
 

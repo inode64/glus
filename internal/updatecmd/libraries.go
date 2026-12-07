@@ -47,7 +47,7 @@ func (j *job) libraryCheckers() []string {
 // are not the versions that they were built against. A check that cannot run, as without a Ruby, tells nothing,
 // and builds nothing. It builds from source: a run that only installs binary packages skips it, as it skips Perl.
 func (j *job) rebuildAgainstLibraries() int {
-	if len(j.binaryArgs) > 0 && j.binaryArgs[0] == "-K" {
+	if j.binaryOnly() {
 		return j.skip("Binary-only policy prevents rebuilding packages from source")
 	}
 
