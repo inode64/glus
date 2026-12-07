@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"iter"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -285,17 +284,7 @@ func depth(dir string) int {
 
 // mounts is the mount table of the running system, or none when it cannot be read.
 func (a *audit) mounts() []lostfiles.Mount {
-	file, err := os.Open(a.sys.mountInfo)
-	if err != nil {
-		return nil
-	}
-
-	mounts, err := lostfiles.ParseMountInfo(file)
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
-		return nil
-	}
+	mounts, _ := lostfiles.ReadMountTable(a.sys.mountInfo)
 
 	return mounts
 }

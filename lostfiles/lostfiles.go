@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -614,7 +613,7 @@ func mergedUsr(root *fsroot.Root) bool {
 
 // readMounts maps the mount points within root to their file system types.
 func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
-	mounts, known := readMountTable(table)
+	mounts, known := ReadMountTable(table)
 
 	return mountPoints(root, mounts), known
 }
@@ -643,23 +642,6 @@ func unmountedOnDemand(root *fsroot.Root, mounts map[string]string) []string {
 	}
 
 	return points
-}
-
-// readMountTable reads the mount table at table, and reports whether it could.
-func readMountTable(table string) ([]Mount, bool) {
-	file, err := os.Open(table) //nolint:gosec // The mount table is the process's own or one a test provides.
-	if err != nil {
-		return nil, false
-	}
-
-	mounts, err := ParseMountInfo(file)
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
-		return nil, false
-	}
-
-	return mounts, true
 }
 
 // mountPoints are the file system types of the mounts within the tree, by where they are mounted in it.

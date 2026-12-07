@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,6 +57,23 @@ type Mount struct {
 // Option tells whether the mount has the option name.
 func (m Mount) Option(name string) bool {
 	return slices.Contains(strings.Split(m.Options, ","), name)
+}
+
+// ReadMountTable reads the mount table at table, and reports whether it could.
+func ReadMountTable(table string) ([]Mount, bool) {
+	file, err := os.Open(table) //nolint:gosec // The mount table is the process's own or one a test provides.
+	if err != nil {
+		return nil, false
+	}
+
+	mounts, err := ParseMountInfo(file)
+	closeErr := file.Close()
+
+	if err != nil || closeErr != nil {
+		return nil, false
+	}
+
+	return mounts, true
 }
 
 // ParseMountInfo reads a mount table in the format of /proc/self/mountinfo.

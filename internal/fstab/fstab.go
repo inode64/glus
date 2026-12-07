@@ -4,14 +4,13 @@ package fstab
 
 import (
 	"errors"
-	"os"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
 )
 
 // MountInfo is the mount table of the running process.
-const MountInfo = "/proc/self/mountinfo"
+const MountInfo = lostfiles.DefaultMountInfo
 
 // ErrNotMounted reports a directory whose file system is not mounted: what lies below its mount point is an empty
 // directory or an old copy, not what the system mounts there.
@@ -77,15 +76,8 @@ func (*notMountedError) Unwrap() error {
 // mountedPoints are the mount points of the mount table, as the running system sees them, and whether it could be
 // read.
 func mountedPoints(mountInfo string) (map[string]bool, bool) {
-	handle, err := os.Open(mountInfo) //nolint:gosec // The mount table of the process, or one that a test gives.
-	if err != nil {
-		return nil, false
-	}
-
-	mounts, err := lostfiles.ParseMountInfo(handle)
-	closeErr := handle.Close()
-
-	if err != nil || closeErr != nil {
+	mounts, known := lostfiles.ReadMountTable(mountInfo)
+	if !known {
 		return nil, false
 	}
 

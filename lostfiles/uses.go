@@ -57,7 +57,7 @@ func (*UseError) Unwrap() error {
 // what services that neither run nor start name: they keep nothing.
 func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, []string) {
 	// The mount table is read again, since a mount may come after the scan.
-	mounts, _ := readMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
+	mounts, _ := ReadMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
 	reasons := s.mountUses(mounts, name)
 
 	// What uses another path where a bind mount shows name, as /var/www/x when /var/www shows the directory that
