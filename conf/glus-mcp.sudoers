@@ -1,0 +1,4 @@
+# Assign this exact command to the dedicated MCP account.
+Defaults:glus-mcp env_reset
+Defaults:glus-mcp secure_path=/usr/sbin:/usr/bin:/sbin:/bin
+glus-mcp ALL=(root) NOPASSWD: NOSETENV: /usr/sbin/glus mcp-helper

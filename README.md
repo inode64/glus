@@ -55,6 +55,9 @@ that other projects can use to read a Gentoo system:
   that depend on a package, the paths of a package and the USE flags it was
   built with, as text or JSON. See
   [docs/query.md](docs/query.md);
+* `glus mcp`, which exposes read-only diagnostics to an MCP client over
+  standard input and output, with an optional restricted root helper. See
+  [docs/mcp.md](docs/mcp.md) for the policy, sudo and SSH setup;
 * `glus security`, which tells the security advisories of Gentoo, the GLSAs,
   that affect the installed packages, as `glsa-check -t all` does, and the
   version that fixes each package. See [docs/security.md](docs/security.md);
@@ -489,6 +492,11 @@ cd glus
 make build
 make install
 ```
+
+MCP runs on demand as an unprivileged user. To enable privileged diagnostics,
+install its separate policy with `make install-mcp-policy` and configure the
+restricted helper as described in [docs/mcp.md](docs/mcp.md#installation).
+The regular installation does not grant sudo access or start an MCP service.
 
 ## Help
 

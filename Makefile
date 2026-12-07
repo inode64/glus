@@ -34,7 +34,7 @@ export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.
 
 include tools/versions.mk
 
-.PHONY: install uninstall
+.PHONY: install install-mcp-policy uninstall
 .PHONY: check check-static check-security tools tools-go tools-bench tools-python tools-node
 .PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
@@ -196,6 +196,12 @@ install:
 		$(INSTALL_DATA) ./conf/glus.yml '$(DESTDIR)$(gentoodir)'/glus.yml
 	test -e '$(DESTDIR)$(gentoodir)'/lostfiles.yml || \
 		$(INSTALL_DATA) ./conf/lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
+
+# MCP authorization is opt-in and an existing administrator policy must survive upgrades.
+install-mcp-policy:
+	mkdir -p '$(DESTDIR)$(gentoodir)'
+	test -e '$(DESTDIR)$(gentoodir)'/glus-mcp.json || \
+		$(INSTALL_DATA) ./conf/glus-mcp.json '$(DESTDIR)$(gentoodir)'/glus-mcp.json
 
 uninstall:
 	rm -f '$(DESTDIR)$(sbindir)'/glus '$(DESTDIR)$(sbindir)'/glus.sh
