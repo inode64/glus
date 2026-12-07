@@ -18,7 +18,10 @@ import (
 	"github.com/inode64/glus/internal/fakeprogram"
 )
 
-const redactedLiteral = "private-value"
+const (
+	redactedLiteral = "private-value"
+	nullJSON        = "null"
+)
 
 func testPolicy() Policy {
 	return Policy{
@@ -74,7 +77,7 @@ func TestRequestsRejectExpandedAuthority(t *testing.T) {
 		{"clean", `{}`},
 		{doctorTool, `{"root":"/tmp"}`},
 		{doctorTool, `{"env":{"PATH":"/tmp"}}`},
-		{doctorTool, `null`},
+		{doctorTool, nullJSON},
 		{queryTool, `{"question":"uses","target":"--root=/tmp"}`},
 		{queryTool, `{"question":"files","target":"x; id"}`},
 		{queryTool, `{"question":"belongs","target":"relative"}`},
@@ -112,7 +115,7 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 
 	for _, content := range []string{
 		`{"tools":["` + updateCommand + `"]}`, `{"tools":["doctor","doctor"]}`, `{"timeout_seconds":0}`,
-		`{"max_output_bytes":99999999}`, `{"redact":[""]}`, `{"unknown":true}`, `{} {}`, `null`,
+		`{"max_output_bytes":99999999}`, `{"redact":[""]}`, `{"unknown":true}`, `{} {}`, nullJSON,
 	} {
 		err = os.WriteFile(name, []byte(content), 0o600)
 		if err != nil {

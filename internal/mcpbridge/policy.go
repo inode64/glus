@@ -65,7 +65,7 @@ func loadPolicy(name string, privileged bool) (Policy, error) {
 
 	defer file.Close() //nolint:errcheck // Read only.
 
-	err = decodeLimited(file, &policy)
+	err = decodeLimited(file, &policy, MaxRequest)
 	if err != nil {
 		return policy, fmt.Errorf("%w: %w", errPolicy, err)
 	}
@@ -98,18 +98,19 @@ func (p Policy) validate() error {
 	return nil
 }
 
-func decodeLimited(input io.Reader, target any) error {
-	content, err := io.ReadAll(io.LimitReader(input, MaxRequest+1))
+func decodeLimited(input io.Reader, target any, limit int) error {
+	content, err := io.ReadAll(io.LimitReader(input, int64(limit)+1))
 	if err != nil {
 		return fmt.Errorf("read request: %w", err)
 	}
 
-	if len(content) > MaxRequest || !bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
+	if len(content) > limit || !bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
 		return errRequest
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 
 	err = decoder.Decode(target)
 	if err != nil {

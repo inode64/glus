@@ -67,7 +67,7 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 
 	var request Request
 
-	err := waitIO(ctx, func() error { return decodeLimited(stdin, &request) })
+	err := waitIO(ctx, func() error { return decodeLimited(stdin, &request, MaxRequest) })
 	if err != nil {
 		if ctx.Err() != nil {
 			return cli.ExitIncomplete
@@ -225,7 +225,7 @@ func Call(ctx context.Context, request Request, policy Policy, binary string, el
 
 	var result Result
 
-	err = json.Unmarshal(out.buffer.Bytes(), &result)
+	err = decodeLimited(bytes.NewReader(out.buffer.Bytes()), &result, helperResponseLimit)
 	if err != nil {
 		return result, fmt.Errorf("decode diagnostic result: %w", err)
 	}
