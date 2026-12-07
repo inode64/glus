@@ -492,12 +492,8 @@ func (r *scan) lost(event Event) error {
 		event.Hints = append(event.Hints, HintInUse)
 	}
 
-	switch {
-	case event.Dir != nil:
-		r.summary.Bytes += event.Dir.Bytes
-	case event.Type == TypeFile:
-		r.summary.Bytes += event.Info.Size()
-	}
+	bytes, _ := event.Size()
+	r.summary.Bytes += bytes
 
 	return r.sink(event)
 }

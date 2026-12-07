@@ -260,14 +260,8 @@ func (o *output) writeLost(event lostfiles.Event) error {
 }
 
 func (o *output) size(event lostfiles.Event) string {
-	var bytes int64
-
-	switch {
-	case event.Dir != nil:
-		bytes = event.Dir.Bytes
-	case event.Type == lostfiles.TypeFile:
-		bytes = event.Info.Size()
-	default:
+	bytes, known := event.Size()
+	if !known {
 		return "-"
 	}
 

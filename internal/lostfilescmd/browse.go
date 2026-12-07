@@ -241,12 +241,7 @@ func (b *browser) listView(rows, columns int) []string {
 
 	b.offset = max(min(b.offset, len(b.items)-listRows), 0)
 
-	var total int64
-	for _, entry := range b.items {
-		total += bytesOf(entry.event)
-	}
-
-	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), cli.Human(total))
+	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), cli.Human(bytesIn(b.items)))
 	if b.removed > 0 || b.excluded > 0 {
 		header += fmt.Sprintf("  deleted %d (%s)  excluded %d", b.removed, cli.Human(b.freed), b.excluded)
 	}
@@ -602,15 +597,12 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 // one path, and a refused one stays on the list.
 func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()) {
 	events := make([]lostfiles.Event, 0, last-first+1)
-
-	var total int64
-
 	for _, entry := range b.items[first : last+1] {
 		events = append(events, entry.event)
-		total += bytesOf(entry.event)
 	}
 
-	what := countPaths(len(events)) + ", " + cli.Human(total) + " in all"
+	amount := cli.Human(bytesIn(b.items[first : last+1]))
+	what := countPaths(len(events)) + ", " + amount + " in all"
 
 	removal := &question{
 		text: "delete " + what,
@@ -633,7 +625,7 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 	b.remove(
 		ctx,
 		removal,
-		"Delete the "+strconv.Itoa(len(events))+" selected paths, "+cli.Human(total)+" in all?",
+		"Delete the "+strconv.Itoa(len(events))+" selected paths, "+amount+" in all?",
 		redraw,
 	)
 }
@@ -757,12 +749,7 @@ func (b *browser) extend(move string, rows int) {
 
 	first, last := b.selection()
 
-	var total int64
-	for _, entry := range b.items[first : last+1] {
-		total += bytesOf(entry.event)
-	}
-
-	b.status = countPaths(last-first+1) + " selected, " + cli.Human(total) +
+	b.status = countPaths(last-first+1) + " selected, " + cli.Human(bytesIn(b.items[first:last+1])) +
 		": d deletes them, another key unselects them"
 }
 
@@ -915,8 +902,8 @@ func (b *browser) line(entry item) string {
 	event := entry.event
 	size := "-"
 
-	if event.Dir != nil || event.Type == lostfiles.TypeFile {
-		size = cli.Human(bytesOf(event))
+	if taken, known := event.Size(); known {
+		size = cli.Human(taken)
 	}
 
 	modified := modifiedOf(event)
@@ -970,11 +957,12 @@ func lineColor(event lostfiles.Event) string {
 func describeRemoval(event lostfiles.Event) string {
 	text := event.Type.String()
 
-	switch {
-	case event.Dir != nil:
-		text += ", " + strconv.Itoa(event.Dir.Entries) + " entries, " + cli.Human(event.Dir.Bytes)
-	case event.Type == lostfiles.TypeFile:
-		text += ", " + cli.Human(event.Info.Size())
+	if event.Dir != nil {
+		text += ", " + strconv.Itoa(event.Dir.Entries) + " entries"
+	}
+
+	if taken, known := event.Size(); known {
+		text += ", " + cli.Human(taken)
 	}
 
 	if len(event.OpenBy) > 0 {
@@ -993,14 +981,19 @@ func displayName(event lostfiles.Event) string {
 }
 
 func bytesOf(event lostfiles.Event) int64 {
-	switch {
-	case event.Dir != nil:
-		return event.Dir.Bytes
-	case event.Type == lostfiles.TypeFile:
-		return event.Info.Size()
-	default:
-		return 0
+	taken, _ := event.Size()
+
+	return taken
+}
+
+// bytesIn is how many bytes the paths of items take.
+func bytesIn(items []item) int64 {
+	var total int64
+	for _, entry := range items {
+		total += bytesOf(entry.event)
 	}
+
+	return total
 }
 
 // compareBy compares two items by a column, from the smallest, the oldest or A.

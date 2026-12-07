@@ -147,6 +147,19 @@ type Event struct {
 	Type   Type
 }
 
+// Size is how many bytes a lost path takes: the contents of a summarized directory or the size of a file. It is
+// false for a path whose size a scan does not tell.
+func (e Event) Size() (int64, bool) {
+	switch {
+	case e.Dir != nil:
+		return e.Dir.Bytes, true
+	case e.Type == TypeFile:
+		return e.Info.Size(), true
+	default:
+		return 0, false
+	}
+}
+
 // DirSummary describes the contents of a lost directory.
 type DirSummary struct {
 	Newest  time.Time
