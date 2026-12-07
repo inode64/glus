@@ -31,7 +31,6 @@ const (
 
 	definitionSuffix = ".yml"
 	trueValue        = "true"
-	falseValue       = "false"
 )
 
 // The keys of a definition.
@@ -254,7 +253,7 @@ func (l *layer) read(entry yamlconf.Entry) error {
 
 		return l.readScalar(entry.Key, entry.Value)
 	case beforeKey, afterKey, servicesKey, commandsKey, watchKey:
-		if entry.Kind == yamlconf.Section || entry.Value != "" {
+		if !entry.Listed() {
 			return fmt.Errorf("%w: list the %s below it, one per line after \"- \"", ErrDefinition, entry.Key)
 		}
 
@@ -290,8 +289,7 @@ func (l *layer) readScalar(key, value string) error {
 
 		l.IfExists = value
 	default:
-		// Only the words that every YAML reader takes for a boolean, so that no reader takes another value for one.
-		if !slices.Contains([]string{"", trueValue, falseValue}, value) {
+		if !yamlconf.Boolean(value) {
 			return fmt.Errorf("%w: %s takes true or false", ErrDefinition, key)
 		}
 

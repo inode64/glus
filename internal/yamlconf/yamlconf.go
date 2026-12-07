@@ -40,6 +40,17 @@ type Entry struct {
 	Kind   Kind
 }
 
+// Listed tells whether e holds a list, or nothing yet: a key left empty takes no item.
+func (e Entry) Listed() bool {
+	return e.Kind == List || e.Kind == Scalar && e.Value == ""
+}
+
+// Boolean tells whether value is "true", "false" or empty: the only words that every YAML reader takes for a boolean,
+// so that no reader takes another value for one.
+func Boolean(value string) bool {
+	return value == "" || value == "true" || value == "false"
+}
+
 // Item is a value of a list, with its line.
 type Item struct {
 	Value string

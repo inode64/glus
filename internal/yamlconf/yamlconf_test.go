@@ -122,3 +122,24 @@ func TestCutComment(t *testing.T) {
 		}
 	}
 }
+
+func TestListedAndBoolean(t *testing.T) {
+	t.Parallel()
+
+	entries, err := yamlconf.Parse("test.yml", "empty:\nlist:\n  - a\none: b\nsection:\n  key: c\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, entry := range entries {
+		if want := entry.Key == "empty" || entry.Key == "list"; entry.Listed() != want {
+			t.Errorf("%s: Listed() = %t; want %t", entry.Key, entry.Listed(), want)
+		}
+	}
+
+	for value, want := range map[string]bool{"": true, "true": true, "false": true, "yes": false, "True": false} {
+		if yamlconf.Boolean(value) != want {
+			t.Errorf("Boolean(%q) = %t; want %t", value, !want, want)
+		}
+	}
+}

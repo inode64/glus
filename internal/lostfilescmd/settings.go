@@ -109,8 +109,7 @@ func readSetting(result *settings, entry yamlconf.Entry) []error {
 
 		result.init = entry.Value
 	case acceptOpenKey, confirmDeleteKey:
-		// Only the words that every YAML reader takes for a boolean, so that no reader takes another value for one.
-		if entry.Kind != yamlconf.Scalar || !slices.Contains([]string{"", "true", "false"}, entry.Value) {
+		if entry.Kind != yamlconf.Scalar || !yamlconf.Boolean(entry.Value) {
 			return problem(entry.Line, fmt.Errorf("%w: %s takes true or false", errSettings, entry.Key))
 		}
 
@@ -121,7 +120,7 @@ func readSetting(result *settings, entry yamlconf.Entry) []error {
 			result.deleteAtOnce = entry.Value == "false"
 		}
 	case excludeKey:
-		if entry.Kind == yamlconf.Section || entry.Value != "" {
+		if !entry.Listed() {
 			return problem(entry.Line, fmt.Errorf(
 				"%w: list the exclude patterns below it, one per line after \"- \"", errSettings,
 			))
