@@ -546,6 +546,23 @@ func TestAcceptLicenseOfMakeConf(t *testing.T) {
 	}
 }
 
+func TestLicenseGroupsOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(
+		portagetest.Main,
+		"app-misc/tool-1",
+		map[string]string{keywordsVar: stableKeywords, licenseVar: "Vendor-EULA"},
+	)
+	tree.File("/etc/portage/license_groups", "MINE Vendor-EULA\n")
+	tree.File(makeConf, "ACCEPT_LICENSE=\"@MINE\"\n")
+
+	if got := masks(t, load(t, tree), "app-misc/tool-1", portagetest.Main); got != "" {
+		t.Errorf("tool-1: %q; want it accepted by the group of /etc/portage/license_groups", got)
+	}
+}
+
 func TestEAPI(t *testing.T) {
 	t.Parallel()
 

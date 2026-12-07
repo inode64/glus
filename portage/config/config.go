@@ -293,8 +293,14 @@ func pruneIncremental(tokens []string) []string {
 }
 
 func (c *Config) loadLicenseGroups() {
+	files := make([]string, 0, len(c.repos.Repos())+1)
 	for _, item := range c.repos.Repos() {
-		for _, group := range readLines(c.root, path.Join(item.Location, "profiles", "license_groups")) {
+		files = append(files, path.Join(item.Location, "profiles", "license_groups"))
+	}
+
+	// Portage's LicenseManager reads the groups of /etc/portage after those of the repositories, and adds to them.
+	for _, file := range append(files, path.Join(userConfigDir, "license_groups")) {
+		for _, group := range readLines(c.root, file) {
 			words := strings.Fields(group.text)
 			c.licenseGroups[words[0]] = append(c.licenseGroups[words[0]], words[1:]...)
 		}
