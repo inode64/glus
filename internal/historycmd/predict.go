@@ -167,7 +167,8 @@ func readPretend(input io.Reader) ([]target, error) {
 
 // showPredictions writes how long merging each target is expected to take, from actions.
 func showPredictions(actions []emergelog.Action, targets []target, asJSON bool, stdout, stderr io.Writer) int {
-	if len(targets) == 0 {
+	// JSON reports nothing to merge as an empty list: a reader of it gets no text to parse.
+	if len(targets) == 0 && !asJSON {
 		return cli.Write(stderr, command+": emerge --pretend lists nothing to merge\n", cli.ExitOK)
 	}
 

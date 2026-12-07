@@ -186,6 +186,12 @@ func TestPredictTellsWhatItCannot(t *testing.T) {
 		t.Fatalf("history --predict of nothing = %d, stderr %q", status, stderr)
 	}
 
+	status, stdout, stderr = runOn(t, builds(t, "Nothing to merge; quitting.\n", "", false), rootFlag, dir,
+		jsonFlag, predictFlag, "-")
+	if status != cli.ExitOK || stdout != `{"packages":[],"total_seconds":0,"unknown":0}`+"\n" || stderr != "" {
+		t.Fatalf("history --predict --json of nothing = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
 	status, _, stderr = runOn(t, builds(t, "[ebuild  N ] "+strings.Repeat("x", maxPretendLine), "", false),
 		rootFlag, dir, predictFlag, "-")
 	if status != cli.ExitUsage || !strings.HasPrefix(stderr, "glus history: read what emerge --pretend lists: ") {
