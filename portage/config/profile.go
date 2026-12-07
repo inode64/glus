@@ -52,7 +52,8 @@ func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
 
 	user, err := root.Realpath(userProfile)
 	if err == nil {
-		loader.nodes = append(loader.nodes, profileNode{dir: user, eapi: "0", formats: nil})
+		// Portage gives the profile of the user the profile-set format: its packages file adds to @profile.
+		loader.nodes = append(loader.nodes, profileNode{dir: user, eapi: "0", formats: []string{profileSetFormat}})
 	}
 
 	return loader.nodes, nil

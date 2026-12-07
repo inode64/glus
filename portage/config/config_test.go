@@ -599,6 +599,24 @@ func setNames(t *testing.T, cfg *config.Config, name string) []string {
 	return list
 }
 
+func TestTheProfileOfTheUserAddsToProfileSet(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(baseProfile+"/packages", "app-misc/fromrepo\n")
+	tree.File("/etc/portage/profile/packages", "app-misc/fromuser\n*sys-apps/usersystem\n")
+
+	cfg := load(t, tree)
+	for name, want := range map[string][]string{
+		config.SetProfile: {"app-misc/fromrepo", "app-misc/fromuser"},
+		config.SetSystem:  {"sys-apps/usersystem"},
+	} {
+		if got := setNames(t, cfg, name); !slices.Equal(got, want) {
+			t.Errorf("@%s = %v; want %v", name, got, want)
+		}
+	}
+}
+
 func TestSets(t *testing.T) {
 	t.Parallel()
 
