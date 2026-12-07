@@ -26,10 +26,7 @@ func system(t *testing.T, table string, mounted ...string) (*fsroot.Root, string
 	dir := t.TempDir()
 	vdbtest.File(t, dir, "/etc/fstab", table)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	lines := make([]string, 0, 1+len(mounted))
 	lines = append(lines, "22 1 0:21 / / rw - ext4 /dev/root rw\n")
@@ -40,7 +37,7 @@ func system(t *testing.T, table string, mounted ...string) (*fsroot.Root, string
 
 	file := filepath.Join(t.TempDir(), "mountinfo")
 
-	err = os.WriteFile(file, []byte(strings.Join(lines, "")), 0o600)
+	err := os.WriteFile(file, []byte(strings.Join(lines, "")), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +118,7 @@ func TestCheckLeavesWhatItCannotTell(t *testing.T) {
 		t.Errorf("Check without a mount table = %v", err)
 	}
 
-	empty, err := fsroot.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	empty := vdbtest.Root(t, t.TempDir())
 
 	err = fstab.Check(empty, mountInfo, profile)
 	if err != nil {

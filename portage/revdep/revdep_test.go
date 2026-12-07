@@ -61,10 +61,7 @@ func system(t *testing.T) *fsroot.Root {
 	vdbtest.File(t, dir, "/usr/lib64/libgood.la", "dependency_libs=' -L/usr/lib64 -lgood /usr/lib64/libgood.la'\n")
 	vdbtest.File(t, dir, archive, "# libbad.la\ndependency_libs=' -lgone -lgood /usr/lib64/libnothere.la'\n")
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	return root
 }

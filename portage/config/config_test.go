@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
@@ -178,10 +177,7 @@ func TestVarsNeedNoProfile(t *testing.T) {
 		"DISTDIR=\"/var/cache/distfiles\"\nPKGDIR=\"/var/cache/binpkgs\"\n")
 	vdbtest.File(t, dir, makeConf, "PORTDIR=\"/usr/portage\"\nDISTDIR=\"${PORTDIR}/distfiles\"\n")
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	vars, err := config.Vars(root)
 	if err != nil {

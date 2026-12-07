@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -78,10 +77,7 @@ func verifyTree(t *testing.T) (string, *vdb.DB, vdb.Package) {
 	}
 	vdbtest.Install(t, dir, verifyCPV, "0", contents...)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {
@@ -226,10 +222,7 @@ func BenchmarkVerify(b *testing.B) {
 
 	vdbtest.Install(b, dir, verifyCPV, "0", contents...)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		b.Fatal(err)
-	}
+	root := vdbtest.Root(b, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 	"github.com/inode64/glus/webapps"
@@ -48,10 +47,7 @@ func TestCommandsRunAfterAnUpdate(t *testing.T) {
 		t.Fatalf("status %d, ran %v\n%s", got.status, got.ran, got.stdout)
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	state, err := webapps.Configured(root, "dev-db/mariadb")
 	if err != nil || state != (webapps.State{Version: "11.8.10", Merge: 0}) {

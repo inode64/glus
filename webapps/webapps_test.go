@@ -37,10 +37,7 @@ func tree(t *testing.T, files map[string]string) (string, *fsroot.Root) {
 		vdbtest.File(t, dir, name, content)
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	return dir, root
 }

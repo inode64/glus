@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/lostfiles/lostfilestest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -260,10 +259,7 @@ func TestBrokenSettingsStopTheScan(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	_, err = root.ReadFile(settingsFile)
 	if err == nil {
@@ -356,10 +352,7 @@ func TestAddExclusion(t *testing.T) {
 
 	dir, _ := lostfilestest.Tree(t)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	vdbtest.Dir(t, dir, "/etc/portage")
 
@@ -405,15 +398,12 @@ func TestAddExclusionLeavesAFlowList(t *testing.T) {
 
 	dir, _ := lostfilestest.Tree(t)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	flow := "exclude: [/srv/a, /srv/b]\n"
 	vdbtest.File(t, dir, settingsFile, flow)
 
-	_, err = addExclusion(root, "/srv/y")
+	_, err := addExclusion(root, "/srv/y")
 	content, readErr := root.ReadFile(settingsFile)
 
 	if !errors.Is(err, errSettings) || readErr != nil || string(content) != flow {
@@ -427,17 +417,14 @@ func TestAddExclusionKeepsTheFile(t *testing.T) {
 
 	dir, _ := lostfilestest.Tree(t)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	// A link to the real file, with its own mode: the link stays, the file gets the item and keeps its mode.
 	target := "/etc/glus/lostfiles.yml"
 	vdbtest.File(t, dir, target, "init: openrc\n")
 	vdbtest.Link(t, dir, settingsFile, target)
 
-	err = os.Chmod(filepath.Join(dir, target), 0o600)
+	err := os.Chmod(filepath.Join(dir, target), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

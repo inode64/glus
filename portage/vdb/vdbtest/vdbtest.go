@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -79,4 +80,16 @@ func Link(tb testing.TB, dir, name, target string) {
 	if err != nil {
 		tb.Fatal(err)
 	}
+}
+
+// Root opens dir as the root of a tree.
+func Root(tb testing.TB, dir string) *fsroot.Root {
+	tb.Helper()
+
+	root, err := fsroot.New(dir)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return root
 }

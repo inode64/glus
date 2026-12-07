@@ -135,10 +135,7 @@ func scanList(t *testing.T, dir, mountinfo string, extra ...string) (*browser, *
 
 	opts.mountInfo = mountinfo
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	files, err := loadRules(root, opts)
 	if err != nil {
@@ -1122,10 +1119,7 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 	opts.mountInfo = mountinfo
 	opts.console = func() (tui.Console, error) { return term, nil }
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	files, err := loadRules(root, opts)
 	if err != nil {
@@ -1179,10 +1173,7 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 	opts.mountInfo = mountinfo
 	opts.console = func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	scanner, err := lostfiles.New(t.Context(), config(root, nil, opts))
 	if err != nil {

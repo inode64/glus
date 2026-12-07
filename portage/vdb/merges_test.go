@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -34,10 +33,7 @@ func merging(t *testing.T) (string, *vdb.DB) {
 		t.Fatal(err)
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {

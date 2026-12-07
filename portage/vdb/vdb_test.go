@@ -46,10 +46,7 @@ func mergedUsr(t *testing.T) (*fsroot.Root, *vdb.DB) {
 	vdbtest.Dir(t, dir, "/var/db/pkg/app-misc/not a package")
 	vdbtest.File(t, dir, "/var/db/pkg/app-misc/stray-file", "")
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {
@@ -275,12 +272,9 @@ func TestCanceledContextStopsReading(t *testing.T) {
 func TestOpenRequiresADatabase(t *testing.T) {
 	t.Parallel()
 
-	root, err := fsroot.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, t.TempDir())
 
-	_, err = vdb.Open(root)
+	_, err := vdb.Open(root)
 	if !errors.Is(err, vdb.ErrNoDatabase) {
 		t.Fatalf("Open() error = %v; want ErrNoDatabase", err)
 	}
@@ -352,10 +346,7 @@ func BenchmarkBuildIndex(b *testing.B) {
 		vdbtest.Install(b, dir, fmt.Sprintf("app-misc/package%03d-1", pkg), "0", contents...)
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		b.Fatal(err)
-	}
+	root := vdbtest.Root(b, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {

@@ -45,10 +45,7 @@ func TestFilesListsADirectoryAsPortage(t *testing.T) {
 	vdbtest.File(t, dir, useDir+"/.hidden/y", "")
 	vdbtest.File(t, dir, "/etc/portage/make.conf", "")
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	files, unread := listed(t, root, useDir)
 	if want := []string{useDir + "/a/z", useDir + "/b"}; !slices.Equal(files, want) || unread != 0 {
@@ -95,10 +92,7 @@ func TestFilesGoesOnPastADirectoryItCannotRead(t *testing.T) {
 		}
 	})
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	files, unread := listed(t, root, useDir)
 	if want := []string{useDir + "/b"}; !slices.Equal(files, want) || unread != 1 {

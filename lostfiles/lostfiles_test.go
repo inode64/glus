@@ -50,10 +50,7 @@ func newFixture(t *testing.T) fixture {
 
 	dir, mountinfo := lostfilestest.Tree(t)
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	return fixture{root: root, mountinfo: mountinfo}
 }

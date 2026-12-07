@@ -224,10 +224,7 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 	cfg := tree.config(t)
 	cfg.MountInfo = mountinfo
 
-	cfg.Root, err = fsroot.New(link)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg.Root = vdbtest.Root(t, link)
 
 	scanner, seen := lostInfo(t, cfg)
 

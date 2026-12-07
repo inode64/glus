@@ -15,7 +15,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/healthchecks"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -203,10 +202,7 @@ func TestRunUpgradesAndConfigures(t *testing.T) {
 		}
 	}
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	state, err := webapps.Configured(root, "www-apps/listmonk-bin")
 	if err != nil || state != (webapps.State{Version: "6.2.0", Merge: 0}) {

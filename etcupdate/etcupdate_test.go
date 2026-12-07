@@ -58,10 +58,7 @@ func tree(t *testing.T) (string, *fsroot.Root, *etcupdate.Updater) {
 	vdbtest.Link(t, dir, link, "target")
 	vdbtest.Link(t, dir, "/etc/._cfg0000_link", "target")
 
-	root, err := fsroot.New(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := vdbtest.Root(t, dir)
 
 	return dir, root, etcupdate.New(root, []string{"/etc", appRC, oneConf, keptDir},
 		[]string{"/etc/env.d", oneConf})
