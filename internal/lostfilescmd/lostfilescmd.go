@@ -241,23 +241,12 @@ func parse(args []string) (*options, error) {
 	defineFlags(flags, &opts)
 
 	// Paths may come between options; everything after "--" is a path.
-	before, after, _ := cutArgs(args)
-
-	for {
-		err := flags.Parse(before)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
-		}
-
-		if flags.NArg() == 0 {
-			break
-		}
-
-		opts.paths = append(opts.paths, flags.Arg(0))
-		before = flags.Args()[1:]
+	paths, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
 	}
 
-	opts.paths = append(opts.paths, after...)
+	opts.paths = paths
 
 	flags.Visit(func(given *flag.Flag) {
 		switch given.Name {
@@ -411,17 +400,6 @@ func count(set ...bool) int {
 	}
 
 	return total
-}
-
-// cutArgs splits args at the first "--".
-func cutArgs(args []string) ([]string, []string, bool) {
-	for position, arg := range args {
-		if arg == "--" {
-			return args[:position], args[position+1:], true
-		}
-	}
-
-	return args, nil, false
 }
 
 func appendTo(list *[]string) func(string) error {

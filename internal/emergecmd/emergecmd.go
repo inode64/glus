@@ -176,31 +176,12 @@ func parse(args []string) (*options, error) {
 	}
 
 	// Targets may come between options; everything after "--" is a target.
-	before, after := args, []string(nil)
-
-	for position, arg := range args {
-		if arg == "--" {
-			before, after = args[:position], args[position+1:]
-
-			break
-		}
+	targets, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
 	}
 
-	for {
-		err := flags.Parse(before)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
-		}
-
-		if flags.NArg() == 0 {
-			break
-		}
-
-		opts.targets = append(opts.targets, flags.Arg(0))
-		before = flags.Args()[1:]
-	}
-
-	opts.targets = append(opts.targets, after...)
+	opts.targets = targets
 
 	switch {
 	case opts.json && opts.verbose:

@@ -105,20 +105,9 @@ func parse(args []string) (*options, error) {
 	flags.StringVar(&kinds, "type", "", "")
 
 	// The question and its arguments may come between options.
-	var words []string
-
-	for {
-		err := flags.Parse(args)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
-		}
-
-		if flags.NArg() == 0 {
-			break
-		}
-
-		words = append(words, flags.Arg(0))
-		args = flags.Args()[1:]
+	words, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
 	}
 
 	if len(words) == 0 {
@@ -127,7 +116,7 @@ func parse(args []string) (*options, error) {
 
 	opts.question, opts.args = words[0], words[1:]
 
-	err := opts.check(kinds)
+	err = opts.check(kinds)
 	if err != nil {
 		return nil, err
 	}

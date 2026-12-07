@@ -116,3 +116,20 @@ func TestReportWritesBothStreams(t *testing.T) {
 		t.Errorf("Report() with notes that cannot be written = %d", status)
 	}
 }
+
+func TestParseWordsTakesWordsBetweenOptionsAndAfterTheEnd(t *testing.T) {
+	t.Parallel()
+
+	flags := cli.Flags("glus test")
+	verbose := flags.Bool("v", false, "")
+
+	words, err := cli.ParseWords(flags, []string{"a", "-v", "b", "--", "-c", "d"})
+	if err != nil || !*verbose || strings.Join(words, " ") != "a b -c d" {
+		t.Fatalf("ParseWords = %q, %v, -v %t; want a b -c d, -v set", words, err, *verbose)
+	}
+
+	_, err = cli.ParseWords(cli.Flags("glus test"), []string{"a", "-x"})
+	if err == nil {
+		t.Fatal("ParseWords took an unknown option")
+	}
+}

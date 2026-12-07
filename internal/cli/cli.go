@@ -90,6 +90,36 @@ func ParseNoArgs(flags *flag.FlagSet, args []string) error {
 	return err
 }
 
+// ParseWords parses args with flags, where words may come between the options, and returns the words: those among
+// the options, then every word after the first "--".
+func ParseWords(flags *flag.FlagSet, args []string) ([]string, error) {
+	before, after := args, []string(nil)
+
+	for position, arg := range args {
+		if arg == "--" {
+			before, after = args[:position], args[position+1:]
+
+			break
+		}
+	}
+
+	var words []string
+
+	for {
+		err := flags.Parse(before)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
+		}
+
+		if flags.NArg() == 0 {
+			return append(words, after...), nil
+		}
+
+		words = append(words, flags.Arg(0))
+		before = flags.Args()[1:]
+	}
+}
+
 // Flags is a flag set for the command, which returns its errors and writes nothing: the command answers them, with
 // Usage.
 func Flags(command string) *flag.FlagSet {

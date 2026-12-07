@@ -77,19 +77,12 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.noRules, "no-rules", false, "")
 
 	// Packages may come between options.
-	for {
-		err := flags.Parse(args)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
-		}
-
-		if flags.NArg() == 0 {
-			break
-		}
-
-		opts.packages = append(opts.packages, flags.Arg(0))
-		args = flags.Args()[1:]
+	packages, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
 	}
+
+	opts.packages = packages
 
 	return &opts, nil
 }

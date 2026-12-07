@@ -92,24 +92,19 @@ func parse(args []string) (*options, error) {
 	}
 
 	// Paths may come between options.
-	for {
-		err := flags.Parse(args)
-		if err != nil {
-			return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
-		}
-
-		if flags.NArg() == 0 {
-			break
-		}
-
-		// A path is of the system at --root, so a relative one would not be where the current directory is.
-		if !path.IsAbs(flags.Arg(0)) {
-			return nil, fmt.Errorf("%w: %s is not an absolute path", errUsage, flags.Arg(0))
-		}
-
-		opts.paths = append(opts.paths, flags.Arg(0))
-		args = flags.Args()[1:]
+	paths, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
 	}
+
+	for _, name := range paths {
+		// A path is of the system at --root, so a relative one would not be where the current directory is.
+		if !path.IsAbs(name) {
+			return nil, fmt.Errorf("%w: %s is not an absolute path", errUsage, name)
+		}
+	}
+
+	opts.paths = paths
 
 	switch {
 	case opts.preen && opts.list:
