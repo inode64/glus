@@ -327,7 +327,8 @@ func permissionWords(bits fs.FileMode, dir bool) string {
 		}
 	}
 
-	if len(words) < 2 { //nolint:mnd // A single word needs no "and".
+	// A single word needs no "and".
+	if len(words) <= 1 {
 		return strings.Join(words, "")
 	}
 

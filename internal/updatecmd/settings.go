@@ -600,13 +600,15 @@ func (s *settings) numbers() []string {
 
 // wordOf reads the word of the option args[0], attached ("-xauto") or next, as opt_arg_str does.
 func wordOf(args []string) (string, int, error) {
+	const apart = 2 // The option and its word.
+
 	name := args[0]
 
 	switch {
 	case len(name) > 2 && !strings.HasPrefix(name, "--"):
 		return checkWord(name, name[2:], 1)
 	case len(args) > 1:
-		return checkWord(name, args[1], 2) //nolint:mnd // The option and its word.
+		return checkWord(name, args[1], apart)
 	default:
 		return "", 0, usageError{text: "No argument for " + name + " option"}
 	}

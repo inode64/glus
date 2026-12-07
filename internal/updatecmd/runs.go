@@ -166,8 +166,11 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 		return status
 	}
 
-	if len(rest) > 2 { //nolint:mnd // RUN and STEP.
-		return cli.Usage(stdout, stderr, "glus logs", logsUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[2]))
+	// RUN and STEP.
+	const words = 2
+
+	if len(rest) > words {
+		return cli.Usage(stdout, stderr, "glus logs", logsUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[words]))
 	}
 
 	holder, err := lockHolder(procLocks, where.lock)
@@ -620,7 +623,9 @@ func listRuns(runs []runRecord) string {
 
 	var text strings.Builder
 
-	table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0) //nolint:mnd // Two spaces between the columns.
+	const gap = 2 // The spaces between the columns.
+
+	table := tabwriter.NewWriter(&text, 0, 0, gap, ' ', 0)
 	lines := []string{"STARTED\tCOMMAND\tSTATE\tEXIT\tDURATION\tLOGS"}
 
 	for _, run := range runs {
