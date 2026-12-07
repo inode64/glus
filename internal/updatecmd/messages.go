@@ -44,13 +44,13 @@ func (j *job) elogSummary() string {
 	return filepath.Join(dir, "elog", "summary.log")
 }
 
-// markMessages notes where summary.log ends, before the run merges anything.
+// markMessages notes which file summary.log is and where it ends, before the run merges anything.
 func (j *job) markMessages() {
 	j.elogPath = j.elogSummary()
 
 	info, err := os.Stat(j.elogPath)
 	if err == nil {
-		j.elogOffset = info.Size()
+		j.elogFile, j.elogOffset = info, info.Size()
 	}
 }
 
@@ -61,7 +61,7 @@ func (j *job) collectMessages() []string {
 		return nil
 	}
 
-	text, err := readFrom(j.elogPath, j.elogOffset)
+	text, err := newMessages(j.elogPath, j.elogFile, j.elogOffset)
 	if err != nil {
 		j.run.warn("Unable to read the messages of the packages: " + err.Error())
 
@@ -80,7 +80,31 @@ func (j *job) collectMessages() []string {
 	return messageSummary(text)
 }
 
-// readFrom reads path from offset; from its start when it is shorter, as after a rotation.
+// newMessages is what summary.log at path gained since it was the file marked, offset bytes long. Portage has
+// logrotate rename it with nocreate and delaycompress, as a nightly cron job may during a run: what the file held
+// after offset is then in path.1, and what followed it in a new path.
+func newMessages(path string, marked fs.FileInfo, offset int64) (string, error) {
+	current, err := os.Stat(path)
+	if err == nil && (marked == nil || os.SameFile(marked, current)) {
+		return readFrom(path, offset)
+	}
+
+	var before string
+
+	rotated, err := os.Stat(path + ".1")
+	if err == nil && marked != nil && os.SameFile(marked, rotated) {
+		before, err = readFrom(path+".1", offset)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	after, err := readFrom(path, 0)
+
+	return before + after, err
+}
+
+// readFrom reads path from offset; from its start when it is shorter, as after a copytruncate.
 func readFrom(path string, offset int64) (string, error) {
 	file, err := os.Open(path) //nolint:gosec // Portage's summary.log.
 	if errors.Is(err, fs.ErrNotExist) {

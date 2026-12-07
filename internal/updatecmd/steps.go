@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -80,8 +81,9 @@ type job struct {
 	packageArgs []string
 	// theirs are the packages that the clients have installed, once clientsRead.
 	theirs []string
-	// elogPath is Portage's summary.log, which ended at elogOffset when the run started.
+	// elogPath is Portage's summary.log, which was elogFile and ended at elogOffset when the run started.
 	elogPath string
+	elogFile fs.FileInfo
 	// notes end the summary: the warnings and errors of the packages, the news, and what runs the old code.
 	notes   []string
 	mounts  []string

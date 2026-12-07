@@ -111,6 +111,52 @@ func TestARunWithoutMessagesSaysNothingOfThem(t *testing.T) {
 	}
 }
 
+func TestNewMessagesFollowALogrotate(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "summary.log")
+
+	err := os.WriteFile(path, []byte("earlier run\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	marked, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The run appends, logrotate renames the file without creating another, and the run appends again.
+	err = appendFile(path, "first merge\n")
+	if err == nil {
+		err = os.Rename(path, path+".1")
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := newMessages(path, marked, marked.Size())
+	if got != "first merge\n" || err != nil {
+		t.Errorf("rotated: %q, %v", got, err)
+	}
+
+	err = appendFile(path, "second merge, and a longer one\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = newMessages(path, marked, marked.Size())
+	if got != "first merge\nsecond merge, and a longer one\n" || err != nil {
+		t.Errorf("rotated and written: %q, %v", got, err)
+	}
+
+	got, err = newMessages(path, nil, 0)
+	if got != "second merge, and a longer one\n" || err != nil {
+		t.Errorf("created during the run: %q, %v", got, err)
+	}
+}
+
 func TestMessagesAreReadAfterARotation(t *testing.T) {
 	t.Parallel()
 
