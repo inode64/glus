@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -365,5 +366,27 @@ func TestInsideIsTheReverseOfHost(t *testing.T) {
 	system := vdbtest.Root(t, "/")
 	if inside, within := system.Inside(motd); inside != motd || !within {
 		t.Errorf("Inside() on / = %q, %t", inside, within)
+	}
+}
+
+func TestUpGoesFromThePathToTheTop(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string][]string{
+		"/usr/lib/foo": {"/usr/lib/foo", "/usr/lib", "/usr", "/"},
+		"/":            {"/"},
+		"lib/foo":      {"lib/foo", "lib", "."},
+	} {
+		if got := slices.Collect(fsroot.Up(name)); !slices.Equal(got, want) {
+			t.Errorf("Up(%q) = %q; want %q", name, got, want)
+		}
+	}
+
+	for dir := range fsroot.Up("/usr/lib") {
+		if dir != "/usr/lib" {
+			t.Errorf("Up() went on after a break, to %q", dir)
+		}
+
+		break
 	}
 }

@@ -457,7 +457,7 @@ func (s *Scanner) explainAbove(explanation *Explanation, isDir bool) {
 	canonical := explanation.Path
 	scanRoot := s.scanRootOf(canonical)
 
-	for dir := canonical; ; dir = path.Dir(dir) {
+	for dir := range fsroot.Up(canonical) {
 		// As in a scan, which hides a pruned directory and what is below it, but not a file of the same name.
 		reason, pruned := s.pruned[dir]
 		if pruned && (dir != canonical || isDir) && explanation.Pruned == "" {
@@ -470,10 +470,6 @@ func (s *Scanner) explainAbove(explanation *Explanation, isDir bool) {
 
 		if mounted && (!localFS(fsType) || (below && !s.enters(fsType))) && explanation.Mount == "" {
 			explanation.Mount, explanation.MountType = dir, fsType
-		}
-
-		if dir == "/" {
-			return
 		}
 	}
 }

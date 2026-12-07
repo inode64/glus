@@ -176,14 +176,10 @@ func (s *Scanner) roots(paths []string) []string {
 
 func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {
 	// A root on a file system that a scan never enters is skipped, however it was named.
-	for dir := root; ; dir = path.Dir(dir) {
+	for dir := range fsroot.Up(root) {
 		fsType, mounted := s.mounts[dir]
 		if mounted && !localFS(fsType) {
 			return run.skip(root, fsType)
-		}
-
-		if dir == "/" {
-			break
 		}
 	}
 
@@ -225,15 +221,13 @@ func (s *Scanner) hideRoot(ctx context.Context, run *scan, root, reason string) 
 
 // prunedAt tells why name, or a directory above it, is pruned.
 func (s *Scanner) prunedAt(name string) (string, bool) {
-	for dir := name; ; dir = path.Dir(dir) {
+	for dir := range fsroot.Up(name) {
 		if reason, pruned := s.pruned[dir]; pruned {
 			return reason, true
 		}
-
-		if dir == "/" {
-			return "", false
-		}
 	}
+
+	return "", false
 }
 
 func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rules.Cursor) error {

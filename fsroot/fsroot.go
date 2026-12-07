@@ -101,6 +101,18 @@ func Within(name, dir string) bool {
 	return name == dir || strings.HasPrefix(name, strings.TrimSuffix(dir, "/")+"/")
 }
 
+// Up yields name, a clean absolute path, then each directory above it, up to "/".
+func Up(name string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for dir := name; yield(dir); dir = path.Dir(dir) {
+			// path.Dir leaves "/" and "." as they are: a relative name stops at ".".
+			if dir == "/" || dir == "." {
+				return
+			}
+		}
+	}
+}
+
 // WithinAny tells whether name is one of dirs or a path below one, as Within.
 func WithinAny(name string, dirs ...string) bool {
 	return slices.ContainsFunc(dirs, func(dir string) bool { return Within(name, dir) })
