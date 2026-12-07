@@ -395,7 +395,6 @@ func signalGroup(group int, sig syscall.Signal) bool {
 	return syscall.Kill(-group, sig) == nil
 }
 
-// appendFile adds text to the end of a log file.
 // appendLog appends text to the file name of the run logs, and reports when it cannot record what: a step, a retry
 // or a notification. A run without logs records nothing.
 func (r *runner) appendLog(name, text, what string) {
@@ -409,6 +408,7 @@ func (r *runner) appendLog(name, text, what string) {
 	}
 }
 
+// appendFile adds text to the end of a log file.
 func appendFile(name, text string) error {
 	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, logMode) //nolint:gosec // A log file.
 	if err != nil {
