@@ -123,7 +123,7 @@ func (e *Editor) View(rows, columns int) []string {
 	}
 
 	// The name goes last: a long one is what the width of the terminal cuts, not the cursor's place.
-	lines := []string{Reverse + Fit(header+"  "+e.name, columns) + Plain}
+	lines := []string{Header(header+"  "+e.name, columns)}
 
 	for index := e.top; index < e.top+textRows; index++ {
 		switch {

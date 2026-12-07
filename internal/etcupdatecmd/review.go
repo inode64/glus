@@ -176,7 +176,7 @@ func (s *screen) viewReview(rows, columns int) []string {
 	}
 
 	lines := []string{
-		tui.Reverse + tui.Fit(header, columns) + tui.Plain,
+		tui.Header(header, columns),
 		tui.Fit(side("current", update.LiveInfo, s.names)+"   "+side("update", update.NewInfo, s.names), columns),
 	}
 

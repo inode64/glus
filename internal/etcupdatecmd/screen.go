@@ -115,7 +115,7 @@ func (s *screen) View(rows, columns int) []string {
 		header += fmt.Sprintf("  accepted %d  merged in part %d  discarded %d", s.replaced, s.merged, s.discarded)
 	}
 
-	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain}
+	lines := []string{tui.Header(header, columns)}
 
 	for row := range listRows {
 		index := s.offset + row

@@ -249,7 +249,7 @@ func (b *browser) listView(rows, columns int) []string {
 	// The root goes last: a long one is what the width of the terminal cuts, not the counts.
 	header += "  root " + b.root
 
-	lines := []string{tui.Reverse + tui.Fit(header, columns) + tui.Plain, tui.Fit(b.columnNames(), columns)}
+	lines := []string{tui.Header(header, columns), tui.Fit(b.columnNames(), columns)}
 	first, last := b.selection()
 
 	for row := range listRows {
@@ -388,7 +388,7 @@ func (b *browser) pageView(rows, columns int) []string {
 	count := pageRows(rows)
 	shown.offset = max(min(shown.offset, len(shown.lines)-count), 0)
 
-	lines := []string{tui.Reverse + tui.Fit(shown.header, columns) + tui.Plain, tui.Fit(shown.head, columns)}
+	lines := []string{tui.Header(shown.header, columns), tui.Fit(shown.head, columns)}
 
 	for row := range count {
 		line := ""

@@ -46,6 +46,11 @@ func Fit(text string, width int) string {
 	return string([]rune(text)[:width-1]) + "…"
 }
 
+// Header is the first line of a screen: text in reverse video, cut to width.
+func Header(text string, width int) string {
+	return Reverse + Fit(text, width) + Plain
+}
+
 // LsMode writes a mode as ls -l does, rather than as fs.FileMode.String: "lrwxrwxrwx", "-rwsr-xr-x", "drwxrwxrwt".
 func LsMode(mode fs.FileMode) string {
 	kind := byte('-')
