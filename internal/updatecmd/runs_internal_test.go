@@ -121,6 +121,21 @@ func TestLogsRefuseWhatNamesNothing(t *testing.T) {
 	}
 }
 
+func TestLogsReportUnreadableOutputAsIncomplete(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+	name := runningRun(t, fix, time.Now())
+	dir := filepath.Join("logs", name)
+	missing := "command-1-2.log"
+	fix.write(t, filepath.Join(dir, missing+".meta"), "Step: 1\nCommand: emerge -uDN world\nStatus: running\n")
+
+	got := fix.show(t, showLogs, name, "1")
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "Building\n", "(unreadable: ")
+	assertContains(t, got.stderr, "glus logs: ", filepath.Join(fix.dir, dir, missing))
+}
+
 func TestStatusTellsHowTheLastRunEnded(t *testing.T) {
 	t.Parallel()
 

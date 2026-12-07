@@ -186,11 +186,15 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	text, err := showStep(logs, rest[1])
-	if err != nil {
+	if errors.Is(err, errNoStep) {
 		return cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitUsage)
 	}
 
-	return cli.Write(stdout, text, cli.ExitOK)
+	if err != nil {
+		status = cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitIncomplete)
+	}
+
+	return cli.Write(stdout, text, status)
 }
 
 // locate reads the options of a command that reads the runs, and glus.yml, into where the runs keep their lock
@@ -718,7 +722,10 @@ func showRun(run runRecord, logs []commandLog) string {
 
 // showStep is the output of the commands of a step, each after its command and how it ended.
 func showStep(logs []commandLog, step string) (string, error) {
-	var parts []string
+	var (
+		parts    []string
+		problems []error
+	)
 
 	for _, entry := range logs {
 		if entry.step != step {
@@ -732,6 +739,7 @@ func showStep(logs []commandLog, step string) (string, error) {
 
 		output, err := os.ReadFile(entry.log)
 		if err != nil {
+			problems = append(problems, err)
 			output = []byte("(unreadable: " + err.Error() + ")\n")
 		}
 
@@ -742,5 +750,5 @@ func showStep(logs []commandLog, step string) (string, error) {
 		return "", fmt.Errorf("%w %s", errNoStep, step)
 	}
 
-	return strings.Join(parts, "\n"), nil
+	return strings.Join(parts, "\n"), errors.Join(problems...)
 }
