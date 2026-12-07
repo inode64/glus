@@ -109,6 +109,15 @@ type commandLog struct {
 	duration string
 }
 
+// ending tells how the command ended, with its exit status and how long it took, or that it is still running.
+func (c commandLog) ending() string {
+	if c.exit == "" {
+		return "running"
+	}
+
+	return "exit " + c.exit + ", " + c.duration
+}
+
 // places are where the runs keep their lock and logs.
 type places struct {
 	lock, logs string
@@ -700,12 +709,7 @@ func showRun(run runRecord, logs []commandLog) string {
 	}
 
 	for _, entry := range logs {
-		ended := "running"
-		if entry.exit != "" {
-			ended = "exit " + entry.exit + ", " + entry.duration
-		}
-
-		lines = append(lines, fmt.Sprintf("  step %s: %s (%s) %s", entry.step, entry.command, ended,
+		lines = append(lines, fmt.Sprintf("  step %s: %s (%s) %s", entry.step, entry.command, entry.ending(),
 			filepath.Base(entry.log)))
 	}
 
@@ -724,18 +728,13 @@ func showStep(logs []commandLog, step string) (string, error) {
 			continue
 		}
 
-		ended := "running"
-		if entry.exit != "" {
-			ended = "exit " + entry.exit + ", " + entry.duration
-		}
-
 		output, err := os.ReadFile(entry.log)
 		if err != nil {
 			problems = append(problems, err)
 			output = []byte("(unreadable: " + err.Error() + ")\n")
 		}
 
-		parts = append(parts, "==> "+entry.log+": "+entry.command+" ("+ended+")\n"+string(output))
+		parts = append(parts, "==> "+entry.log+": "+entry.command+" ("+entry.ending()+")\n"+string(output))
 	}
 
 	if len(parts) == 0 {
