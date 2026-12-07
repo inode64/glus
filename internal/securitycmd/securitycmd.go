@@ -141,10 +141,7 @@ func check(ctx context.Context, rootDir string) (report, error) {
 		checked.Problems = append(checked.Problems, err.Error())
 	}
 
-	byCP := map[string][]vdb.Package{}
-	for _, pkg := range installed {
-		byCP[pkg.CPV.CP()] = append(byCP[pkg.CPV.CP()], pkg)
-	}
+	byCP := vdb.ByCP(installed)
 
 	upgrades := upgrader{cfg: cfg, ebuilds: map[string][]repo.Ebuild{}, problems: &checked.Problems}
 	applied := injected(root)

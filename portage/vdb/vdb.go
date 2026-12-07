@@ -60,6 +60,16 @@ func (p Package) Match() atom.Match {
 	return atom.Match{CPV: p.CPV, Slot: p.Slot, Repo: p.Repo}
 }
 
+// ByCP groups pkgs by their category and name, in the order of pkgs.
+func ByCP(pkgs []Package) map[string][]Package {
+	grouped := map[string][]Package{}
+	for _, pkg := range pkgs {
+		grouped[pkg.CPV.CP()] = append(grouped[pkg.CPV.CP()], pkg)
+	}
+
+	return grouped
+}
+
 // Open finds the database of root.
 func Open(root *fsroot.Root) (*DB, error) {
 	dir, err := root.Realpath(DatabaseDir)

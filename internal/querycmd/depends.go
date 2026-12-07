@@ -36,10 +36,7 @@ type dependencyReport struct {
 func (o *output) depends(
 	ctx context.Context, database *vdb.DB, installed, targets []vdb.Package, opts *options, unmatched []int,
 ) {
-	byCP := map[string][]vdb.Package{}
-	for _, pkg := range targets {
-		byCP[pkg.CPV.CP()] = append(byCP[pkg.CPV.CP()], pkg)
-	}
+	byCP := vdb.ByCP(targets)
 
 	// needed tells, for each atom of opts, whether a package depends on one of those it matches.
 	needed := make([]bool, len(opts.deps))

@@ -449,3 +449,23 @@ func TestDependenciesFollowTheUseFlagsOfTheBuild(t *testing.T) {
 		t.Errorf("Dependencies() = %q, problems %q", seen, problems)
 	}
 }
+
+func TestByCPGroupsTheVersionsOfAPackage(t *testing.T) {
+	t.Parallel()
+
+	pkgs := make([]vdb.Package, 0, 3)
+
+	for _, cpv := range []string{"app-misc/foo-1", "app-misc/bar-2", "app-misc/foo-2"} {
+		parsed, err := atom.ParseCPV(cpv)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pkgs = append(pkgs, vdb.Package{CPV: parsed, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""})
+	}
+
+	grouped := vdb.ByCP(pkgs)
+	if len(grouped) != 2 || len(grouped["app-misc/foo"]) != 2 || grouped["app-misc/foo"][1].CPV.Version != "2" {
+		t.Errorf("ByCP() = %v", grouped)
+	}
+}

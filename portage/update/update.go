@@ -138,12 +138,8 @@ func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
 	}
 
 	checker := &Checker{
-		cfg: cfg, db: database, byCP: map[string][]vdb.Package{}, ebuilds: map[string][]candidate{},
+		cfg: cfg, db: database, byCP: vdb.ByCP(installed), ebuilds: map[string][]candidate{},
 		unread: map[string]bool{}, installed: installed, Problems: nil, Warnings: nil, world: nil, system: nil,
-	}
-
-	for _, pkg := range installed {
-		checker.byCP[pkg.CPV.CP()] = append(checker.byCP[pkg.CPV.CP()], pkg)
 	}
 
 	checker.system, err = cfg.Set(config.SetSystem)
