@@ -97,14 +97,7 @@ func (s *screen) View(rows, columns int) []string {
 
 	listRows := max(rows-headerLines-footerLines, 1)
 
-	switch {
-	case s.cursor < s.offset:
-		s.offset = s.cursor
-	case s.cursor >= s.offset+listRows:
-		s.offset = s.cursor - listRows + 1
-	}
-
-	s.offset = max(min(s.offset, len(s.entries)-listRows), 0)
+	s.offset = tui.Follow(s.cursor, s.offset, listRows, len(s.entries))
 
 	header := fmt.Sprintf("glus etc-update  %s  root %s", cli.Plural(len(s.entries), "update", "updates"), s.root)
 	if s.automerged > 0 {

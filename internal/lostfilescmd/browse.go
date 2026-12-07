@@ -233,14 +233,7 @@ func (b *browser) sortOrMove(key string, rows int) {
 func (b *browser) listView(rows, columns int) []string {
 	listRows := pageRows(rows)
 
-	switch {
-	case b.cursor < b.offset:
-		b.offset = b.cursor
-	case b.cursor >= b.offset+listRows:
-		b.offset = b.cursor - listRows + 1
-	}
-
-	b.offset = max(min(b.offset, len(b.items)-listRows), 0)
+	b.offset = tui.Follow(b.cursor, b.offset, listRows, len(b.items))
 
 	header := fmt.Sprintf("glus lostfiles  %d lost paths  %s", len(b.items), cli.Human(bytesIn(b.items)))
 	if b.removed > 0 || b.excluded > 0 {

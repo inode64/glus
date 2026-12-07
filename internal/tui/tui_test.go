@@ -220,3 +220,21 @@ func TestPrintableShowsNoControlCharacter(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowKeepsTheCursorOnTheScreen(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ cursor, offset, rows, count, want int }{
+		{cursor: 5, offset: 0, rows: 10, count: 20, want: 0},
+		{cursor: 12, offset: 0, rows: 10, count: 20, want: 3},
+		{cursor: 2, offset: 5, rows: 10, count: 20, want: 2},
+		// A list that got shorter scrolls back, so that the screen stays full.
+		{cursor: 9, offset: 8, rows: 5, count: 10, want: 5},
+		{cursor: 0, offset: 3, rows: 10, count: 4, want: 0},
+	} {
+		if got := tui.Follow(test.cursor, test.offset, test.rows, test.count); got != test.want {
+			t.Errorf("Follow(%d, %d, %d, %d) = %d; want %d", test.cursor, test.offset, test.rows, test.count, got,
+				test.want)
+		}
+	}
+}

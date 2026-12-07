@@ -35,6 +35,19 @@ const (
 	KeySave          = "ctrl-s"
 )
 
+// Follow is the first line to show of a list of count lines, rows of them at once, so that the line at cursor shows:
+// it scrolls from offset as little as the cursor needs, and never past the end of the list.
+func Follow(cursor, offset, rows, count int) int {
+	switch {
+	case cursor < offset:
+		offset = cursor
+	case cursor >= offset+rows:
+		offset = cursor - rows + 1
+	}
+
+	return max(min(offset, count-rows), 0)
+}
+
 // Move is position after key in a list of count lines that shows page of them at once, always within the list, and
 // whether key moves: up and down, by a page, to the first line and to the last, also with the keys of less.
 func Move(key string, position, count, page int) (int, bool) {
