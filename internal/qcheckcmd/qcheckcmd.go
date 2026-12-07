@@ -8,11 +8,10 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"sync"
-	"sync/atomic"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/portage/config"
@@ -138,7 +137,7 @@ func run(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer
 	}
 
 	report := newReporter(out, stderr, len(packages))
-	verify(packages, func(pkg vdb.Package) result { return check.check(ctx, pkg) }, report.add)
+	verify(ctx, packages, func(pkg vdb.Package) result { return check.check(ctx, pkg) }, report.add)
 
 	return report.finish()
 }
@@ -246,35 +245,27 @@ func (c checker) check(ctx context.Context, pkg vdb.Package) result {
 
 // verify checks the packages in parallel, as reading their files waits on the disk more than on the processor,
 // and hands each result to report in the order of the packages.
-func verify(packages []vdb.Package, check func(vdb.Package) result, report func(result)) {
+func verify(ctx context.Context, packages []vdb.Package, check func(vdb.Package) result, report func(result)) {
 	results := make([]chan result, len(packages))
 	for index := range results {
 		results[index] = make(chan result, 1)
 	}
 
-	var (
-		next    atomic.Int64
-		workers sync.WaitGroup
-	)
+	// Every package gets the result that the loop below waits for, even once ctx ends.
+	checked := make(chan struct{})
 
-	for range min(runtime.GOMAXPROCS(0), len(packages)) {
-		workers.Go(func() {
-			for {
-				index := int(next.Add(1) - 1)
-				if index >= len(packages) {
-					return
-				}
-
-				results[index] <- check(packages[index])
-			}
+	go func() {
+		parallel.Each(context.WithoutCancel(ctx), runtime.GOMAXPROCS(0), len(packages), func(index int) {
+			results[index] <- check(packages[index])
 		})
-	}
+		close(checked)
+	}()
 
 	for _, done := range results {
 		report(<-done)
 	}
 
-	workers.Wait()
+	<-checked
 }
 
 func fail(stderr io.Writer, err error, code int) int {
