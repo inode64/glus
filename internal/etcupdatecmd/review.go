@@ -70,24 +70,13 @@ func (s *screen) handleReview(key string, rows int) {
 func (s *screen) scrollBy(key string, rows int) {
 	body := bodyRows(rows)
 
-	switch key {
-	case tui.KeyUp, "k":
-		s.scroll--
-	case tui.KeyDown, "j":
-		s.scroll++
-	case tui.KeyPageUp:
-		s.scroll -= body
-	case tui.KeyPageDown:
-		s.scroll += body
-	case tui.KeyHome, "g":
-		s.scroll = 0
-	case tui.KeyEnd, "G":
-		s.scroll = len(s.lines)
-	default:
+	// The last position shows the last page of the diff.
+	scroll, moved := tui.Move(key, s.scroll, len(s.lines)-body+1, body)
+	if !moved {
 		return
 	}
 
-	s.scroll = max(min(s.scroll, len(s.lines)-body), 0)
+	s.scroll = scroll
 
 	if len(s.starts) > 0 && !s.visible(s.block, body) {
 		for block := range s.starts {

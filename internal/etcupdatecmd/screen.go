@@ -149,21 +149,10 @@ func (s *screen) handleList(key string, rows int) bool {
 		s.askReplace()
 	case "d":
 		s.askDiscard()
-	case tui.KeyUp, "k":
-		s.cursor--
-	case tui.KeyDown, "j":
-		s.cursor++
-	case tui.KeyPageUp:
-		s.cursor -= page
-	case tui.KeyPageDown:
-		s.cursor += page
-	case tui.KeyHome, "g":
-		s.cursor = 0
-	case tui.KeyEnd, "G":
-		s.cursor = len(s.entries) - 1
 	}
 
-	s.cursor = max(min(s.cursor, len(s.entries)-1), 0)
+	// Within the list, which a replace or a discard may have shortened.
+	s.cursor, _ = tui.Move(key, s.cursor, len(s.entries), page)
 
 	return false
 }

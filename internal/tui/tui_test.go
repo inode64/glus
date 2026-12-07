@@ -167,3 +167,25 @@ func TestRunDrawsAfterEachKeyUntilOneCloses(t *testing.T) {
 		t.Errorf("Run() = %v, keys %q", err, list.keys)
 	}
 }
+
+func TestMoveStaysWithinTheList(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		key       string
+		from, to  int
+		movesWell bool
+	}{
+		{key: "j", from: 3, to: 4, movesWell: true},
+		{key: tui.KeyUp, from: 0, to: 0, movesWell: true},
+		{key: tui.KeyPageDown, from: 5, to: 9, movesWell: true},
+		{key: tui.KeyPageUp, from: 5, to: 1, movesWell: true},
+		{key: "G", from: 0, to: 9, movesWell: true},
+		{key: tui.KeyHome, from: 7, to: 0, movesWell: true},
+		{key: "x", from: 12, to: 9, movesWell: false},
+	} {
+		if to, moves := tui.Move(test.key, test.from, 10, 4); to != test.to || moves != test.movesWell {
+			t.Errorf("%s from %d: %d, %t; want %d, %t", test.key, test.from, to, moves, test.to, test.movesWell)
+		}
+	}
+}

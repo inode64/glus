@@ -325,27 +325,7 @@ func (b *browser) sort() {
 }
 
 func (b *browser) move(key string, rows int) {
-	b.cursor = moved(key, b.cursor, len(b.items), pageRows(rows))
-}
-
-// moved is a position after key, in a list of count lines that shows page of them at once.
-func moved(key string, position, count, page int) int {
-	switch key {
-	case tui.KeyUp, "k":
-		position--
-	case tui.KeyDown, "j":
-		position++
-	case tui.KeyPageUp:
-		position -= page
-	case tui.KeyPageDown:
-		position += page
-	case tui.KeyHome, "g":
-		position = 0
-	case tui.KeyEnd, "G":
-		position = count - 1
-	}
-
-	return max(min(position, count-1), 0)
+	b.cursor, _ = tui.Move(key, b.cursor, len(b.items), pageRows(rows))
 }
 
 // pageRows is the number of lines of a list on a screen of rows lines.
@@ -399,7 +379,7 @@ func (b *browser) handlePage(key string, rows int) bool {
 	case key == "q" || key == tui.KeyEscape || slices.Contains(b.page.back, key):
 		b.page = nil
 	default:
-		b.page.offset = moved(key, b.page.offset, len(b.page.lines), pageRows(rows))
+		b.page.offset, _ = tui.Move(key, b.page.offset, len(b.page.lines), pageRows(rows))
 	}
 
 	return false

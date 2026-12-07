@@ -35,6 +35,31 @@ const (
 	KeySave          = "ctrl-s"
 )
 
+// Move is position after key in a list of count lines that shows page of them at once, always within the list, and
+// whether key moves: up and down, by a page, to the first line and to the last, also with the keys of less.
+func Move(key string, position, count, page int) (int, bool) {
+	moved := true
+
+	switch key {
+	case KeyUp, "k":
+		position--
+	case KeyDown, "j":
+		position++
+	case KeyPageUp:
+		position -= page
+	case KeyPageDown:
+		position += page
+	case KeyHome, "g":
+		position = 0
+	case KeyEnd, "G":
+		position = count - 1
+	default:
+		moved = false
+	}
+
+	return max(min(position, count-1), 0), moved
+}
+
 // DecodeKeys names the keys that one read from the terminal holds.
 func DecodeKeys(data []byte) []string {
 	sequences := map[string]string{
