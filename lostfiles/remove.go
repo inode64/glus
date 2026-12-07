@@ -21,14 +21,14 @@ var (
 )
 
 // Lost tells whether a scan reports the path: one that nothing records or expects, a broken link where the scan
-// looks for them, even one that a package records or a rule or a policy expects, or the directory of an
-// interrupted merge.
+// looks for them, even one that a package records or a rule or a policy expects, the directory of an interrupted
+// merge, or a kernel source tree for its build outputs.
 func (e Explanation) Lost() bool {
 	if !e.Exists || e.Mount != "" {
 		return false
 	}
 
-	if e.Broken && e.linkSearched || e.Merge != nil {
+	if e.Broken && e.linkSearched || e.Merge != nil || e.BuildOutputs && e.Pruned == "" {
 		return true
 	}
 

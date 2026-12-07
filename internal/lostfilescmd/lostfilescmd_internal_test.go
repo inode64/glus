@@ -225,6 +225,13 @@ func TestTools(t *testing.T) {
 		t.Fatalf("--explain dangling: %d\n%s%s", got.status, got.stdout, got.stderr)
 	}
 
+	// The scan reports the build outputs of a recorded tree that no installed kernel uses.
+	got = runTree(t, explainFlag, "/usr/src/linux-6.6.2-gentoo")
+	if got.status != cli.ExitFound || !strings.HasSuffix(got.stdout,
+		"kernel build outputs: no installed kernel builds from this tree\nverdict: lost\n") {
+		t.Fatalf("--explain an unused kernel tree: %d\n%s%s", got.status, got.stdout, got.stderr)
+	}
+
 	// A "dir" rule makes the directory itself count as recorded.
 	got = runTree(t, explainFlag, "/var/cache")
 	if got.status != cli.ExitOK || !strings.HasSuffix(got.stdout, "verdict: not reported\n") {

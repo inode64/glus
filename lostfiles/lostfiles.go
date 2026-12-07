@@ -212,6 +212,9 @@ type Explanation struct {
 	Covered bool
 	// Broken tells that the path is a link whose target does not exist.
 	Broken bool
+	// BuildOutputs tells a recorded kernel source tree that no installed kernel uses, which a scan reports for the
+	// build outputs that it holds.
+	BuildOutputs bool
 	// linkSearched tells that a scan looks for broken links where the path is: no rule or policy hides a directory
 	// above it, or the one that does is below LinkDirs.
 	linkSearched bool
@@ -381,6 +384,9 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 		Path: canonical, RuleAt: ruleAt, Pruned: "", PrunedAt: "", Expected: s.known[canonical], Mount: "",
 		MountType: "", Target: target, Owners: owners, OpenBy: s.open.held(canonical, isDir), Merge: merge,
 		Rule: rule, Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
+		// As in a scan, which reports such a tree unless a rule that is not "dir" hides it, or it holds no output.
+		BuildOutputs: isDir && s.isUnusedSource(canonical) && (!covered || rule.Known) &&
+			s.summarizeBuild(ctx, canonical).Entries > 0,
 	}
 
 	s.explainAbove(&explanation, isDir)

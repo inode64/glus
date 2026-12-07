@@ -52,6 +52,10 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 		lines = append(lines, "not scanned: "+explanation.MountType+" mount at "+cli.Quote(explanation.Mount))
 	}
 
+	if explanation.BuildOutputs {
+		lines = append(lines, "kernel build outputs: no installed kernel builds from this tree")
+	}
+
 	if merge := explanation.Merge; merge != nil {
 		installed := merge.CPV.CP() + " not installed"
 		if len(merge.Installed) > 0 {
