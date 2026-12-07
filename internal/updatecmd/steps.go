@@ -660,10 +660,10 @@ func (j *job) emergeAction(args ...string) int {
 		concat([]string{emerge}, j.emergeArgs(), args), nil)
 }
 
-// eclean removes with glus eclean the distfiles, or the binary packages, as what says, that nothing installed needs.
-func (j *job) eclean(what string) int {
+// eclean removes with glus eclean the distfiles, or the binary packages, as args say, that nothing installed needs.
+func (j *job) eclean(args ...string) int {
 	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		concat([]string{j.sys.glus, "eclean"}, j.pretendArgs, []string{what}), nil)
+		concat([]string{j.sys.glus, "eclean"}, j.pretendArgs, args), nil)
 }
 
 func (j *job) ensureCrypt() int {

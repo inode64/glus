@@ -377,9 +377,8 @@ const ecleanExclude = "etc/eclean/packages.exclude"
 // cleanBinaries removes the binary packages that no installed version needs, but those of the packages that only
 // the clients have: without them, there would be nothing to update or install them with.
 func (j *job) cleanBinaries() int {
-	args := concat([]string{j.sys.glus, "eclean"}, j.pretendArgs)
 	if len(fields(j.set.clients)) == 0 {
-		return j.run.command(commandFlags{pretendSafe: true, discard: false}, append(args, "packages"), nil)
+		return j.eclean("packages")
 	}
 
 	theirs, read := j.clientPackages()
@@ -391,26 +390,10 @@ func (j *job) cleanBinaries() int {
 
 	// A plan reads no client.
 	if len(theirs) == 0 {
-		return j.run.command(commandFlags{pretendSafe: true, discard: false}, append(args, "packages"), nil)
+		return j.eclean("packages")
 	}
 
-	ours, err := j.installedHere()
-	if err != nil {
-		j.run.error("Binary packages kept: " + err.Error())
-
-		return refused
-	}
-
-	only := slices.DeleteFunc(slices.Clone(theirs), func(cp string) bool { return slices.Contains(ours, cp) })
-
-	text, err := j.ecleanExclusions(only)
-	if err != nil {
-		j.run.error("Binary packages kept: " + err.Error())
-
-		return refused
-	}
-
-	exclusions, err := os.CreateTemp("", "glus-eclean-*")
+	exclusions, err := j.writeExclusions(theirs)
 	if err != nil {
 		j.run.error("Binary packages kept: " + err.Error())
 
@@ -418,11 +401,34 @@ func (j *job) cleanBinaries() int {
 	}
 
 	defer func() {
-		removeErr := os.Remove(exclusions.Name())
+		removeErr := os.Remove(exclusions)
 		if removeErr != nil {
-			j.run.warn("Unable to remove " + exclusions.Name() + ": " + removeErr.Error())
+			j.run.warn("Unable to remove " + exclusions + ": " + removeErr.Error())
 		}
 	}()
+
+	return j.eclean("-e", exclusions, "packages")
+}
+
+// writeExclusions writes to a temporary file, which the caller removes, the exclusions that keep the binary packages
+// of theirs, the packages of the clients, that this system does not have.
+func (j *job) writeExclusions(theirs []string) (string, error) {
+	ours, err := j.installedHere()
+	if err != nil {
+		return "", err
+	}
+
+	only := slices.DeleteFunc(slices.Clone(theirs), func(cp string) bool { return slices.Contains(ours, cp) })
+
+	text, err := j.ecleanExclusions(only)
+	if err != nil {
+		return "", err
+	}
+
+	exclusions, err := os.CreateTemp("", "glus-eclean-*")
+	if err != nil {
+		return "", fmt.Errorf("exclusions: %w", err)
+	}
 
 	_, err = exclusions.WriteString(text)
 	if closeErr := exclusions.Close(); err == nil {
@@ -430,13 +436,10 @@ func (j *job) cleanBinaries() int {
 	}
 
 	if err != nil {
-		j.run.error("Binary packages kept: " + err.Error())
-
-		return refused
+		return "", errors.Join(fmt.Errorf("exclusions: %w", err), os.Remove(exclusions.Name()))
 	}
 
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		append(args, "-e", exclusions.Name(), "packages"), nil)
+	return exclusions.Name(), nil
 }
 
 // ecleanExclusions is the exclusion file of glus eclean packages that keeps the packages only: the exclusions of
