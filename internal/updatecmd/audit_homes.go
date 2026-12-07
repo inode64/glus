@@ -208,7 +208,7 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 	index, err := a.packageIndex(ctx)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	var problems []string

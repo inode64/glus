@@ -248,7 +248,7 @@ func (a *audit) preload() finding {
 	case errors.Is(err, fs.ErrNotExist):
 		return found(name, stateOK, "no /etc/ld.so.preload", "", nil)
 	case err != nil:
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	var libraries []string

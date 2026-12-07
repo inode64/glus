@@ -189,7 +189,7 @@ func (a *audit) packageIndex(ctx context.Context) (*vdb.Index, error) {
 
 // noAccounts is the finding of a check that needs the accounts, which could not be read.
 func (a *audit) noAccounts(name string) finding {
-	return found(name, stateUnknown, a.accountsErr.Error(), "", nil)
+	return unknown(name, a.accountsErr)
 }
 
 // tally is the finding of a check that lists problems: ok with okSummary when there are none.

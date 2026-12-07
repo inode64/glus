@@ -38,6 +38,11 @@ func found(name, state, summary, hint string, items []string) finding {
 	return finding{Name: name, State: state, Summary: summary, Hint: hint, Items: items}
 }
 
+// unknown is the finding of a check that err kept from an answer.
+func unknown(name string, err error) finding {
+	return found(name, stateUnknown, err.Error(), "", nil)
+}
+
 // unready is the finding of a check that needs the Portage tree and its packages, and whether the check must stop
 // at it: the tree is not mounted, or the packages could not be read.
 func (d *doctor) unready(name string) (finding, bool) {
@@ -46,7 +51,7 @@ func (d *doctor) unready(name string) (finding, bool) {
 	}
 
 	if d.checker == nil {
-		return found(name, stateUnknown, d.checkErr.Error(), "", nil), true
+		return unknown(name, d.checkErr), true
 	}
 
 	return finding{}, false
@@ -63,7 +68,7 @@ func (d *doctor) profile() finding {
 
 	dir, err := portageconfig.ProfileDir(d.root)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	profile := dir
@@ -138,7 +143,7 @@ func (d *doctor) lastUpdate() finding {
 
 	runs, err := readRuns(d.logDir, d.locked)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	var last, success *runRecord
@@ -259,12 +264,12 @@ func (d *doctor) merges(ctx context.Context) finding {
 
 	database, err := vdb.Open(d.root)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	merges, err := database.Merges(ctx)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	var items []string
@@ -304,7 +309,7 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 
 	results, err := d.checker.Check(ctx, nil, false)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	var items []string
@@ -345,7 +350,7 @@ func (d *doctor) binaryPackages() finding {
 
 	built, err := binaryCPVs(pkgdir)
 	if err != nil {
-		return found(name, stateUnknown, err.Error(), "", nil)
+		return unknown(name, err)
 	}
 
 	excluded := buildExclusions(d.portage["EMERGE_DEFAULT_OPTS"])
