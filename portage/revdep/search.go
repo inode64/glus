@@ -92,8 +92,7 @@ func (s *search) masked(name string) bool {
 
 // maskedFile tells whether the real path of a file is left out, by its own path or by a directory above it.
 func (s *search) maskedFile(resolved string) bool {
-	return s.masked(resolved) ||
-		slices.ContainsFunc(s.maskedDirs, func(dir string) bool { return fsroot.Within(resolved, dir) })
+	return s.masked(resolved) || fsroot.WithinAny(resolved, s.maskedDirs...)
 }
 
 // settings are the lines of the files of ConfDir that are not comments.

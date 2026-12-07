@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/lostfiles"
@@ -845,9 +846,7 @@ func staysReported(event lostfiles.Event) string {
 
 // drop takes name and everything below it off the list.
 func (b *browser) drop(name string) {
-	b.items = slices.DeleteFunc(b.items, func(entry item) bool {
-		return entry.event.Path == name || strings.HasPrefix(entry.event.Path, strings.TrimSuffix(name, "/")+"/")
-	})
+	b.items = slices.DeleteFunc(b.items, func(entry item) bool { return fsroot.Within(entry.event.Path, name) })
 	b.cursor = max(min(b.cursor, len(b.items)-1), 0)
 }
 
