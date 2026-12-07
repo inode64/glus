@@ -133,3 +133,15 @@ func TestParseWordsTakesWordsBetweenOptionsAndAfterTheEnd(t *testing.T) {
 		t.Fatal("ParseWords took an unknown option")
 	}
 }
+
+func TestFailIndentsTheOtherLinesOfAnError(t *testing.T) {
+	t.Parallel()
+
+	var errOut bytes.Buffer
+
+	status := cli.Fail(&errOut, "glus test", errors.Join(errClosed, errClosed), cli.ExitIncomplete)
+
+	if status != cli.ExitIncomplete || errOut.String() != "glus test: broken pipe\n  broken pipe\n" {
+		t.Fatalf("Fail = %d, %q", status, errOut.String())
+	}
+}

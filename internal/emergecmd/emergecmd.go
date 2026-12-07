@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -204,5 +203,5 @@ func failure(err error) int {
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Write(stderr, "glus emerge: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", code)
+	return cli.Fail(stderr, "glus emerge", err, code)
 }

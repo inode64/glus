@@ -47,7 +47,7 @@ func Helper(ctx context.Context, args []string, stdin io.ReadCloser, stdout, std
 
 	policy, err := LoadPolicy(os.Geteuid() == 0)
 	if err != nil {
-		return cli.Write(stderr, "glus mcp-helper: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitUsage)
 	}
 
 	binary, err := os.Executable()
@@ -56,7 +56,7 @@ func Helper(ctx context.Context, args []string, stdin io.ReadCloser, stdout, std
 	}
 
 	if err != nil {
-		return cli.Write(stderr, "glus mcp-helper: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitUsage)
 	}
 
 	return serveHelper(ctx, policy, binary, stdin, stdout, stderr)
@@ -87,7 +87,7 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 
 	release, audit, err := helperGuard(ctx, request.Client)
 	if err != nil {
-		return cli.Write(stderr, "glus mcp-helper: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitIncomplete)
 	}
 	defer release()
 

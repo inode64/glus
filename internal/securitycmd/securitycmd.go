@@ -80,7 +80,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	checked, err := check(ctx, *root)
 	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	status := cli.CheckStatus(len(checked.Problems) > 0, len(checked.Advisories) > 0)

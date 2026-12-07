@@ -142,13 +142,13 @@ func run(args []string, sys host, stdout, stderr io.Writer) int {
 	if opts.predict {
 		targets, err = predictTargets(opts, sys.stdin)
 		if err != nil {
-			return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
+			return cli.Fail(stderr, command, err, cli.ExitUsage)
 		}
 	}
 
 	log, err := read(opts, booted(sys.proc))
 	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	switch {

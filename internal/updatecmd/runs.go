@@ -145,12 +145,12 @@ func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	holder, err := lockHolder(procLocks, where.lock)
 	if err != nil {
-		return cli.Write(stderr, "glus status: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus status", err, cli.ExitIncomplete)
 	}
 
 	runs, err := readRuns(where.logs, holder != 0)
 	if err != nil {
-		return cli.Write(stderr, "glus status: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus status", err, cli.ExitIncomplete)
 	}
 
 	if holder == 0 {
@@ -177,7 +177,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	runs, err := readRuns(where.logs, holder != 0)
 	if err != nil {
-		return cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus logs", err, cli.ExitIncomplete)
 	}
 
 	if len(rest) == 0 {
@@ -186,7 +186,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	run, err := findRun(runs, rest[0])
 	if err != nil {
-		return cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus logs", err, cli.ExitUsage)
 	}
 
 	logs := readCommandLogs(run.dir)
@@ -196,11 +196,11 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	text, err := showStep(logs, rest[1])
 	if errors.Is(err, errNoStep) {
-		return cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus logs", err, cli.ExitUsage)
 	}
 
 	if err != nil {
-		status = cli.Write(stderr, "glus logs: "+err.Error()+"\n", cli.ExitIncomplete)
+		status = cli.Fail(stderr, "glus logs", err, cli.ExitIncomplete)
 	}
 
 	return cli.Write(stdout, text, status)
@@ -224,7 +224,7 @@ func locate(command, usage string, args, env []string, stdout, stderr io.Writer,
 		say(stderr, "glus "+command+": "+text+"\n")
 	})
 	if err != nil {
-		return nil, nil, cli.Write(stderr, "glus "+command+": "+err.Error()+"\n", cli.ExitUsage)
+		return nil, nil, cli.Fail(stderr, "glus "+command, err, cli.ExitUsage)
 	}
 
 	maps.Copy(vars, conf)

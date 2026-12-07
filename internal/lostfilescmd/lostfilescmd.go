@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/inode64/glus/fsroot"
@@ -491,5 +490,5 @@ func config(root *fsroot.Root, files []*rules.File, opts *options) lostfiles.Con
 }
 
 func fail(stderr io.Writer, err error, status int) int {
-	return cli.Write(stderr, "glus lostfiles: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", status)
+	return cli.Fail(stderr, "glus lostfiles", err, status)
 }

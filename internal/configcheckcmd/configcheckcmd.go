@@ -154,5 +154,5 @@ func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {
 }
 
 func fail(stderr io.Writer, err error, status int) int {
-	return cli.Write(stderr, command+": "+err.Error()+"\n", status)
+	return cli.Fail(stderr, command, err, status)
 }

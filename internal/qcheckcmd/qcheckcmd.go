@@ -258,5 +258,5 @@ func verify(ctx context.Context, packages []vdb.Package, check func(vdb.Package)
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Write(stderr, "glus qcheck: "+err.Error()+"\n", code)
+	return cli.Fail(stderr, "glus qcheck", err, code)
 }

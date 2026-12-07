@@ -65,7 +65,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	found, err := check(ctx, *root, *checksums)
 	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	status := cli.CheckStatus(len(found.Unread) > 0, len(found.Problems) > 0)

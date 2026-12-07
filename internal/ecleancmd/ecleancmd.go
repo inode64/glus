@@ -186,5 +186,5 @@ func reindex(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 }
 
 func fail(stderr io.Writer, err error, status int) int {
-	return cli.Write(stderr, "glus eclean: "+err.Error()+"\n", status)
+	return cli.Fail(stderr, "glus eclean", err, status)
 }

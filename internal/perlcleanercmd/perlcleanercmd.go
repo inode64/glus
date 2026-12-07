@@ -262,5 +262,5 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Write(stderr, "glus perl-cleaner: "+err.Error()+"\n", code)
+	return cli.Fail(stderr, "glus perl-cleaner", err, code)
 }

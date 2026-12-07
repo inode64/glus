@@ -71,7 +71,7 @@ func Buffered(out io.Writer, write func(*bufio.Writer) int) int {
 func WriteJSON(out, errOut io.Writer, command string, value any, status int) int {
 	content, err := json.Marshal(value)
 	if err != nil {
-		return Write(errOut, command+": "+err.Error()+"\n", ExitIncomplete)
+		return Fail(errOut, command, err, ExitIncomplete)
 	}
 
 	return Write(out, string(content)+"\n", status)
@@ -88,6 +88,12 @@ func ParseNoArgs(flags *flag.FlagSet, args []string) error {
 	}
 
 	return err
+}
+
+// Fail writes err to stderr after the name of command, with its other lines indented under the first, and returns
+// status.
+func Fail(stderr io.Writer, command string, err error, status int) int {
+	return Write(stderr, command+": "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", status)
 }
 
 // ParseWords parses args with flags, where words may come between the options, and returns the words: those among

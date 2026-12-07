@@ -201,5 +201,5 @@ func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Write(stderr, "glus revdep: "+err.Error()+"\n", code)
+	return cli.Fail(stderr, "glus revdep", err, code)
 }

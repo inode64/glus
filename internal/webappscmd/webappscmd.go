@@ -109,7 +109,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 
 	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: nil, ConfigDir: opts.configDir})
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus webapps", err, cli.ExitUsage)
 	}
 
 	if opts.check {
@@ -118,7 +118,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 
 	pingURL, err := checkURL(opts, sys, stderr)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus webapps", err, cli.ExitUsage)
 	}
 
 	var check *healthchecks.Check
@@ -144,12 +144,12 @@ func work(ctx context.Context, sys system, stdout, stderr io.Writer, opts option
 ) (int, string) {
 	root, err := fsroot.New(sys.root)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete), err.Error() + "\n"
+		return cli.Fail(stderr, "glus webapps", err, cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	installs, err := webapps.Installs(root)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n", cli.ExitIncomplete), err.Error() + "\n"
+		return cli.Fail(stderr, "glus webapps", err, cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	run := newSession(root, sys.exec, stdout, stderr, opts, definitions)

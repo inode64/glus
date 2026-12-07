@@ -95,5 +95,5 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 }
 
 func (e *Emerge) fail(err error) int {
-	return Write(e.Stderr, e.Command+": "+err.Error()+"\n", ExitIncomplete)
+	return Fail(e.Stderr, e.Command, err, ExitIncomplete)
 }

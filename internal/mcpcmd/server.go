@@ -52,7 +52,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	policy, err := mcpbridge.LoadPolicy(*elevated)
 	if err != nil {
-		return cli.Write(stderr, "glus mcp: "+err.Error()+"\n", cli.ExitUsage)
+		return cli.Fail(stderr, "glus mcp", err, cli.ExitUsage)
 	}
 
 	if *client != "" && !policy.Names(*client) {
@@ -62,7 +62,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	binary, err := os.Executable()
 	if err != nil {
-		return cli.Write(stderr, "glus mcp: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus mcp", err, cli.ExitIncomplete)
 	}
 
 	server := newServer(
@@ -81,7 +81,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	err = server.Run(ctx, transport)
 	if err != nil {
-		return cli.Write(stderr, "glus mcp: "+err.Error()+"\n", cli.ExitIncomplete)
+		return cli.Fail(stderr, "glus mcp", err, cli.ExitIncomplete)
 	}
 
 	return cli.ExitOK

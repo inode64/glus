@@ -289,5 +289,5 @@ func (r *reporter) problem(err error) {
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Write(stderr, "glus etc-update: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", code)
+	return cli.Fail(stderr, "glus etc-update", err, code)
 }
