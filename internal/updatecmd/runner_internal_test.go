@@ -3,10 +3,12 @@ package updatecmd
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -27,6 +29,42 @@ func testRunner(t *testing.T) (*runner, *bytes.Buffer, *bytes.Buffer) {
 	run.logs = t.TempDir()
 
 	return run, &stdout, &stderr
+}
+
+func TestACommandThatCannotBeRecordedIsReported(t *testing.T) {
+	t.Parallel()
+
+	run, _, stderr := testRunner(t)
+
+	// A full file system takes the log of the command, which is empty, but not what its .meta file says. Mounting
+	// needs "unshare -rm".
+	err := syscall.Mount("glus-test", run.logs, "tmpfs", 0, "size=4k")
+	if err != nil {
+		t.Skip("mount tmpfs: ", err)
+	}
+
+	t.Cleanup(func() {
+		unmountErr := syscall.Unmount(run.logs, syscall.MNT_DETACH)
+		if unmountErr != nil {
+			t.Error(unmountErr)
+		}
+	})
+
+	err = os.WriteFile(filepath.Join(run.logs, "full"), bytes.Repeat([]byte("x"), 4096), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ran := false
+	status := run.command(commandFlags{}, []string{"internal"}, func(io.Writer) int {
+		ran = true
+
+		return 0
+	})
+
+	if status != refused || ran || !strings.Contains(stderr.String(), "Unable to record the command") {
+		t.Errorf("status %d, ran %t, error output %q", status, ran, stderr)
+	}
 }
 
 func TestQuietFailureShowsTheLastTwentyLinesAndKeepsTheLog(t *testing.T) {

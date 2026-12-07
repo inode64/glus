@@ -160,6 +160,8 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 
 	err = appendFile(log.Name()+".meta", "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
 	if err != nil {
+		r.error("Unable to record the command in its log; command was not executed: " + err.Error())
+
 		return refused
 	}
 
