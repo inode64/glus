@@ -220,15 +220,17 @@ func (r *reporter) prepare(updater *etcupdate.Updater, updates []etcupdate.Updat
 			reason, err = updater.Automatic(update)
 		}
 
+		// An automerge that failed, such as through a link to /dev/null, leaves the update on the list, where it can
+		// still be discarded; only an update that cannot be read stays off it.
 		if err != nil {
 			r.problem(err)
-
-			continue
 		}
 
-		change, err := updater.Read(update)
-		if err != nil {
-			r.problem(err)
+		change, readErr := updater.Read(update)
+		if readErr != nil {
+			if err == nil {
+				r.problem(readErr)
+			}
 
 			continue
 		}

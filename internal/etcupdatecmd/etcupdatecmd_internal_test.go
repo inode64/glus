@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
@@ -263,6 +264,32 @@ func TestInteractiveWithoutAutomergeShowsEverything(t *testing.T) {
 	if status != cli.ExitFound || stdout != "" || !strings.Contains(term.Screen.String(), "4 updates") ||
 		read(t, tree, "/etc/a.conf") != "a=1\n" {
 		t.Errorf("run = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestInteractiveListsWhatAutomergeCouldNotMerge(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/etc/env.d/dir/x", "x\n")
+
+	live := filepath.Join(tree.Dir, "etc", "env.d", "99x")
+
+	err := os.Remove(live)
+	if err == nil {
+		err = os.Symlink("dir", live)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	term := tuitest.New(rows, columns, "q")
+
+	status, _, stderr := interactive(t, tree, term)
+	if status != cli.ExitIncomplete || !strings.Contains(stderr, etcupdate.ErrLinkNotFile.Error()) ||
+		!strings.Contains(term.Screen.String(), maskedConf) {
+		t.Errorf("run = %d, stderr %q; want the problem and the update on the list", status, stderr)
 	}
 }
 
