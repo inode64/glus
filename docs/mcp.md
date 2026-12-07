@@ -85,7 +85,9 @@ the captured byte limit for each of stdout and stderr, between 1024 and
 262144. If either stream exceeds it, the entire diagnostic output is discarded
 with `exit_code: 3` and `truncated: true`; partial secrets are not returned.
 JSON encoding and redaction may make the final response larger than the raw
-capture limit. Narrow the query or raise the policy limit when necessary.
+capture limit. The complete helper response also has a 3 MiB transport limit;
+exceeding it discards the output with `exit_code: 3` and `truncated: true`.
+Narrow the query when a response exceeds either limit.
 
 One diagnostic runs at a time per MCP session. Root helpers also share a
 nonblocking lock at `/run/lock/glus-mcp.lock`, so another session cannot run

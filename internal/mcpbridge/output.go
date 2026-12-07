@@ -3,6 +3,7 @@ package mcpbridge
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +19,24 @@ type Result struct {
 	Diagnostics string `json:"diagnostics,omitempty"`
 	ExitCode    int    `json:"exit_code"`
 	Truncated   bool   `json:"truncated"`
+}
+
+// reply bounds the wire representation too: redaction and JSON escaping can enlarge a captured stream.
+func (r *Result) reply() ([]byte, error) {
+	encoded, err := json.Marshal(r)
+	if err == nil && len(encoded) >= helperResponseLimit {
+		*r = Result{
+			Data: nil, Text: "", Diagnostics: "Encoded output exceeded the transport limit; narrow the query.",
+			ExitCode: cli.ExitIncomplete, Truncated: true,
+		}
+		encoded, err = json.Marshal(r)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("encode diagnostic result: %w", err)
+	}
+
+	return append(encoded, '\n'), nil
 }
 
 const replacementPairSize = 2

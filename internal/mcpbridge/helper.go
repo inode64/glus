@@ -16,7 +16,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 )
 
-const helperResponseLimit = maximumOutput * 12 // Two streams, each with up to six-byte JSON escapes.
+const helperResponseLimit = maximumOutput * 12 // Maximum complete JSON reply, including its envelope and newline.
 
 var errHelper = errors.New("diagnostic helper failed; check its installation, policy, privileges and local logs")
 
@@ -89,19 +89,25 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 
 	audit("start", request.Tool, 0)
 
-	status, out, errOut, err := process(ctx, binary, command, nil, policy.MaxOutputBytes, syscall.SIGKILL)
+	result := policy.diagnose(ctx, binary, command)
 
-	result := policy.result(status, out, errOut)
+	encoded, err := result.reply()
 	if err != nil {
-		result = Result{
-			ExitCode: cli.ExitIncomplete, Data: nil, Text: "", Truncated: false,
-			Diagnostics: "Diagnostic could not finish; check the local system logs.",
-		}
+		audit("finish", request.Tool, cli.ExitIncomplete)
+
+		return cli.ExitIncomplete
 	}
 
 	audit("finish", request.Tool, result.ExitCode)
 
-	err = waitIO(ctx, func() error { return json.NewEncoder(stdout).Encode(result) })
+	err = waitIO(ctx, func() error {
+		_, writeErr := stdout.Write(encoded)
+		if writeErr != nil {
+			return fmt.Errorf("write diagnostic result: %w", writeErr)
+		}
+
+		return nil
+	})
 	if err != nil {
 		return cli.ExitIncomplete
 	}

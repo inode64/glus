@@ -27,6 +27,18 @@ func cleanEnvironment() []string {
 	}
 }
 
+func (p Policy) diagnose(ctx context.Context, binary string, command []string) Result {
+	status, out, errOut, err := process(ctx, binary, command, nil, p.MaxOutputBytes, syscall.SIGKILL)
+	if err != nil {
+		return Result{
+			ExitCode: cli.ExitIncomplete, Data: nil, Text: "", Truncated: false,
+			Diagnostics: "Diagnostic could not finish; check the local system logs.",
+		}
+	}
+
+	return p.result(status, out, errOut)
+}
+
 // process uses a private process group so cancellation also stops the diagnostic's subprocesses.
 func process(ctx context.Context, binary string, args []string, input io.Reader, limit int, signal syscall.Signal) (int,
 	*limitedBuffer, *limitedBuffer, error,
