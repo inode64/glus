@@ -67,11 +67,25 @@ func TestNotificationURLsAreRedacted(t *testing.T) {
 func TestStructuredHyphenatedAPIKeyIsRedacted(t *testing.T) {
 	t.Parallel()
 
-	data := map[string]any{"API-KEY": "hidden-value", "message": "available"}
+	data := map[string]any{"API-KEY": "hidden-value", "db_password": "hidden", "message": "available"}
 
 	result := testPolicy().scrubValue(data)
-	if data["API-KEY"] != "[REDACTED]" || data["message"] != "available" {
+	if data["API-KEY"] != redacted || data["db_password"] != redacted || data["message"] != "available" {
 		t.Fatalf("credential or message filtered incorrectly: %v", result)
+	}
+}
+
+func TestCredentialNamesWithAPrefixAreRedacted(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{
+		"DB_PASSWORD=hidden after", "export GITHUB_TOKEN=hidden after", "AWS_SECRET_ACCESS_KEY=hidden after",
+		`{"db_password":"hidden"} after`, "'dbpassword' => 'hidden', after", "smtp-password: hidden after",
+	} {
+		output := testPolicy().scrub(input)
+		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
+			t.Errorf("credential not redacted: %q -> %q", input, output)
+		}
 	}
 }
 
@@ -81,7 +95,7 @@ func TestLiteralRedactionsDoNotRewriteTheirReplacements(t *testing.T) {
 	policy := testPolicy()
 
 	policy.Redact = []string{"E", "E", "REDACTED"}
-	if output := policy.scrub("E"); output != "[REDACTED]" {
+	if output := policy.scrub("E"); output != redacted {
 		t.Fatalf("replacement was filtered again: %q", output)
 	}
 }

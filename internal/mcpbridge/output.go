@@ -41,14 +41,17 @@ func (r *Result) reply() ([]byte, error) {
 
 const (
 	replacementPairSize = 2
+	redacted            = "[REDACTED]"
 	// assignedValue is a quoted value, with its escapes, or a bare word.
 	assignedValue = `("(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`
 )
 
 var (
-	// An assignment names its value with ":" or "="; after a blank, the next word of prose would be taken for one.
+	// An assignment names its value with ":", "=" or PHP's "=>"; after a blank, the next word of prose would be
+	// taken for one. The name may add to the word, as DB_PASSWORD, GITHUB_TOKEN or dbpassword do.
 	credentials = regexp.MustCompile(
-		`(?i)["']?\b(password|passwd|token|secret|api[_-]?key|authorization)["']?[ \t]*[:=][ \t]*` + assignedValue,
+		`(?i)["']?\b([a-z0-9_-]*?(?:password|passwd|token|secret|api[_-]?key|authorization)[a-z0-9_-]*)["']?` +
+			`[ \t]*(?:=>|[:=])[ \t]*` + assignedValue,
 	)
 	// A command-line option, such as --password, gives its value as the next word too.
 	credentialOptions = regexp.MustCompile(
@@ -80,7 +83,7 @@ func (p Policy) scrub(text string) string {
 
 	replacements := make([]string, 0, replacementPairSize*len(values))
 	for _, value := range values {
-		replacements = append(replacements, value, "[REDACTED]")
+		replacements = append(replacements, value, redacted)
 	}
 
 	text = strings.NewReplacer(replacements...).Replace(text)
@@ -106,16 +109,25 @@ func (p Policy) scrubValue(value any) any {
 		delete(item, "host")
 
 		for key, field := range item {
-			switch strings.ToLower(key) {
-			case "password", "passwd", "token", "secret", "api_key", "api-key", "apikey", "authorization":
-				item[key] = "[REDACTED]"
-			default:
+			if credentialKey(key) {
+				item[key] = redacted
+			} else {
 				item[key] = p.scrubValue(field)
 			}
 		}
 	}
 
 	return value
+}
+
+// credentialKey tells whether a field names a credential, as password, db_password or SMTP-Token do.
+func credentialKey(key string) bool {
+	key = strings.ToLower(key)
+
+	return slices.ContainsFunc([]string{
+		"password", "passwd", "token", "secret", "apikey", "api_key", "api-key",
+		"authorization",
+	}, func(word string) bool { return strings.Contains(key, word) })
 }
 
 // limitedBuffer discards oversized output whole: a truncated credential could evade redaction.
