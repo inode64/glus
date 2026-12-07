@@ -294,7 +294,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		Init: scanner.info.Init,
 	})
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
-	scanner.unmounted = unmountedOnDemand(cfg.Root, scanner.mounts)
+	scanner.noteUnmounted()
 	scanner.notePrunedDirs()
 
 	accept := cfg.AcceptOpen && !cfg.Strict
@@ -570,6 +570,16 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 	mounts, known := readMountTable(table)
 
 	return mountPoints(root, mounts), known
+}
+
+// noteUnmounted notes the file systems that fstab mounts on demand and that are not mounted. Their mount points are
+// expected: removing the empty directory of one would make its next mount fail.
+func (s *Scanner) noteUnmounted() {
+	s.unmounted = unmountedOnDemand(s.cfg.Root, s.mounts)
+
+	for _, point := range s.unmounted {
+		s.noteExpected(point, "mount point of /etc/fstab, not mounted")
+	}
 }
 
 // unmountedOnDemand are the mount points that the fstab of root mounts on demand and that mounts, the mount table

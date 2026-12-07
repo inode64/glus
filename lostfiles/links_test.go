@@ -205,6 +205,20 @@ func TestScanCannotJudgeLinksIntoUnmountedFileSystemsThroughLinks(t *testing.T) 
 	}
 }
 
+func TestScanKeepsTheMountPointsOfFileSystemsThatAreNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sdb1 /srv/backup ext4 noauto,noatime 0 2\n")
+	vdbtest.Dir(t, dir, "/srv/backup")
+
+	events, _ := scan(t, tree.config(t), "/srv")
+	if len(events.lost) != 0 {
+		t.Errorf("lost %q; want nothing", events.lost)
+	}
+}
+
 func TestExplainTellsBrokenLinks(t *testing.T) {
 	t.Parallel()
 

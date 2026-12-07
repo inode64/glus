@@ -72,7 +72,9 @@ that a package records or a rule or a policy expects, such as `/var/lock` to
 Nor is a link into a file system that `/etc/fstab` of the tree mounts on
 demand, with the option `noauto`, while it is not mounted: what it leads to
 cannot be told, as for `/etc/portage/make.profile` into a `/usr/portage`
-shared over NFS that [`glus update`](update.md) mounts while it runs.
+shared over NFS that [`glus update`](update.md) mounts while it runs. The
+mount point itself, an empty directory while it is not mounted, is not
+reported either: removing it would make the next mount fail.
 
 ### Mounts
 
