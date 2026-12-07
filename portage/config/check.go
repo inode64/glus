@@ -32,13 +32,16 @@ const (
 	FindingUninstalled = "uninstalled"
 )
 
+// The package files of Portage, in a profile and in /etc/portage, and the directory of the profiles of a repository.
 const (
+	keywordsFile  = "package.keywords"
 	keywordsGroup = "package.accept_keywords"
 	maskFile      = "package.mask"
 	unmaskFile    = "package.unmask"
 	envFile       = "package.env"
 	licenseFile   = "package.license"
 	useFile       = "package.use"
+	profilesDir   = "profiles"
 )
 
 // Finding is a line of a package file of /etc/portage worth a review.
@@ -88,7 +91,7 @@ func userFiles() []userFile {
 	license := syntax{whole: false, noUse: false, build: false}
 
 	return []userFile{
-		{judge: keywordsNotNeeded, name: "package.keywords", group: keywordsGroup, form: noUse},
+		{judge: keywordsNotNeeded, name: keywordsFile, group: keywordsGroup, form: noUse},
 		{judge: keywordsNotNeeded, name: keywordsGroup, group: keywordsGroup, form: noUse},
 		{judge: nil, name: maskFile, group: maskFile, form: whole},
 		{judge: unmaskNotNeeded, name: unmaskFile, group: unmaskFile, form: whole},

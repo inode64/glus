@@ -295,7 +295,7 @@ func pruneIncremental(tokens []string) []string {
 func (c *Config) loadLicenseGroups() {
 	files := make([]string, 0, len(c.repos.Repos())+1)
 	for _, item := range c.repos.Repos() {
-		files = append(files, path.Join(item.Location, "profiles", "license_groups"))
+		files = append(files, path.Join(item.Location, profilesDir, "license_groups"))
 	}
 
 	// Portage's LicenseManager reads the groups of /etc/portage after those of the repositories, and adds to them.
@@ -321,12 +321,12 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	profileUnmasks := make([][]line, 0, len(nodes))
 
 	for _, node := range nodes {
-		profileMasks = append(profileMasks, readLines(c.root, path.Join(node.dir, "package.mask")))
-		profileUnmasks = append(profileUnmasks, readLines(c.root, path.Join(node.dir, "package.unmask")))
+		profileMasks = append(profileMasks, readLines(c.root, path.Join(node.dir, maskFile)))
+		profileUnmasks = append(profileUnmasks, readLines(c.root, path.Join(node.dir, unmaskFile)))
 	}
 
-	userMasks := readLines(c.root, path.Join(userConfigDir, "package.mask"))
-	userUnmasks := readLines(c.root, path.Join(userConfigDir, "package.unmask"))
+	userMasks := readLines(c.root, path.Join(userConfigDir, maskFile))
+	userUnmasks := readLines(c.root, path.Join(userConfigDir, unmaskFile))
 
 	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
 	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
@@ -340,13 +340,13 @@ func (c *Config) loadMasks(nodes []profileNode) {
 // repoMasks are the masks of a repository, joined with its masters' and restricted to its own packages. A
 // repository without a profiles directory has none of its own but takes its masters', as in Portage.
 func (c *Config) repoMasks(item *repo.Repo) []line {
-	own := readLines(c.root, path.Join(item.Location, "profiles", "package.mask"))
+	own := readLines(c.root, path.Join(item.Location, profilesDir, maskFile))
 
 	var lists [][]line
 
 	for _, masterName := range item.Masters {
 		if master := c.repos.Get(masterName); master != nil {
-			masterLines := readLines(c.root, path.Join(master.Location, "profiles", "package.mask"))
+			masterLines := readLines(c.root, path.Join(master.Location, profilesDir, maskFile))
 			lists = append(lists, stack([][]line{masterLines, own}, false))
 		}
 	}
@@ -368,16 +368,16 @@ func (c *Config) repoMasks(item *repo.Repo) []line {
 func (c *Config) loadPackageFiles(nodes []profileNode) {
 	c.profileAcceptKeywords = make([]*depIndex, 0, len(nodes))
 	for _, node := range nodes {
-		lines := readLines(c.root, path.Join(node.dir, "package.accept_keywords"))
+		lines := readLines(c.root, path.Join(node.dir, keywordsGroup))
 		c.profileAcceptKeywords = append(c.profileAcceptKeywords,
 			newIndex(lines, false, syntax{whole: false, noUse: true, build: false}, c.warn))
 	}
 
-	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, "package.keywords")),
-		readLines(c.root, path.Join(userConfigDir, "package.accept_keywords")))
+	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, keywordsFile)),
+		readLines(c.root, path.Join(userConfigDir, keywordsGroup)))
 
 	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true, build: true}, c.warn)
-	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, "package.license")), true,
+	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, licenseFile)), true,
 		syntax{whole: false, noUse: false, build: false}, c.warn)
 }
 

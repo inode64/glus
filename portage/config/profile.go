@@ -191,7 +191,7 @@ func (l *profileLoader) resolveParent(dir, parent string, owner *repo.Repo, form
 			return "", fmt.Errorf("%w: parent %q of %s not found", ErrProfile, parent, dir)
 		}
 
-		target = path.Join(location, "profiles", parent[colon+1:])
+		target = path.Join(location, profilesDir, parent[colon+1:])
 	} else if !strings.HasPrefix(parent, "/") {
 		target = path.Join(dir, parent)
 	}
