@@ -78,7 +78,9 @@ so revocations apply to subsequent queries. Restart the MCP server to refresh
 its advertised tools and frontend limits after changing the policy.
 
 Each input frame and helper request is limited to 16 KiB, and each argument to
-512 bytes. `timeout_seconds` must be between 1 and 300. `max_output_bytes` is
+512 bytes. `timeout_seconds` must be between 1 and 300 and includes reading
+the helper request and writing its response, even if the client stops reading.
+`max_output_bytes` is
 the captured byte limit for each of stdout and stderr, between 1024 and
 262144. If either stream exceeds it, the entire diagnostic output is discarded
 with `exit_code: 3` and `truncated: true`; partial secrets are not returned.

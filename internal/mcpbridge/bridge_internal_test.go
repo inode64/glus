@@ -295,7 +295,7 @@ func TestHelperStopsReadingAnAbandonedRequest(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	status := serveHelper(ctx, testPolicy(), "/must-not-execute", input, &stdout, &stderr)
-	if status != cli.ExitUsage || stdout.Len() != 0 {
+	if status != cli.ExitIncomplete || stdout.Len() != 0 {
 		t.Fatalf("cancelled input = %d, %s; %s", status, &stdout, &stderr)
 	}
 }

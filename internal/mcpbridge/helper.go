@@ -67,8 +67,12 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 
 	var request Request
 
-	err := decodeLimited(stdin, &request)
+	err := waitIO(ctx, func() error { return decodeLimited(stdin, &request) })
 	if err != nil {
+		if ctx.Err() != nil {
+			return cli.ExitIncomplete
+		}
+
 		return cli.Write(stderr, "glus mcp-helper: invalid request\n", cli.ExitUsage)
 	}
 
@@ -97,12 +101,34 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 
 	audit("finish", request.Tool, result.ExitCode)
 
-	err = json.NewEncoder(stdout).Encode(result)
+	err = waitIO(ctx, func() error { return json.NewEncoder(stdout).Encode(result) })
 	if err != nil {
 		return cli.ExitIncomplete
 	}
 
 	return cli.ExitOK
+}
+
+// Inherited stdio can block in a syscall that Close cannot interrupt. The single-request helper must
+// return to main and exit at its deadline, even when its peer stops writing requests or reading replies.
+func waitIO(ctx context.Context, operation func() error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("helper stream: %w", ctx.Err())
+	}
+
+	finished := make(chan error, 1)
+	go func() { finished <- operation() }()
+
+	select {
+	case err := <-finished:
+		if err != nil {
+			return fmt.Errorf("helper stream: %w", err)
+		}
+
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("helper stream: %w", ctx.Err())
+	}
 }
 
 // helperGuard serializes privileged queries across clients and requires a local audit trail.
