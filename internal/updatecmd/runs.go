@@ -330,17 +330,9 @@ func parent(pid int) int {
 		return 0
 	}
 
-	for line := range strings.Lines(string(content)) {
-		value, found := strings.CutPrefix(line, "PPid:")
-		if found {
-			number, err := strconv.Atoi(strings.TrimSpace(value))
-			if err == nil {
-				return number
-			}
-		}
-	}
+	number, _ := lineNumber(string(content), "PPid:")
 
-	return 0
+	return number
 }
 
 func deviceNumbers(dev uint64) (uint64, uint64) {

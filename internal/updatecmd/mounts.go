@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -150,17 +149,9 @@ func (j *job) hasSermo() bool {
 func (j *job) sermoUsers(host machine, target string) int {
 	out, _ := j.run.output(host.argv(sermoctl, mount, "status", target), io.Discard)
 
-	for line := range strings.Lines(out) {
-		count, found := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "refcount: ")
-		if found {
-			number, err := strconv.Atoi(count)
-			if err == nil && number >= 0 {
-				return number
-			}
-		}
-	}
+	number, _ := lineNumber(out, "refcount:")
 
-	return 0
+	return max(number, 0)
 }
 
 // resolveSync decides GLUS_SYNC=auto: no sync when the gentoo repository is on a network file system, whose

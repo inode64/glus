@@ -146,3 +146,18 @@ func TestParallelBuildsAreToldFromTheOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestLineNumberTakesTheFirstLineWithANumber(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]int{
+		"Name:\tsh\nPPid:\t42\nTracerPid:\t0\n": 42,
+		"PPid: none\n  PPid:  7  \n":            7,
+		"Tgid:\t1\n":                            -1,
+	} {
+		number, found := lineNumber(text, "PPid:")
+		if found != (want >= 0) || found && number != want {
+			t.Errorf("lineNumber(%q) = %d, %t; want %d", text, number, found, want)
+		}
+	}
+}

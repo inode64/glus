@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -173,6 +174,24 @@ func variables(env []string) map[string]string {
 }
 
 // accessible tells whether access(2) grants mode on name, as the shell's -x and -w tests do.
+// lineNumber is the number that follows prefix on the first line of text that starts with it and holds one, as
+// "PPid:" does in /proc/PID/status: the blanks around the line and the number do not count.
+func lineNumber(text, prefix string) (int, bool) {
+	for line := range strings.Lines(text) {
+		value, found := strings.CutPrefix(strings.TrimSpace(line), prefix)
+		if !found {
+			continue
+		}
+
+		number, err := strconv.Atoi(strings.TrimSpace(value))
+		if err == nil {
+			return number, true
+		}
+	}
+
+	return 0, false
+}
+
 func accessible(name string, mode uint32) bool {
 	return syscall.Access(name, mode) == nil
 }

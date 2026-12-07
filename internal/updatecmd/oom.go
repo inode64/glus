@@ -16,16 +16,12 @@ func (j *job) oomKills() int {
 		return -1
 	}
 
-	for line := range strings.Lines(string(content)) {
-		if count, found := strings.CutPrefix(strings.TrimSpace(line), "oom_kill "); found {
-			number, err := strconv.Atoi(count)
-			if err == nil {
-				return number
-			}
-		}
+	number, found := lineNumber(string(content), "oom_kill ")
+	if !found {
+		return -1
 	}
 
-	return -1
+	return number
 }
 
 // buildAfterOOM handles a build that failed while the OOM killer killed processes, as a compiler that ran out of
