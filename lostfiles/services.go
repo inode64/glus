@@ -25,6 +25,11 @@ const (
 	runlevelsDir  = "/etc/runlevels"
 	// maxUnits bounds the systemd units that one answer asks about, through the units that start them.
 	maxUnits = 32
+	// loadState, activeState and fileState are the properties of systemctl show that tell whether a unit has a
+	// unit file, runs, and is enabled.
+	loadState   = "LoadState"
+	activeState = "ActiveState"
+	fileState   = "UnitFileState"
 )
 
 // unitName matches a systemd unit that may run, or an instance of a template; a template itself, as
@@ -243,16 +248,16 @@ func (s *Scanner) unitIdle(ctx context.Context, unit string, asked map[string]bo
 // masked, nor when it is disabled or static and the units that start it do not start. A static unit that no other
 // starts runs on demand, as D-Bus or a command starts it.
 func unitAlone(unit string, properties map[string]string) (string, []string) {
-	state := properties["UnitFileState"]
+	load, state := properties[loadState], properties[fileState]
 
 	switch {
-	case properties["ActiveState"] != "inactive":
+	case properties[activeState] != "inactive":
 		return "", nil
-	case properties["LoadState"] == "not-found":
+	case load == "not-found":
 		return unit + " has no unit file", nil
-	case properties["LoadState"] == "masked" || strings.HasPrefix(state, "masked"):
+	case load == "masked" || strings.HasPrefix(state, "masked"):
 		return unit + " is masked", nil
-	case properties["LoadState"] != "loaded" || state != "disabled" && state != "static":
+	case load != "loaded" || state != "disabled" && state != "static":
 		return "", nil
 	}
 
@@ -273,7 +278,7 @@ func unitAlone(unit string, properties map[string]string) (string, []string) {
 
 // systemctlShow reads the properties of unit that unitIdle needs from the systemd that runs the system.
 func systemctlShow(ctx context.Context, unit string) (map[string]string, error) {
-	properties := slices.Concat([]string{"LoadState", "ActiveState", "UnitFileState"}, unitStarters())
+	properties := slices.Concat([]string{loadState, activeState, fileState}, unitStarters())
 
 	// unit is the name of a file that unitName matched, or one that systemctl itself gave; no shell reads it, and
 	// "--" keeps it from being taken for an option.
