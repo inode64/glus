@@ -346,7 +346,7 @@ func (a *audit) passwd() finding {
 	}
 
 	problems = append(problems, duplicates(names, names, func(name string) string { return "name " + name })...)
-	problems = append(problems, duplicates(uids, names, func(uid uint32) string { return idWord("UID", uid) })...)
+	problems = append(problems, duplicates(uids, names, func(uid uint32) string { return idWord(uidKind, uid) })...)
 
 	return tally(name, cli.Plural(len(a.accounts.list), "account", "accounts")+", each with its own name and UID",
 		"problem", "problems", "the accounts of a shared UID own each other's files", problems)
@@ -376,7 +376,7 @@ func (a *audit) groups() finding {
 	}
 
 	problems = append(problems, duplicates(names, names, func(name string) string { return "name " + name })...)
-	problems = append(problems, duplicates(gids, names, func(gid uint32) string { return idWord("GID", gid) })...)
+	problems = append(problems, duplicates(gids, names, func(gid uint32) string { return idWord(gidKind, gid) })...)
 
 	return tally(name, cli.Plural(len(a.accounts.groups), "group", "groups")+", each with its own name and GID",
 		"problem", "problems", "grpck -r lists them too", problems)

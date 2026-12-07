@@ -319,11 +319,11 @@ func (a *audit) noteOwner(walked *walk, name string, mode fs.FileMode, uid, gid 
 		var ids []string
 
 		if len(a.accounts.uids[uid]) == 0 {
-			ids = append(ids, idWord("UID", uid))
+			ids = append(ids, idWord(uidKind, uid))
 		}
 
 		if len(a.accounts.gids[gid]) == 0 {
-			ids = append(ids, idWord("GID", gid))
+			ids = append(ids, idWord(gidKind, gid))
 		}
 
 		if len(ids) > 0 {

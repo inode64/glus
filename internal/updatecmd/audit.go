@@ -63,6 +63,9 @@ const (
 	octalBase  = 8
 	// superuser is the UID of root.
 	superuser = 0
+	// uidKind and gidKind are the words that tell a user from a group by its number, as idWord writes them.
+	uidKind = "UID"
+	gidKind = "GID"
 )
 
 // auditExclude are the directories that the walk of glus audit never enters: the storage of containers and of
@@ -243,22 +246,22 @@ func (a *audit) misfit(name string, info fs.FileInfo, rule pathRule) string {
 // userName is the name of the account of uid, or the UID when no account has it.
 func (a *audit) userName(uid uint32) string {
 	if a.accounts == nil {
-		return idWord("UID", uid)
+		return idWord(uidKind, uid)
 	}
 
-	return nameOf(a.accounts.uids, "UID", uid)
+	return nameOf(a.accounts.uids, uidKind, uid)
 }
 
 // groupName is the name of the group of gid, or the GID when no group has it.
 func (a *audit) groupName(gid uint32) string {
 	if a.accounts == nil {
-		return idWord("GID", gid)
+		return idWord(gidKind, gid)
 	}
 
-	return nameOf(a.accounts.gids, "GID", gid)
+	return nameOf(a.accounts.gids, gidKind, gid)
 }
 
-// nameOf is the first of the names of id, or id as kind, "UID" or "GID", words it when it has none.
+// nameOf is the first of the names of id, or id as kind, uidKind or gidKind, words it when it has none.
 func nameOf(names map[uint32][]string, kind string, id uint32) string {
 	if found := names[id]; len(found) > 0 {
 		return found[0]
@@ -267,7 +270,7 @@ func nameOf(names map[uint32][]string, kind string, id uint32) string {
 	return idWord(kind, id)
 }
 
-// idWord words id as kind, "UID" or "GID": "UID 1000".
+// idWord words id as kind, uidKind or gidKind: "UID 1000".
 func idWord(kind string, id uint32) string {
 	return kind + " " + strconv.FormatUint(uint64(id), 10)
 }
