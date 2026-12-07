@@ -227,8 +227,10 @@ attempted:
    Then bring the web applications up to date with `glus webapps` (see
    [docs/webapps.md](docs/webapps.md)), unless `GLUS_WEBAPPS=false` or
    `--no-webapps`: before the cleanup, which would remove the versions that an
-   upgrade goes through. When it needs attention, such as a copy that waits for
-   a version, the run goes on with the next steps and fails at its end.
+   upgrade goes through. It runs after an update that fails too, so that the
+   packages merged before the failure are configured. When it needs attention,
+   such as a copy that waits for a version, the run goes on with the next steps
+   and fails at its end.
 
 10. Rebuild preserved packages, rebuild Perl packages, and run `glus revdep`
     to find and repair binaries linked against missing or updated libraries.
@@ -312,7 +314,8 @@ run before maintenance begins.
 * `messages.txt`: every message that the packages merged or removed during the
   run told, as Portage appended them to `/var/log/portage/elog/summary.log`.
 * `steps.tsv`: step index, result, exit code, seconds and title. Remaining steps
-  are marked skipped if a previous step fails or the run is interrupted.
+  are marked skipped if a previous step fails, but for the update of the web
+  applications, or if the run is interrupted.
 * `command-<step>-*.log`: unique output file for each command, including retries.
   The accompanying `.meta` file records the command, duration and exit status;
   an interrupted command may retain `Status: running` without an exit entry.

@@ -42,6 +42,8 @@ type step struct {
 	run    func() int
 	title  string
 	goesOn bool
+	// always runs the step after a failure has stopped the run: it configures what the run merged before that.
+	always bool
 }
 
 // stepRecord is a line of steps.tsv, kept for the summary.
@@ -223,9 +225,12 @@ func (j *job) planMaintenance() {
 
 	// Before the clean, which removes the versions that an upgrade goes through, such as an intermediate major
 	// version of Nextcloud. A copy that waits for one must not keep the system from being maintained: the step
-	// goes on, and fails the run at its end.
+	// goes on, and fails the run at its end. It runs after an update that failed too: the packages merged before
+	// the failure need their configuration, and glus webapps configures only those whose version changed.
 	if set.webapps == yes {
-		j.plan = append(j.plan, step{run: j.updateWebapps, title: "Update web applications", goesOn: true})
+		j.plan = append(j.plan, step{
+			run: j.updateWebapps, title: "Update web applications", goesOn: true, always: true,
+		})
 	}
 
 	if set.clean == yes {
@@ -286,7 +291,7 @@ func (j *job) addArchiveCleaning() {
 }
 
 func (j *job) add(title string, run func() int) {
-	j.plan = append(j.plan, step{run: run, title: title, goesOn: false})
+	j.plan = append(j.plan, step{run: run, title: title, goesOn: false, always: false})
 }
 
 // updateWebapps runs glus webapps, which only tells what it would do when the run pretends. The check of this run
@@ -326,11 +331,18 @@ func (j *job) runHook(name string) int {
 	return j.run.command(commandFlags{}, args, nil)
 }
 
-// execute runs the plan, as glus.sh's execute_plan did: a failed step stops it, and the rest are skipped.
+// execute runs the plan, as glus.sh's execute_plan did: a failed step stops it, and the rest are skipped but those
+// that always run. The status is that of the step that stopped the run, or of the first that failed and went on.
 func (j *job) execute() int {
-	failed := 0
+	failed, stopped := 0, 0
 
 	for index, current := range j.plan {
+		if stopped != 0 && !current.always {
+			j.skipStep(index, "previous step failed")
+
+			continue
+		}
+
 		j.skipped = ""
 		j.run.step = strconv.Itoa(index)
 		started := time.Now()
@@ -356,29 +368,30 @@ func (j *job) execute() int {
 		j.recordStep(index, status, seconds, current.title)
 		j.active = -1
 
-		if status != 0 && current.goesOn {
+		switch {
+		case status == 0:
+		case current.goesOn:
 			failed = cmp.Or(failed, status)
-
-			continue
-		}
-
-		if status != 0 {
-			j.skipFrom(index+1, "previous step failed")
-
-			return status
+		default:
+			stopped = cmp.Or(stopped, status)
 		}
 	}
 
-	return failed
+	return cmp.Or(stopped, failed)
 }
 
 // skipFrom records the steps from first on as skipped, and why.
 func (j *job) skipFrom(first int, why string) {
 	for next := first; next < len(j.plan); next++ {
-		j.record(stepRecord{
-			state: stepSkipped, title: j.plan[next].title + " (" + why + ")", index: next, status: 0, seconds: 0,
-		})
+		j.skipStep(next, why)
 	}
+}
+
+// skipStep records the step at index as skipped, and why.
+func (j *job) skipStep(index int, why string) {
+	j.record(stepRecord{
+		state: stepSkipped, title: j.plan[index].title + " (" + why + ")", index: index, status: 0, seconds: 0,
+	})
 }
 
 func (j *job) recordStep(index, status, seconds int, title string) {

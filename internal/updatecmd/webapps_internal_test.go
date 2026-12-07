@@ -78,6 +78,34 @@ func TestAFailureAfterTheWebApplicationsStillStopsTheRun(t *testing.T) {
 	assertContains(t, fix.runFile(t, "steps.tsv"), "previous step failed")
 }
 
+func TestAFailedUpdateStillConfiguresWhatItMerged(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, `printf 'Fake emerge: %s\n' "$*"
+case "$*" in "-v "*"-uDN world"*) exit 1 ;; esac`)
+
+	// The build of world stops the run with its status, but glus webapps configures what it merged before it failed.
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, worldFlag, "--clean"), 1)
+
+	calls := fix.calls(t, emergeFn, glusFn)
+	if !before(calls, "-uDN world", webappsCall) || slices.ContainsFunc(calls, func(call string) bool {
+		return strings.Contains(call, "@preserved-rebuild") || strings.Contains(call, "--depclean")
+	}) {
+		t.Errorf("calls %q", calls)
+	}
+
+	steps := fix.runFile(t, "steps.tsv")
+	assertContains(t, steps, "Rebuild preserved packages (previous step failed)")
+
+	webapps := slices.IndexFunc(strings.Split(steps, "\n"), func(line string) bool {
+		return strings.HasSuffix(line, "\tUpdate web applications") && strings.Contains(line, "\tcompleted\t0\t")
+	})
+	if webapps < 0 {
+		t.Errorf("steps.tsv without the completed update of the web applications:\n%s", steps)
+	}
+}
+
 func TestWhichRunsUpdateTheWebApplications(t *testing.T) {
 	t.Parallel()
 

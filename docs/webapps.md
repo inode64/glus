@@ -20,7 +20,9 @@ applications that could be upgraded are only listed, as `manual`.
 
 `glus update` and `glus maintain` run it after the updates, and before the
 cleanup that would remove the versions that an upgrade goes through; with
-`--pretend`, they run `glus webapps --pretend`. When it needs attention, the
+`--pretend`, they run `glus webapps --pretend`. They also run it when an
+update fails, so that the packages merged before the failure are configured;
+the other steps after the failure are skipped. When it needs attention, the
 step fails without stopping the run, which goes on with the rebuilds and fails
 at its end. `webapps: false` in `/etc/portage/glus.yml`, or `--no-webapps`,
 leaves it out.
