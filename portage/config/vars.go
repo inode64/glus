@@ -80,7 +80,7 @@ func parseVars(root *fsroot.Root, name string, expand map[string]string, shell b
 }
 
 func (p *varParser) readPath(name string) error {
-	info, err := p.root.Lstat(name)
+	info, err := p.root.Stat(name)
 	if err != nil {
 		return nil //nolint:nilerr // A missing file sets no variables.
 	}

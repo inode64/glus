@@ -119,6 +119,18 @@ func (r *Root) Lstat(name string) (fs.FileInfo, error) {
 	return info, treeError("lstat", name, err)
 }
 
+// Stat describes name, following its links within the tree, as the reads do: a link to a directory is a directory.
+func (r *Root) Stat(name string) (fs.FileInfo, error) {
+	resolved, err := r.followed(name)
+	if err != nil {
+		return nil, treeError("stat", name, err)
+	}
+
+	info, err := os.Stat(r.Host(resolved))
+
+	return info, treeError("stat", name, err)
+}
+
 // ReadDir lists the directory name, sorted by name.
 func (r *Root) ReadDir(name string) ([]fs.DirEntry, error) {
 	resolved, err := r.followed(name)

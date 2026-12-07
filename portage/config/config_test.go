@@ -563,6 +563,34 @@ func TestLicenseGroupsOfTheUser(t *testing.T) {
 	}
 }
 
+func TestLinksToDirectoriesOfTheUserConfiguration(t *testing.T) {
+	t.Parallel()
+
+	// /etc/portage/package.accept_keywords and make.conf are links to directories, and so is an entry of the
+	// first: Portage stats each path, and reads them as the directories they lead to.
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/linked-1", map[string]string{keywordsVar: testingKeywords})
+	tree.Ebuild(portagetest.Main, "app-misc/nested-1", map[string]string{keywordsVar: testingKeywords})
+	tree.Ebuild(
+		portagetest.Main,
+		"app-misc/vendor-1",
+		map[string]string{keywordsVar: stableKeywords, licenseVar: "Vendor"},
+	)
+	tree.File("/srv/shared/keywords/linked", "app-misc/linked ~amd64\n")
+	tree.File("/srv/shared/nested/nested", "app-misc/nested ~amd64\n")
+	tree.File("/srv/shared/make.conf/licenses", "ACCEPT_LICENSE=\"*\"\n")
+	vdbtest.Link(t, tree.Dir, "/etc/portage/package.accept_keywords", "../../srv/shared/keywords")
+	vdbtest.Link(t, tree.Dir, "/srv/shared/keywords/nested", "../nested")
+	vdbtest.Link(t, tree.Dir, makeConf, "/srv/shared/make.conf")
+
+	cfg := load(t, tree)
+	for _, cpv := range []string{"app-misc/linked-1", "app-misc/nested-1", "app-misc/vendor-1"} {
+		if got := masks(t, cfg, cpv, portagetest.Main); got != "" {
+			t.Errorf("%s: %q; want it accepted through the links", cpv, got)
+		}
+	}
+}
+
 func TestEAPI(t *testing.T) {
 	t.Parallel()
 

@@ -51,10 +51,14 @@ func listDir(root *fsroot.Root, dir string) []string {
 			continue
 		}
 
-		if item.IsDir() {
-			files = append(files, listDir(root, path.Join(dir, name))...)
+		// As Portage's _recursive_file_list, which stats each entry: a link to a directory is a directory.
+		entry := path.Join(dir, name)
+
+		info, err := root.Stat(entry)
+		if err == nil && info.IsDir() {
+			files = append(files, listDir(root, entry)...)
 		} else {
-			files = append(files, path.Join(dir, name))
+			files = append(files, entry)
 		}
 	}
 
@@ -64,7 +68,7 @@ func listDir(root *fsroot.Root, dir string) []string {
 // readLines reads a list file, or the files of a directory, as Portage's grabfile does: words up to a comment,
 // joined by single spaces, without empty lines. A missing file has no lines.
 func readLines(root *fsroot.Root, name string) []line {
-	info, err := root.Lstat(name)
+	info, err := root.Stat(name)
 	if err != nil {
 		return nil
 	}

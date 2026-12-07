@@ -9,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/repo"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -78,6 +79,27 @@ func TestLayoutConfRenamesTheRepository(t *testing.T) {
 	if mine == nil || mine.Location != "/var/db/repos/copy" || original == nil ||
 		original.Location != overlayLocation {
 		t.Errorf("repositories %v; want mine at /var/db/repos/copy besides %s", names(set.Repos()), overlay)
+	}
+}
+
+func TestReposConfMayBeALinkToADirectory(t *testing.T) {
+	t.Parallel()
+
+	// A link to a directory in it is not a file of configuration, as a directory is not.
+	tree := portagetest.New(t)
+	tree.File("/var/db/repos/copy/profiles/repo_name", "mine\n")
+	tree.File("/srv/repos/mine.conf", "[mine]\nlocation = /var/db/repos/copy\n")
+	tree.File("/srv/other/ignored.conf", "[ignored]\nlocation = /var/db/repos/missing\n")
+	vdbtest.Link(t, tree.Dir, "/etc/portage/repos.conf", "/srv/repos")
+	vdbtest.Link(t, tree.Dir, "/srv/repos/sub", "../other")
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if mine := set.Get("mine"); mine == nil || mine.Location != "/var/db/repos/copy" || set.Get("ignored") != nil {
+		t.Errorf("repositories %v; want mine from the linked repos.conf alone", names(set.Repos()))
 	}
 }
 

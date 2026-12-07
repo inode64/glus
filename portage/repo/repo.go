@@ -262,9 +262,19 @@ func (s *Set) sortByPriority() {
 	})
 }
 
+// isDir tells whether name is a directory, or a link to one.
+func isDir(root *fsroot.Root, name string) bool {
+	info, err := root.Stat(name)
+	if err != nil {
+		return false
+	}
+
+	return info.IsDir()
+}
+
 // readConfig reads a repos.conf file or the files of a repos.conf directory, sorted by name.
 func readConfig(root *fsroot.Root, name string, sections map[string]*section, order *[]string) error {
-	info, err := root.Lstat(name)
+	info, err := root.Stat(name)
 	if err != nil {
 		return nil //nolint:nilerr // A missing repos.conf is the absence of configuration.
 	}
@@ -279,7 +289,8 @@ func readConfig(root *fsroot.Root, name string, sections map[string]*section, or
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), "~") {
+		if strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), "~") || isDir(root,
+			path.Join(name, entry.Name())) {
 			continue
 		}
 

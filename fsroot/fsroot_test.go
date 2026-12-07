@@ -228,6 +228,11 @@ func TestReadsResolveLinksInsideTheTree(t *testing.T) {
 		t.Errorf("ReadFile(/lib64/libtree.so) = %q, %v", content, err)
 	}
 
+	info, err := root.Stat("/lib64")
+	if err != nil || !info.IsDir() {
+		t.Errorf("Stat(/lib64) = %v, %v; want the directory it links to", info, err)
+	}
+
 	// A link to a directory that only the running system has leads nowhere in the tree.
 	host := t.TempDir()
 
@@ -244,13 +249,14 @@ func TestReadsResolveLinksInsideTheTree(t *testing.T) {
 	_, err = root.ReadFile("/etc/host/file")
 	_, statErr := root.Lstat("/etc/host/file")
 	_, dirErr := root.ReadDir("/etc/host")
+	_, followErr := root.Stat("/etc/host")
 
 	file, openErr := root.Open("/etc/host/file")
 	if openErr == nil {
 		_ = file.Close() //nolint:errcheck // Only read.
 	}
 
-	for _, got := range []error{err, statErr, dirErr, openErr} {
+	for _, got := range []error{err, statErr, dirErr, openErr, followErr} {
 		if !errors.Is(got, fs.ErrNotExist) {
 			t.Errorf("a read through a link out of the tree = %v; want ErrNotExist", got)
 		}
