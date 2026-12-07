@@ -44,11 +44,7 @@ func (s *Scanner) reportMerges(ctx context.Context, run *scan, dir string) error
 		if err != nil {
 			err = run.fail(merge.Dir, err)
 		} else {
-			event := Event{
-				Info: info, Err: nil, Dir: nil, Path: merge.Dir, Target: "", Reason: "",
-				Hints: append(s.hints(merge.Dir, info), HintInterruptedMerge), OpenBy: nil, Kind: EventLost,
-				Type: TypeDir,
-			}
+			event := lostEvent(merge.Dir, info, TypeDir, append(s.hints(merge.Dir, info), HintInterruptedMerge))
 			if s.cfg.DirSizes {
 				event.Dir = s.summarize(ctx, merge.Dir)
 			}

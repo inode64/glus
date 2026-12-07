@@ -318,18 +318,10 @@ func (s *Scanner) lostBuild(ctx context.Context, run *scan, tree string, entry f
 		return run.fail(tree, err)
 	}
 
-	return run.lost(Event{
-		Info:   info,
-		Err:    nil,
-		Dir:    summary,
-		Path:   tree,
-		Target: "",
-		Reason: "",
-		Hints:  []string{HintKernelBuild},
-		OpenBy: nil,
-		Kind:   EventLost,
-		Type:   TypeDir,
-	})
+	event := lostEvent(tree, info, TypeDir, []string{HintKernelBuild})
+	event.Dir = summary
+
+	return run.lost(event)
 }
 
 // descend enters a directory, unless the mount table is unknown and the directory is on another device.
@@ -372,10 +364,7 @@ func (s *Scanner) lost(ctx context.Context, run *scan, name string, entry fs.Dir
 		return run.fail(name, err)
 	}
 
-	event := Event{
-		Info: info, Err: nil, Dir: nil, Path: name, Target: "", Reason: "", Hints: s.hints(name, info), OpenBy: nil,
-		Kind: EventLost, Type: TypeFile,
-	}
+	event := lostEvent(name, info, TypeFile, s.hints(name, info))
 
 	switch mode := info.Mode(); {
 	case mode.IsDir():
@@ -492,6 +481,14 @@ func (r *scan) lost(event Event) error {
 	r.summary.Bytes += bytes
 
 	return r.sink(event)
+}
+
+// lostEvent is the event of name, a lost path of type typ that info describes.
+func lostEvent(name string, info fs.FileInfo, typ Type, hints []string) Event {
+	return Event{
+		Info: info, Err: nil, Dir: nil, Path: name, Target: "", Reason: "", Hints: hints, OpenBy: nil, Kind: EventLost,
+		Type: typ,
+	}
 }
 
 func (r *scan) prune(name, reason string) error {

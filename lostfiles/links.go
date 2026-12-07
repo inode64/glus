@@ -185,8 +185,8 @@ func (s *Scanner) reportBroken(run *scan, name string, entry fs.DirEntry) (bool,
 		hints = append(hints, HintExpected)
 	}
 
-	return true, run.lost(Event{
-		Info: info, Err: nil, Dir: nil, Path: name, Target: target, Reason: "", Hints: hints, OpenBy: nil,
-		Kind: EventLost, Type: TypeBroken,
-	})
+	event := lostEvent(name, info, TypeBroken, hints)
+	event.Target = target
+
+	return true, run.lost(event)
 }
