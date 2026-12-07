@@ -152,6 +152,59 @@ func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
 	}
 }
 
+func TestScanCannotJudgeLinksIntoUnmountedFileSystemsThroughLinks(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	profile := "/etc/portage/make.profile"
+	distfiles := "/etc/portage/distfiles"
+
+	// fstab mounts /usr/portage and /var/cache/distfiles on demand. /var/db/repos/gentoo leads to the first, and the
+	// second is a link to /srv/distfiles, where mount mounts it.
+	vdbtest.File(t, dir, "/etc/fstab", "server:/usr/portage /usr/portage nfs ro,noauto 0 0\n"+
+		"server:/distfiles /var/cache/distfiles nfs ro,noauto 0 0\n")
+	vdbtest.Link(t, dir, "/var/db/repos/gentoo", "/usr/portage")
+	vdbtest.Link(t, dir, profile, "../../var/db/repos/gentoo/profiles/default/linux/amd64/23.0")
+	vdbtest.Dir(t, dir, "/srv/distfiles")
+	vdbtest.Link(t, dir, "/var/cache/distfiles", "/srv/distfiles")
+	vdbtest.Link(t, dir, distfiles, "/var/cache/distfiles/missing")
+
+	file, err := rules.Parse("portage.conf", strings.NewReader("/etc/portage/\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := tree.config(t)
+	cfg.Rules = append(cfg.Rules, file)
+	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n"
+
+	for _, test := range []struct {
+		mounts string
+		want   []string
+	}{
+		{"", []string{danglingLost}},
+		{
+			"24 23 0:23 / " + filepath.Join(dir, "srv", "distfiles") + " ro - nfs server:/distfiles ro\n",
+			[]string{"broken " + distfiles + " [expected]", danglingLost},
+		},
+	} {
+		mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+
+		err = os.WriteFile(mountinfo, []byte(table+test.mounts), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cfg.MountInfo = mountinfo
+
+		events, _ := scan(t, cfg)
+		if got := broken(events); !slices.Equal(got, test.want) {
+			t.Errorf("mounted %q: broken links %q; want %q", test.mounts, got, test.want)
+		}
+	}
+}
+
 func TestExplainTellsBrokenLinks(t *testing.T) {
 	t.Parallel()
 

@@ -55,12 +55,15 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 		absolute = path.Join(path.Dir(name), target)
 	}
 
+	// The target may reach the mount point through links, as /var/db/repos/gentoo to /usr/portage does.
+	absolute = s.cfg.Root.RealDir(absolute)
+
 	unknown := s.unmounted
 	if s.cfg.Root.Dir() != "/" {
 		unknown = slices.Concat(unknown, runtimeDirs())
 	}
 
-	if slices.ContainsFunc(unknown, func(dir string) bool { return fsroot.Within(path.Clean(absolute), dir) }) {
+	if slices.ContainsFunc(unknown, func(dir string) bool { return fsroot.Within(absolute, dir) }) {
 		return target, false
 	}
 

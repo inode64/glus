@@ -573,13 +573,19 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 }
 
 // unmountedOnDemand are the mount points that the fstab of root mounts on demand and that mounts, the mount table
-// within the tree, lacks; without a mount table, none of them counts as mounted.
+// within the tree, lacks; without a mount table, none of them counts as mounted. They are told with their links
+// resolved, as the mount table tells them: mount follows a point written through a link.
 func unmountedOnDemand(root *fsroot.Root, mounts map[string]string) []string {
-	return slices.DeleteFunc(OnDemand(root), func(point string) bool {
-		_, mounted := mounts[point]
+	var points []string
 
-		return mounted
-	})
+	for _, point := range OnDemand(root) {
+		point = root.RealDir(point)
+		if _, mounted := mounts[point]; !mounted {
+			points = append(points, point)
+		}
+	}
+
+	return points
 }
 
 // readMountTable reads the mount table at table, and reports whether it could.
