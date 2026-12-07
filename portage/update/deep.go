@@ -83,21 +83,15 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 
 // dependencies are the installed packages that satisfy the recorded dependencies of pkg.
 func (c *Checker) dependencies(pkg vdb.Package) []vdb.Package {
-	use := strings.Fields(c.db.Var(pkg, "USE"))
-	enabled := func(flag string) bool { return slices.Contains(use, flag) }
-
 	var found []vdb.Package
 
+	problem := func(key string, err error) {
+		c.Problems = append(c.Problems, pkg.CPV.String()+": "+key+": "+err.Error())
+	}
+
 	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
-	for _, key := range vdb.DependencyKeys() {
-		tree, err := atom.ParseDepString(c.db.Var(pkg, key))
-		if err != nil {
-			c.Problems = append(c.Problems, pkg.CPV.String()+": "+key+": "+err.Error())
-
-			continue
-		}
-
-		found = append(found, c.satisfying(tree.Reduce(enabled))...)
+	for _, tree := range c.db.Dependencies(pkg, problem) {
+		found = append(found, c.satisfying(tree)...)
 	}
 
 	return found

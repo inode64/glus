@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -405,5 +406,51 @@ func TestEnvironmentReadsTheValuesAsPortageDoes(t *testing.T) {
 	_, err = database.Environment(pkg, "SRC_URI")
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Environment() of a package without one = %v; want %v", err, fs.ErrNotExist)
+	}
+}
+
+func TestDependenciesFollowTheUseFlagsOfTheBuild(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+	meta := "/var/db/pkg/" + bashCPV + "/"
+	vdbtest.File(t, root.Dir(), meta+"USE", "readline\n")
+	vdbtest.File(t, root.Dir(), meta+"RDEPEND", "readline? ( sys-libs/readline ) nls? ( sys-devel/gettext )\n")
+	vdbtest.File(t, root.Dir(), meta+"BDEPEND", "|| ( sys-devel/bison\n")
+	vdbtest.File(t, root.Dir(), meta+"IDEPEND", "app-misc/after\n")
+
+	pkg := vdb.Package{
+		CPV:  atom.CPV{Category: "app-shells", Name: "bash", Version: "5.2_p37", Revision: ""},
+		Slot: atom.Slot{Main: "0", Sub: ""},
+		Repo: "",
+	}
+
+	var (
+		problems []string
+		seen     []string
+	)
+
+	for key, tree := range database.Dependencies(pkg, func(key string, _ error) { problems = append(problems, key) }) {
+		seen = append(seen, key+": "+strings.Join(tree.Leaves(), " "))
+		if key == "RDEPEND" {
+			break
+		}
+	}
+
+	// A file that is missing records nothing; the one that does not parse is a problem; the loop stops on break.
+	want := []string{"DEPEND: ", "RDEPEND: sys-libs/readline"}
+	if !slices.Equal(seen, want) || len(problems) != 0 {
+		t.Errorf("Dependencies() = %q, problems %q; want %q", seen, problems, want)
+	}
+
+	seen = nil
+
+	for key := range database.Dependencies(pkg, func(key string, _ error) { problems = append(problems, key) }) {
+		seen = append(seen, key)
+	}
+
+	if !slices.Equal(seen, []string{"DEPEND", "RDEPEND", "PDEPEND", "IDEPEND"}) ||
+		!slices.Equal(problems, []string{"BDEPEND"}) {
+		t.Errorf("Dependencies() = %q, problems %q", seen, problems)
 	}
 }

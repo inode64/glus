@@ -90,20 +90,14 @@ func (o *output) depends(
 func (o *output) dependenciesOn(
 	database *vdb.DB, pkg vdb.Package, byCP map[string][]vdb.Package,
 ) []dependencyReport {
-	use := strings.Fields(database.Var(pkg, "USE"))
-	enabled := func(flag string) bool { return slices.Contains(use, flag) }
-
 	var found []dependencyReport
 
-	for _, key := range vdb.DependencyKeys() {
-		tree, err := atom.ParseDepString(database.Var(pkg, key))
-		if err != nil {
-			o.problem(pkg.CPV.String()+": "+key+": "+err.Error(), cli.ExitIncomplete)
+	problem := func(key string, err error) {
+		o.problem(pkg.CPV.String()+": "+key+": "+err.Error(), cli.ExitIncomplete)
+	}
 
-			continue
-		}
-
-		eachAtom(tree.Reduce(enabled), false, func(text string, anyOf bool) {
+	for key, tree := range database.Dependencies(pkg, problem) {
+		eachAtom(tree, false, func(text string, anyOf bool) {
 			matches := named(text, byCP)
 			if len(matches) > 0 {
 				found = append(found, dependencyReport{Atom: text, Variable: key, Matches: matches, AnyOf: anyOf})

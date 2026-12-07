@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"path"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -175,10 +177,27 @@ func (db *DB) Var(pkg Package, name string) string {
 	return db.readMetadata(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), name), maxVarSize)
 }
 
-// DependencyKeys are the metadata files in which an installed package records its dependencies, for Var: with
-// the conditions on USE flags resolved, but the "|| ( )" groups kept.
-func DependencyKeys() []string {
-	return []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"}
+// Dependencies yields each metadata file in which pkg records its dependencies, with them as a tree reduced to the
+// USE flags that pkg was built with. Portage records them with the conditions on USE flags resolved but the
+// "|| ( )" groups kept. A file that does not parse goes to problem instead.
+func (db *DB) Dependencies(pkg Package, problem func(key string, err error)) iter.Seq2[string, atom.Node] {
+	return func(yield func(string, atom.Node) bool) {
+		use := strings.Fields(db.Var(pkg, "USE"))
+		enabled := func(flag string) bool { return slices.Contains(use, flag) }
+
+		for _, key := range []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"} {
+			tree, err := atom.ParseDepString(db.Var(pkg, key))
+			if err != nil {
+				problem(key, err)
+
+				continue
+			}
+
+			if !yield(key, tree.Reduce(enabled)) {
+				return
+			}
+		}
+	}
 }
 
 // eachPackageDir calls visit for every directory inside every category directory.
