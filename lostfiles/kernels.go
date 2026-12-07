@@ -2,10 +2,15 @@ package lostfiles
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 const (
@@ -36,11 +41,12 @@ func (s *Scanner) noteKernels() {
 	s.known[modules] = "modules directory of the kernels"
 
 	running := s.runningRelease()
-	images := s.bootImages()
+	images, known := s.bootImages()
 
 	for _, entry := range releases {
+		// Without the images of /boot, any kernel may boot.
 		release := entry.Name()
-		if !entry.IsDir() || (release != running && !bootable(images, release)) {
+		if !entry.IsDir() || (known && release != running && !bootable(images, release)) {
 			continue
 		}
 
@@ -108,15 +114,21 @@ func (s *Scanner) runningRelease() string {
 	return strings.TrimSpace(string(release))
 }
 
-// bootImages lists the kernel images in /boot, unless /boot is a mount that a scan would not enter.
-func (s *Scanner) bootImages() []string {
+// bootImages lists the kernel images in /boot, and tells whether it could: not when /boot is a mount that a scan
+// would not enter, lies below one that fstab mounts on demand and that is not mounted, whose empty directory tells
+// nothing, or cannot be read. A tree without /boot has no images.
+func (s *Scanner) bootImages() ([]string, bool) {
 	if fsType, mounted := s.mounts[bootDir]; mounted && !localFS(fsType) {
-		return nil
+		return nil, false
+	}
+
+	if slices.ContainsFunc(s.unmounted, func(point string) bool { return fsroot.Within(bootDir, point) }) {
+		return nil, false
 	}
 
 	entries, err := s.cfg.Root.ReadDir(bootDir)
 	if err != nil {
-		return nil
+		return nil, errors.Is(err, fs.ErrNotExist)
 	}
 
 	var images []string
@@ -130,7 +142,7 @@ func (s *Scanner) bootImages() []string {
 		}
 	}
 
-	return images
+	return images, true
 }
 
 // bootable reports whether an image names release: "kernel-6.6.13-gentoo" and "vmlinuz-6.6.13-gentoo.old" do,

@@ -177,7 +177,9 @@ These hide paths that are expected but that no rule could describe in general.
   file.
 * **Kernels** (`--no-kernels`): the modules in `/lib/modules/<release>` of the
   running kernel and of every kernel with an image in `/boot`, and the source
-  trees they were built from, are not reported. A kernel source tree that a
+  trees they were built from, are not reported. When `/boot` cannot be read,
+  as when fstab mounts it on demand and it is not mounted, none of the kernels
+  is reported. A kernel source tree that a
   package records but no installed kernel uses is reported as one `dir` line
   with the hint `kernel_build_outputs`, summarizing its build outputs instead
   of listing thousands of object files.

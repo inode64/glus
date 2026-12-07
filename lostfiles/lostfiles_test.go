@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -233,6 +235,25 @@ func TestScanExplainsWhatItPrunes(t *testing.T) {
 		if event.Dir == nil || event.Dir.Bytes != 5 || event.Dir.Entries != 2 {
 			t.Fatalf("build outputs summary = %+v", event.Dir)
 		}
+	}
+}
+
+func TestScanKeepsEveryKernelWhenBootIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	// fstab mounts /boot on demand, and the empty directory below it tells nothing of the kernels that boot.
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /boot ext2 noauto,noatime 1 2\n")
+
+	err := os.Remove(filepath.Join(dir, "boot", "kernel-6.6.1-gentoo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	events, _ := scan(t, tree.config(t), "/usr/lib/modules")
+	if len(events.lost) != 0 {
+		t.Errorf("lost:\n%s\nwant nothing", strings.Join(events.lost, "\n"))
 	}
 }
 
