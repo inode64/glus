@@ -46,11 +46,20 @@ func mergedUsr(t *testing.T) (*fsroot.Root, *vdb.DB) {
 	vdbtest.Dir(t, dir, "/var/db/pkg/app-misc/not a package")
 	vdbtest.File(t, dir, "/var/db/pkg/app-misc/stray-file", "")
 
-	root := vdbtest.Root(t, dir)
+	root, database := openTree(t, dir)
+
+	return root, database
+}
+
+// openTree opens the tree at dir and its package database.
+func openTree(tb testing.TB, dir string) (*fsroot.Root, *vdb.DB) {
+	tb.Helper()
+
+	root := vdbtest.Root(tb, dir)
 
 	database, err := vdb.Open(root)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	return root, database
@@ -346,15 +355,10 @@ func BenchmarkBuildIndex(b *testing.B) {
 		vdbtest.Install(b, dir, fmt.Sprintf("app-misc/package%03d-1", pkg), "0", contents...)
 	}
 
-	root := vdbtest.Root(b, dir)
-
-	database, err := vdb.Open(root)
-	if err != nil {
-		b.Fatal(err)
-	}
+	_, database := openTree(b, dir)
 
 	for b.Loop() {
-		_, err = vdb.BuildIndex(b.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
+		_, err := vdb.BuildIndex(b.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
 		if err != nil {
 			b.Fatal(err)
 		}

@@ -33,12 +33,7 @@ func merging(t *testing.T) (string, *vdb.DB) {
 		t.Fatal(err)
 	}
 
-	root := vdbtest.Root(t, dir)
-
-	database, err := vdb.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, database := openTree(t, dir)
 
 	return dir, database
 }

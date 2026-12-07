@@ -77,12 +77,7 @@ func verifyTree(t *testing.T) (string, *vdb.DB, vdb.Package) {
 	}
 	vdbtest.Install(t, dir, verifyCPV, "0", contents...)
 
-	root := vdbtest.Root(t, dir)
-
-	database, err := vdb.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, database := openTree(t, dir)
 
 	packages, err := database.Packages(t.Context())
 	if err != nil || len(packages) != 1 {
@@ -222,12 +217,7 @@ func BenchmarkVerify(b *testing.B) {
 
 	vdbtest.Install(b, dir, verifyCPV, "0", contents...)
 
-	root := vdbtest.Root(b, dir)
-
-	database, err := vdb.Open(root)
-	if err != nil {
-		b.Fatal(err)
-	}
+	_, database := openTree(b, dir)
 
 	packages, err := database.Packages(b.Context())
 	if err != nil || len(packages) != 1 {
