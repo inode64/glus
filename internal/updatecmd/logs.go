@@ -22,7 +22,10 @@ const (
 	marker     = ".glus-run"
 	partialRun = "partial\n"
 	summary    = "summary.txt"
-	day        = 24 * time.Hour
+	// stepsFile and commandsFile list the steps and the commands of a run, one per line, as they end.
+	stepsFile    = "steps.tsv"
+	commandsFile = "commands.tsv"
+	day          = 24 * time.Hour
 	// Signals end a run with these statuses.
 	hangupStatus    = 129
 	interruptStatus = 130
@@ -93,7 +96,7 @@ func (j *job) createLogs() int {
 		kind = partialRun
 	}
 
-	for name, content := range map[string]string{marker: kind, "steps.tsv": "", "commands.tsv": ""} {
+	for name, content := range map[string]string{marker: kind, stepsFile: "", commandsFile: ""} {
 		err = errors.Join(err, appendFile(filepath.Join(logs, name), content))
 	}
 

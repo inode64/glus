@@ -487,7 +487,7 @@ func readCommandLogs(dir string) []commandLog {
 
 // endedOrder is the place of a command log in commands.tsv, after every listed log for one that is not listed.
 func endedOrder(dir string) func(log string) int {
-	content, err := os.ReadFile(filepath.Join(dir, "commands.tsv")) //nolint:gosec // A file of the run logs.
+	content, err := os.ReadFile(filepath.Join(dir, commandsFile)) //nolint:gosec // A file of the run logs.
 	if err != nil {
 		content = nil
 	}
@@ -571,7 +571,7 @@ func activeReport(holder int, where *places, runs []runRecord) string {
 
 // stepLines are the steps that a run recorded, with their numbers, as its summary words them.
 func stepLines(dir string) []string {
-	content, err := os.ReadFile(filepath.Join(dir, "steps.tsv")) //nolint:gosec // A file of the run logs.
+	content, err := os.ReadFile(filepath.Join(dir, stepsFile)) //nolint:gosec // A file of the run logs.
 	if err != nil {
 		return nil
 	}

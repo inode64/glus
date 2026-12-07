@@ -195,10 +195,7 @@ func (j *job) notified(channel string, failure error) {
 		j.run.warn(channel + " notification failed" + why + "; update exit status is unchanged")
 	}
 
-	err := appendFile(filepath.Join(j.run.logs, "notifications.log"), channel+": "+result+"\n")
-	if err != nil {
-		j.run.error("Unable to record the notification: " + err.Error())
-	}
+	j.run.appendLog("notifications.log", channel+": "+result+"\n", "notification")
 }
 
 func sentOrFailed(sent bool) error {

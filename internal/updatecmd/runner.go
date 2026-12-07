@@ -206,7 +206,7 @@ func (r *runner) finish(log string, args []string, status, seconds int) {
 
 	err := errors.Join(
 		appendFile(log+".meta", fmt.Sprintf("Exit: %d\nDuration: %ds\n", status, seconds)),
-		appendFile(filepath.Join(r.logs, "commands.tsv"), fmt.Sprintf("%d\t%s\t%d\t%s\t%s\t%s\n", status,
+		appendFile(filepath.Join(r.logs, commandsFile), fmt.Sprintf("%d\t%s\t%d\t%s\t%s\t%s\n", status,
 			filepath.Base(log), seconds, r.stepID(), text, label)),
 	)
 	if err != nil {
@@ -391,6 +391,19 @@ func signalGroup(group int, sig syscall.Signal) bool {
 }
 
 // appendFile adds text to the end of a log file.
+// appendLog appends text to the file name of the run logs, and reports when it cannot record what: a step, a retry
+// or a notification. A run without logs records nothing.
+func (r *runner) appendLog(name, text, what string) {
+	if r.logs == "" {
+		return
+	}
+
+	err := appendFile(filepath.Join(r.logs, name), text)
+	if err != nil {
+		r.error("Unable to record the " + what + ": " + err.Error())
+	}
+}
+
 func appendFile(name, text string) error {
 	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, logMode) //nolint:gosec // A log file.
 	if err != nil {

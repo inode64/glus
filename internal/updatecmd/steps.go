@@ -401,16 +401,8 @@ func (j *job) recordStep(index, status, seconds int, title string) {
 // record keeps a step's result for the summary and in steps.tsv.
 func (j *job) record(result stepRecord) {
 	j.records = append(j.records, result)
-
-	if j.run.logs == "" {
-		return
-	}
-
-	err := appendFile(filepath.Join(j.run.logs, "steps.tsv"), strconv.Itoa(result.index)+"\t"+result.state+"\t"+
-		strconv.Itoa(result.status)+"\t"+strconv.Itoa(result.seconds)+"\t"+result.title+"\n")
-	if err != nil {
-		j.run.error("Unable to record the step: " + err.Error())
-	}
+	j.run.appendLog(stepsFile, strconv.Itoa(result.index)+"\t"+result.state+"\t"+strconv.Itoa(result.status)+"\t"+
+		strconv.Itoa(result.seconds)+"\t"+result.title+"\n", "step")
 }
 
 // skip marks the current step as skipped, and why.
@@ -535,14 +527,7 @@ func (j *job) retryable(status int) bool {
 }
 
 func (j *job) logRetry(text string) {
-	if j.run.logs == "" {
-		return
-	}
-
-	err := appendFile(filepath.Join(j.run.logs, "retries.log"), text)
-	if err != nil {
-		j.run.error("Unable to record the retry: " + err.Error())
-	}
+	j.run.appendLog("retries.log", text, "retry")
 }
 
 // syncPortage syncs the repositories, once more after a failure: a mirror that fails the Manifest verification
