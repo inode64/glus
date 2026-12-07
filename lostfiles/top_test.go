@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/lostfilestest"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -65,5 +66,55 @@ func TestDefaultScanJudgesTheEntriesOfRoot(t *testing.T) {
 	events, _ = scan(t, cfg, "/usr")
 	if slices.ContainsFunc(events.lost, func(line string) bool { return slices.Contains(news, line) }) {
 		t.Fatalf("scan of /usr reports the entries of /: %q", events.lost)
+	}
+}
+
+func TestExplainTellsWhatTheScanDoesNotReach(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	vdbtest.File(t, dir, "/notes.txt", "left in /\n")
+	vdbtest.File(t, dir, "/stray/data", "")
+	vdbtest.File(t, dir, "/mnt/backup/data", "")
+
+	cfg := tree.config(t)
+
+	extra, err := rules.Parse("top.conf", strings.NewReader("dir /mnt\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.Rules = append(cfg.Rules, extra)
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Before a scan, as a default one: it judges /notes.txt and /stray, which it reports without entering, and
+	// does not enter /mnt, which a "dir" rule expects.
+	for name, lost := range map[string]bool{
+		"/notes.txt": true, "/stray/data": true, "/mnt/backup/data": false, strayPath: true,
+	} {
+		explanation, explainErr := scanner.Explain(t.Context(), name)
+		if explainErr != nil || explanation.Lost() != lost {
+			t.Errorf("Explain(%s) before a scan: lost %t, %+v, %v", name, !lost, explanation, explainErr)
+		}
+	}
+
+	// A scan of the paths it is given judges nothing else.
+	var events recorder
+
+	_, err = scanner.Scan(t.Context(), []string{"/usr"}, events.sink)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, lost := range map[string]bool{"/notes.txt": false, "/stray/data": false, strayPath: true} {
+		explanation, explainErr := scanner.Explain(t.Context(), name)
+		if explainErr != nil || explanation.Lost() != lost {
+			t.Errorf("Explain(%s) after a scan of /usr: lost %t, %+v, %v", name, !lost, explanation, explainErr)
+		}
 	}
 }

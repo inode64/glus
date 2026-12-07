@@ -24,7 +24,7 @@ var (
 // looks for them, even one that a package records or a rule or a policy expects, the directory of an interrupted
 // merge, or a kernel source tree for its build outputs.
 func (e Explanation) Lost() bool {
-	if !e.Exists || e.Mount != "" {
+	if !e.Exists || e.Mount != "" || e.Unscanned != "" {
 		return false
 	}
 
@@ -300,6 +300,8 @@ func (e Explanation) why() string {
 		return e.Pruned + " at " + e.PrunedAt
 	case e.Expected != "":
 		return e.Expected
+	case e.Unscanned != "":
+		return "outside the paths of the scan, at " + e.Unscanned
 	default:
 		return e.MountType + " mount at " + e.Mount
 	}

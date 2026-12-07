@@ -23,7 +23,8 @@ the entries of `/` itself: a file left there, or a directory that nothing
 expects, is reported as anywhere else. It does not enter the other directories
 of `/`, such as `/boot`, `/home` or `/srv`, nor what is mounted there: name them
 to scan them, or scan `/`. On a merged-usr system `/bin`, `/lib` and `/lib64`
-are links into `/usr`, which is scanned once.
+are links into `/usr`, which is scanned once. `--explain` judges a path as such
+a scan does, and says when it is outside the paths of the scan.
 
 ## What a scan reports
 

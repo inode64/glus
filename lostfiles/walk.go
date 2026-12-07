@@ -55,7 +55,7 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	}
 
 	run := &scan{sink: sink, summary: &summary, open: s.open, merges: merges, reportPruned: s.cfg.ReportPruned}
-	s.scanned = s.roots(paths)
+	s.scanned, s.top = s.roots(paths), top
 
 	err = s.scanRoots(ctx, run, top)
 	if err != nil {

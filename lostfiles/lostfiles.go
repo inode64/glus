@@ -198,6 +198,9 @@ type Explanation struct {
 	// Mount is the mount point that a scan would not enter, of file system type MountType, or empty.
 	Mount     string
 	MountType string
+	// Unscanned is the entry of / that holds the path, outside the roots of the scan, when the scan does not judge
+	// it, as /home, or empty.
+	Unscanned string
 	// Target is the target of a link as written.
 	Target string
 	// Owners are the packages that record the path or a link to it, or that record paths below it.
@@ -241,12 +244,13 @@ type Scanner struct {
 	// known are paths a scan takes as recorded, with the reason.
 	known map[string]string
 	// scanned are the roots of the last scan, by which Explain and Remove judge the mounts below them; before a
-	// scan, those of a default one.
+	// scan, those of a default one. top tells that the last scan judged the entries of / too, as a default one does.
 	scanned     []string
 	users       map[uint32]struct{}
 	groups      map[uint32]struct{}
 	fingerprint string
 	info        Info
+	top         bool
 }
 
 // New reads the package database, the mount table and the accounts of cfg.Root, and compiles the rules.
@@ -276,12 +280,12 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		pruned:        map[string]string{},
 		unusedSources: map[string]struct{}{},
 		known:         map[string]string{},
-		scanned:       nil,
-		users:         readIDs(cfg.Root, "/etc/passwd"),
-		groups:        readIDs(cfg.Root, "/etc/group"),
-		fingerprint:   fingerprint,
-		open:          nil,
-		showUnit:      unitsOf(cfg.Root),
+		scanned:       nil, top: true,
+		users:       readIDs(cfg.Root, "/etc/passwd"),
+		groups:      readIDs(cfg.Root, "/etc/group"),
+		fingerprint: fingerprint,
+		open:        nil,
+		showUnit:    unitsOf(cfg.Root),
 		info: Info{
 			Installed:   installedNames(index),
 			Init:        cmp.Or(cfg.Init, DetectInit(cfg.Root, index.Installed)),
@@ -382,6 +386,7 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 	rule, ruleAt, covered := s.set.Explain(canonical, isDir)
 	explanation := Explanation{
 		Path: canonical, RuleAt: ruleAt, Pruned: "", PrunedAt: "", Expected: s.known[canonical], Mount: "",
+		Unscanned: s.unscanned(canonical),
 		MountType: "", Target: target, Owners: owners, OpenBy: s.open.held(canonical, isDir), Merge: merge,
 		Rule: rule, Exists: exists, Covered: covered, Broken: broken, linkSearched: s.linksSearched(canonical),
 		// As in a scan, which reports such a tree unless a rule that is not "dir" hides it, or it holds no output.
@@ -396,6 +401,29 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 	}
 
 	return explanation, nil
+}
+
+// unscanned is the entry of / that holds name when the last scan, or a default one before any, does not judge name:
+// outside its roots, a scan judges only the entries of / that judgedAtTop takes, and when it is a default one.
+func (s *Scanner) unscanned(name string) string {
+	roots := s.scanned
+	if roots == nil {
+		roots = s.roots(DefaultPaths())
+	}
+
+	if name == "/" || slices.ContainsFunc(roots, func(root string) bool { return fsroot.Within(name, root) }) {
+		return ""
+	}
+
+	first, _, _ := strings.Cut(name[1:], "/")
+	entry := "/" + first
+
+	info, err := s.cfg.Root.Lstat(entry)
+	if s.top && err == nil && s.judgedAtTop(entry, fs.FileInfoToDirEntry(info), s.set.Root()) {
+		return ""
+	}
+
+	return entry
 }
 
 // explainLink notes in explanation a link to a recorded path, which a scan reports only when strict: eselect and

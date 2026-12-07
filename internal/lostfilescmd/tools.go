@@ -48,13 +48,7 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 		lines = append(lines, "expected: "+explanation.Expected)
 	}
 
-	if explanation.Mount != "" {
-		lines = append(lines, "not scanned: "+explanation.MountType+" mount at "+cli.Quote(explanation.Mount))
-	}
-
-	if explanation.BuildOutputs {
-		lines = append(lines, "kernel build outputs: no installed kernel builds from this tree")
-	}
+	lines = append(lines, reach(explanation)...)
 
 	if merge := explanation.Merge; merge != nil {
 		installed := merge.CPV.CP() + " not installed"
@@ -76,6 +70,25 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 	}
 
 	return cli.Write(out, strings.Join(append(lines, verdict), "\n")+"\n", status)
+}
+
+// reach tells what keeps a scan from the path, or makes it report the path as a whole.
+func reach(explanation lostfiles.Explanation) []string {
+	var lines []string
+
+	if explanation.Mount != "" {
+		lines = append(lines, "not scanned: "+explanation.MountType+" mount at "+cli.Quote(explanation.Mount))
+	}
+
+	if explanation.Unscanned != "" {
+		lines = append(lines, "not scanned: "+cli.Quote(explanation.Unscanned)+" is outside the paths of the scan")
+	}
+
+	if explanation.BuildOutputs {
+		lines = append(lines, "kernel build outputs: no installed kernel builds from this tree")
+	}
+
+	return lines
 }
 
 func describeProcess(holder lostfiles.Process) string {
