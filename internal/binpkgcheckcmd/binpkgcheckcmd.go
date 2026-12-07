@@ -3,7 +3,6 @@ package binpkgcheckcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -134,12 +133,7 @@ func writeJSON(stdout, stderr io.Writer, check eclean.PackageCheck, status int) 
 		)
 	}
 
-	content, err := json.Marshal(described)
-	if err != nil {
-		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitIncomplete)
-	}
-
-	return cli.Write(stdout, string(content)+"\n", status)
+	return cli.WriteJSON(stdout, stderr, command, described, status)
 }
 
 // describe is a line for each problem, with the path of its file.

@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -31,6 +32,16 @@ func Write(out io.Writer, text string, status int) int {
 	}
 
 	return status
+}
+
+// WriteJSON writes value as one line of JSON to out with status, or to errOut why command could not encode it.
+func WriteJSON(out, errOut io.Writer, command string, value any, status int) int {
+	content, err := json.Marshal(value)
+	if err != nil {
+		return Write(errOut, command+": "+err.Error()+"\n", ExitIncomplete)
+	}
+
+	return Write(out, string(content)+"\n", status)
 }
 
 // Flags is a flag set for the command, which returns its errors and writes nothing: the command answers them, with

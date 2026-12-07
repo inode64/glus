@@ -3,7 +3,6 @@ package securitycmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -103,12 +102,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if *asJSON {
-		content, err := json.Marshal(checked)
-		if err != nil {
-			return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitIncomplete)
-		}
-
-		return cli.Write(stdout, string(content)+"\n", status)
+		return cli.WriteJSON(stdout, stderr, command, checked, status)
 	}
 
 	return max(cli.Write(stdout, describe(checked), status), cli.Write(stderr, summary(checked), status))

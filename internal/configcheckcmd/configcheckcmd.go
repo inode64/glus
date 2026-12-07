@@ -3,7 +3,6 @@ package configcheckcmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -171,12 +170,7 @@ func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {
 		})
 	}
 
-	content, err := json.Marshal(out)
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	return cli.Write(stdout, string(content)+"\n", status)
+	return cli.WriteJSON(stdout, stderr, command, out, status)
 }
 
 func fail(stderr io.Writer, err error, status int) int {

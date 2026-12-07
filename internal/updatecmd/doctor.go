@@ -3,7 +3,6 @@ package updatecmd
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -136,12 +135,7 @@ func writeReport(command string, checks []finding, asJSON bool, stdout, stderr i
 	}
 
 	if asJSON {
-		content, err := json.Marshal(report)
-		if err != nil {
-			return cli.Write(stderr, "glus "+command+": "+err.Error()+"\n", cli.ExitIncomplete)
-		}
-
-		return cli.Write(stdout, string(content)+"\n", status)
+		return cli.WriteJSON(stdout, stderr, "glus "+command, report, status)
 	}
 
 	return cli.Write(stdout, wordReport(command, report), status)
