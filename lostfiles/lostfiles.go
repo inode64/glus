@@ -309,7 +309,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 	}
 
 	scanner.set = rules.Compile(cfg.Rules, rules.Env{
-		Installed: index.Installed, RealDir: cfg.Root.RealDir, Versions: installedVersions(index),
+		Installed: index.Installed, RealDir: cfg.Root.RealDir, Versions: InstalledVersions(index.Packages()),
 		Init: scanner.info.Init,
 	})
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
@@ -340,11 +340,11 @@ func installedNames(index *vdb.Index) []string {
 	return slices.Compact(names)
 }
 
-// installedVersions gives the versions of each installed package, without their revisions, to the rules that use
-// version macros.
-func installedVersions(index *vdb.Index) func(cp string) []string {
+// InstalledVersions gives the versions of each of pkgs, the installed packages, without their revisions, to the rules
+// that use version macros.
+func InstalledVersions(pkgs []vdb.Package) func(cp string) []string {
 	versions := map[string][]string{}
-	for _, pkg := range index.Packages() {
+	for _, pkg := range pkgs {
 		versions[pkg.CPV.CP()] = append(versions[pkg.CPV.CP()], pkg.CPV.Version)
 	}
 

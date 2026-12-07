@@ -152,14 +152,10 @@ func expectations(root *fsroot.Root, installed []vdb.Package) (func(string) bool
 		return nil, fmt.Errorf("read the rules of glus lostfiles: %w", err)
 	}
 
-	versions := map[string][]string{}
-	for _, pkg := range installed {
-		versions[pkg.CPV.CP()] = append(versions[pkg.CPV.CP()], pkg.CPV.Version)
-	}
-
-	isInstalled := func(cp string) bool { return len(versions[cp]) > 0 }
+	versions := lostfiles.InstalledVersions(installed)
+	isInstalled := func(cp string) bool { return len(versions(cp)) > 0 }
 	set := rules.Compile(files, rules.Env{
-		Installed: isInstalled, RealDir: root.RealDir, Versions: func(cp string) []string { return versions[cp] },
+		Installed: isInstalled, RealDir: root.RealDir, Versions: versions,
 		Init: lostfiles.DetectInit(root, isInstalled),
 	})
 
