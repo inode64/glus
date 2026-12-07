@@ -127,8 +127,8 @@ func (s *Scanner) aliases(mounts []Mount, name string) []string {
 			continue
 		}
 
-		source, sourceInTree := treePath(s.cfg.Root.Dir(), source)
-		target, targetInTree := treePath(s.cfg.Root.Dir(), mount.Point)
+		source, sourceInTree := s.cfg.Root.Inside(source)
+		target, targetInTree := s.cfg.Root.Inside(mount.Point)
 
 		if sourceInTree && targetInTree && source != name && fsroot.Within(name, source) {
 			aliases = append(aliases, path.Join(target, strings.TrimPrefix(name, source)))
@@ -167,7 +167,7 @@ func (s *Scanner) mountUses(mounts []Mount, name string) []string {
 			continue
 		}
 
-		source, within := treePath(s.cfg.Root.Dir(), source)
+		source, within := s.cfg.Root.Inside(source)
 		if !within || !fsroot.Within(source, name) {
 			continue
 		}
@@ -245,7 +245,7 @@ func kernelUses(root *fsroot.Root, name string) []string {
 // inTree is the path within root of file, a path of the running system as the kernel tells it, or file itself when
 // it lies outside root.
 func inTree(root *fsroot.Root, file string) string {
-	if inside, within := treePath(root.Dir(), file); within {
+	if inside, within := root.Inside(file); within {
 		return inside
 	}
 

@@ -10,11 +10,13 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
 	usrBin   = "/usr/bin"
 	usrLib64 = "/usr/lib64"
+	motd     = "/etc/motd"
 )
 
 // tree builds a merged-usr layout with a relative and an absolute directory link, a loop and a dangling link.
@@ -115,12 +117,12 @@ func TestReadsGoThroughTheTree(t *testing.T) {
 
 	root := tree(t)
 
-	err := os.WriteFile(root.Host("/etc/motd"), []byte("hello"), 0o600)
+	err := os.WriteFile(root.Host(motd), []byte("hello"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	file, err := root.Open("/etc/motd")
+	file, err := root.Open(motd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,12 +157,12 @@ func TestReadFileLimitReadsTheStartOfAFile(t *testing.T) {
 
 	root := tree(t)
 
-	err := os.WriteFile(root.Host("/etc/motd"), []byte("hello"), 0o600)
+	err := os.WriteFile(root.Host(motd), []byte("hello"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	content, err := root.ReadFileLimit("/etc/motd", 4)
+	content, err := root.ReadFileLimit(motd, 4)
 	if err != nil || string(content) != "hell" {
 		t.Fatalf("ReadFileLimit(/etc/motd, 4) = %q, %v; want hell", content, err)
 	}
@@ -342,4 +344,26 @@ func FuzzClean(f *testing.F) {
 			t.Errorf("Clean(%q) = %q; want %q", name, got, want)
 		}
 	})
+}
+
+func TestInsideIsTheReverseOfHost(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	root := vdbtest.Root(t, dir)
+
+	for host, want := range map[string]string{
+		dir: "/", dir + motd: motd, motd: "",
+		dir + "-other/etc": "",
+	} {
+		inside, within := root.Inside(host)
+		if inside != want || within != (want != "") {
+			t.Errorf("Inside(%q) = %q, %t; want %q", host, inside, within, want)
+		}
+	}
+
+	system := vdbtest.Root(t, "/")
+	if inside, within := system.Inside(motd); inside != motd || !within {
+		t.Errorf("Inside() on / = %q, %t", inside, within)
+	}
 }

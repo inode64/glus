@@ -648,7 +648,7 @@ func mountPoints(root *fsroot.Root, mounts []Mount) map[string]string {
 	points := make(map[string]string, len(mounts))
 
 	for _, mount := range mounts {
-		inside, within := treePath(root.Dir(), mount.Point)
+		inside, within := root.Inside(mount.Point)
 		if within {
 			// A later mount on the same point hides the earlier one.
 			points[inside] = mount.FSType
@@ -656,21 +656,6 @@ func mountPoints(root *fsroot.Root, mounts []Mount) map[string]string {
 	}
 
 	return points
-}
-
-// treePath translates a path of the running system to the tree mounted at dir.
-func treePath(dir, hostPath string) (string, bool) {
-	if dir == "/" {
-		return hostPath, true
-	}
-
-	if hostPath == dir {
-		return "/", true
-	}
-
-	inside, within := strings.CutPrefix(hostPath, dir+"/")
-
-	return "/" + inside, within
 }
 
 // String is the name of an event kind, as JSON reports write it.

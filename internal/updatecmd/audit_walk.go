@@ -85,12 +85,12 @@ func (a *audit) walk(ctx context.Context) *walk {
 
 	leave, inert, later := a.leftOut()
 	walked.inert = inert
-	top := a.root.Dir()
-	start := top
+	start := a.root.Dir()
 	visited := map[[2]uint64]bool{}
 
 	visit := func(host string, entry fs.DirEntry, err error) error {
-		name := treeName(top, host)
+		// The walk stays within the tree.
+		name, _ := a.root.Inside(host)
 
 		switch {
 		case ctx.Err() != nil:
@@ -121,7 +121,7 @@ func (a *audit) walk(ctx context.Context) *walk {
 		return nil
 	}
 
-	walked.err = filepath.WalkDir(top, visit)
+	walked.err = filepath.WalkDir(start, visit)
 
 	for _, point := range later {
 		if walked.err != nil {
@@ -232,11 +232,9 @@ func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount) {
 
 	var points []string
 
-	top := a.root.Dir()
-
 	for _, mount := range a.mounts() {
-		inside := treeName(top, mount.Point)
-		if inside == "" {
+		inside, within := a.root.Inside(mount.Point)
+		if !within {
 			continue
 		}
 
@@ -293,25 +291,6 @@ func (a *audit) mounts() []lostfiles.Mount {
 // files belong to the subordinate IDs of its account, which have no account of their own.
 func rootlessStorage(dir string) bool {
 	return strings.HasSuffix(dir, "/.local/share/containers") || strings.HasSuffix(dir, "/.local/share/docker")
-}
-
-// treeName is the path within the system mounted at top of host, a path of the running system, or empty when it is
-// outside it.
-func treeName(top, host string) string {
-	if top == "/" {
-		return host
-	}
-
-	if host == top {
-		return "/"
-	}
-
-	inside, within := strings.CutPrefix(host, top+"/")
-	if !within {
-		return ""
-	}
-
-	return "/" + inside
 }
 
 // unread counts a path that the walk could not read, for err, and goes on with the others. A path that went away

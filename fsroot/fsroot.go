@@ -115,6 +115,25 @@ func (r *Root) Host(p string) string {
 	return r.dir + Clean(p)
 }
 
+// Inside is the path within the tree of host, a path of the running system such as a mount point that the kernel
+// names, and whether host lies within the tree at all. It is the reverse of Host.
+func (r *Root) Inside(host string) (string, bool) {
+	if r.dir == "/" {
+		return host, true
+	}
+
+	if host == r.dir {
+		return "/", true
+	}
+
+	inside, within := strings.CutPrefix(host, r.dir+"/")
+	if !within {
+		return "", false
+	}
+
+	return "/" + inside, true
+}
+
 // Lstat describes name without following a final symbolic link.
 func (r *Root) Lstat(name string) (fs.FileInfo, error) {
 	resolved, err := r.inTree(name)
