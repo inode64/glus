@@ -1151,7 +1151,7 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 		t.Error("the refused deletion is not explained on the screen")
 	}
 
-	if !strings.HasSuffix(stderr.String(), "glus lostfiles: deleted 1 paths (3), excluded 1, 7 lost paths left\n") {
+	if !strings.HasSuffix(stderr.String(), "glus lostfiles: deleted 1 path (3), excluded 1, 7 lost paths left\n") {
 		t.Errorf("stderr %q", stderr.String())
 	}
 }

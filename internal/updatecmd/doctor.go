@@ -270,13 +270,9 @@ func (d *doctor) checks(ctx context.Context) []finding {
 
 // wordReport writes the report of glus command as text: a line for each check, with its items below.
 func wordReport(command string, report doctorReport) string {
-	headline := strconv.Itoa(report.Attention) + " checks need attention"
-
-	switch report.Attention {
-	case 0:
+	headline := cli.Plural(report.Attention, "check needs", "checks need") + " attention"
+	if report.Attention == 0 {
 		headline = "nothing needs attention"
-	case 1:
-		headline = "1 check needs attention"
 	}
 
 	lines := []string{"GLUS " + command + " on " + report.Host + ": " + headline}

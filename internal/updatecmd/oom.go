@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 // oomKills is the count of the processes that the OOM killer killed since the system started, from /proc/vmstat,
@@ -39,7 +41,7 @@ func (j *job) buildAfterOOM(status, before int, options []string, build func(ext
 	}
 
 	j.oomKilled += after - before
-	text := "The OOM killer killed " + strconv.Itoa(after-before) + " processes during the build"
+	text := "The OOM killer killed " + cli.Plural(after-before, "process", "processes") + " during the build"
 
 	defaults, _ := j.portageVar("EMERGE_DEFAULT_OPTS", io.Discard)
 	if !parallelBuilds(concat(strings.Fields(defaults), options)) {
@@ -50,7 +52,7 @@ func (j *job) buildAfterOOM(status, before int, options []string, build func(ext
 
 	j.run.warn(text + "; building again without packages in parallel")
 	j.logRetry("Build retry without packages in parallel after exit " + strconv.Itoa(status) + " and " +
-		strconv.Itoa(after-before) + " processes killed by the OOM killer\n")
+		cli.Plural(after-before, "process", "processes") + " killed by the OOM killer\n")
 
 	j.oomRetried = true
 	before = j.oomKills()
@@ -99,7 +101,7 @@ func (j *job) oomSummary() []string {
 		return nil
 	}
 
-	line := "Out of memory during the builds: the OOM killer killed " + strconv.Itoa(j.oomKilled) + " processes"
+	line := "Out of memory during the builds: the OOM killer killed " + cli.Plural(j.oomKilled, "process", "processes")
 	if j.oomRetried {
 		line += ", and glus built again without packages in parallel"
 	}

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -226,7 +228,7 @@ func wordMessages(packages []*packageMessages) []string {
 		}
 
 		if left := len(pkg.lines) - messageLines; left > 0 {
-			lines = append(lines, "    … "+strconv.Itoa(left)+" more lines")
+			lines = append(lines, "    … "+cli.Plural(left, "more line", "more lines"))
 		}
 	}
 

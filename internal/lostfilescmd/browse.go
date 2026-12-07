@@ -921,7 +921,7 @@ func describeRemoval(event lostfiles.Event) string {
 	text := event.Type.String()
 
 	if event.Dir != nil {
-		text += ", " + strconv.Itoa(event.Dir.Entries) + " entries"
+		text += ", " + cli.Plural(event.Dir.Entries, "entry", "entries")
 	}
 
 	if taken, known := event.Size(); known {
@@ -929,7 +929,7 @@ func describeRemoval(event lostfiles.Event) string {
 	}
 
 	if len(event.OpenBy) > 0 {
-		text += ", held open by " + strconv.Itoa(len(event.OpenBy)) + " processes"
+		text += ", held open by " + cli.Plural(len(event.OpenBy), "process", "processes")
 	}
 
 	return text
