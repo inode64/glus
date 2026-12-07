@@ -137,23 +137,16 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	}
 
 	// A step that a signal stopped could not record its end: it gets the run's, and the rest are skipped.
-	stopped := len(j.records)
-
-	for index := stopped; index < len(j.plan); index++ {
-		if index == stopped {
-			seconds := 0
-			if j.active == index {
-				seconds = int(time.Since(j.activeStarted).Seconds())
-			}
-
-			j.record(
-				stepRecord{state: state, title: j.plan[index].title, index: index, status: status, seconds: seconds},
-			)
-		} else {
-			j.record(stepRecord{
-				state: stepSkipped, title: j.plan[index].title + " (run stopped)", index: index, status: 0, seconds: 0,
-			})
+	if stopped := len(j.records); stopped < len(j.plan) {
+		seconds := 0
+		if j.active == stopped {
+			seconds = int(time.Since(j.activeStarted).Seconds())
 		}
+
+		j.record(
+			stepRecord{state: state, title: j.plan[stopped].title, index: stopped, status: status, seconds: seconds},
+		)
+		j.skipFrom(stopped+1, "run stopped")
 	}
 
 	j.notes = concat(j.oomSummary(), j.collectMessages(), news, j.staleSummary())

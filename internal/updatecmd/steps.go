@@ -362,7 +362,7 @@ func (j *job) execute() int {
 		}
 
 		if status != 0 {
-			j.skipAfter(index)
+			j.skipFrom(index+1, "previous step failed")
 
 			return status
 		}
@@ -371,12 +371,11 @@ func (j *job) execute() int {
 	return failed
 }
 
-// skipAfter records the steps after index as skipped, since it failed.
-func (j *job) skipAfter(index int) {
-	for next := index + 1; next < len(j.plan); next++ {
+// skipFrom records the steps from first on as skipped, and why.
+func (j *job) skipFrom(first int, why string) {
+	for next := first; next < len(j.plan); next++ {
 		j.record(stepRecord{
-			state: stepSkipped, title: j.plan[next].title + " (previous step failed)", index: next, status: 0,
-			seconds: 0,
+			state: stepSkipped, title: j.plan[next].title + " (" + why + ")", index: next, status: 0, seconds: 0,
 		})
 	}
 }
