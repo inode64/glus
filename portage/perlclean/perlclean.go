@@ -89,7 +89,7 @@ func Find(ctx context.Context, root *fsroot.Root, perl Perl) (*Plan, error) {
 		return nil, fmt.Errorf("read the installed packages: %w", err)
 	}
 
-	plan := &Plan{PerlCore: nil, Virtuals: nil, Rebuild: nil, Leftovers: perl.leftovers(root)}
+	plan := &Plan{PerlCore: nil, Virtuals: nil, Rebuild: nil, Leftovers: perl.Leftovers(root)}
 	names := map[string]bool{}
 
 	for _, pkg := range installed {
@@ -132,19 +132,9 @@ func (p *Plan) addInstalled(cp string) {
 	}
 }
 
-// outdated tells whether the path name is one of another Perl: of another version, or of another archname.
-func (p Perl) outdated(name string) bool {
-	if !strings.Contains(name, p.Version) {
-		return true
-	}
-
-	arch, _, _ := strings.Cut(p.Archname, "-")
-
-	return strings.Contains(name, p.Version+"/"+arch+"-"+p.Osname) && !strings.Contains(name, p.Archname+"/")
-}
-
-// leftovers are the files below the directories of other Perls, two levels below those of the Perl modules.
-func (p Perl) leftovers(root *fsroot.Root) []Leftover {
+// Leftovers are the files below the directories of other Perls, two levels below those of the Perl modules. Until
+// the packages of Rebuild are built again, they include the files that those packages installed there.
+func (p Perl) Leftovers(root *fsroot.Root) []Leftover {
 	var bases []string
 
 	for _, dir := range []string{
@@ -170,6 +160,17 @@ func (p Perl) leftovers(root *fsroot.Root) []Leftover {
 	slices.SortFunc(found, func(a, b Leftover) int { return strings.Compare(a.Path, b.Path) })
 
 	return found
+}
+
+// outdated tells whether the path name is one of another Perl: of another version, or of another archname.
+func (p Perl) outdated(name string) bool {
+	if !strings.Contains(name, p.Version) {
+		return true
+	}
+
+	arch, _, _ := strings.Cut(p.Archname, "-")
+
+	return strings.Contains(name, p.Version+"/"+arch+"-"+p.Osname) && !strings.Contains(name, p.Archname+"/")
 }
 
 // subdirs are the directories of dirs, without following links.

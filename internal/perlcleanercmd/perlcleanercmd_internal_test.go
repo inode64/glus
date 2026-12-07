@@ -142,6 +142,23 @@ func TestCleanRunsTheEmergesOfPerlCleanerAndRemovesTheKnownLeftovers(t *testing.
 	}
 }
 
+func TestTheLeftoversAreThoseThatTheRebuildLeaves(t *testing.T) {
+	t.Parallel()
+
+	// The module of the old Perl is installed there until the rebuild replaces its package, which takes the known
+	// file away too.
+	fix := newFixture(t, "never", perl5_44)
+	fix.tree.File(oldPerl+"Old.pm", "")
+	fix.opts.program = fakeprogram.Write(t, t.TempDir(), "emerge", `case "$*" in *--selective=n*) rm `+
+		filepath.Join(fix.tree.Dir, oldPerl+"Old.pm")+" "+filepath.Join(fix.tree.Dir, ioctl)+` ;; esac`)
+
+	got := fix.run(t)
+	if got.status != cli.ExitOK || got.stderr != "" ||
+		!strings.HasSuffix(got.stdout, "Files that remain of other Perls, installed by hand or edited:\n  "+hand+"\n") {
+		t.Errorf("glus perl-cleaner = %+v", got)
+	}
+}
+
 func TestPretendAsksEmergeToPretendAndRemovesNothing(t *testing.T) {
 	t.Parallel()
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -141,6 +142,12 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		if built != cli.ExitOK {
 			return cmp.Or(status, built)
 		}
+
+		// The packages built again took their files out of the directories of the old Perls: what remains is
+		// what nothing installed.
+		if !opts.pretend {
+			plan.Leftovers = perl.Leftovers(root)
+		}
 	}
 
 	return cmp.Or(status, cleaner.leftovers(root, plan.Leftovers))
@@ -239,7 +246,7 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 			line += " (known, would be removed)"
 		default:
 			err := os.Remove(root.Host(file.Path))
-			if err != nil {
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				status = cmp.Or(status, fail(c.Stderr, err, exitFailed))
 
 				continue
