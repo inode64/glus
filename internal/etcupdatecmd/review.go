@@ -210,7 +210,7 @@ func (s *screen) diffLine(line etcupdate.Line, columns int) string {
 		}
 	}
 
-	text := printable(line.Text)
+	text := tui.Printable(line.Text)
 	if line.Kind != etcupdate.KindHunk && line.Kind != etcupdate.KindNoNewline {
 		text = string(line.Kind) + text
 	}

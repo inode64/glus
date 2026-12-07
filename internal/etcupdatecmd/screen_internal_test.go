@@ -275,20 +275,3 @@ func TestListTellsANewMode(t *testing.T) {
 		t.Errorf("line %q; want it to end with %q", line, want)
 	}
 }
-
-func TestPrintable(t *testing.T) {
-	t.Parallel()
-
-	for text, want := range map[string]string{
-		"a\tb":       "a       b",
-		"ab\t\tc":    "ab              c",
-		"crlf\r":     "crlf^M",
-		"del\x7f":    "del^?",
-		"bad\xffend": "bad�end",
-		"ñ\tx":       "ñ       x",
-	} {
-		if got := printable(text); got != want {
-			t.Errorf("printable(%q) = %q; want %q", text, got, want)
-		}
-	}
-}

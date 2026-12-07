@@ -331,6 +331,30 @@ func render(line []rune, left, columns, cursor int) string {
 	return strings.Join(cells, "")
 }
 
+// Printable makes a line of a file safe to show as the editor draws it: tabs become spaces up to the next tab stop,
+// control characters, the C1 codes among them, read as "^X", and bytes that are not UTF-8 as "�".
+func Printable(text string) string {
+	shown := make([]byte, 0, len(text))
+	column := 0
+
+	for _, char := range strings.ToValidUTF8(text, "�") {
+		next := advance(column, char)
+
+		switch {
+		case char == '\t':
+			shown = append(shown, strings.Repeat(" ", next-column)...)
+		case unicode.IsControl(char):
+			shown = utf8.AppendRune(append(shown, '^'), caret(char))
+		default:
+			shown = utf8.AppendRune(shown, char)
+		}
+
+		column = next
+	}
+
+	return string(shown)
+}
+
 // caret is the letter after "^" that shows a control character: "^@" to "^_" for the C0 codes, "^?" for the others.
 func caret(char rune) rune {
 	if char < ' ' {

@@ -201,3 +201,22 @@ func TestSessionTakesTheTerminalAndGivesItBack(t *testing.T) {
 		t.Fatalf("Session() = %v, started %t, closed %t, keys %q", err, term.Started, term.Closed, list.keys)
 	}
 }
+
+func TestPrintableShowsNoControlCharacter(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"a\tb":        "a       b",
+		"ab\t\tc":     "ab              c",
+		"crlf\r":      "crlf^M",
+		"del\x7f":     "del^?",
+		"csi\u009b2J": "csi^?2J",
+		"bad\xffend":  "bad�end",
+		"ñ\tx":        "ñ       x",
+		"^\tx":        "^       x",
+	} {
+		if got := tui.Printable(text); got != want {
+			t.Errorf("Printable(%q) = %q; want %q", text, got, want)
+		}
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
@@ -14,10 +13,6 @@ import (
 const (
 	// dateForm is how dates read on the screen, as ls --time-style=long-iso writes them.
 	dateForm = "2006-01-02 15:04"
-	tabStop  = 8
-	del      = 0x7f
-	// caretBit turns a control character into the letter that follows "^" in its caret notation.
-	caretBit = 0x40
 )
 
 // entry is an update on the list, with the blocks chosen so far.
@@ -126,24 +121,4 @@ func side(label string, info fs.FileInfo, names tui.Owners) string {
 	}
 
 	return label + " " + ownership(info, names) + " " + info.ModTime().Format(dateForm)
-}
-
-// printable makes a line of a file safe to show: tabs become spaces up to the next stop of 8, other control
-// characters read as cat -v writes them, and bytes that are not UTF-8 as "�".
-func printable(text string) string {
-	shown := make([]byte, 0, len(text))
-
-	for _, char := range strings.ToValidUTF8(text, "�") {
-		switch {
-		case char == '\t':
-			spaces := tabStop - utf8.RuneCount(shown)%tabStop
-			shown = append(shown, strings.Repeat(" ", spaces)...)
-		case char < ' ' || char == del:
-			shown = utf8.AppendRune(append(shown, '^'), char^caretBit)
-		default:
-			shown = utf8.AppendRune(shown, char)
-		}
-	}
-
-	return string(shown)
 }
