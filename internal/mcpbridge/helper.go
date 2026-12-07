@@ -18,7 +18,10 @@ import (
 
 const helperResponseLimit = maximumOutput * 12 // Maximum complete JSON reply, including its envelope and newline.
 
-var errHelper = errors.New("diagnostic helper failed; check its installation, policy, privileges and local logs")
+var (
+	errHelper = errors.New("diagnostic helper failed; check its installation, policy, privileges and local logs")
+	errAudit  = errors.New("audit log unavailable")
+)
 
 const helperUsage = `usage: glus mcp-helper
 
@@ -81,24 +84,28 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 		return cli.Write(stderr, "glus mcp-helper: diagnostic not permitted\n", cli.ExitUsage)
 	}
 
-	release, audit, err := helperGuard()
+	release, audit, err := helperGuard(ctx)
 	if err != nil {
 		return cli.Write(stderr, "glus mcp-helper: "+err.Error()+"\n", cli.ExitIncomplete)
 	}
 	defer release()
 
-	audit("start", request.Tool, 0)
-
-	result := policy.diagnose(ctx, binary, command)
-
-	encoded, err := result.reply()
+	err = audit("start", request.Tool, 0)
 	if err != nil {
-		audit("finish", request.Tool, cli.ExitIncomplete)
-
 		return cli.ExitIncomplete
 	}
 
-	audit("finish", request.Tool, result.ExitCode)
+	result := policy.diagnose(ctx, binary, command)
+
+	encoded, encodeErr := result.reply()
+	if encodeErr != nil {
+		result.ExitCode = cli.ExitIncomplete
+	}
+
+	err = audit("finish", request.Tool, result.ExitCode)
+	if err != nil || encodeErr != nil {
+		return cli.ExitIncomplete
+	}
 
 	err = waitIO(ctx, func() error {
 		_, writeErr := stdout.Write(encoded)
@@ -138,9 +145,9 @@ func waitIO(ctx context.Context, operation func() error) error {
 }
 
 // helperGuard serializes privileged queries across clients and requires a local audit trail.
-func helperGuard() (func(), func(string, string, int), error) {
+func helperGuard(ctx context.Context) (func(), func(string, string, int) error, error) {
 	if os.Geteuid() != 0 {
-		return func() {}, func(string, string, int) {}, nil
+		return func() {}, func(string, string, int) error { return nil }, nil
 	}
 
 	lock, err := diagnosticLock()
@@ -148,11 +155,22 @@ func helperGuard() (func(), func(string, string, int), error) {
 		return nil, nil, err
 	}
 
-	logger, err := syslog.New(syslog.LOG_AUTHPRIV|syslog.LOG_INFO, "glus-mcp")
-	if err != nil {
+	var logger *syslog.Writer
+
+	err = waitIO(ctx, func() error {
+		var connectErr error
+
+		logger, connectErr = syslog.New(syslog.LOG_AUTHPRIV|syslog.LOG_INFO, "glus-mcp")
+		if connectErr != nil {
+			return fmt.Errorf("open audit log: %w", connectErr)
+		}
+
+		return nil
+	})
+	if err != nil || logger == nil {
 		_ = lock.Close() //nolint:errcheck // Closing releases the lock even on failure.
 
-		return nil, nil, fmt.Errorf("open audit log: %w", err)
+		return nil, nil, errors.Join(errAudit, err)
 	}
 
 	uid := "0"
@@ -162,17 +180,27 @@ func helperGuard() (func(), func(string, string, int), error) {
 		uid = strconv.FormatUint(value, 10)
 	}
 
-	audit := func(event, tool string, status int) {
-		_ = logger.Info( //nolint:errcheck // Syslog has no delivery acknowledgement.
-			fmt.Sprintf("uid=%s event=%s tool=%s exit=%d", uid, event, tool, status),
-		)
+	audit := func(event, tool string, status int) error {
+		return recordAudit(ctx, logger, uid, event, tool, status)
 	}
 	release := func() {
-		_ = logger.Close() //nolint:errcheck // No buffered output.
-		_ = lock.Close()   //nolint:errcheck // Releases the lock.
+		_ = lock.Close() //nolint:errcheck // Releases the lock before attempting to close a stalled logger.
+		// syslog.Close shares the writer's mutex and can block behind a stalled write. Process exit closes its FD.
+		_ = waitIO(ctx, logger.Close) //nolint:errcheck // Cleanup must not extend the request's deadline.
 	}
 
 	return release, audit, nil
+}
+
+func recordAudit(ctx context.Context, logger io.Writer, uid, event, tool string, status int) error {
+	return waitIO(ctx, func() error {
+		_, err := fmt.Fprintf(logger, "uid=%s event=%s tool=%s exit=%d", uid, event, tool, status)
+		if err != nil {
+			return fmt.Errorf("write audit log: %w", err)
+		}
+
+		return nil
+	})
 }
 
 func diagnosticLock() (*os.File, error) {

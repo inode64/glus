@@ -149,7 +149,10 @@ to that account, or connect through SSH to the dedicated account. Do not grant
 
 The host must have `/usr/bin/sudo`, `/run/lock` and a working local syslog
 socket. A root helper refuses to execute a diagnostic if it cannot open
-syslog. Accepted queries record start and finish events with the invoking
+syslog or write the start event. Logging shares the request's deadline, so a
+stalled syslog socket cannot keep the diagnostic lock indefinitely. If the
+finish event fails, the helper reports an incomplete request. Accepted queries
+record start and finish events with the invoking
 sudo UID, tool and exit code under the `glus-mcp` tag at `authpriv.info`.
 Arguments and diagnostic output are not included. Log routing and retention
 remain the host administrator's responsibility; syslog does not acknowledge
