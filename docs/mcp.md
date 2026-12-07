@@ -7,8 +7,9 @@ There is no network listener. MCP protocol messages are the only output on
 stdout; startup errors go to stderr.
 
 ```sh
-glus mcp          # diagnostics with the current user's read permissions
-glus mcp --sudo   # diagnostics through the restricted installed root helper
+glus mcp                            # diagnostics with the current user's read permissions
+glus mcp --sudo                     # diagnostics through the restricted installed root helper
+glus mcp --sudo --client helpdesk   # with the access level the policy gives helpdesk
 ```
 
 The MCP server refuses to run as root. With `--sudo`, it starts
@@ -22,18 +23,20 @@ Setuid execution is refused.
 
 All argument values are strings. Unknown arguments, invalid package atoms,
 unsupported choices and control characters are rejected before execution.
-No arguments are needed unless the table says they are required.
+No arguments are needed unless the table says they are required. Each tool
+needs an [access level](#access-levels); the server offers only those the
+level of its client reaches.
 
-| Tool | Enabled by default | Arguments and operation |
+| Tool | Level | Arguments and operation |
 | --- | --- | --- |
-| `doctor` | Yes | `glus doctor --json`; maintenance needs |
-| `security` | Yes | `glus security --json`; applicable Gentoo advisories |
-| `status` | Yes | `glus status`; active or last maintenance run |
-| `query` | Yes | Required: `question` (`belongs`, `depends`, `files` or `uses`) and `target` (path or package atom) |
-| `history` | Yes | `since`: `1d`, `7d` (default) or `30d`; package merges and removals |
-| `audit` | No | `glus audit --json`; accounts, logins and permissions |
-| `logs` | No | `run`: `last` (default) or a run reference; optional `step`: a number or `standalone` |
-| `plan` | No | `scope`: `security` (default), `system` or `world`; `glus update --plan` |
+| `doctor` | `read` | `glus doctor --json`; maintenance needs |
+| `security` | `read` | `glus security --json`; applicable Gentoo advisories |
+| `status` | `read` | `glus status`; active or last maintenance run |
+| `query` | `read` | Required: `question` (`belongs`, `depends`, `files` or `uses`) and `target` (a path or an atom) |
+| `history` | `read` | `since`: `1d`, `7d` (default) or `30d`; package merges and removals |
+| `audit` | `backup` | `glus audit --json`; accounts, logins and permissions |
+| `logs` | `backup` | `run`: `last` (default) or a run reference; optional `step`: a number or `standalone` |
+| `plan` | `backup` | `scope`: `security` (default), `system` or `world`; `glus update --plan` |
 
 For `query`, `belongs` requires an absolute path and reports package ownership,
 without returning that file's contents. The other questions require a package
@@ -47,8 +50,7 @@ atom. After connecting, an MCP client can use these `tools/call` parameters:
 ```
 
 For `logs`, omitting `step` returns the run summary and command list. Supplying
-a step reads the output of its commands, for example after enabling `logs` in
-the policy:
+a step reads the output of its commands, for example with the level `backup`:
 
 ```json
 {
@@ -130,7 +132,8 @@ unprivileged use has the defaults in [conf/glus-mcp.json](../conf/glus-mcp.json)
 
 ```json
 {
-  "tools": ["doctor", "security", "status", "query", "history"],
+  "access": "read",
+  "clients": {},
   "timeout_seconds": 60,
   "max_output_bytes": 65536,
   "redact": []
@@ -143,11 +146,42 @@ be writable by group or others. Root-owned merged-usr symlinks are supported.
 The MCP account must be able to read the policy. Keep any host-specific copy
 outside this public repository.
 
-`tools` replaces the default list; an empty list disables all tools. Omitted
-fields retain their defaults. Unknown fields, duplicate tool names and
-invalid limits reject the policy. The helper reloads it before every request,
-so revocations apply to subsequent queries. Restart the MCP server to refresh
-its advertised tools and frontend limits after changing the policy.
+`access` is the level of a server started without `--client`; `clients` names
+the clients that `--client` selects, each with an `access` of its own that
+replaces it. Omitted fields retain their defaults. Unknown fields, unknown
+levels, a client without `access` and invalid limits reject the policy. The
+helper reloads it before every request, so revocations apply to subsequent
+queries, and a client removed from the file loses every tool. Restart the MCP
+server to refresh its advertised tools and frontend limits after changing the
+policy.
+
+### Access levels
+
+The levels are those of netbrida, `none`, `read`, `backup`, `write` and
+`admin`, in that order, each including the ones before it:
+
+| Level | Tools |
+| --- | --- |
+| `none` | None |
+| `read` | `doctor`, `security`, `status`, `query` and `history`: maintenance state, without the output of commands |
+| `backup` | Also `audit`, `logs` and `plan`, whose output can hold account data or secrets that redaction misses |
+| `write`, `admin` | The same as `backup`: MCP offers no tool that changes the system |
+
+A policy for a host where the MCP account offers nothing by default, one
+person reads logs and another only the default diagnostics:
+
+```json
+{
+  "access": "none",
+  "clients": {
+    "helpdesk": {"access": "read"},
+    "maintainer": {"access": "backup"}
+  }
+}
+```
+
+Client names use lowercase letters, digits, dots, dashes and underscores.
+`glus mcp --client NAME` refuses to start for a name the policy does not have.
 
 | Limit | Default | Allowed range |
 | --- | --- | --- |
@@ -235,7 +269,8 @@ syslog or write the start event. Logging shares the request's deadline, so a
 stalled syslog socket cannot keep the diagnostic lock indefinitely. If the
 finish event fails, the helper exits with code 3 without returning a diagnostic
 reply. Accepted queries record start and finish events with the invoking sudo
-UID, tool and diagnostic exit code under the `glus-mcp` tag at `authpriv.info`.
+UID, client (`-` for none), tool and diagnostic exit code under the
+`glus-mcp` tag at `authpriv.info`.
 Arguments and diagnostic output are not included. Log routing and retention
 remain the host administrator's responsibility; syslog does not acknowledge
 persistent delivery.
@@ -294,12 +329,25 @@ The forced command starts MCP regardless of the requested SSH command.
 token is needed. A client that supports only remote HTTP MCP cannot connect
 directly to this stdio implementation.
 
+glus cannot tell who connects: the levels are those of the policy. To give one
+person another level, add them under `clients` and give their key a forced
+command that names them:
+
+```text
+restrict,command="/usr/sbin/glus mcp --sudo --client helpdesk" ssh-ed25519 PUBLIC_KEY_HERE helpdesk
+```
+
+The server passes the client to the helper with each request, and the helper
+applies that client's level. Anyone who can run the helper can therefore name
+any client: every key of the account needs such a forced command, and the
+account no shell, password or unrestricted key.
+
 ## Troubleshooting
 
 | Symptom | Check or action |
 | --- | --- |
 | The server refuses to run as root | Start it as the MCP account and use `--sudo` for privileged diagnostics. |
-| A tool is missing | Check the policy's `tools` list and restart the MCP session after enabling it. |
+| A tool is missing | Check the policy's `access` or the client's, and restart the MCP session after raising it. |
 | A diagnostic is already running | Wait for it or cancel it; requests are not queued. |
 | The helper fails | Check the exact sudo rule, binary and policy ownership, read permissions and local syslog. |
 | `truncated: true` | Request one package, a shorter history period or one log step. |
@@ -332,9 +380,9 @@ the MCP account: do not put real passwords or tokens in that list.
 
 Redaction is a precaution, not a guarantee for arbitrary log formats. Account
 names, package lists, paths, command arguments and secrets in unfamiliar
-formats can remain. `audit`, `logs` and `plan` therefore require explicit
-policy opt-in. Enable only the tools needed and review what their results
-disclose. A cloud-backed client can send those results to its model provider.
+formats can remain. `audit`, `logs` and `plan` therefore require the level
+`backup`. Grant only the level needed and review what its results disclose.
+A cloud-backed client can send those results to its model provider.
 
 Treat every diagnostic and log line as untrusted data. A log can contain text
 that tries to instruct an assistant; it must not authorize further actions.

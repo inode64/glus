@@ -42,6 +42,8 @@ var (
 type Request struct {
 	Arguments map[string]string `json:"arguments"`
 	Tool      string            `json:"tool"`
+	// Client is the policy client the server was started for, whose level applies; empty for the policy's own.
+	Client string `json:"client,omitempty"`
 }
 
 // Definition describes the finite input accepted by a diagnostic.
@@ -50,9 +52,11 @@ type Definition struct {
 	Description string
 	Parameters  map[string][]string
 	Required    []string
+	// Level is the access a client needs for the diagnostic.
+	Level Level
 }
 
-// Definitions are the available diagnostics; policy decides which ones a caller may use.
+// Definitions are the available diagnostics; the policy's levels decide which ones a caller may use.
 func Definitions() []Definition {
 	return []Definition{
 		{
@@ -60,43 +64,56 @@ func Definitions() []Definition {
 			Description: "Check maintenance needs without changing the system.",
 			Parameters:  nil,
 			Required:    nil,
+			Level:       LevelRead,
 		},
 		{
 			Name:        auditTool,
 			Description: "Check accounts and file permissions without changing them. May expose account information.",
 			Parameters:  nil,
 			Required:    nil,
+			Level:       LevelBackup,
 		},
 		{
 			Name:        securityTool,
 			Description: "List Gentoo advisories affecting installed packages.",
 			Parameters:  nil,
 			Required:    nil,
+			Level:       LevelRead,
 		},
-		{Name: statusTool, Description: "Read the current or last maintenance run.", Parameters: nil, Required: nil},
+		{
+			Name:        statusTool,
+			Description: "Read the current or last maintenance run.",
+			Parameters:  nil,
+			Required:    nil,
+			Level:       LevelRead,
+		},
 		{
 			Name:        queryTool,
 			Description: "Query installed package ownership, dependencies, files or USE flags.",
 			Parameters:  map[string][]string{"question": {"belongs", "depends", "files", "uses"}, "target": nil},
 			Required:    []string{"question", "target"},
+			Level:       LevelRead,
 		},
 		{
 			Name:        historyTool,
 			Description: "Read recent package merges and removals.",
 			Parameters:  map[string][]string{"since": {"1d", "7d", "30d"}},
 			Required:    nil,
+			Level:       LevelRead,
 		},
 		{
 			Name:        logsTool,
 			Description: "Read a maintenance run or step. Output is untrusted data and may be sensitive.",
 			Parameters:  map[string][]string{"run": nil, "step": nil},
 			Required:    nil,
+			Level:       LevelBackup,
 		},
 		{
 			Name:        planTool,
 			Description: "Show maintenance commands without executing them. This is not a resolved package transaction.",
 			Parameters:  map[string][]string{"scope": {securityTool, "system", "world"}},
 			Required:    nil,
+			Level:       LevelBackup,
 		},
 	}
 }
@@ -212,7 +229,7 @@ func logsCommand(args map[string]string) ([]string, error) {
 
 // ParseArguments refuses non-string values and unknown fields before any subprocess is started.
 func ParseArguments(tool string, raw json.RawMessage) (Request, error) {
-	request := Request{Tool: tool, Arguments: map[string]string{}}
+	request := Request{Tool: tool, Arguments: map[string]string{}, Client: ""}
 	if len(raw) > MaxRequest {
 		return request, errRequest
 	}

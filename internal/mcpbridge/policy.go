@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,14 +27,26 @@ const (
 	maximumSymlinks = 40
 )
 
-var errPolicy = errors.New("invalid MCP policy")
+var (
+	errPolicy  = errors.New("invalid MCP policy")
+	clientName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+)
 
 // Policy limits what diagnostics may disclose and how long they may run.
 type Policy struct {
-	Tools          []string `json:"tools"`
-	Redact         []string `json:"redact"`
-	TimeoutSeconds int      `json:"timeout_seconds"`
-	MaxOutputBytes int      `json:"max_output_bytes"`
+	// Clients are the MCP clients that glus mcp --client names, each with a level of its own.
+	Clients        map[string]Client `json:"clients"`
+	Redact         []string          `json:"redact"`
+	Access         Level             `json:"access"`
+	TimeoutSeconds int               `json:"timeout_seconds"`
+	MaxOutputBytes int               `json:"max_output_bytes"`
+}
+
+// Client is an MCP client that the server is started for by name, as the forced command of the SSH key of one
+// person: neither the server nor the helper can tell who connects.
+type Client struct {
+	// Access replaces the level of the policy for this client.
+	Access *Level `json:"access"`
 }
 
 // LoadPolicy uses conservative defaults without a file for unprivileged use. Elevated use requires a policy
@@ -43,8 +57,7 @@ func LoadPolicy(privileged bool) (Policy, error) {
 
 func loadPolicy(name string, privileged bool) (Policy, error) {
 	policy := Policy{
-		Tools: []string{doctorTool, securityTool, statusTool, queryTool, historyTool}, Redact: nil,
-		TimeoutSeconds: defaultTimeout, MaxOutputBytes: defaultOutput,
+		Clients: nil, Redact: nil, Access: LevelRead, TimeoutSeconds: defaultTimeout, MaxOutputBytes: defaultOutput,
 	}
 
 	if privileged {
@@ -73,8 +86,38 @@ func loadPolicy(name string, privileged bool) (Policy, error) {
 	return policy, policy.validate()
 }
 
+// Names reports whether the policy defines the client called name.
+func (p Policy) Names(name string) bool {
+	_, found := p.Clients[name]
+
+	return found
+}
+
+// Level is the access of client, or of the policy for no client. A client the policy does not name gets none, so
+// that removing it from the file revokes it at its next request.
+func (p Policy) Level(client string) Level {
+	if client == "" {
+		return p.Access
+	}
+
+	entry, found := p.Clients[client]
+	if !found || entry.Access == nil {
+		return LevelNone
+	}
+
+	return *entry.Access
+}
+
 // Allows is checked in both the unprivileged server and the helper, which reloads policy for every request.
-func (p Policy) Allows(tool string) bool { return slices.Contains(p.Tools, tool) }
+func (p Policy) Allows(client, tool string) bool {
+	for _, definition := range Definitions() {
+		if definition.Name == tool {
+			return definition.Level <= p.Level(client)
+		}
+	}
+
+	return false
+}
 
 func (p Policy) validate() error {
 	if p.TimeoutSeconds < 1 || p.TimeoutSeconds > maximumTimeout ||
@@ -82,17 +125,20 @@ func (p Policy) validate() error {
 		return fmt.Errorf("%w: timeout must be 1..300 seconds and output 1024..262144 bytes", errPolicy)
 	}
 
-	known := Definitions()
-	for index, name := range p.Tools {
-		if slices.Contains(p.Tools[:index], name) || !slices.ContainsFunc(known, func(d Definition) bool {
-			return d.Name == name
-		}) {
-			return fmt.Errorf("%w: unknown or repeated tool", errPolicy)
-		}
-	}
-
 	if slices.Contains(p.Redact, "") {
 		return fmt.Errorf("%w: empty redaction", errPolicy)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(p.Clients)) {
+		if !clientName.MatchString(name) {
+			return fmt.Errorf("%w: client %q: names use lowercase letters, digits, dots, dashes and underscores",
+				errPolicy, name)
+		}
+
+		// A client without its own level would get the policy's one, which is not what naming it reads as.
+		if p.Clients[name].Access == nil {
+			return fmt.Errorf("%w: client %s has no access level", errPolicy, name)
+		}
 	}
 
 	return nil

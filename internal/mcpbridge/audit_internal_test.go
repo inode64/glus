@@ -23,7 +23,7 @@ func TestAuditDeadlineAndWriteFailure(t *testing.T) {
 
 	finished := make(chan error, 1)
 	go func() {
-		finished <- recordAudit(ctx, writer, "42", "start", queryTool, cli.ExitOK)
+		finished <- recordAudit(ctx, writer, "42", "", "start", queryTool, cli.ExitOK)
 	}()
 
 	select {
@@ -40,7 +40,7 @@ func TestAuditDeadlineAndWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = recordAudit(t.Context(), writer, "42", "finish", queryTool, cli.ExitOK)
+	err = recordAudit(t.Context(), writer, "42", "", "finish", queryTool, cli.ExitOK)
 	if !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("audit write failure was lost: %v", err)
 	}
@@ -49,10 +49,15 @@ func TestAuditDeadlineAndWriteFailure(t *testing.T) {
 func TestAuditRecordsTheDiagnosticOutcome(t *testing.T) {
 	t.Parallel()
 
-	var output bytes.Buffer
+	for client, want := range map[string]string{
+		"":       "uid=42 client=- event=finish tool=query exit=1",
+		helpdesk: "uid=42 client=helpdesk event=finish tool=query exit=1",
+	} {
+		var output bytes.Buffer
 
-	err := recordAudit(t.Context(), &output, "42", "finish", queryTool, cli.ExitFound)
-	if err != nil || output.String() != "uid=42 event=finish tool=query exit=1" {
-		t.Fatalf("audit = %q, %v", &output, err)
+		err := recordAudit(t.Context(), &output, "42", client, "finish", queryTool, cli.ExitFound)
+		if err != nil || output.String() != want {
+			t.Fatalf("audit for %q = %q, %v; want %q", client, &output, err, want)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package mcpcmd
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,18 +14,24 @@ import (
 	"github.com/inode64/glus/internal/mcpbridge"
 )
 
-const statusTool = "status"
+const (
+	statusTool = "status"
+	helpdesk   = "helpdesk"
+)
 
-func connect(t *testing.T, version string, call caller) *mcp.ClientSession {
+// connect serves a policy that offers nothing without a client, and the client helpdesk the level read.
+func connect(t *testing.T, version, name string, call caller) *mcp.ClientSession {
 	t.Helper()
 
+	read := mcpbridge.LevelRead
 	policy := mcpbridge.Policy{
-		Tools:          []string{statusTool, "query"},
+		Clients:        map[string]mcpbridge.Client{helpdesk: {Access: &read}},
 		Redact:         nil,
+		Access:         mcpbridge.LevelNone,
 		TimeoutSeconds: 1,
 		MaxOutputBytes: 1024,
 	}
-	server := newServer(policy, call)
+	server := newServer(policy, name, call)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 
 	session, err := server.Connect(t.Context(), serverTransport, nil)
@@ -64,10 +71,12 @@ func TestMCPDiscoveryAndFindings(t *testing.T) {
 
 	var calls atomic.Int32
 
-	client := connect(t, "2026-07-28", func(_ context.Context, request mcpbridge.Request) (mcpbridge.Result, error) {
+	client := connect(t, "2026-07-28", helpdesk, func(_ context.Context, request mcpbridge.Request) (
+		mcpbridge.Result, error,
+	) {
 		calls.Add(1)
 
-		if request.Tool != statusTool {
+		if request.Tool != statusTool || request.Client != helpdesk {
 			t.Errorf("unexpected request %+v", request)
 		}
 
@@ -85,14 +94,18 @@ func TestMCPDiscoveryAndFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(listed.Tools) != 2 {
-		t.Fatalf("tools = %+v", listed.Tools)
-	}
+	names := make([]string, 0, len(listed.Tools))
 
 	for _, tool := range listed.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 			t.Fatalf("missing read-only annotation: %+v", tool)
 		}
+
+		names = append(names, tool.Name)
+	}
+
+	if !slices.Equal(names, []string{"doctor", "history", "query", "security", statusTool}) {
+		t.Fatalf("tools of the level read = %v", names)
 	}
 
 	result, err := client.CallTool(
@@ -113,7 +126,7 @@ func TestHandlerBoundsConcurrencyAndPropagatesCancellation(t *testing.T) {
 	started := make(chan struct{})
 	finished := make(chan struct{})
 	busy := make(chan struct{}, 1)
-	handle := handler(statusTool, busy, func(ctx context.Context, _ mcpbridge.Request) (mcpbridge.Result, error) {
+	handle := handler(statusTool, "", busy, func(ctx context.Context, _ mcpbridge.Request) (mcpbridge.Result, error) {
 		close(started)
 		<-ctx.Done()
 
@@ -162,7 +175,7 @@ func TestMCPRejectsDisabledToolsAndUnknownArguments(t *testing.T) {
 
 	var calls atomic.Int32
 
-	client := connect(t, "2025-11-25", func(context.Context, mcpbridge.Request) (mcpbridge.Result, error) {
+	client := connect(t, "2025-11-25", helpdesk, func(context.Context, mcpbridge.Request) (mcpbridge.Result, error) {
 		calls.Add(1)
 
 		return mcpbridge.Result{}, nil
@@ -188,5 +201,20 @@ func TestMCPRejectsDisabledToolsAndUnknownArguments(t *testing.T) {
 	)
 	if err == nil || calls.Load() != 0 {
 		t.Fatalf("disabled tool ran: %v", err)
+	}
+}
+
+func TestMCPOffersNothingBelowTheToolLevels(t *testing.T) {
+	t.Parallel()
+
+	client := connect(t, "2026-07-28", "", func(context.Context, mcpbridge.Request) (mcpbridge.Result, error) {
+		t.Error("a tool ran without access")
+
+		return mcpbridge.Result{}, nil
+	})
+
+	listed, err := client.ListTools(t.Context(), nil)
+	if err != nil || len(listed.Tools) != 0 {
+		t.Fatalf("tools without access = %+v, %v", listed, err)
 	}
 }

@@ -21,13 +21,24 @@ import (
 const (
 	redactedLiteral = "private-value"
 	nullJSON        = "null"
+	helpdesk        = "helpdesk"
 )
 
 func testPolicy() Policy {
 	return Policy{
-		Tools:  []string{doctorTool, securityTool, statusTool, queryTool, historyTool, logsTool, auditTool, planTool},
-		Redact: []string{redactedLiteral}, TimeoutSeconds: defaultTimeout, MaxOutputBytes: defaultOutput,
+		Clients: nil, Redact: []string{redactedLiteral}, Access: LevelAdmin, TimeoutSeconds: defaultTimeout,
+		MaxOutputBytes: defaultOutput,
 	}
+}
+
+// clientPolicy offers nothing without a client, and the client helpdesk the level read.
+func clientPolicy() Policy {
+	read, none := LevelRead, LevelNone
+	policy := testPolicy()
+	policy.Access = LevelNone
+	policy.Clients = map[string]Client{helpdesk: {Access: &read}, "nobody": {Access: &none}}
+
+	return policy
 }
 
 func TestRequestsHaveFixedCommands(t *testing.T) {
@@ -103,8 +114,8 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "policy.json")
 
 	policy, err := loadPolicy(name, false)
-	if err != nil || !policy.Allows(doctorTool) || policy.Allows(logsTool) || policy.Allows(planTool) ||
-		policy.Allows(auditTool) {
+	if err != nil || !policy.Allows("", doctorTool) || policy.Allows("", logsTool) || policy.Allows("", planTool) ||
+		policy.Allows("", auditTool) {
 		t.Fatalf("defaults = %+v, %v", policy, err)
 	}
 
@@ -114,8 +125,10 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 	}
 
 	for _, content := range []string{
-		`{"tools":["` + updateCommand + `"]}`, `{"tools":["doctor","doctor"]}`, `{"timeout_seconds":0}`,
+		`{"tools":["doctor"]}`, `{"access":"root"}`, `{"access":1}`, `{"access":null}`, `{"timeout_seconds":0}`,
 		`{"max_output_bytes":99999999}`, `{"redact":[""]}`, `{"unknown":true}`, `{} {}`, nullJSON,
+		`{"clients":{"helpdesk":{}}}`, `{"clients":{"helpdesk":{"access":null}}}`,
+		`{"clients":{"Help Desk":{"access":"read"}}}`, `{"clients":{"helpdesk":{"access":"read","tools":[]}}}`,
 	} {
 		err = os.WriteFile(name, []byte(content), 0o600)
 		if err != nil {
@@ -128,14 +141,9 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 		}
 	}
 
-	err = os.WriteFile(name, []byte(`{"tools":["logs"],"timeout_seconds":5}`), 0o600)
+	err = os.WriteFile(name, []byte(`{"access":"backup","timeout_seconds":5}`), 0o600)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	policy, err = loadPolicy(name, false)
-	if err != nil || !policy.Allows(logsTool) || policy.Allows(doctorTool) {
-		t.Fatalf("custom policy = %+v, %v", policy, err)
 	}
 
 	_, err = loadPolicy(name, true)
@@ -144,16 +152,51 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 	}
 }
 
+func TestPolicyLevelsAndClients(t *testing.T) {
+	t.Parallel()
+	name := filepath.Join(t.TempDir(), "policy.json")
+
+	err := os.WriteFile(name, []byte(`{"access":"backup","timeout_seconds":5,
+		"clients":{"helpdesk":{"access":"read"},"nobody":{"access":"none"},"root":{"access":"admin"}}}`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := loadPolicy(name, false)
+	if err != nil || !policy.Names("nobody") || policy.Names("unknown") {
+		t.Fatalf("custom policy = %+v, %v", policy, err)
+	}
+
+	for _, test := range []struct {
+		client, tool string
+		want         bool
+	}{
+		{"", logsTool, true},
+		{"", updateCommand, false},
+		{helpdesk, doctorTool, true},
+		{helpdesk, logsTool, false},
+		{"nobody", doctorTool, false},
+		{"root", planTool, true},
+		{"unknown", doctorTool, false},
+	} {
+		if policy.Allows(test.client, test.tool) != test.want {
+			t.Errorf("client %q, tool %s: allowed %t", test.client, test.tool, !test.want)
+		}
+	}
+}
+
 func TestHelperRejectsBeforeExecuting(t *testing.T) {
 	t.Parallel()
 
-	policy := testPolicy()
-	policy.Tools = []string{doctorTool}
+	policy := clientPolicy()
 
 	for _, content := range []string{
-		`{"tool":"logs","arguments":{}}`, `{"tool":"` + updateCommand + `","arguments":{}}`,
-		`{"tool":"doctor","arguments":{"env":"anything"}}`, `{"tool":"doctor","command":"id"}`,
-		`{"tool":"doctor"} {"tool":"doctor"}`, strings.Repeat("x", MaxRequest+1),
+		`{"tool":"doctor","arguments":{}}`, `{"tool":"doctor","arguments":{},"client":"nobody"}`,
+		`{"tool":"doctor","arguments":{},"client":"unknown"}`, `{"tool":"logs","arguments":{},"client":"helpdesk"}`,
+		`{"tool":"` + updateCommand + `","arguments":{},"client":"helpdesk"}`,
+		`{"tool":"doctor","arguments":{"env":"anything"},"client":"helpdesk"}`,
+		`{"tool":"doctor","command":"id","client":"helpdesk"}`, `{"tool":"doctor","client":42}`,
+		`{"tool":"doctor","client":"helpdesk"} {"tool":"doctor"}`, strings.Repeat("x", MaxRequest+1),
 	} {
 		var stdout, stderr bytes.Buffer
 
@@ -249,7 +292,7 @@ read -r request
 case "$request" in *'"tool":"status"'*) ;; *) exit 2 ;; esac
 printf '%s\n' '{"exit_code":1,"text":"running","truncated":false}'`)
 
-	result, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil}, testPolicy(), binary, false)
+	result, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil, Client: ""}, testPolicy(), binary, false)
 	if err != nil || result.ExitCode != cli.ExitFound || result.Text != "running" {
 		t.Fatalf("helper = %+v, %v", result, err)
 	}
@@ -273,8 +316,8 @@ exit 1`,
 
 	var stdout, stderr bytes.Buffer
 
-	status := serveHelper(t.Context(), testPolicy(), binary,
-		io.NopCloser(strings.NewReader(`{"tool":"doctor","arguments":{}}`)), &stdout, &stderr)
+	status := serveHelper(t.Context(), clientPolicy(), binary,
+		io.NopCloser(strings.NewReader(`{"tool":"doctor","arguments":{},"client":"helpdesk"}`)), &stdout, &stderr)
 
 	var result Result
 
@@ -355,7 +398,7 @@ while :; do sleep 1; done`)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 
-	_, err := Call(ctx, Request{Tool: statusTool, Arguments: nil}, testPolicy(), binary, false)
+	_, err := Call(ctx, Request{Tool: statusTool, Arguments: nil, Client: ""}, testPolicy(), binary, false)
 	if err == nil {
 		t.Fatal("cancelled call succeeded")
 	}

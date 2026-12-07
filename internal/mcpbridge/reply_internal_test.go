@@ -19,7 +19,13 @@ func TestCallPreservesStructuredNumbers(t *testing.T) {
 			payload := fmt.Sprintf(`{"data":{"value":%s},"exit_code":0,"truncated":false}`, number)
 			binary := fakeprogram.Write(t, t.TempDir(), "glus", "cat >/dev/null\nprintf '%s\\n' '"+payload+"'")
 
-			result, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil}, testPolicy(), binary, false)
+			result, err := Call(
+				t.Context(),
+				Request{Tool: statusTool, Arguments: nil, Client: ""},
+				testPolicy(),
+				binary,
+				false,
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +44,7 @@ func TestCallRejectsInvalidHelperReplies(t *testing.T) {
 	for _, payload := range []string{nullJSON, `"text"`, `{ "exit_code":0 } {}`, `{"unknown":true}`} {
 		binary := fakeprogram.Write(t, t.TempDir(), "glus", "cat >/dev/null\nprintf '%s\\n' '"+payload+"'")
 
-		_, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil}, testPolicy(), binary, false)
+		_, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil, Client: ""}, testPolicy(), binary, false)
 		if err == nil {
 			t.Errorf("accepted an invalid helper reply: %s", payload)
 		}
@@ -52,7 +58,7 @@ func TestCallAllowsRepliesLargerThanRequests(t *testing.T) {
 	payload := `{"text":"` + message + `","exit_code":0,"truncated":false}`
 	binary := fakeprogram.Write(t, t.TempDir(), "glus", "cat >/dev/null\nprintf '%s\\n' '"+payload+"'")
 
-	result, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil}, testPolicy(), binary, false)
+	result, err := Call(t.Context(), Request{Tool: statusTool, Arguments: nil, Client: ""}, testPolicy(), binary, false)
 	if err != nil || result.Text != message {
 		t.Fatalf("reply within the output limit was rejected: %v", err)
 	}

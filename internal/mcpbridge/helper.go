@@ -2,6 +2,7 @@ package mcpbridge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -80,11 +81,11 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 	}
 
 	command, err := request.Command()
-	if err != nil || !policy.Allows(request.Tool) {
+	if err != nil || !policy.Allows(request.Client, request.Tool) {
 		return cli.Write(stderr, "glus mcp-helper: diagnostic not permitted\n", cli.ExitUsage)
 	}
 
-	release, audit, err := helperGuard(ctx)
+	release, audit, err := helperGuard(ctx, request.Client)
 	if err != nil {
 		return cli.Write(stderr, "glus mcp-helper: "+err.Error()+"\n", cli.ExitIncomplete)
 	}
@@ -144,8 +145,9 @@ func waitIO(ctx context.Context, operation func() error) error {
 	}
 }
 
-// helperGuard serializes privileged queries across clients and requires a local audit trail.
-func helperGuard(ctx context.Context) (func(), func(string, string, int) error, error) {
+// helperGuard serializes privileged queries across clients and requires a local audit trail, which names the
+// policy client the request was made for.
+func helperGuard(ctx context.Context, client string) (func(), func(string, string, int) error, error) {
 	if os.Geteuid() != 0 {
 		return func() {}, func(string, string, int) error { return nil }, nil
 	}
@@ -181,7 +183,7 @@ func helperGuard(ctx context.Context) (func(), func(string, string, int) error, 
 	}
 
 	audit := func(event, tool string, status int) error {
-		return recordAudit(ctx, logger, uid, event, tool, status)
+		return recordAudit(ctx, logger, uid, client, event, tool, status)
 	}
 	release := func() {
 		_ = lock.Close() //nolint:errcheck // Releases the lock before attempting to close a stalled logger.
@@ -192,9 +194,11 @@ func helperGuard(ctx context.Context) (func(), func(string, string, int) error, 
 	return release, audit, nil
 }
 
-func recordAudit(ctx context.Context, logger io.Writer, uid, event, tool string, status int) error {
+// recordAudit writes one event. The client is only one the policy names, so it needs no quoting.
+func recordAudit(ctx context.Context, logger io.Writer, uid, client, event, tool string, status int) error {
 	return waitIO(ctx, func() error {
-		_, err := fmt.Fprintf(logger, "uid=%s event=%s tool=%s exit=%d", uid, event, tool, status)
+		_, err := fmt.Fprintf(logger, "uid=%s client=%s event=%s tool=%s exit=%d", uid, cmp.Or(client, "-"), event,
+			tool, status)
 		if err != nil {
 			return fmt.Errorf("write audit log: %w", err)
 		}
@@ -235,7 +239,7 @@ func diagnosticLock() (*os.File, error) {
 // Call invokes only the single-request helper. Elevation always uses the installed path, never a path from a client.
 func Call(ctx context.Context, request Request, policy Policy, binary string, elevated bool) (Result, error) {
 	_, err := request.Command()
-	if err != nil || !policy.Allows(request.Tool) {
+	if err != nil || !policy.Allows(request.Client, request.Tool) {
 		return Result{}, errRequest
 	}
 

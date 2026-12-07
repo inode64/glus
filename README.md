@@ -159,10 +159,12 @@ the planned operations with `--plan`, run Portage in pretend mode with
 MCP client. It runs as an unprivileged user; `glus mcp --sudo` delegates each
 query to a restricted root helper authorized by a local policy.
 
-The default tools are `doctor`, `security`, `status`, `query` and `history`.
-An administrator can enable `audit`, `logs` and `plan` individually when their
-additional information is needed. The MCP interface does not execute updates,
-cleanup or configuration changes.
+The policy grants an access level, with the names netbrida uses: `read`, the
+default, offers `doctor`, `security`, `status`, `query` and `history`;
+`backup` adds `audit`, `logs` and `plan`, whose output can hold account data
+or secrets. Named clients, such as the SSH key of one person, can have a level
+of their own. The MCP interface does not execute updates, cleanup or
+configuration changes.
 
 Queries have time and output limits, preserve diagnostic exit codes and
 structured JSON numbers, and filter common credentials. Privileged queries
@@ -689,7 +691,8 @@ their runs, `glus doctor`, `glus audit`, and `glus lostfiles`, `glus emerge`,
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the
 allowed requests independently of the frontend and runs the single-request
 helper. Its tests cover malformed requests and replies, numeric precision,
-output redaction and limits, cancellation, process cleanup and audit failures.
+output redaction and limits, access levels and clients, cancellation, process
+cleanup and audit failures.
 
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 

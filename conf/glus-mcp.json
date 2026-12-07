@@ -1,5 +1,6 @@
 {
-  "tools": ["doctor", "security", "status", "query", "history"],
+  "access": "read",
+  "clients": {},
   "timeout_seconds": 60,
   "max_output_bytes": 65536,
   "redact": []
