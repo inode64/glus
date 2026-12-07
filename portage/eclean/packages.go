@@ -164,7 +164,7 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 
 		cpv, err := atom.ParseCPV(entry["CPV"])
 		if err == nil {
-			return binpkg{cpv: cpv, buildTime: entry["BUILD_TIME"], buildID: entry["BUILD_ID"]}, nil
+			return builtAs(cpv, entry), nil
 		}
 	}
 
@@ -186,7 +186,12 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 		return binpkg{}, errMisplaced
 	}
 
-	return binpkg{cpv: cpv, buildTime: metadata["BUILD_TIME"], buildID: metadata["BUILD_ID"]}, nil
+	return builtAs(cpv, metadata), nil
+}
+
+// builtAs is the binary package of cpv, built as fields tell: those of its entry in the index, or its own metadata.
+func builtAs(cpv atom.CPV, fields map[string]string) binpkg {
+	return binpkg{cpv: cpv, buildTime: fields["BUILD_TIME"], buildID: fields["BUILD_ID"]}
 }
 
 // placed tells whether Portage looks for the binary package of cpv at name, below PKGDIR, when the index does not
