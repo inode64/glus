@@ -168,15 +168,17 @@ func (j *job) planBeforeCompile() {
 }
 
 func (j *job) planSync() {
+	const step = "Sync portage"
+
 	switch {
 	case j.syncWord == yes && j.set.pretend != yes:
 		j.addHook("Before sync hook", beforeSync)
-		j.add("Sync portage", j.syncPortage)
+		j.add(step, j.syncPortage)
 		j.addHook("After sync hook", afterSync)
 	case j.syncSkip != "" && j.set.pretend != yes:
-		j.add("Sync portage", func() int { return j.skip(j.syncSkip) })
+		j.add(step, func() int { return j.skip(j.syncSkip) })
 	default:
-		j.add("Sync portage", func() int { return j.skip("Disabled or pretend mode") })
+		j.add(step, func() int { return j.skip("Disabled or pretend mode") })
 	}
 }
 
