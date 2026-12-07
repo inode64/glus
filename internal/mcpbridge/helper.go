@@ -80,8 +80,8 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 		return cli.Write(stderr, "glus mcp-helper: invalid request\n", cli.ExitUsage)
 	}
 
-	command, err := request.Command()
-	if err != nil || !policy.Allows(request.Client, request.Tool) {
+	command, err := policy.permit(request)
+	if err != nil {
 		return cli.Write(stderr, "glus mcp-helper: diagnostic not permitted\n", cli.ExitUsage)
 	}
 
@@ -238,8 +238,8 @@ func diagnosticLock() (*os.File, error) {
 
 // Call invokes only the single-request helper. Elevation always uses the installed path, never a path from a client.
 func Call(ctx context.Context, request Request, policy Policy, binary string, elevated bool) (Result, error) {
-	_, err := request.Command()
-	if err != nil || !policy.Allows(request.Client, request.Tool) {
+	_, err := policy.permit(request)
+	if err != nil {
 		return Result{}, errRequest
 	}
 

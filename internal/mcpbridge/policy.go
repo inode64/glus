@@ -115,6 +115,21 @@ func (p Policy) Allows(client, tool string) bool {
 	return known && found.Level <= p.Level(client)
 }
 
+// permit is the command of request when it is valid and the policy lets its client run the tool. The helper checks
+// it again, for the policy that it reloads.
+func (p Policy) permit(request Request) ([]string, error) {
+	command, err := request.Command()
+	if err != nil {
+		return nil, err
+	}
+
+	if !p.Allows(request.Client, request.Tool) {
+		return nil, fmt.Errorf("%w: tool not permitted", errRequest)
+	}
+
+	return command, nil
+}
+
 func (p Policy) validate() error {
 	if p.TimeoutSeconds < 1 || p.TimeoutSeconds > maximumTimeout ||
 		p.MaxOutputBytes < minimumOutput || p.MaxOutputBytes > maximumOutput {
