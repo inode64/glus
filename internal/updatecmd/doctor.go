@@ -43,7 +43,7 @@ const (
 	// shownItems are the items of a check that the text names: --json gives them all.
 	shownItems = 20
 	// staleAge is how old a repository or the last update may get.
-	staleAge = 7 * 24 * time.Hour
+	staleAge = 7 * day
 )
 
 // finding is what a check of glus doctor found.
@@ -300,14 +300,12 @@ func wordReport(command string, report doctorReport) string {
 
 // ago words how long ago the time was, in days, or hours within a day.
 func ago(since time.Duration) string {
-	hours := int(since.Hours())
-
 	switch {
-	case hours < 1:
+	case since < time.Hour:
 		return "less than an hour ago"
-	case hours < 24: //nolint:mnd // The hours of a day.
-		return cli.Plural(hours, "hour", "hours") + " ago"
+	case since < day:
+		return cli.Plural(int(since/time.Hour), "hour", "hours") + " ago"
 	default:
-		return cli.Plural(hours/24, "day", "days") + " ago" //nolint:mnd // The hours of a day.
+		return cli.Plural(int(since/day), "day", "days") + " ago"
 	}
 }
