@@ -8,7 +8,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -320,11 +319,11 @@ func (a *audit) noteOwner(walked *walk, name string, mode fs.FileMode, uid, gid 
 		var ids []string
 
 		if len(a.accounts.uids[uid]) == 0 {
-			ids = append(ids, "UID "+strconv.FormatUint(uint64(uid), 10))
+			ids = append(ids, idWord("UID", uid))
 		}
 
 		if len(a.accounts.gids[gid]) == 0 {
-			ids = append(ids, "GID "+strconv.FormatUint(uint64(gid), 10))
+			ids = append(ids, idWord("GID", gid))
 		}
 
 		if len(ids) > 0 {
