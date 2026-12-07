@@ -167,17 +167,13 @@ func (s *Scanner) mountUses(mounts []Mount, name string) []string {
 			continue
 		}
 
-		source, inTree := treePath(s.cfg.Root.Dir(), source)
-		if !inTree || !fsroot.Within(source, name) {
+		source, within := treePath(s.cfg.Root.Dir(), source)
+		if !within || !fsroot.Within(source, name) {
 			continue
 		}
 
-		target := mount.Point
-		if inside, within := treePath(s.cfg.Root.Dir(), mount.Point); within {
-			target = inside
-		}
-
-		reasons = append(reasons, subject(source, name)+" shows at "+target+" too, by a bind mount")
+		reasons = append(reasons, subject(source, name)+" shows at "+inTree(s.cfg.Root, mount.Point)+
+			" too, by a bind mount")
 	}
 
 	return reasons
