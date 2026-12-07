@@ -318,6 +318,23 @@ func TestDoctorLeavesOutTheRunsThatUpdateNotEverything(t *testing.T) {
 	assertContains(t, got.stdout, "\n  attention  update: the last one started ", ", 10 days ago; glus update\n")
 }
 
+func TestDoctorFindsTheBinaryPackagesThroughALinkedPkgdir(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	fix.write(t, "storage/binpkgs/app-misc/kept-1.gpkg.tar", "")
+
+	err := os.Symlink(filepath.Join(fix.dir, "storage", "binpkgs"), filepath.Join(fix.dir, "packages"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.write(t, "portage-vars", "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n\n\n\n")
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  ok         binpkgs: every installed package has its binary package in ")
+}
+
 func TestBuildExclusionsReadTheOptionsAsEmergeDoes(t *testing.T) {
 	t.Parallel()
 

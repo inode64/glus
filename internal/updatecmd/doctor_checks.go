@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"path/filepath"
@@ -395,7 +396,13 @@ func (d *doctor) binaryPackages() finding {
 func binaryCPVs(pkgdir string) (map[string]bool, error) {
 	cpvs := map[string]bool{}
 
-	err := filepath.WalkDir(pkgdir, func(file string, entry fs.DirEntry, err error) error {
+	// Portage follows a PKGDIR that is a link, as to another disk; WalkDir does not follow the one it starts from.
+	pkgdir, err := filepath.EvalSymlinks(pkgdir)
+	if err != nil {
+		return nil, fmt.Errorf("PKGDIR: %w", err)
+	}
+
+	err = filepath.WalkDir(pkgdir, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
