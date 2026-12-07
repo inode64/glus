@@ -23,7 +23,9 @@ emerge --pretend --update --deep @world | glus history --predict -
 
 Merges, built or binary, are `>>>`; unmerges are `<<<`. The dates are in the
 local time, as `qlop` writes them. A package without a category, such as `gcc`,
-matches that name in every category.
+matches that name in every category. `emerge.log` names each package by its
+version alone, so a slot or a repository, as `gcc:14` or `gcc::gentoo`, is a
+usage error.
 
 ## Options
 

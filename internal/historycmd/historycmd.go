@@ -72,6 +72,8 @@ var (
 	errPredict = errors.New("--predict needs PACKAGE, or - to read what emerge --pretend lists")
 	// errRelative refuses a relative --log: the log is of the system at --root, where the current directory is not.
 	errRelative = errors.New("not an absolute path")
+	// errSlot refuses what emerge.log cannot match: it names each package by its version alone.
+	errSlot = errors.New("emerge.log does not tell slots or repositories")
 	// ago is a time ago: hours, days or weeks.
 	ago = regexp.MustCompile(`^(\d+)([hdw])$`)
 )
@@ -242,6 +244,12 @@ func parse(args []string, now time.Time) (options, error) {
 	opts.packages, err = cli.ParseAtoms(opts.names)
 	if err != nil {
 		return options{}, fmt.Errorf("parse arguments: %w", err)
+	}
+
+	for index, dep := range opts.packages {
+		if dep.Slot != "" || dep.Repo != "" {
+			return options{}, fmt.Errorf("%s: %w", opts.names[index], errSlot)
+		}
 	}
 
 	return opts, nil

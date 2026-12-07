@@ -187,6 +187,10 @@ func TestHistoryUsage(t *testing.T) {
 		{args: []string{"--running", "--average"}, message: "glus history: --average, --running and --predict go "},
 		{args: []string{"--predict"}, message: "glus history: --predict needs PACKAGE"},
 		{args: []string{"--predict", "=app-misc/foo"}, message: "glus history: parse arguments: package: "},
+		// Each would match nothing, and the package would show as never merged.
+		{args: []string{"gcc:14"}, message: "glus history: gcc:14: emerge.log does not tell slots or repositories\n"},
+		{args: []string{runningFlag, "sys-devel/gcc::gentoo"}, message: "glus history: sys-devel/gcc::gentoo: emerge"},
+		{args: []string{predictFlag, ">=dev-lang/go-1.25:0/1.25"}, message: "glus history: >=dev-lang/go-1.25:0/1.25: "},
 		// FILE is of the system at --root, where the current directory is not.
 		{args: []string{"--log", "emerge.log.1"}, message: "glus history: --log emerge.log.1: not an absolute path"},
 	} {
