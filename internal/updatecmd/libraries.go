@@ -66,13 +66,6 @@ func (j *job) rebuildAgainstLibraries() int {
 		return j.skip("No package warns that its libraries changed")
 	}
 
-	emerge, found := j.findEmerge()
-	if !found {
-		return refused
-	}
-
 	// After the options of the run, which may take binary packages: those of these packages are the old builds.
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		concat([]string{emerge}, j.emergeArgs(), []string{"--oneshot", "--usepkg=n", "--getbinpkg=n", "--"}, targets),
-		nil)
+	return j.emergeAction(concat([]string{"--oneshot", "--usepkg=n", "--getbinpkg=n", "--"}, targets)...)
 }
