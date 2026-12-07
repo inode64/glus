@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -28,6 +29,19 @@ const (
 func Write(out io.Writer, text string, status int) int {
 	_, err := io.WriteString(out, text)
 	if err != nil {
+		return ExitIncomplete
+	}
+
+	return status
+}
+
+// Buffered runs write with out buffered, and turns a flush that fails, such as to a closed pipe, into ExitIncomplete,
+// unless write found the command line wrong.
+func Buffered(out io.Writer, write func(*bufio.Writer) int) int {
+	buffer := bufio.NewWriter(out)
+	status := write(buffer)
+
+	if buffer.Flush() != nil && status != ExitUsage {
 		return ExitIncomplete
 	}
 

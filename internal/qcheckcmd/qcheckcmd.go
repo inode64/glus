@@ -63,14 +63,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, "glus qcheck", usage, err)
 	}
 
-	out := bufio.NewWriter(stdout)
-	status := run(ctx, opts, out, stderr)
-
-	if out.Flush() != nil && status != cli.ExitUsage {
-		return cli.ExitIncomplete
-	}
-
-	return status
+	return cli.Buffered(stdout, func(out *bufio.Writer) int { return run(ctx, opts, out, stderr) })
 }
 
 func parse(args []string) (*options, error) {

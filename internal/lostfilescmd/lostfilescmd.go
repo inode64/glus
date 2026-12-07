@@ -171,15 +171,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, mountInfo
 
 		return term, nil
 	}
-	out := bufio.NewWriter(stdout)
-	status := dispatch(ctx, opts, out, stderr)
 
-	err = out.Flush()
-	if err != nil && status != cli.ExitUsage {
-		return cli.ExitIncomplete
-	}
-
-	return status
+	return cli.Buffered(stdout, func(out *bufio.Writer) int { return dispatch(ctx, opts, out, stderr) })
 }
 
 func dispatch(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer) int {

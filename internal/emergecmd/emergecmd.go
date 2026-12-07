@@ -70,15 +70,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, "glus emerge", usage, err)
 	}
 
-	out := bufio.NewWriter(stdout)
-	status := check(ctx, opts, out, stderr)
-
-	err = out.Flush()
-	if err != nil && status != cli.ExitUsage {
-		return cli.ExitIncomplete
-	}
-
-	return status
+	return cli.Buffered(stdout, func(out *bufio.Writer) int { return check(ctx, opts, out, stderr) })
 }
 
 func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer) int {

@@ -88,15 +88,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	out := bufio.NewWriter(stdout)
-	answer := output{out: out, stderr: stderr, status: cli.ExitOK}
-	answer.run(ctx, opts)
+	return cli.Buffered(stdout, func(out *bufio.Writer) int {
+		answer := output{out: out, stderr: stderr, status: cli.ExitOK}
+		answer.run(ctx, opts)
 
-	if out.Flush() != nil && answer.status != cli.ExitUsage {
-		return cli.ExitIncomplete
-	}
-
-	return answer.status
+		return answer.status
+	})
 }
 
 func parse(args []string) (*options, error) {
