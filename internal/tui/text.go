@@ -51,6 +51,14 @@ func Header(text string, width int) string {
 	return Reverse + Fit(text, width) + Plain
 }
 
+// Highlight is the row of a list under the cursor: text cut to width, in reverse video and in style, a colour or
+// nothing, across the whole width.
+func Highlight(style, text string, width int) string {
+	text = Fit(text, width)
+
+	return Reverse + style + text + strings.Repeat(" ", max(width-utf8.RuneCountInString(text), 0)) + Plain
+}
+
 // LsMode writes a mode as ls -l does, rather than as fs.FileMode.String: "lrwxrwxrwx", "-rwsr-xr-x", "drwxrwxrwt".
 func LsMode(mode fs.FileMode) string {
 	kind := byte('-')

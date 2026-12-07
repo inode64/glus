@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
@@ -117,7 +115,7 @@ func (s *screen) View(rows, columns int) []string {
 		case index >= len(s.entries):
 			lines = append(lines, "")
 		case index == s.cursor:
-			lines = append(lines, highlight(s.line(s.entries[index]), columns))
+			lines = append(lines, tui.Highlight("", s.line(s.entries[index]), columns))
 		default:
 			lines = append(lines, tui.Fit(s.line(s.entries[index]), columns))
 		}
@@ -213,11 +211,4 @@ func (s *screen) drop(item *entry) {
 	if s.open == item {
 		s.open = nil
 	}
-}
-
-// highlight shows text in reverse video across the whole width.
-func highlight(text string, columns int) string {
-	text = tui.Fit(text, columns)
-
-	return tui.Reverse + text + strings.Repeat(" ", max(columns-utf8.RuneCountInString(text), 0)) + tui.Plain
 }

@@ -238,3 +238,15 @@ func TestFollowKeepsTheCursorOnTheScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestHighlightFillsTheRow(t *testing.T) {
+	t.Parallel()
+
+	if got := tui.Highlight("", "ab", 4); got != tui.Reverse+"ab  "+tui.Plain {
+		t.Errorf("Highlight() = %q", got)
+	}
+
+	if got := tui.Highlight(tui.Bold, "abcdef", 4); got != tui.Reverse+tui.Bold+"abc…"+tui.Plain {
+		t.Errorf("Highlight() of a long row = %q", got)
+	}
+}

@@ -254,9 +254,7 @@ func (b *browser) listView(rows, columns int) []string {
 			lines = append(lines, "")
 		// The selected paths show as the cursor does; without a selection, that is the cursor alone.
 		case index >= first && index <= last:
-			text := tui.Fit(b.line(b.items[index]), columns)
-			lines = append(lines, tui.Reverse+lineColor(b.items[index].event)+text+
-				strings.Repeat(" ", columns-utf8.RuneCountInString(text))+tui.Plain)
+			lines = append(lines, tui.Highlight(lineColor(b.items[index].event), b.line(b.items[index]), columns))
 		default:
 			// The colour goes around the fitted text, so that it neither counts in the width nor gets cut.
 			text := tui.Fit(b.line(b.items[index]), columns)
