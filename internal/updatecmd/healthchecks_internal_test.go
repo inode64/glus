@@ -83,6 +83,7 @@ func TestRunsThatAreNotTheWatchedOneReportNothing(t *testing.T) {
 		{planFlag},
 		{debugFlag},
 		{pretendFlag},
+		{fetchFlag},
 		{"--no-healthchecks"},
 		{"--packages-only", "app-misc/foo"},
 		{rebuildFlag, rubyCategory},

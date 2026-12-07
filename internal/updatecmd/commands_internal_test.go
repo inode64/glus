@@ -146,7 +146,7 @@ func TestCommandsRefuseTheOptionsThatDoNotApply(t *testing.T) {
 		{cleanCommand, "--system"},
 		{cleanCommand, "--qcheck"},
 		{maintainCommand, "--clean"},
-		{maintainCommand, "--fetch"},
+		{maintainCommand, fetchFlag},
 		{maintainCommand, "-S"},
 	} {
 		fix := commandFixture(t, test.command, "")

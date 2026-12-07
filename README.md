@@ -477,8 +477,8 @@ updates that the system is up to date. The run pings `/start` when it starts,
 once it holds the lock (a run that another one keeps waiting pings nothing),
 and at the end `/STATUS` with its exit status, 0 for a success and any other for
 a failure, an interrupted run included, and its summary as the body, which the
-check keeps as the log of the ping. Runs that plan, debug or pretend,
-`--packages-only`, `--rebuild`, a `glus clients` limited to some clients and a
+check keeps as the log of the ping. Runs that plan, debug, pretend or only
+download (`--fetch`), `--packages-only`, `--rebuild`, a `glus clients` limited to some clients and a
 `glus webapps` limited to some applications ping nothing. `--healthchecks URL` names another check for one run and
 `--no-healthchecks` turns the pings off; the variables are
 `GLUS_HEALTHCHECKS_UPDATE` … `GLUS_HEALTHCHECKS_WEBAPPS`.

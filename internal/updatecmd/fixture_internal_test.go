@@ -36,6 +36,7 @@ const (
 	noSec            = "--no-security"
 	planFlag         = "--plan"
 	pretendFlag      = "--pretend"
+	fetchFlag        = "--fetch"
 	packagesOnlyFlag = "--packages-only"
 	noMountFlag      = "--no-mount"
 	emergeFn         = "emerge"

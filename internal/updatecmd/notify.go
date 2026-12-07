@@ -160,12 +160,12 @@ func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
 		strings.TrimRight(string(reply), "\n") == slackReply
 }
 
-// startCheck tells the Healthchecks check of the command that the run started. A run that pretends, or that
-// updates only some packages or clients, is not the run that the check watches: it reports nothing, and cannot
-// make the check look up to date.
+// startCheck tells the Healthchecks check of the command that the run started. A run that pretends, only
+// downloads, or updates only some packages or clients, is not the run that the check watches: it reports nothing,
+// and cannot make the check look up to date.
 func (j *job) startCheck(ctx context.Context) {
 	set := j.set
-	if set.healthchecks == "" || set.pretend == yes || set.selective() {
+	if set.healthchecks == "" || set.partial() {
 		return
 	}
 

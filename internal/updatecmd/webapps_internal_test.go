@@ -90,7 +90,7 @@ func TestWhichRunsUpdateTheWebApplications(t *testing.T) {
 		{updateCommand, "webapps: false\n", nil, false},
 		{updateCommand, "", []string{"--no-webapps"}, false},
 		{maintainCommand, "webapps: false\n", []string{"--webapps"}, true},
-		{updateCommand, "", []string{"--fetch"}, false},
+		{updateCommand, "", []string{fetchFlag}, false},
 		{updateCommand, "", []string{"--packages-only", "app-misc/foo"}, false},
 		{syncCommand, "", nil, false},
 		{cleanCommand, "", nil, false},
