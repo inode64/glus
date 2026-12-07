@@ -76,6 +76,33 @@ func TestCheckTellsTheTreeThatIsNotMounted(t *testing.T) {
 	}
 }
 
+func TestCheckFollowsAMountPointThatIsALink(t *testing.T) {
+	t.Parallel()
+
+	repos := "/var/db/repos/gentoo"
+	table := "server:/usr/portage " + tree + " nfs noauto 0 0\n"
+
+	for _, mounted := range []bool{true, false} {
+		// The tree as Portage names it, through the link of fstab's point, and once mounted as fstab names it.
+		var mounts []string
+
+		dirs := []string{repos + "/profiles"}
+		if mounted {
+			mounts = append(mounts, repos)
+			dirs = append(dirs, profile)
+		}
+
+		root, mountInfo := system(t, table, mounts...)
+		vdbtest.Dir(t, root.Dir(), repos)
+		vdbtest.Link(t, root.Dir(), tree, repos)
+
+		err := fstab.Check(root, mountInfo, dirs...)
+		if mounted && err != nil || !mounted && (err == nil || err.Error() != tree+" "+fstab.ErrNotMounted.Error()) {
+			t.Errorf("Check with %s mounted %t = %v", repos, mounted, err)
+		}
+	}
+}
+
 func TestCheckLeavesWhatItCannotTell(t *testing.T) {
 	t.Parallel()
 

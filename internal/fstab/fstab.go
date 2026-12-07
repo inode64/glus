@@ -35,11 +35,14 @@ func Check(root *fsroot.Root, mountInfo string, dirs ...string) error {
 	}
 
 	for _, point := range points {
-		if mounted[root.Host(point)] {
+		// mount follows a point written through a link, as /usr/portage to /var/db/repos/gentoo, and the mount table
+		// tells where it leads; the directories may name either.
+		resolved := root.RealDir(point)
+		if mounted[root.Host(point)] || mounted[root.Host(resolved)] {
 			continue
 		}
 
-		if holds(point, dirs) {
+		if holds(point, dirs) || holds(resolved, dirs) {
 			return &notMountedError{point: point}
 		}
 	}
