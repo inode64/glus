@@ -16,6 +16,8 @@ import (
 	"github.com/inode64/glus/internal/mcpbridge"
 )
 
+const command = "glus mcp"
+
 const usage = `usage: glus mcp [--sudo] [--client NAME]
 
 Serve read-only diagnostic tools over MCP stdio as an unprivileged user.
@@ -29,7 +31,7 @@ type caller func(context.Context, mcpbridge.Request) (mcpbridge.Result, error)
 
 // Run starts the unprivileged MCP server. The helper is the only supported way to elevate diagnostics.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	flags := cli.Flags("glus mcp")
+	flags := cli.Flags(command)
 	elevated := flags.Bool("sudo", false, "")
 	client := flags.String("client", "", "")
 
@@ -39,30 +41,30 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus mcp", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	if os.Geteuid() == 0 || os.Getuid() != os.Geteuid() {
 		return cli.Write(
 			stderr,
-			"glus mcp: run as an unprivileged user; use --sudo for the limited helper\n",
+			command+": run as an unprivileged user; use --sudo for the limited helper\n",
 			cli.ExitUsage,
 		)
 	}
 
 	policy, err := mcpbridge.LoadPolicy(*elevated)
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp", err, cli.ExitUsage)
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	if *client != "" && !policy.Names(*client) {
-		return cli.Write(stderr, "glus mcp: the policy has no client called "+strconv.Quote(*client)+"\n",
+		return cli.Write(stderr, command+": the policy has no client called "+strconv.Quote(*client)+"\n",
 			cli.ExitUsage)
 	}
 
 	binary, err := os.Executable()
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}
 
 	server := newServer(
@@ -81,7 +83,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	err = server.Run(ctx, transport)
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}
 
 	return cli.ExitOK

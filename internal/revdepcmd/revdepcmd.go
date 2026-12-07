@@ -16,6 +16,8 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
+const command = "glus revdep"
+
 // Consistent is what glus revdep writes when nothing is broken, in the words of revdep-rebuild.
 const Consistent = "Your system is consistent"
 
@@ -54,7 +56,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus revdep", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	opts.search = revdep.Options{
@@ -70,7 +72,7 @@ func parse(args []string) (*options, error) {
 	opts := new(options)
 	opts.program = "emerge"
 
-	flags := cli.Flags("glus revdep")
+	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
@@ -131,7 +133,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	}
 
 	run := &cli.Emerge{
-		Stdout: stdout, Stderr: stderr, Command: "glus revdep", Program: opts.program, Env: nil, Pretend: opts.pretend,
+		Stdout: stdout, Stderr: stderr, Command: command, Program: opts.program, Env: nil, Pretend: opts.pretend,
 	}
 
 	return run.Run(ctx, nil, opts.emerge, []string{"--oneshot", "--complete-graph=y"}, targets)
@@ -194,12 +196,12 @@ func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb
 
 	lines := slices.Concat(checker.Problems, warnings)
 	for index, warning := range lines {
-		lines[index] = "glus revdep: " + warning + "\n"
+		lines[index] = command + ": " + warning + "\n"
 	}
 
 	return targets, cli.Write(stderr, strings.Join(lines, ""), cli.ExitOK)
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Fail(stderr, "glus revdep", err, code)
+	return cli.Fail(stderr, command, err, code)
 }

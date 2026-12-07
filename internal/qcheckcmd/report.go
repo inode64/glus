@@ -155,7 +155,7 @@ func (r *reporter) note(text string) {
 	}
 
 	if r.err == nil {
-		_, r.err = io.WriteString(r.stderr, "glus qcheck: "+text+"\n")
+		_, r.err = io.WriteString(r.stderr, command+": "+text+"\n")
 	}
 }
 

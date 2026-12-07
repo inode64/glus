@@ -19,6 +19,8 @@ import (
 	"github.com/inode64/glus/webapps"
 )
 
+const commandName = "glus webapps"
+
 const usage = `usage: glus webapps [options] [APP...]
 
 Brings the web applications up to date after their packages update, as the definition of each package tells. It
@@ -104,12 +106,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys system) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus webapps", usage, err)
+		return cli.Usage(stdout, stderr, commandName, usage, err)
 	}
 
 	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: nil, ConfigDir: opts.configDir})
 	if err != nil {
-		return cli.Fail(stderr, "glus webapps", err, cli.ExitUsage)
+		return cli.Fail(stderr, commandName, err, cli.ExitUsage)
 	}
 
 	if opts.check {
@@ -118,7 +120,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys syste
 
 	pingURL, err := checkURL(opts, sys, stderr)
 	if err != nil {
-		return cli.Fail(stderr, "glus webapps", err, cli.ExitUsage)
+		return cli.Fail(stderr, commandName, err, cli.ExitUsage)
 	}
 
 	var check *healthchecks.Check
@@ -144,12 +146,12 @@ func work(ctx context.Context, sys system, stdout, stderr io.Writer, opts option
 ) (int, string) {
 	root, err := fsroot.New(sys.root)
 	if err != nil {
-		return cli.Fail(stderr, "glus webapps", err, cli.ExitIncomplete), err.Error() + "\n"
+		return cli.Fail(stderr, commandName, err, cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	installs, err := webapps.Installs(root)
 	if err != nil {
-		return cli.Fail(stderr, "glus webapps", err, cli.ExitIncomplete), err.Error() + "\n"
+		return cli.Fail(stderr, commandName, err, cli.ExitIncomplete), err.Error() + "\n"
 	}
 
 	run := newSession(root, sys.exec, stdout, stderr, opts, definitions)
@@ -174,7 +176,7 @@ func checkURL(opts options, sys system, stderr io.Writer) (string, error) {
 		var err error
 
 		pingURL, err = updatecmd.HealthchecksURL(filepath.Join(sys.root, "etc"), "webapps", sys.env,
-			func(text string) { cli.Write(stderr, "glus webapps: "+text+"\n", cli.ExitOK) })
+			func(text string) { cli.Write(stderr, commandName+": "+text+"\n", cli.ExitOK) })
 		if err != nil {
 			return "", fmt.Errorf("%w", err)
 		}
@@ -190,7 +192,7 @@ func checkURL(opts options, sys system, stderr io.Writer) (string, error) {
 // pinged warns when a ping failed: the run goes on, and its exit status does not change.
 func pinged(stderr io.Writer, which string, err error) {
 	if err != nil {
-		cli.Write(stderr, "glus webapps: the Healthchecks "+which+" ping failed: "+err.Error()+
+		cli.Write(stderr, commandName+": the Healthchecks "+which+" ping failed: "+err.Error()+
 			"; the exit status is unchanged\n", cli.ExitOK)
 	}
 }
@@ -198,7 +200,7 @@ func pinged(stderr io.Writer, which string, err error) {
 func parse(args []string) (options, error) {
 	var opts options
 
-	flags := cli.Flags("glus webapps")
+	flags := cli.Flags(commandName)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")

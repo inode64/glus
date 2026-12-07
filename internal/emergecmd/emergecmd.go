@@ -16,6 +16,8 @@ import (
 	"github.com/inode64/glus/portage/update"
 )
 
+const command = "glus emerge"
+
 const usage = `usage: glus emerge [options] [ATOM|@SET...]
 
 Tells which packages emerge --update would install, as emerge --pretend --update shows them, from the
@@ -66,7 +68,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus emerge", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	return cli.Buffered(stdout, func(out *bufio.Writer) int { return check(ctx, opts, out, stderr) })
@@ -127,7 +129,7 @@ func answer(checker *update.Checker, results []update.Result, stderr io.Writer) 
 // warn writes warnings and reports whether it could.
 func warn(stderr io.Writer, warnings []string) bool {
 	for _, warning := range warnings {
-		if cli.Write(stderr, "glus emerge: warning: "+warning+"\n", cli.ExitOK) != cli.ExitOK {
+		if cli.Write(stderr, command+": warning: "+warning+"\n", cli.ExitOK) != cli.ExitOK {
 			return false
 		}
 	}
@@ -139,7 +141,7 @@ func warn(stderr io.Writer, warnings []string) bool {
 // to install.
 func status(checker *update.Checker, results []update.Result, stderr io.Writer) int {
 	for _, problem := range checker.Problems {
-		if cli.Write(stderr, "glus emerge: "+problem+"\n", cli.ExitOK) != cli.ExitOK {
+		if cli.Write(stderr, command+": "+problem+"\n", cli.ExitOK) != cli.ExitOK {
 			return cli.ExitIncomplete
 		}
 	}
@@ -160,7 +162,7 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 func parse(args []string) (*options, error) {
 	opts := options{root: "/", targets: nil, deep: false, verbose: false, json: false, check: false}
 
-	flags := cli.Flags("glus emerge")
+	flags := cli.Flags(command)
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.json, "json", false, "")
@@ -203,5 +205,5 @@ func failure(err error) int {
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Fail(stderr, "glus emerge", err, code)
+	return cli.Fail(stderr, command, err, code)
 }

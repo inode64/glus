@@ -19,6 +19,8 @@ import (
 	"github.com/inode64/glus/portage/perlclean"
 )
 
+const command = "glus perl-cleaner"
+
 const usage = `usage: glus perl-cleaner [options] [-- EMERGE_OPTION...]
 
 Builds again what a Perl update leaves behind, as perl-cleaner --all of Gentoo does. It removes the installed
@@ -70,7 +72,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus perl-cleaner", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	opts.environ = os.Environ()
@@ -83,7 +85,7 @@ func parse(args []string) (*options, error) {
 		root: "", perl: []string{"perl", "-e", perlInfo}, program: "emerge", emerge: nil, environ: nil, pretend: false,
 	}
 
-	flags := cli.Flags("glus perl-cleaner")
+	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
@@ -125,7 +127,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	cleaner := &cleaner{
 		Emerge: &cli.Emerge{
-			Stdout: stdout, Stderr: stderr, Command: "glus perl-cleaner", Program: opts.program, Env: opts.environ,
+			Stdout: stdout, Stderr: stderr, Command: command, Program: opts.program, Env: opts.environ,
 			Pretend: opts.pretend,
 		},
 	}
@@ -262,5 +264,5 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Fail(stderr, "glus perl-cleaner", err, code)
+	return cli.Fail(stderr, command, err, code)
 }

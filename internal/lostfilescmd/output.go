@@ -441,7 +441,7 @@ func (o *output) note(text string) error {
 		return fmt.Errorf("write output: %w", err)
 	}
 
-	_, err = io.WriteString(o.stderr, "glus lostfiles: "+text+"\n")
+	_, err = io.WriteString(o.stderr, command+": "+text+"\n")
 	if err != nil && !errors.Is(err, os.ErrClosed) {
 		return fmt.Errorf("write messages: %w", err)
 	}

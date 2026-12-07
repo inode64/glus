@@ -13,6 +13,8 @@ import (
 	"github.com/inode64/glus/portage/eclean"
 )
 
+const command = "glus eclean"
+
 const usage = `usage: glus eclean [options] distfiles|packages
 
 Removes what the installed packages no longer need, as eclean --deep of gentoolkit does: with distfiles, the files
@@ -57,7 +59,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus eclean", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	return run(ctx, opts, stdout, stderr)
@@ -67,7 +69,7 @@ func parse(args []string) (*options, error) {
 	opts := new(options)
 	opts.reindex = []string{"emaint", "binhost", "--fix"}
 
-	flags := cli.Flags("glus eclean")
+	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
@@ -121,7 +123,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	status := cli.ExitOK
 	for _, warning := range warnings {
-		status = max(status, cli.Write(stderr, "glus eclean: "+warning+"\n", cli.ExitOK))
+		status = max(status, cli.Write(stderr, command+": "+warning+"\n", cli.ExitOK))
 	}
 
 	return max(status, clean(ctx, opts, system, files, stdout, stderr))
@@ -186,5 +188,5 @@ func reindex(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 }
 
 func fail(stderr io.Writer, err error, status int) int {
-	return cli.Fail(stderr, "glus eclean", err, status)
+	return cli.Fail(stderr, command, err, status)
 }

@@ -18,6 +18,8 @@ import (
 	"github.com/inode64/glus/lostfiles/rules"
 )
 
+const command = "glus lostfiles"
+
 const usage = `usage: glus lostfiles [options] [PATH...]
 
 Lists the files below PATH, by default ` + "/bin /etc /lib /lib32 /lib64 /opt /sbin /usr /var" + `
@@ -158,7 +160,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, mountInfo string) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus lostfiles", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	opts.mountInfo = mountInfo
@@ -235,7 +237,7 @@ func runOffline(opts *options, out *bufio.Writer, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	var opts options
 
-	flags := cli.Flags("glus lostfiles")
+	flags := cli.Flags(command)
 
 	defineFlags(flags, &opts)
 
@@ -490,5 +492,5 @@ func config(root *fsroot.Root, files []*rules.File, opts *options) lostfiles.Con
 }
 
 func fail(stderr io.Writer, err error, status int) int {
-	return cli.Fail(stderr, "glus lostfiles", err, status)
+	return cli.Fail(stderr, command, err, status)
 }

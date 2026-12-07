@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"strings"
 
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/fsroot"
@@ -17,6 +16,8 @@ import (
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/config"
 )
+
+const command = "glus etc-update"
 
 const usage = `usage: glus etc-update [options] [PATH...]
 
@@ -60,7 +61,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus etc-update", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	opts.console = func() (tui.Console, error) {
@@ -78,7 +79,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	opts := options{console: nil, root: "/", paths: nil, preen: false, list: false, noAutomerge: false}
 
-	flags := cli.Flags("glus etc-update")
+	flags := cli.Flags(command)
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.noAutomerge, "no-automerge", false, "")
@@ -242,7 +243,7 @@ func (r *reporter) list(entries []*entry) int {
 func (r *reporter) preen(entries []*entry) int {
 	if len(entries) > 0 {
 		text := cli.Plural(len(entries), "update needs", "updates need") + " a review: glus etc-update"
-		cli.Write(r.stderr, "glus etc-update: "+text+"\n", cli.ExitOK)
+		cli.Write(r.stderr, command+": "+text+"\n", cli.ExitOK)
 	}
 
 	return r.status(0)
@@ -285,9 +286,9 @@ func (r *reporter) write(text string) {
 
 func (r *reporter) problem(err error) {
 	r.problems++
-	cli.Write(r.stderr, "glus etc-update: "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", cli.ExitOK)
+	cli.Fail(r.stderr, command, err, cli.ExitOK)
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Fail(stderr, "glus etc-update", err, code)
+	return cli.Fail(stderr, command, err, code)
 }

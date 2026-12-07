@@ -18,6 +18,8 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
+const command = "glus qcheck"
+
 // errNoMatch reports an atom that matches no installed package.
 var errNoMatch = errors.New("no installed package matches")
 
@@ -59,7 +61,7 @@ type options struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus qcheck", usage, err)
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	return cli.Buffered(stdout, func(out *bufio.Writer) int { return run(ctx, opts, out, stderr) })
@@ -68,7 +70,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func parse(args []string) (*options, error) {
 	opts := options{root: "/", packages: nil, protected: false, noChecksum: false, noMTime: false, noRules: false}
 
-	flags := cli.Flags("glus qcheck")
+	flags := cli.Flags(command)
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.protected, "protected", false, "")
@@ -258,5 +260,5 @@ func verify(ctx context.Context, packages []vdb.Package, check func(vdb.Package)
 }
 
 func fail(stderr io.Writer, err error, code int) int {
-	return cli.Fail(stderr, "glus qcheck", err, code)
+	return cli.Fail(stderr, command, err, code)
 }
