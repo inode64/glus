@@ -263,10 +263,12 @@ func (a *audit) excluded(dir string) bool {
 	})
 }
 
-// skippedAbove tells whether a directory above point is the mount point of a skipped file system, by leave.
+// skippedAbove tells whether the walk leaves out a directory above point, by leave. One mounted elsewhere counts
+// too: its own later walk stops at once when the directory it shows was walked already, as that of a bind mount
+// was, so it never reaches what is mounted within it.
 func skippedAbove(leave map[string]string, point string) bool {
 	for above := range ancestors(point) {
-		if why := leave[above]; why != "" && why != mountedElsewhere {
+		if leave[above] != "" {
 			return true
 		}
 	}

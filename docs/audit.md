@@ -134,8 +134,8 @@ reports `PermitEmptyPasswords yes`, `PermitRootLogin yes`, `StrictModes no`,
 `unowned-files`, `setuid-files` and `world-writable` walk the local file
 systems, and `--quick` leaves them out. The walk does not follow links, walks a
 file system mounted twice, as by a bind mount, once, where it is mounted
-closest to the root (`/usr` rather than the `/usr` of a chroot), and leaves
-out:
+closest to the root (`/usr` rather than the `/usr` of a chroot), and still
+walks a local file system mounted only within the other mount. It leaves out:
 
 * the virtual file systems of the kernel, such as `proc`, `sysfs` and
   `devtmpfs`, those of FUSE and those of the network, such as NFS and CIFS,

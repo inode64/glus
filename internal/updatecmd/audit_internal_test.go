@@ -630,6 +630,56 @@ func TestAuditWalksALocalFileSystemMountedWithinASkippedOne(t *testing.T) {
 	assertLacks(t, got.stdout, "/dev/null", "/sys/fs", "/srv/backup")
 }
 
+func TestAuditWalksAFileSystemMountedWithinABindMount(t *testing.T) {
+	t.Parallel()
+
+	// /export/data shows /srv/data, walked already, and the tmpfs of /export/data/disk is mounted only there.
+	fix, tree := auditFixture(t, "")
+	tree.mkdir("/srv/data", 0o755)
+	export := bindMount(t, tree, "/srv/data", "/export/data")
+	tree.mkdir("/export/data/disk", 0o755)
+
+	disk := filepath.Join(export, "disk")
+
+	err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "")
+	if err != nil {
+		t.Skip("mount tmpfs: ", err)
+	}
+
+	t.Cleanup(func() {
+		err := syscall.Unmount(disk, syscall.MNT_DETACH)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	tree.file("/export/data/disk/sneaky", "", fs.ModeSetuid|0o755)
+	fix.write(t, "mountinfo", "22 1 8:1 / "+tree.dir+" rw - ext4 /dev/sda1 rw\n"+
+		"30 22 8:1 /srv/data "+export+" rw - ext4 /dev/sda1 rw\n"+
+		"31 30 0:99 / "+disk+" rw - tmpfs disk rw\n")
+
+	got := fix.audit(t)
+	assertContains(
+		t,
+		got.stdout,
+		"\n               /export/data/disk/sneaky: setuid root, which no package installed\n",
+	)
+}
+
+func TestSkippedAboveCountsADirectoryMountedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	leave := map[string]string{"/export/data": mountedElsewhere, "/dev": "devtmpfs"}
+
+	for point, want := range map[string]bool{
+		"/export/data/disk": true, "/dev/shm": true, "/export/data": false, "/srv/data/disk": false,
+	} {
+		if skippedAbove(leave, point) != want {
+			t.Errorf("skippedAbove(%s) = %t", point, !want)
+		}
+	}
+}
+
 func TestAuditLeavesOutTheSetuidFilesWhereTheBitDoesNothing(t *testing.T) {
 	t.Parallel()
 
