@@ -2,7 +2,6 @@ package lostfiles_test
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -127,13 +126,8 @@ func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
 	cfg.Rules = append(cfg.Rules, file)
 
 	// The mount table of the fixture without /usr/portage.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
-
-	err = os.WriteFile(mountinfo, []byte("22 1 0:21 / / rw - ext4 /dev/root rw\n23 22 0:22 / "+dir+
-		" rw - ext4 /dev/sdc1 rw\n"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountinfo := lostfilestest.MountInfo(t, "22 1 0:21 / / rw - ext4 /dev/root rw\n23 22 0:22 / "+dir+
+		" rw - ext4 /dev/sdc1 rw\n")
 
 	cfg.MountInfo = mountinfo
 
@@ -189,14 +183,7 @@ func TestScanCannotJudgeLinksIntoUnmountedFileSystemsThroughLinks(t *testing.T) 
 			[]string{"broken " + distfiles + " [expected]", danglingLost},
 		},
 	} {
-		mountinfo := filepath.Join(t.TempDir(), "mountinfo")
-
-		err = os.WriteFile(mountinfo, []byte(table+test.mounts), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		cfg.MountInfo = mountinfo
+		cfg.MountInfo = lostfilestest.MountInfo(t, table+test.mounts)
 
 		events, _ := scan(t, cfg)
 		if got := broken(events); !slices.Equal(got, test.want) {

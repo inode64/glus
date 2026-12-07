@@ -51,19 +51,27 @@ func Tree(tb testing.TB) (string, string) {
 	install(tb, dir)
 	populate(tb, dir)
 
-	mountinfo := filepath.Join(tb.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n" +
 		"30 22 0:40 / " + dir + "/usr/portage rw shared:1 - nfs4 server:/portage rw\n" +
 		"31 22 0:41 / " + dir + "/var/auto rw - autofs systemd-1 rw\n" +
 		"32 22 0:42 / /elsewhere rw - ext4 /dev/sdb1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
+	return dir, MountInfo(tb, table)
+}
+
+// MountInfo writes table, lines as /proc/self/mountinfo has them, to a file of its own, and returns its path.
+func MountInfo(tb testing.TB, table string) string {
+	tb.Helper()
+
+	name := filepath.Join(tb.TempDir(), "mountinfo")
+
+	err := os.WriteFile(name, []byte(table), 0o600)
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	return dir, mountinfo
+	return name
 }
 
 func install(tb testing.TB, dir string) {

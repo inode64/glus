@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/lostfiles/lostfilestest"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -175,20 +176,14 @@ func TestRemoveRefusesMountsBelow(t *testing.T) {
 	cfg := tree.config(t)
 
 	// The tree on one file system, and another one mounted below the lost directory.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:22 / " + tree.root.Dir() + " rw - ext4 /dev/sdc1 rw\n" +
 		"40 23 0:50 / " + tree.root.Dir() + leftover + "/sub rw - ext4 /dev/sdd1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg.MountInfo = mountinfo
+	cfg.MountInfo = lostfilestest.MountInfo(t, table)
 	scanner, seen := lostInfo(t, cfg)
 
-	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	_, err := scanner.Remove(t.Context(), leftover, seen[leftover])
 	if !errors.Is(err, lostfiles.ErrInUse) || !strings.HasSuffix(err.Error(), "/sub below it is a mount point (ext4)") {
 		t.Errorf("Remove() = %v; want the mount refused", err)
 	}
@@ -221,14 +216,10 @@ func TestRemoveFindsTheMountsOfARootThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"40 22 0:50 / " + tree.root.Dir() + leftover + "/sub rw - ext4 /dev/sdd1 rw\n"
 
-	err = os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountinfo := lostfilestest.MountInfo(t, table)
 
 	cfg := tree.config(t)
 	cfg.MountInfo = mountinfo
@@ -337,14 +328,10 @@ func TestRemoveTakesThePathsOfTheScan(t *testing.T) {
 	junk := "/var/lib/docker/junk"
 	vdbtest.File(t, tree.root.Dir(), junk, "j\n")
 
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"41 22 0:51 / " + tree.root.Dir() + "/var/lib/docker rw - ext4 /dev/sde1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountinfo := lostfilestest.MountInfo(t, table)
 
 	cfg := tree.config(t)
 	cfg.MountInfo = mountinfo

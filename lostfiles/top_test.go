@@ -1,8 +1,6 @@
 package lostfiles_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,17 +26,13 @@ func TestDefaultScanJudgesTheEntriesOfRoot(t *testing.T) {
 	vdbtest.File(t, dir, "/proc/1/status", "")
 
 	// The mount table of the fixture, and NFS on /srv.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n" +
 		"30 22 0:40 / " + dir + "/usr/portage rw shared:1 - nfs4 server:/portage rw\n" +
 		"31 22 0:41 / " + dir + "/var/auto rw - autofs systemd-1 rw\n" +
 		"33 22 0:43 / " + dir + "/srv rw - nfs4 server:/srv rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mountinfo := lostfilestest.MountInfo(t, table)
 
 	cfg := tree.config(t)
 	cfg.MountInfo = mountinfo

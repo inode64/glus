@@ -4,12 +4,12 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/lostfiles/lostfilestest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -165,17 +165,11 @@ func TestRemoveRefusesWhatIsUsedWhereABindMountShowsIt(t *testing.T) {
 
 	// /var/www shows /usr/share/foo, which holds the leftovers: a process holds a file below them by the path of
 	// /var/www, as /proc tells it, and a service names them by it.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n" +
 		"41 23 0:22 /usr/share/foo " + dir + "/var/www rw - ext4 /dev/sdc1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg.MountInfo = mountinfo
+	cfg.MountInfo = lostfilestest.MountInfo(t, table)
 	scanner, seen := lostInfo(t, cfg)
 
 	for name, target := range map[string]string{
@@ -251,18 +245,12 @@ func TestRemoveRefusesTheSourceOfABindMountOfASubvolume(t *testing.T) {
 
 	// The tree is the subvolume @ of a btrfs, whose top is mounted at /mnt/top too: the bind mount of /var/www shows
 	// /@ + the leftovers' sub, which the tree shows at the leftovers' sub.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:30 / /mnt/top rw - btrfs /dev/sdd1 rw\n" +
 		"24 22 0:30 /@ " + dir + " rw - btrfs /dev/sdd1 rw\n" +
 		"41 24 0:30 /@" + leftover + "/sub " + dir + "/var/www rw - btrfs /dev/sdd1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg.MountInfo = mountinfo
+	cfg.MountInfo = lostfilestest.MountInfo(t, table)
 	scanner, seen := lostInfo(t, cfg)
 
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover],
@@ -278,25 +266,19 @@ func TestRemoveRefusesTheSourceOfABindMount(t *testing.T) {
 
 	// The tree's file system shows the leftovers' sub at /var/www too. The bind mount of a deleted stray file shows
 	// nothing, nor does one of a file system mounted nowhere else.
-	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
 	table := "22 1 0:21 / / rw - ext4 /dev/root rw\n" +
 		"23 22 0:22 / " + dir + " rw - ext4 /dev/sdc1 rw\n" +
 		"41 23 0:22 " + leftover + "/sub " + dir + "/var/www rw - ext4 /dev/sdc1 rw\n" +
 		"42 23 0:22 " + strayPath + "//deleted " + dir + "/var/x rw - ext4 /dev/sdc1 rw\n" +
 		"43 23 0:99 " + strayPath + " " + dir + "/var/y rw - btrfs /dev/sde1 rw\n"
 
-	err := os.WriteFile(mountinfo, []byte(table), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg.MountInfo = mountinfo
+	cfg.MountInfo = lostfilestest.MountInfo(t, table)
 	scanner, seen := lostInfo(t, cfg)
 
 	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover],
 		leftover+"/sub below it shows at /var/www too, by a bind mount")
 
-	_, err = scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	_, err := scanner.Remove(t.Context(), strayPath, seen[strayPath])
 	if err != nil {
 		t.Errorf("Remove(%s), which no bind mount shows = %v", strayPath, err)
 	}
