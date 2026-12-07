@@ -129,6 +129,7 @@ const (
 	oldKernel     = "6.12.9-gentoo"
 	currentKernel = "7.0.2-gentoo"
 	genKernel     = "6.6.13-gentoo"
+	revisedKernel = "6.12.50-gentoo-r2"
 	loadedModules = "ext4 1 0 - Live\n"
 )
 
@@ -171,6 +172,21 @@ func kernelCases() []kernelCase {
 			name: "genkernel", running: genKernel, boot: []string{"kernel-genkernel-x86_64-6.6.21-gentoo"},
 			modules: nil, loaded: loadedModules,
 			newest: "6.6.21-gentoo", pending: true, isGone: true,
+		},
+		{
+			// A revision of the sources, as gentoo-sources-6.12.50-r1, keeps the numbers of the kernel.
+			name: "newer revision", running: "6.12.50-gentoo", boot: []string{
+				"vmlinuz-6.12.50-gentoo", "vmlinuz-6.12.50-gentoo-r1", "vmlinuz-6.12.50-rc1",
+			},
+			modules: []string{"6.12.50-gentoo"}, loaded: loadedModules,
+			newest: "6.12.50-gentoo-r1", pending: true, isGone: false,
+		},
+		{
+			name: "running revision", running: revisedKernel, boot: []string{
+				"vmlinuz-6.12.50-gentoo-r1", "vmlinuz-" + revisedKernel,
+			},
+			modules: []string{revisedKernel}, loaded: loadedModules,
+			newest: revisedKernel, pending: false, isGone: false,
 		},
 		{
 			name: "no modules", running: genKernel, boot: []string{"bzImage-" + genKernel},

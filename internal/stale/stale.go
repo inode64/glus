@@ -272,9 +272,27 @@ func names(dir string) []string {
 	return list
 }
 
-// compareReleases orders releases of the kernel by their numbers, as 6.12.50-gentoo: an empty one first.
+// compareReleases orders releases of the kernel by their numbers, as 6.12.50-gentoo, and then by the revision of
+// their sources, as 6.12.50-gentoo-r1: an empty one first.
 func compareReleases(one, other string) int {
-	return slices.Compare(releaseNumbers(one), releaseNumbers(other))
+	return cmp.Or(
+		slices.Compare(releaseNumbers(one), releaseNumbers(other)),
+		cmp.Compare(revision(one), revision(other)),
+	)
+}
+
+// revision is the revision of the sources that a release names, as 1 for 6.12.50-gentoo-r1, or 0.
+func revision(release string) int {
+	for part := range strings.SplitSeq(release, "-") {
+		if digits, found := strings.CutPrefix(part, "r"); found {
+			number, err := strconv.Atoi(digits)
+			if err == nil {
+				return number
+			}
+		}
+	}
+
+	return 0
 }
 
 func releaseNumbers(release string) []int {
