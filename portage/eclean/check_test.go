@@ -238,3 +238,20 @@ func TestCheckPackagesStops(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPackagesComparesSizesAndTimesAsNumbers(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	binpkg(t, tree, goodPath, []byte(good), 1000)
+
+	// Portage reads "04" and "+1000" as the numbers that the file has.
+	entry := strings.Replace(indexEntry("app-misc/good-1", goodPath, "2", len(good), 1000), "SIZE: 4", "SIZE: 04", 1)
+	tree.File(path.Join(pkgdir, "Packages"), "PACKAGES: 1\nVERSION: 0\n\n"+
+		strings.Replace(entry, "MTIME: 1000", "MTIME: +1000", 1))
+
+	check, err := open(t, tree).CheckPackages(t.Context(), false)
+	if err != nil || len(check.Problems) != 0 {
+		t.Fatalf("CheckPackages() = %q, %v", describeProblems(check.Problems), err)
+	}
+}

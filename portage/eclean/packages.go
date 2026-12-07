@@ -140,6 +140,15 @@ func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, 
 	return found, slices.Sorted(maps.Keys(nested)), nil
 }
 
+// describedBy tells whether entry of the index was written for the file: of its size and time, which Portage
+// compares as numbers.
+func (f binaryFile) describedBy(entry map[string]string) bool {
+	mtime, mtimeErr := strconv.ParseInt(entry["MTIME"], 10, 64)
+	size, sizeErr := strconv.ParseInt(entry["SIZE"], 10, 64)
+
+	return mtimeErr == nil && sizeErr == nil && mtime == f.mtime && size == f.size
+}
+
 // isBinary tells whether a file is named as a binary package: xpak, in a .tbz2 or a .xpak, or gpkg.
 func isBinary(name string) bool {
 	return strings.HasSuffix(name, ".tbz2") || strings.HasSuffix(name, ".xpak") || strings.HasSuffix(name, ".gpkg.tar")
@@ -149,10 +158,7 @@ func isBinary(name string) bool {
 // for its path, if it was written for this file, of this size and time, as Portage trusts it; else from the file.
 func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map[string]string) (binpkg, error) {
 	for _, entry := range index[file.name] {
-		mtime, mtimeErr := strconv.ParseInt(entry["MTIME"], 10, 64)
-		size, sizeErr := strconv.ParseInt(entry["SIZE"], 10, 64)
-
-		if mtimeErr != nil || sizeErr != nil || mtime != file.mtime || size != file.size {
+		if !file.describedBy(entry) {
 			continue
 		}
 

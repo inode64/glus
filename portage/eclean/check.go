@@ -207,7 +207,7 @@ func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []ma
 	}
 
 	for _, entry := range entries {
-		if entry["SIZE"] != strconv.FormatInt(file.size, 10) || entry["MTIME"] != strconv.FormatInt(file.mtime, 10) {
+		if !file.describedBy(entry) {
 			continue
 		}
 
