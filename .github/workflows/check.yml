@@ -151,6 +151,8 @@ jobs:
             target: FuzzParseOptions
           - package: ./internal/updatecmd
             target: FuzzSplitHook
+          - package: ./internal/mcpbridge
+            target: FuzzRequestCommand
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}

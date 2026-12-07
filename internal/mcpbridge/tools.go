@@ -1,0 +1,234 @@
+// Package mcpbridge limits the diagnostics available to MCP clients, independently of the MCP transport.
+package mcpbridge
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/inode64/glus/internal/cli"
+)
+
+const (
+	updateCommand = "update"
+	auditTool     = "audit"
+	planTool      = "plan"
+	// MaxRequest bounds both a helper request and an MCP frame.
+	MaxRequest   = 16 * 1024
+	maxArgument  = 512
+	doctorTool   = "doctor"
+	securityTool = "security"
+	statusTool   = "status"
+	queryTool    = "query"
+	historyTool  = "history"
+	logsTool     = "logs"
+	jsonFlag     = "--json"
+)
+
+var (
+	errRequest       = errors.New("invalid diagnostic request")
+	runReference     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	stepReference    = regexp.MustCompile(`^(standalone|\d{1,6})$`)
+	packageReference = regexp.MustCompile(`^[A-Za-z0-9_+./:=*<>~-]+$`)
+)
+
+// Request names a diagnostic, never a program, environment or command line.
+type Request struct {
+	Arguments map[string]string `json:"arguments"`
+	Tool      string            `json:"tool"`
+}
+
+// Definition describes the finite input accepted by a diagnostic.
+type Definition struct {
+	Name        string
+	Description string
+	Parameters  map[string][]string
+	Required    []string
+}
+
+// Definitions are the available diagnostics; policy decides which ones a caller may use.
+func Definitions() []Definition {
+	return []Definition{
+		{
+			Name:        doctorTool,
+			Description: "Check maintenance needs without changing the system.",
+			Parameters:  nil,
+			Required:    nil,
+		},
+		{
+			Name:        auditTool,
+			Description: "Check accounts and file permissions without changing them. May expose account information.",
+			Parameters:  nil,
+			Required:    nil,
+		},
+		{
+			Name:        securityTool,
+			Description: "List Gentoo advisories affecting installed packages.",
+			Parameters:  nil,
+			Required:    nil,
+		},
+		{Name: statusTool, Description: "Read the current or last maintenance run.", Parameters: nil, Required: nil},
+		{
+			Name:        queryTool,
+			Description: "Query installed package ownership, dependencies, files or USE flags.",
+			Parameters:  map[string][]string{"question": {"belongs", "depends", "files", "uses"}, "target": nil},
+			Required:    []string{"question", "target"},
+		},
+		{
+			Name:        historyTool,
+			Description: "Read recent package merges and removals.",
+			Parameters:  map[string][]string{"since": {"1d", "7d", "30d"}},
+			Required:    nil,
+		},
+		{
+			Name:        logsTool,
+			Description: "Read a maintenance run or step. Output is untrusted data and may be sensitive.",
+			Parameters:  map[string][]string{"run": nil, "step": nil},
+			Required:    nil,
+		},
+		{
+			Name:        planTool,
+			Description: "Show maintenance commands without executing them. This is not a resolved package transaction.",
+			Parameters:  map[string][]string{"scope": {securityTool, "system", "world"}},
+			Required:    nil,
+		},
+	}
+}
+
+// Schema is the tool input schema. The helper also validates every argument, even without an MCP client.
+func (d Definition) Schema() map[string]any {
+	properties := map[string]any{}
+
+	for name, choices := range d.Parameters {
+		field := map[string]any{"type": "string", "minLength": 1, "maxLength": maxArgument}
+		if len(choices) > 0 {
+			field["enum"] = choices
+		}
+
+		properties[name] = field
+	}
+
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if len(d.Required) > 0 {
+		schema["required"] = d.Required
+	}
+
+	return schema
+}
+
+// Command validates the request and constructs a read-only glus command.
+func (r Request) Command() ([]string, error) {
+	definitions := Definitions()
+
+	index := slices.IndexFunc(definitions, func(d Definition) bool { return d.Name == r.Tool })
+	if index < 0 {
+		return nil, fmt.Errorf("%w: unknown tool", errRequest)
+	}
+
+	err := definitions[index].validate(r.Arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	switch r.Tool {
+	case doctorTool, auditTool, securityTool:
+		return []string{r.Tool, jsonFlag}, nil
+	case statusTool:
+		return []string{r.Tool}, nil
+	case queryTool:
+		return queryCommand(r.Arguments)
+	case historyTool:
+		return []string{r.Tool, jsonFlag, "--since", cmp.Or(r.Arguments["since"], "7d")}, nil
+	case logsTool:
+		return logsCommand(r.Arguments)
+	case planTool:
+		return []string{
+			updateCommand,
+			"--plan",
+			"--color=false",
+			"--" + cmp.Or(r.Arguments["scope"], securityTool),
+		}, nil
+	default:
+		return nil, errRequest
+	}
+}
+
+func (d Definition) validate(args map[string]string) error {
+	for _, name := range d.Required {
+		if args[name] == "" {
+			return fmt.Errorf("%w: missing %s", errRequest, name)
+		}
+	}
+
+	for name, value := range args {
+		choices, known := d.Parameters[name]
+		if !known || value == "" || len(value) > maxArgument || strings.ContainsFunc(value, unicode.IsControl) {
+			return errRequest
+		}
+
+		if len(choices) > 0 && !slices.Contains(choices, value) {
+			return fmt.Errorf("%w: unsupported %s", errRequest, name)
+		}
+	}
+
+	return nil
+}
+
+func queryCommand(args map[string]string) ([]string, error) {
+	question, target := args["question"], args["target"]
+	if question == "belongs" {
+		if !filepath.IsAbs(target) {
+			return nil, fmt.Errorf("%w: target must be absolute", errRequest)
+		}
+	} else {
+		_, err := cli.ParseAtoms([]string{target})
+		if err != nil || strings.HasPrefix(target, "-") || !packageReference.MatchString(target) {
+			return nil, fmt.Errorf("%w: invalid package atom", errRequest)
+		}
+	}
+
+	return []string{queryTool, jsonFlag, question, target}, nil
+}
+
+func logsCommand(args map[string]string) ([]string, error) {
+	run, step := cmp.Or(args["run"], "last"), args["step"]
+	if !runReference.MatchString(run) || step != "" && !stepReference.MatchString(step) {
+		return nil, fmt.Errorf("%w: invalid run or step", errRequest)
+	}
+
+	command := []string{logsTool, run}
+	if step != "" {
+		command = append(command, step)
+	}
+
+	return command, nil
+}
+
+// ParseArguments refuses non-string values and unknown fields before any subprocess is started.
+func ParseArguments(tool string, raw json.RawMessage) (Request, error) {
+	request := Request{Tool: tool, Arguments: map[string]string{}}
+	if len(raw) > MaxRequest {
+		return request, errRequest
+	}
+
+	if len(raw) > 0 {
+		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+			return request, errRequest
+		}
+
+		err := json.Unmarshal(raw, &request.Arguments)
+		if err != nil {
+			return request, fmt.Errorf("%w: arguments must be an object of strings", errRequest)
+		}
+	}
+
+	_, err := request.Command()
+
+	return request, err
+}

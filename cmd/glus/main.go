@@ -18,6 +18,8 @@ import (
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
+	"github.com/inode64/glus/internal/mcpbridge"
+	"github.com/inode64/glus/internal/mcpcmd"
 	"github.com/inode64/glus/internal/perlcleanercmd"
 	"github.com/inode64/glus/internal/qcheckcmd"
 	"github.com/inode64/glus/internal/querycmd"
@@ -52,6 +54,8 @@ Commands:
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles     list the files that no installed package records
   maintain      check the system and rebuild what updates broke, without updating packages
+  mcp           serve bounded read-only diagnostics over MCP stdio as an unprivileged user
+  mcp-helper    answer one validated diagnostic request for the MCP server
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
   query         tell which package records a path or depends on a package, its paths and its USE flags
@@ -103,6 +107,7 @@ func commands() map[string]command {
 		"history":      historycmd.Run,
 		"logs":         updatecmd.Logs,
 		"lostfiles":    lostfilescmd.Run,
+		"mcp":          mcpcmd.Run,
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,
@@ -121,6 +126,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 
 		switch args[0] {
+		case "mcp-helper":
+			return mcpbridge.Helper(ctx, args[1:], os.Stdin, stdout, stderr)
 		case updateCommand, "sync", "clean", "maintain", "clients":
 			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
 		}
