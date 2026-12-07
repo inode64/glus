@@ -391,12 +391,8 @@ func (a *audit) groups() finding {
 func (a *audit) shadow() finding {
 	const name = "shadow"
 
-	if a.accounts == nil {
-		return a.noAccounts(name)
-	}
-
-	if a.accounts.shadowErr != nil {
-		return found(name, stateUnknown, a.accounts.shadowErr.Error(), "run it as root", nil)
+	if unread, stop := a.unreadShadow(name); stop {
+		return unread
 	}
 
 	problems := slices.Clone(a.accounts.malformed[shadowFile])
@@ -578,12 +574,8 @@ func (a *audit) installed(ctx context.Context, packageName string) bool {
 func (a *audit) passwords() finding {
 	const name = "passwords"
 
-	if a.accounts == nil {
-		return a.noAccounts(name)
-	}
-
-	if a.accounts.shadowErr != nil {
-		return found(name, stateUnknown, a.accounts.shadowErr.Error(), "run it as root", nil)
+	if unread, stop := a.unreadShadow(name); stop {
+		return unread
 	}
 
 	var problems []string

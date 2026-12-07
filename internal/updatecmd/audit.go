@@ -192,6 +192,19 @@ func (a *audit) noAccounts(name string) finding {
 	return unknown(name, a.accountsErr)
 }
 
+// unreadShadow is the finding of a check that needs the accounts with their passwords, and whether the check must
+// stop at it: the accounts could not be read, or shadow could not, as it cannot be but by root.
+func (a *audit) unreadShadow(name string) (finding, bool) {
+	switch {
+	case a.accounts == nil:
+		return a.noAccounts(name), true
+	case a.accounts.shadowErr != nil:
+		return found(name, stateUnknown, a.accounts.shadowErr.Error(), "run it as root", nil), true
+	default:
+		return finding{}, false
+	}
+}
+
 // tally is the finding of a check that lists problems: ok with okSummary when there are none.
 func tally(name, okSummary, one, many, hint string, problems []string) finding {
 	if len(problems) == 0 {
