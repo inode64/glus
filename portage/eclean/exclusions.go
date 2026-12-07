@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -111,13 +112,7 @@ func (e *Exclusions) Keeps(name string) bool {
 
 // keepsFile tells whether a pattern keeps the distfile name.
 func (e *Exclusions) keepsFile(name string) bool {
-	for _, pattern := range e.files {
-		if pattern.MatchString(name) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(e.files, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
 }
 
 // keptPackages are the packages, category/name, that the exclusions keep among those of the repositories, and the

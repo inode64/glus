@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -169,14 +170,11 @@ func lastMergeIn(root *fsroot.Root, category string, patterns []string) int64 {
 }
 
 func matchesAny(patterns []string, pkg string) bool {
-	for _, pattern := range patterns {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
 		matched, err := path.Match(pattern, pkg)
-		if err == nil && matched {
-			return true
-		}
-	}
 
-	return false
+		return err == nil && matched
+	})
 }
 
 // InitSystem is the init system that runs the tree at root: systemd when it booted it, as sd_booted(3) checks,

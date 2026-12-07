@@ -272,11 +272,5 @@ func Binary(content []byte) bool {
 }
 
 func splitLines(content []byte) []string {
-	var lines []string
-
-	for line := range strings.Lines(string(content)) {
-		lines = append(lines, line)
-	}
-
-	return lines
+	return slices.Collect(strings.Lines(string(content)))
 }

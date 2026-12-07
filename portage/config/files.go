@@ -128,39 +128,17 @@ func stack(lists [][]line, ignoreRepo bool) []line {
 				stacked = nil
 			case strings.HasPrefix(item.text, "-"):
 				removed := item.text[1:]
-				stacked = deleteLines(stacked, func(kept line) bool {
+				stacked = slices.DeleteFunc(stacked, func(kept line) bool {
 					return kept.text == removed ||
 						(ignoreRepo && !strings.Contains(removed, "::") && withoutRepo(kept.text) == removed)
 				})
-			case !containsLine(stacked, item.text):
+			case !slices.ContainsFunc(stacked, func(kept line) bool { return kept.text == item.text }):
 				stacked = append(stacked, item)
 			}
 		}
 	}
 
 	return stacked
-}
-
-func deleteLines(lines []line, drop func(line) bool) []line {
-	kept := lines[:0]
-
-	for _, item := range lines {
-		if !drop(item) {
-			kept = append(kept, item)
-		}
-	}
-
-	return kept
-}
-
-func containsLine(lines []line, text string) bool {
-	for _, item := range lines {
-		if item.text == text {
-			return true
-		}
-	}
-
-	return false
 }
 
 func withoutRepo(text string) string {
@@ -414,13 +392,5 @@ func incremental(tokens []string) []string {
 }
 
 func deleteString(list []string, value string) []string {
-	kept := list[:0]
-
-	for _, item := range list {
-		if item != value {
-			kept = append(kept, item)
-		}
-	}
-
-	return kept
+	return slices.DeleteFunc(list, func(item string) bool { return item == value })
 }
