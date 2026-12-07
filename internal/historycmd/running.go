@@ -190,9 +190,9 @@ func describeRunning(reports []runningReport, location *time.Location) string {
 	return strings.Join(lines, "")
 }
 
-// viewProc reads proc. A process that is not privileged sees the open files of the processes of its own user only.
-// As in qlop, a build shows as a sandbox that names it, "[cat/pkg-1] sandbox", or as a process that writes its
-// build log.
+// viewProc reads proc. A process that is not privileged sees the open files of the processes of its own user only:
+// the builds that it finds are not all, as a binary merge or an unmerge shows only by the log that it writes. As in
+// qlop, a build shows as a sandbox that names it, "[cat/pkg-1] sandbox", or as a process that writes its build log.
 func viewProc(proc string, privileged bool) procView {
 	view := procView{builds: map[string]bool{}, complete: false}
 
@@ -212,7 +212,7 @@ func viewProc(proc string, privileged bool) procView {
 		}
 	}
 
-	view.complete = privileged || len(view.builds) > 0
+	view.complete = privileged
 
 	return view
 }

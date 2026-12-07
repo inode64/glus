@@ -27,6 +27,22 @@ func TestRunning(t *testing.T) {
 
 	dir := buildsTree(t)
 	proc := fakeProc(t)
+	// Without root, a sandbox shows gcc building, but not the build log that the merge of go writes, nor the log of
+	// the unmerge of old.
+	sandbox := t.TempDir()
+
+	err := os.MkdirAll(filepath.Join(sandbox, "100"), 0o750)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(sandbox, "100", "cmdline"), []byte("[sys-devel/gcc-14.1.0-r2] sandbox\x00"),
+			0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const logAlone = "glus history: only root sees the builds of every user in /proc: what runs comes from the " +
+		"log alone\n"
 
 	for _, test := range []struct {
 		sys            host
@@ -35,16 +51,22 @@ func TestRunning(t *testing.T) {
 		status         int
 	}{
 		{sys: builds(t, "", proc, true), stdout: runningGCC + runningGo + runningOld, stderr: "", args: nil, status: 0},
-		{sys: builds(t, "", proc, false), stdout: runningGCC + runningGo + runningOld, stderr: "", args: nil, status: 0},
+		{
+			sys: builds(t, "", proc, false), stdout: runningGCC + runningGo + runningOld, stderr: logAlone, args: nil,
+			status: 0,
+		},
+		{
+			sys: builds(t, "", sandbox, false), stdout: runningGCC + runningGo + runningOld, stderr: logAlone, args: nil,
+			status: 0,
+		},
 		// As root, proc shows nothing building: the log lists the builds of the runs that were killed.
 		{
 			sys: builds(t, "", t.TempDir(), true), stdout: "", stderr: "glus history: nothing is merging\n", args: nil,
 			status: 0,
 		},
 		{
-			sys: builds(t, "", t.TempDir(), false), stdout: runningGCC + runningGo + runningOld, args: nil,
-			stderr: "glus history: only root sees the builds of every user in /proc: what runs comes from the " +
-				"log alone\n", status: 0,
+			sys: builds(t, "", t.TempDir(), false), stdout: runningGCC + runningGo + runningOld, stderr: logAlone, args: nil,
+			status: 0,
 		},
 		{
 			sys: builds(t, "", proc, true), args: []string{"gcc", "app-misc/stale"}, stdout: runningGCC,
