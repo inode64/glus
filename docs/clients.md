@@ -74,7 +74,8 @@ For each client, in the order of `glus.yml`:
    client. It never copies `glus.yml` and `glus.conf`, which hold the clients,
    the hooks and the secrets of the notifications, and leaves alone the paths of
    `clients_etc_exclude`, as `rsync --exclude` takes them.
-4. `client_prepare`.
+4. `client_prepare`. When it fails, the update of the client goes on, and the
+   client counts as failed.
 5. The entries of the client's `fstab` below `/usr/portage`, `/var/db/repos`,
    `/var/cache/binpkgs` and `/var/cache/distfiles` that are not mounted are
    mounted, with `sermoctl` when the client has Sermo, as glus mounts them on
@@ -94,8 +95,10 @@ For each client, in the order of `glus.yml`:
     consistent stops the update of the clients after it, which would get the
     same packages.
 12. What step 5 mounted is unmounted, also after a failure, and then
-    `client_finish` runs. A signal stops the update, and the end of the run
-    unmounts it; what stays mounted is listed as `Still mounted:`, as
+    `client_finish` runs, after a failure of steps 8 to 11 too. When step 5,
+    `client_mounted` or step 7 fails, the update of the client ends with the
+    unmount, without `client_finish`. A signal stops the update, and the end of
+    the run unmounts it; what stays mounted is listed as `Still mounted:`, as
     `client:path`, in the summary.
 
 A client that fails does not stop the others. The summary names the clients
