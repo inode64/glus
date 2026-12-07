@@ -342,7 +342,7 @@ const (
 func specificity(dep atom.Dep) int {
 	if dep.Wildcard {
 		switch {
-		case dep.Op == atom.OpGlob:
+		case dep.Op == atom.OpGlob || dep.Op == atom.OpContains:
 			return wildGlobRank
 		case dep.Slot != "":
 			return wildSlotRank
@@ -362,7 +362,8 @@ func specificity(dep atom.Dep) int {
 		rank = globRank
 	case atom.OpLess, atom.OpLessEqual, atom.OpGreaterEqual, atom.OpGreater:
 		rank = rangeRank
-	case atom.OpNone:
+	// Only a wildcard atom, ranked above, has OpContains.
+	case atom.OpNone, atom.OpContains:
 	}
 
 	if dep.Slot != "" {

@@ -3,6 +3,7 @@ package atom
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -25,7 +26,14 @@ const (
 	OpTilde
 	OpGreaterEqual
 	OpGreater
+	// OpContains is the "=*" of a wildcard atom with a version, "=CATEGORY/NAME-*WORD*", as portage(5) writes
+	// =*/*-*9999*: the package's version, with its revision, holds WORD, which Version is.
+	OpContains
 )
+
+// containsPattern is the category, the name and the word of a wildcard atom with a version, after its "=", as
+// Portage's extended syntax takes it.
+var containsPattern = regexp.MustCompile(`^([\w+*][\w+.*-]*)/([\w+*][\w+*-]*?)-\*(\w+)\*$`)
 
 // Dep is a package dependency specification, such as ">=dev-lang/python-3.12:3.12::gentoo", as the Package Manager
 // Specification and Portage's configuration files write it. USE dependencies are accepted and ignored.
@@ -155,6 +163,13 @@ func parsePackage(dep Dep, text string, wildcards bool) (Dep, error) {
 	}
 
 	if dep.Op == OpEqual {
+		if parts := containsPattern.FindStringSubmatch(text); wildcards && parts != nil &&
+			!strings.Contains(text, "**") {
+			dep.Category, dep.Name, dep.Version, dep.Op, dep.Wildcard = parts[1], parts[2], parts[3], OpContains, true
+
+			return dep, nil
+		}
+
 		if trimmed, glob := strings.CutSuffix(text, "*"); glob {
 			dep.Op, text = OpGlob, trimmed
 		}
@@ -236,6 +251,8 @@ func (d Dep) matchesVersion(cpv CPV) bool {
 		return true
 	case OpGlob:
 		return globMatch(d.Version, cpv.VR())
+	case OpContains:
+		return strings.Contains(cpv.VR(), d.Version)
 	case OpTilde:
 		version, _, _ := strings.Cut(d.Version, "-r")
 

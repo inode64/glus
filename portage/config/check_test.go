@@ -222,6 +222,31 @@ func TestCheckTellsTheAtomsThatPortageRefusesInAFile(t *testing.T) {
 	}
 }
 
+func TestTheWildcardAtomOfLiveEbuildsAcceptsTheirKeywords(t *testing.T) {
+	t.Parallel()
+
+	// The example of portage(5), which accepts every live ebuild whatever its keywords.
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/live-9999", map[string]string{keywordsVar: ""})
+	tree.File(userKeywords+"live", "=*/*-*9999* **\n")
+
+	cfg := load(t, tree)
+
+	ebuilds, errs := cfg.Repos().Ebuilds("app-misc/live")
+	if len(ebuilds) != 1 {
+		t.Fatalf("Ebuilds(app-misc/live) = %v, %v", ebuilds, errs)
+	}
+
+	if masks := cfg.EbuildMasks(ebuilds[0]); len(masks) != 0 || len(cfg.Warnings) != 0 {
+		t.Errorf("EbuildMasks(app-misc/live-9999) = %q, warnings %q", masks, cfg.Warnings)
+	}
+
+	review, err := cfg.Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: false})
+	if err != nil || len(review.Findings) != 0 {
+		t.Errorf("Check() = %q, %v", describeFindings(review.Findings), err)
+	}
+}
+
 func TestCheckTakesTheBuildOfABinaryPackageWherePortageTakesIt(t *testing.T) {
 	t.Parallel()
 

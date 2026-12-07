@@ -142,8 +142,54 @@ func TestDepExtensions(t *testing.T) {
 	}
 }
 
+// liveAtom is the example of portage(5): every live ebuild.
+const liveAtom = "=*/*-*9999*"
+
+// TestWildcardsWithAVersionHoldAWord checks the wildcard atom with a version of portage(5), "=*/*-*9999*", which
+// matches the versions, with their revisions, that hold the word, with literal names too.
+func TestWildcardsWithAVersionHoldAWord(t *testing.T) {
+	t.Parallel()
+
+	wild := atom.DepOptions{Wildcards: true, Blockers: false}
+
+	for _, test := range []struct {
+		dep, cpv string
+		want     bool
+	}{
+		{dep: liveAtom, cpv: "app-misc/live-9999", want: true},
+		{dep: liveAtom, cpv: "app-misc/live-1.9999-r1", want: true},
+		{dep: liveAtom, cpv: "app-misc/foo-1.2", want: false},
+		{dep: "=app-misc/live-*9999*", cpv: "app-misc/live-9999", want: true},
+		{dep: "=app-*/l*-*r1*", cpv: "app-misc/live-1.2-r1", want: true},
+		{dep: "=app-*/l*-*r1*", cpv: "dev-libs/live-1.2-r1", want: false},
+	} {
+		dep, err := atom.ParseDep(test.dep, wild)
+		if err != nil {
+			t.Fatalf("ParseDep(%q): %v", test.dep, err)
+		}
+
+		if got := dep.Matches(match(t, test.cpv, "0", "")); got != test.want {
+			t.Errorf("%q matches %s: %v; want %v", test.dep, test.cpv, got, test.want)
+		}
+	}
+
+	for _, bad := range []string{"=*/*-**9999*", "=*/*-*9.9*"} {
+		_, err := atom.ParseDep(bad, wild)
+		if err == nil {
+			t.Errorf("ParseDep(%q) succeeded", bad)
+		}
+	}
+
+	_, err := atom.ParseDep(liveAtom, atom.DepOptions{Wildcards: false, Blockers: false})
+	if err == nil {
+		t.Error("ParseDep took a wildcard atom without Wildcards")
+	}
+}
+
 func FuzzParseDep(f *testing.F) {
-	for _, seed := range []string{"dev-lang/python", ">=a/b-1:2/3::r[x]", "=a/b-1*", "!!a/*", "~a/b-1.0"} {
+	for _, seed := range []string{
+		"dev-lang/python", ">=a/b-1:2/3::r[x]", "=a/b-1*", "!!a/*", "~a/b-1.0", liveAtom,
+	} {
 		f.Add(seed)
 	}
 
