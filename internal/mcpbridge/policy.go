@@ -110,13 +110,9 @@ func (p Policy) Level(client string) Level {
 
 // Allows is checked in both the unprivileged server and the helper, which reloads policy for every request.
 func (p Policy) Allows(client, tool string) bool {
-	for _, definition := range Definitions() {
-		if definition.Name == tool {
-			return definition.Level <= p.Level(client)
-		}
-	}
+	found, known := definition(tool)
 
-	return false
+	return known && found.Level <= p.Level(client)
 }
 
 func (p Policy) validate() error {

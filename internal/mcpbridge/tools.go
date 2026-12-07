@@ -139,16 +139,26 @@ func (d Definition) Schema() map[string]any {
 	return schema
 }
 
-// Command validates the request and constructs a read-only glus command.
-func (r Request) Command() ([]string, error) {
+// definition is the definition of tool, and whether glus has one.
+func definition(tool string) (Definition, bool) {
 	definitions := Definitions()
 
-	index := slices.IndexFunc(definitions, func(d Definition) bool { return d.Name == r.Tool })
+	index := slices.IndexFunc(definitions, func(d Definition) bool { return d.Name == tool })
 	if index < 0 {
+		return Definition{}, false
+	}
+
+	return definitions[index], true
+}
+
+// Command validates the request and constructs a read-only glus command.
+func (r Request) Command() ([]string, error) {
+	tool, known := definition(r.Tool)
+	if !known {
 		return nil, fmt.Errorf("%w: unknown tool", errRequest)
 	}
 
-	err := definitions[index].validate(r.Arguments)
+	err := tool.validate(r.Arguments)
 	if err != nil {
 		return nil, err
 	}
