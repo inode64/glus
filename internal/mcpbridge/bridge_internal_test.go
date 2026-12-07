@@ -18,10 +18,12 @@ import (
 	"github.com/inode64/glus/internal/fakeprogram"
 )
 
+const redactedLiteral = "private-value"
+
 func testPolicy() Policy {
 	return Policy{
 		Tools:  []string{doctorTool, securityTool, statusTool, queryTool, historyTool, logsTool, auditTool, planTool},
-		Redact: []string{"private-value"}, TimeoutSeconds: defaultTimeout, MaxOutputBytes: defaultOutput,
+		Redact: []string{redactedLiteral}, TimeoutSeconds: defaultTimeout, MaxOutputBytes: defaultOutput,
 	}
 }
 
@@ -187,7 +189,7 @@ func TestOutputFiltersSecretsAndDropsOversizedResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, secret := range []string{"private-host", "hidden-json-value", "hidden-token", "private-value", "user:pass"} {
+	for _, secret := range []string{"private-host", "hidden-json-value", "hidden-token", redactedLiteral, "user:pass"} {
 		if strings.Contains(string(encoded), secret) {
 			t.Errorf("disclosed %s in %s", secret, encoded)
 		}

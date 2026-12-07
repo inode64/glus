@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -18,6 +19,8 @@ type Result struct {
 	ExitCode    int    `json:"exit_code"`
 	Truncated   bool   `json:"truncated"`
 }
+
+const replacementPairSize = 2
 
 var (
 	credentials = regexp.MustCompile(
@@ -37,9 +40,16 @@ func (p Policy) scrub(text string) string {
 	text = urlCredentials.ReplaceAllString(text, "${1}[REDACTED]@")
 
 	text = credentialURLs.ReplaceAllString(text, "[REDACTED URL]")
-	for _, value := range p.Redact {
-		text = strings.ReplaceAll(text, value, "[REDACTED]")
+	// Prefer complete values over their prefixes, and never scan a replacement marker again.
+	values := slices.Clone(p.Redact)
+	slices.SortFunc(values, func(left, right string) int { return len(right) - len(left) })
+
+	replacements := make([]string, 0, replacementPairSize*len(values))
+	for _, value := range values {
+		replacements = append(replacements, value, "[REDACTED]")
 	}
+
+	text = strings.NewReplacer(replacements...).Replace(text)
 
 	return strings.Map(func(char rune) rune {
 		if unicode.IsControl(char) && char != '\n' && char != '\t' {

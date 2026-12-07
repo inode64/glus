@@ -218,9 +218,10 @@ diagnostic programs as part of the root trust boundary.
 Output removes structured `host` fields and common credential fields, scrubs
 recognizable credential assignments, authorization headers, private keys,
 URL passwords and notification URLs, and removes control characters. `redact`
-adds exact strings to replace, for example private infrastructure names. The
-policy is readable by the MCP account: do not put real passwords or tokens in
-that list.
+adds exact strings to replace, for example private infrastructure names.
+Overlapping strings prefer the longest match; replacements are applied once
+and do not rewrite their own markers. The policy is readable by the MCP
+account: do not put real passwords or tokens in that list.
 
 Redaction is a precaution, not a guarantee for arbitrary log formats. Account
 names, package lists, paths, command arguments and secrets in unfamiliar

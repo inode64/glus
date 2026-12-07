@@ -31,3 +31,35 @@ func TestStructuredHyphenatedAPIKeyIsRedacted(t *testing.T) {
 		t.Fatalf("credential or message filtered incorrectly: %v", result)
 	}
 }
+
+func TestLiteralRedactionsDoNotRewriteTheirReplacements(t *testing.T) {
+	t.Parallel()
+
+	policy := testPolicy()
+
+	policy.Redact = []string{"E", "E", "REDACTED"}
+	if output := policy.scrub("E"); output != "[REDACTED]" {
+		t.Fatalf("replacement was filtered again: %q", output)
+	}
+}
+
+func TestLiteralRedactionsPreferTheCompleteValue(t *testing.T) {
+	t.Parallel()
+
+	for _, values := range [][]string{
+		{"private", redactedLiteral}, {redactedLiteral, "private"},
+	} {
+		policy := testPolicy()
+		policy.Redact = values
+		originalOrder := strings.Join(values, "\n")
+
+		output := policy.scrub("private-value and private")
+		if output != "[REDACTED] and [REDACTED]" {
+			t.Errorf("overlapping literals %v left part of a value: %q", values, output)
+		}
+
+		if strings.Join(policy.Redact, "\n") != originalOrder {
+			t.Fatal("redaction changed the policy")
+		}
+	}
+}
