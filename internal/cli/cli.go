@@ -92,6 +92,20 @@ func Usage(stdout, stderr io.Writer, command, usage string, err error) int {
 	return Write(stderr, command+": "+err.Error()+"\n\n"+usage, ExitUsage)
 }
 
+// ShellWord is word as a POSIX shell reads it back: as it is when it holds nothing that the shell interprets, else
+// in single quotes.
+func ShellWord(word string) string {
+	safe := word != "" && !strings.ContainsFunc(word, func(char rune) bool {
+		return (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') &&
+			!strings.ContainsRune("_./=:@%+,-", char)
+	})
+	if safe {
+		return word
+	}
+
+	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
 // Plural is count with the word of one, or of many.
 func Plural(count int, one, many string) string {
 	if count == 1 {

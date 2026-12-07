@@ -504,15 +504,6 @@ func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 func TestRemoteWords(t *testing.T) {
 	t.Parallel()
 
-	for word, want := range map[string]string{
-		"=app-misc/foo-1.2": "=app-misc/foo-1.2", "--with-bdeps=n": "--with-bdeps=n", "": "''",
-		"two words": "'two words'", "don't": `'don'\''t'`, "$PATH": "'$PATH'", "*": "'*'",
-	} {
-		if got := remoteWord(word); got != want {
-			t.Errorf("%q: %q; want %q", word, got, want)
-		}
-	}
-
 	if got := here().argv("true"); !slices.Equal(got, []string{"true"}) {
 		t.Errorf("here: %q", got)
 	}

@@ -8,18 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/webapps"
 )
 
 var errCopy = errors.New("cannot upgrade the copy")
-
-// plainWord is a word that the shell reads as it is, without quotes.
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 
 // executor runs the commands of a run; the tests replace it.
 type executor interface {
@@ -53,7 +50,7 @@ func (c *command) String() string {
 
 	words := make([]string, 0, len(c.args))
 	for _, arg := range c.args {
-		words = append(words, shellWord(arg))
+		words = append(words, cli.ShellWord(arg))
 	}
 
 	return strings.Join(words, " ")
@@ -66,14 +63,6 @@ func (c *command) describe() string {
 	}
 
 	return "$ " + c.String()
-}
-
-func shellWord(word string) string {
-	if plainWord.MatchString(word) {
-		return word
-	}
-
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }
 
 // serviceCommand runs action (status, stop or start) on service with the init system.

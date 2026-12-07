@@ -1,8 +1,6 @@
 package updatecmd
 
-import (
-	"strings"
-)
+import "github.com/inode64/glus/internal/cli"
 
 // sshOptions make ssh fail rather than ask, and wait for a network whose tunnel takes over a minute to be set up
 // again: ConnectionAttempts repeats the connection, never the command.
@@ -31,22 +29,8 @@ func (m machine) argv(program string, args ...string) []string {
 
 	words := make([]string, 0, len(command))
 	for _, arg := range command {
-		words = append(words, remoteWord(arg))
+		words = append(words, cli.ShellWord(arg))
 	}
 
 	return concat([]string{"ssh"}, sshOptions(), []string{"--", m.destination}, words)
-}
-
-// remoteWord is word as a POSIX shell reads it back: as it is when it holds nothing that the shell interprets,
-// else in single quotes.
-func remoteWord(word string) string {
-	safe := word != "" && !strings.ContainsFunc(word, func(char rune) bool {
-		return (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') &&
-			!strings.ContainsRune("_./=:@%+,-", char)
-	})
-	if safe {
-		return word
-	}
-
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 }

@@ -71,3 +71,16 @@ func TestBufferedTellsAnOutputThatFailed(t *testing.T) {
 		t.Fatalf("a wrong command line: status %d, want %d", status, cli.ExitUsage)
 	}
 }
+
+func TestShellWordQuotesWhatTheShellInterprets(t *testing.T) {
+	t.Parallel()
+
+	for word, want := range map[string]string{
+		"=app-misc/foo-1.2": "=app-misc/foo-1.2", "--with-bdeps=n": "--with-bdeps=n", "": "''",
+		"two words": "'two words'", "don't": `'don'\''t'`, "$PATH": "'$PATH'", "*": "'*'",
+	} {
+		if got := cli.ShellWord(word); got != want {
+			t.Errorf("%q: %q; want %q", word, got, want)
+		}
+	}
+}
