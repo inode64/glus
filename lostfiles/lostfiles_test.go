@@ -791,6 +791,36 @@ func TestAcceptOpenExplainsWhichServiceHoldsAPath(t *testing.T) {
 	}
 }
 
+func TestAcceptOpenFindsAScriptFromTheWorkingDirectory(t *testing.T) {
+	t.Parallel()
+
+	// bash runs the lost file that it holds, named from its working directory: code copied by hand, which the
+	// package of bash does not vouch for.
+	cfg := services(t)
+	dir := cfg.Root.Dir()
+
+	for name, target := range map[string]string{
+		"/proc/800/ns/mnt": hostNamespace, "/proc/800/exe": bashPath, "/proc/800/cwd": filepath.Dir(copiedPath),
+		"/proc/800/fd/3": copiedPath,
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	vdbtest.File(t, dir, "/proc/800/fdinfo/3", "pos:\t0\nflags:\t0102001\n")
+	vdbtest.File(t, dir, "/proc/800/stat", "800 (bash) "+serviceStat)
+	vdbtest.File(t, dir, "/proc/800/cmdline", "bash\x00"+filepath.Base(copiedPath)+"\x00")
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	explanation, err := scanner.Explain(t.Context(), copiedPath)
+	if err != nil || explanation.Expected != "" {
+		t.Errorf("Explain(%s) = %q, %v", copiedPath, explanation.Expected, err)
+	}
+}
+
 func TestStrictTurnsAcceptOpenOff(t *testing.T) {
 	t.Parallel()
 

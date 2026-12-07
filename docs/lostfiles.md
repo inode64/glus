@@ -223,7 +223,8 @@ These hide paths that are expected but that no rule could describe in general.
   interpreter (a package of `app-shells`, `dev-java` or `dev-lang`, or
   `net-libs/nodejs`) is the service of the package that records the script
   it runs, of none when an argument names a file that no package records, as
-  a script copied by hand, and else of its own package. What counts is what
+  a script copied by hand, and else of its own package; a relative argument
+  names a file of the working directory of the process. What counts is what
   the service may write: the descriptors it opened for writing and the files
   it maps shared and writable. What it only reads may be another program's,
   as the logs that a log shipper reads; neither its working directory nor

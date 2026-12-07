@@ -127,7 +127,7 @@ func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace st
 		return
 	}
 
-	args := arguments(root, dir)
+	args := fromDir(arguments(root, dir), files.cwd)
 	process := Process{Exe: exe, Script: script(root, args, index), Comm: comm(root, dir), Packages: nil, PID: pid}
 	// A program replaced by an update runs on as "PATH (deleted)"; PATH now holds its new version.
 	process.Packages = owners(index, strings.TrimSuffix(exe, deletedSuffix), process.Script)
@@ -359,6 +359,22 @@ func arguments(root *fsroot.Root, dir string) []string {
 	args := strings.Split(string(readSmall(root, dir+"/cmdline", smallLimit)), "\x00")
 
 	return args[1:min(len(args), maxScriptArgs+1)]
+}
+
+// fromDir makes the relative arguments of a process absolute from dir, its working directory, where an interpreter
+// opens a script such as "./run.sh". Options stay as they are, and so does every argument when dir is unknown.
+func fromDir(args []string, dir string) []string {
+	resolved := make([]string, 0, len(args))
+
+	for _, arg := range args {
+		if dir != "" && arg != "" && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "-") {
+			arg = path.Join(dir, arg)
+		}
+
+		resolved = append(resolved, arg)
+	}
+
+	return resolved
 }
 
 // script is the first of args that is a file a package records. Only such paths are kept, so no other argument,
