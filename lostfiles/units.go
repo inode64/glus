@@ -1,7 +1,6 @@
 package lostfiles
 
 import (
-	"bufio"
 	"path"
 	"slices"
 	"strconv"
@@ -68,21 +67,15 @@ func (s *Scanner) noteUnits(dirs map[string]*tmpfilesDir) {
 // readUnitDirectories returns the directories, and the links to them, that the settings of the [Service] section
 // of a unit make systemd create; an unreadable unit creates nothing.
 func readUnitDirectories(root *fsroot.Root, name string) []tmpfilesEntry {
-	file, err := root.Open(name)
-	if err != nil {
-		return nil
-	}
-
 	settings := map[string][]unitSetting{}
 	dynamic, inService := false, false
-	lines := bufio.NewScanner(file)
 
-	for number := 1; lines.Scan(); number++ {
-		line := strings.TrimSpace(lines.Text())
+	read := eachLine(root, name, func(number int, text string) {
+		line := strings.TrimSpace(text)
 		if strings.HasPrefix(line, "[") {
 			inService = line == serviceSection
 
-			continue
+			return
 		}
 
 		key, value, found := strings.Cut(line, "=")
@@ -99,12 +92,8 @@ func readUnitDirectories(root *fsroot.Root, name string) []tmpfilesEntry {
 		default:
 			settings[key] = append(settings[key], unitSetting{value: value, line: number})
 		}
-	}
-
-	err = lines.Err()
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
+	})
+	if !read {
 		return nil
 	}
 

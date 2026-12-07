@@ -52,32 +52,42 @@ func unknownID(known map[uint32]struct{}, id uint32) bool {
 
 // readIDs collects the numeric ids that an account file of the tree defines, or nil when it cannot be read.
 func readIDs(root *fsroot.Root, name string) map[uint32]struct{} {
-	file, err := root.Open(name)
-	if err != nil {
-		return nil
-	}
-
 	ids := map[uint32]struct{}{}
-	scanner := bufio.NewScanner(file)
 
-	for scanner.Scan() {
-		fields := strings.Split(scanner.Text(), ":")
+	read := eachLine(root, name, func(_ int, text string) {
+		fields := strings.Split(text, ":")
 		if len(fields) <= idField {
-			continue
+			return
 		}
 
-		id, parseErr := strconv.ParseUint(fields[idField], 10, 32)
-		if parseErr == nil {
+		id, err := strconv.ParseUint(fields[idField], 10, 32)
+		if err == nil {
 			ids[uint32(id)] = struct{}{}
 		}
-	}
-
-	err = scanner.Err()
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
+	})
+	if !read {
 		return nil
 	}
 
 	return ids
+}
+
+// eachLine calls visit with each line of the file name and its number, from 1, and tells whether it read the whole
+// file: a file that cannot be read, or that has a line longer than bufio.MaxScanTokenSize, is not.
+func eachLine(root *fsroot.Root, name string, visit func(number int, text string)) bool {
+	file, err := root.Open(name)
+	if err != nil {
+		return false
+	}
+
+	lines := bufio.NewScanner(file)
+
+	for number := 1; lines.Scan(); number++ {
+		visit(number, lines.Text())
+	}
+
+	err = lines.Err()
+	closeErr := file.Close()
+
+	return err == nil && closeErr == nil
 }

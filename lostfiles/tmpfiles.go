@@ -1,7 +1,6 @@
 package lostfiles
 
 import (
-	"bufio"
 	"path"
 	"slices"
 	"strconv"
@@ -138,26 +137,15 @@ func (s *Scanner) addConfigDir(dir, suffix string, byName map[string]*packageCon
 
 // readTmpfiles returns what the lines of a tmpfiles.d file create; an unreadable file creates nothing.
 func readTmpfiles(root *fsroot.Root, name string) []tmpfilesEntry {
-	file, err := root.Open(name)
-	if err != nil {
-		return nil
-	}
-
 	var entries []tmpfilesEntry
 
-	lines := bufio.NewScanner(file)
-
-	for number := 1; lines.Scan(); number++ {
-		kind, created, creates := parseTmpfilesLine(lines.Text())
+	read := eachLine(root, name, func(number int, text string) {
+		kind, created, creates := parseTmpfilesLine(text)
 		if creates {
 			entries = append(entries, tmpfilesEntry{name: created, line: number, kind: kind})
 		}
-	}
-
-	err = lines.Err()
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
+	})
+	if !read {
 		return nil
 	}
 
