@@ -117,6 +117,11 @@ func splitHook(value string) ([]string, error) {
 		return nil, errShellOperators
 	}
 
+	return shellWords(value)
+}
+
+// shellWords splits value into words as the shell does with its quotes and backslashes, without expanding anything.
+func shellWords(value string) ([]string, error) {
 	var split splitter
 
 	for index := range len(value) {

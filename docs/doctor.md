@@ -80,7 +80,9 @@ host that shares it, which syncs it.
 `category/`, or in `category/name/` with their build number, as
 `FEATURES=binpkg-multi-instance` keeps them, as `.gpkg.tar`, `.tbz2` or `.xpak`.
 The packages that `--buildpkg-exclude` of `EMERGE_DEFAULT_OPTS` leaves out make
-no binary package, and do not count. `restart`, `kernel` and `free-space` are
+no binary package, and do not count. As for emerge, the option takes one word:
+quote a list of several atoms, as in
+`--buildpkg-exclude 'virtual/* sys-kernel/*-sources'`. `restart`, `kernel` and `free-space` are
 those that end the summary of `glus update` (see
 [run logs](../README.md#run-logs-and-summaries)).
 

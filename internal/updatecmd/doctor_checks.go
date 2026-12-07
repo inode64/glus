@@ -425,35 +425,33 @@ func binaryCPVs(pkgdir string) (map[string]bool, error) {
 	return cpvs, nil
 }
 
-// buildExclusions are the atoms of --buildpkg-exclude in the options of emerge: the words that follow it, up to
-// the next option.
+// buildExclusions are the atoms of --buildpkg-exclude in the options of emerge. emerge splits the options as the
+// shell does, gives the option the one word that follows it, or the text after its "=", and splits that on blanks:
+// several atoms are quoted, as in --buildpkg-exclude 'virtual/* sys-kernel/*-sources'. Unbalanced quotes stop
+// emerge, which then excludes nothing.
 func buildExclusions(options string) []atom.Dep {
-	var (
-		deps      []atom.Dep
-		excluding bool
-	)
+	words, err := shellWords(options)
+	if err != nil {
+		return nil
+	}
 
-	for word := range strings.FieldsSeq(options) {
+	var deps []atom.Dep
+
+	for index, word := range words {
 		value, attached := strings.CutPrefix(word, "--buildpkg-exclude=")
+		if !attached {
+			if word != "--buildpkg-exclude" || index+1 == len(words) {
+				continue
+			}
 
-		switch {
-		case word == "--buildpkg-exclude":
-			excluding = true
-
-			continue
-		case attached:
-			word = value
-		case strings.HasPrefix(word, "-"):
-			excluding = false
-
-			continue
-		case !excluding:
-			continue
+			value = words[index+1]
 		}
 
-		dep, err := atom.ParseDep(word, atom.DepOptions{Wildcards: true, Blockers: false})
-		if err == nil {
-			deps = append(deps, dep)
+		for name := range strings.FieldsSeq(value) {
+			dep, err := atom.ParseDep(name, atom.DepOptions{Wildcards: true, Blockers: false})
+			if err == nil {
+				deps = append(deps, dep)
+			}
 		}
 	}
 

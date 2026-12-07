@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -144,7 +145,10 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	fix.write(t, "packages/app-misc/other/other-2-1.gpkg.tar", "")
 	fix.write(t, "packages/Packages", "")
 	fix.write(t, "portage-vars", "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
-		filepath.Join(fix.dir, "distfiles")+"\n\n--jobs=2 --buildpkg-exclude virtual/* sys-kernel/*-sources --quiet\n")
+		filepath.Join(
+			fix.dir,
+			"distfiles",
+		)+"\n\n--jobs=2 --buildpkg-exclude 'virtual/* sys-kernel/*-sources' --quiet\n")
 	fix.write(t, "distfiles/.keep", "")
 
 	fix.sys.freeSpace = func(path string) (float64, error) {
@@ -312,6 +316,36 @@ func TestDoctorLeavesOutTheRunsThatUpdateNotEverything(t *testing.T) {
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  attention  update: the last one started ", ", 10 days ago; glus update\n")
+}
+
+func TestBuildExclusionsReadTheOptionsAsEmergeDoes(t *testing.T) {
+	t.Parallel()
+
+	sources, err := atom.ParseCPV("sys-kernel/gentoo-sources-6.12.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := atom.Match{CPV: sources, Slot: atom.Slot{Main: "6.12.1", Sub: ""}, Repo: "gentoo"}
+
+	// The quoted list is one word, which emerge splits on blanks; without quotes, only the first atom follows the
+	// option, and an unbalanced quote stops emerge.
+	for options, want := range map[string]bool{
+		"--buildpkg-exclude 'virtual/* sys-kernel/*-sources' --quiet":  true,
+		`--buildpkg-exclude="virtual/* sys-kernel/*-sources"`:          true,
+		"--buildpkg-exclude='virtual/* sys-kernel/*-sources'":          true,
+		"--buildpkg-exclude virtual/* --buildpkg-exclude sys-kernel/*": true,
+		"--buildpkg-exclude virtual/* sys-kernel/*-sources":            false,
+		"--buildpkg-exclude 'virtual/* sys-kernel/*-sources --quiet":   false,
+		"--jobs=2 --buildpkg-exclude":                                  false,
+	} {
+		excluded := slices.ContainsFunc(buildExclusions(options), func(dep atom.Dep) bool {
+			return dep.Matches(kernel)
+		})
+		if excluded != want {
+			t.Errorf("buildExclusions(%q) excludes the kernel sources: %t", options, excluded)
+		}
+	}
 }
 
 func TestDoctorRejectsWrongUsage(t *testing.T) {
