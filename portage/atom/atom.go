@@ -17,8 +17,6 @@ var (
 	categoryPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9+_.-]*$`)
 	namePattern     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9+_-]*$`)
 	slotPattern     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9+_.-]*$`)
-	// PMS 3.2: numbers, an optional letter, suffixes with optional numbers, then an optional revision.
-	versionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*[a-z]?((_alpha|_beta|_pre|_rc|_p)[0-9]*)*(-r[0-9]+)?$`)
 )
 
 // CPV is an installed package version: category, package name, version and revision.
@@ -49,7 +47,7 @@ func ValidName(name string) bool {
 	}
 
 	for hyphen := range len(name) {
-		if name[hyphen] == '-' && versionPattern.MatchString(name[hyphen+1:]) {
+		if name[hyphen] == '-' && ValidVersion(name[hyphen+1:]) {
 			return false
 		}
 	}
@@ -86,7 +84,7 @@ func ParsePF(category, nameVersion string) (CPV, error) {
 	// The version starts at the first hyphen that leaves a valid name before it and a version after it.
 	for hyphen := range len(nameVersion) {
 		name, rest := nameVersion[:hyphen], nameVersion[hyphen+1:]
-		if nameVersion[hyphen] != '-' || !ValidName(name) || !versionPattern.MatchString(rest) {
+		if nameVersion[hyphen] != '-' || !ValidName(name) || !ValidVersion(rest) {
 			continue
 		}
 
