@@ -34,13 +34,9 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	}
 
 	if !s.cfg.Force {
-		busy, err := s.db.Busy(ctx)
+		err := s.notBusy(ctx)
 		if err != nil {
 			return summary, err
-		}
-
-		if len(busy) > 0 {
-			return summary, fmt.Errorf("%w: %s", ErrBusy, strings.Join(busy, ", "))
 		}
 	}
 

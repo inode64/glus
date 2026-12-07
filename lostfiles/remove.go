@@ -36,6 +36,20 @@ func (e Explanation) Lost() bool {
 	return len(e.Owners) == 0 && e.Pruned == "" && e.Expected == "" && !e.Covered
 }
 
+// notBusy fails with ErrBusy, naming the merges, while Portage merges or unmerges a package.
+func (s *Scanner) notBusy(ctx context.Context) error {
+	busy, err := s.db.Busy(ctx)
+	if err != nil {
+		return err
+	}
+
+	if len(busy) > 0 {
+		return fmt.Errorf("%w: %s", ErrBusy, strings.Join(busy, ", "))
+	}
+
+	return nil
+}
+
 // Remove deletes name, a lost path that a scan reported with info: a file, a link, a special file, or a directory
 // with everything below it. It deletes nothing unless every check holds:
 //
@@ -173,13 +187,9 @@ func closeRoot(root *os.Root, name string) error {
 
 // unchanged checks that the package database is still the one the scanner read, with no merge in progress.
 func (s *Scanner) unchanged(ctx context.Context) error {
-	busy, err := s.db.Busy(ctx)
+	err := s.notBusy(ctx)
 	if err != nil {
 		return err
-	}
-
-	if len(busy) > 0 {
-		return fmt.Errorf("%w: %s", ErrBusy, strings.Join(busy, ", "))
 	}
 
 	fingerprint, err := s.db.Fingerprint()
