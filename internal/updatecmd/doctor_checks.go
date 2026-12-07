@@ -38,6 +38,20 @@ func found(name, state, summary, hint string, items []string) finding {
 	return finding{Name: name, State: state, Summary: summary, Hint: hint, Items: items}
 }
 
+// unready is the finding of a check that needs the Portage tree and its packages, and whether the check must stop
+// at it: the tree is not mounted, or the packages could not be read.
+func (d *doctor) unready(name string) (finding, bool) {
+	if d.away != "" {
+		return notMounted(name, d.away), true
+	}
+
+	if d.checker == nil {
+		return found(name, stateUnknown, d.checkErr.Error(), "", nil), true
+	}
+
+	return finding{}, false
+}
+
 // profile tells a deprecated profile, which Portage no longer updates: its deprecated file names the profile that
 // replaces it.
 func (d *doctor) profile() finding {
@@ -171,12 +185,8 @@ func (d *doctor) news() finding {
 func (d *doctor) etcUpdates(ctx context.Context) finding {
 	const name = "etc-update"
 
-	if d.away != "" {
-		return notMounted(name, d.away)
-	}
-
-	if d.checker == nil {
-		return found(name, stateUnknown, d.checkErr.Error(), "", nil)
+	if result, unready := d.unready(name); unready {
+		return result
 	}
 
 	cfg := d.checker.Config()
@@ -190,22 +200,13 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 			"run it as root", unread)
 	}
 
-	if len(updates) == 0 {
-		return found(name, stateOK, "no configuration updates pending", "", nil)
-	}
-
 	files := make([]string, 0, len(updates))
 	for _, item := range updates {
 		files = append(files, item.Live)
 	}
 
-	return found(
-		name,
-		stateAttention,
-		cli.Plural(len(files), "file", "files")+" with updates pending",
-		"glus etc-update",
-		files,
-	)
+	return tally(name, "no configuration updates pending", "file with updates pending", "files with updates pending",
+		"glus etc-update", files)
 }
 
 // preservedLibs tells the libraries that Portage keeps after their package replaced them, for the programs that
@@ -246,14 +247,9 @@ func (d *doctor) preservedLibs() finding {
 		}
 	}
 
-	if len(items) == 0 {
-		return found(name, stateOK, "none", "", nil)
-	}
-
 	slices.Sort(items)
 
-	return found(name, stateAttention, cli.Plural(len(items), "file", "files")+" kept", "emerge @preserved-rebuild",
-		items)
+	return tally(name, "none", "file kept", "files kept", "emerge @preserved-rebuild", items)
 }
 
 // merges tells the merges that stopped and left their directory in the package database: Portage removes one only
@@ -302,12 +298,8 @@ func (d *doctor) merges(ctx context.Context) finding {
 func (d *doctor) noEbuild(ctx context.Context) finding {
 	const name = "no-ebuild"
 
-	if d.away != "" {
-		return notMounted(name, d.away)
-	}
-
-	if d.checker == nil {
-		return found(name, stateUnknown, d.checkErr.Error(), "", nil)
+	if result, unready := d.unready(name); unready {
+		return result
 	}
 
 	results, err := d.checker.Check(ctx, nil, false)
@@ -324,17 +316,8 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		}
 	}
 
-	if len(items) == 0 {
-		return found(name, stateOK, "every installed package has its ebuild", "", nil)
-	}
-
-	return found(
-		name,
-		stateAttention,
-		cli.Plural(len(items), "package", "packages")+" without ebuild, which nothing updates",
-		"replace or remove them",
-		items,
-	)
+	return tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
+		"packages without ebuild, which nothing updates", "replace or remove them", items)
 }
 
 // binaryPackages tells the installed packages without a binary package, when the system makes them, for itself
@@ -346,12 +329,8 @@ func (d *doctor) binaryPackages() finding {
 		return found(name, stateSkipped, "no binary packages made: no buildpkg in FEATURES, and no clients", "", nil)
 	}
 
-	if d.away != "" {
-		return notMounted(name, d.away)
-	}
-
-	if d.checker == nil {
-		return found(name, stateUnknown, d.checkErr.Error(), "", nil)
+	if result, unready := d.unready(name); unready {
+		return result
 	}
 
 	pkgdir := d.portage["PKGDIR"]
@@ -382,13 +361,9 @@ func (d *doctor) binaryPackages() finding {
 		}
 	}
 
-	if len(items) == 0 {
-		return found(name, stateOK, "every installed package has its binary package in "+pkgdir, "", nil)
-	}
-
-	summary := cli.Plural(len(items), "package", "packages") + " without binary package in " + pkgdir
-
-	return found(name, stateAttention, summary, "emerge --oneshot --buildpkg with them", items)
+	return tally(name, "every installed package has its binary package in "+pkgdir,
+		"package without binary package in "+pkgdir, "packages without binary package in "+pkgdir,
+		"emerge --oneshot --buildpkg with them", items)
 }
 
 // binaryCPVs are the versions of the binary packages in pkgdir, as category/name-version: in category/, or in
