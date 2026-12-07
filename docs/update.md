@@ -203,9 +203,18 @@ glus logs update 6                  # the output of step 6 of the newest update
 glus logs 20261204T1152 standalone  # its mounts and unmounts
 ```
 
+If a selected command log is missing or unreadable, `glus logs RUN STEP`
+continues printing the readable logs, reports the affected file on stderr
+and exits with 3 (incomplete). A run or step that names nothing exits with 2.
+
 Both read the lock and the log directory that the runs use, from
 `/etc/portage/glus.yml` and the environment; `--log-dir` points `glus logs` and
 `glus status` at another directory. They also read the logs that `glus.sh` left.
+
+[glus mcp](mcp.md) exposes `status` by default. Its `logs` tool requires
+explicit policy opt-in and accepts a run reference and optional step; it does
+not accept an alternate log directory. MCP applies output limits and filtering
+and preserves the diagnostic exit code, including incomplete log reads.
 
 ## Moving from glus.sh
 

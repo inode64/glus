@@ -153,6 +153,26 @@ the planned operations with `--plan`, run Portage in pretend mode with
 * Work on hosts that share the Portage tree over NFS: mount it only for the
   run and leave the synchronization to the host that exports it.
 
+## MCP diagnostics
+
+`glus mcp` exposes read-only diagnostics over standard input and output to an
+MCP client. It runs as an unprivileged user; `glus mcp --sudo` delegates each
+query to a restricted root helper authorized by a local policy.
+
+The default tools are `doctor`, `security`, `status`, `query` and `history`.
+An administrator can enable `audit`, `logs` and `plan` individually when their
+additional information is needed. The MCP interface does not execute updates,
+cleanup or configuration changes.
+
+Queries have time and output limits, preserve diagnostic exit codes and
+structured JSON numbers, and filter common credentials. Privileged queries
+are serialized and audited through local syslog. A missing or stalled audit
+service prevents a successful privileged query. Redaction cannot guarantee
+that arbitrary logs contain no secrets.
+
+See [the MCP guide](docs/mcp.md) for tool arguments, result examples, policy
+settings, sudo and SSH installation, and troubleshooting.
+
 ## How it works
 
 Glus performs the update in a conservative order so that the package manager and
@@ -476,6 +496,13 @@ when the grace time of the check ends.
   The `/usr/sbin/sendmail` of the mail transfer agent, which glus hands the
   email of the summary to when `GLUS_EMAIL` or `--email` is configured.
 
+* **sudo and local syslog**, for `glus mcp --sudo`
+
+  The restricted helper needs `/usr/bin/sudo`, a writable `/run/lock` for
+  root, and a working local syslog socket. The MCP account needs the exact
+  sudoers rule and read access to the root-owned policy described in the
+  [MCP installation guide](docs/mcp.md#installation).
+
 ## Installation
 
 Building needs Go 1.27.4 or newer. `make build` writes a static binary,
@@ -659,6 +686,11 @@ The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 their runs, `glus doctor`, `glus audit`, and `glus lostfiles`, `glus emerge`,
 `glus etc-update` and `glus webapps`. Build it with `make build`; it lands in `bin/glus`.
 
+The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the
+allowed requests independently of the frontend and runs the single-request
+helper. Its tests cover malformed requests and replies, numeric precision,
+output redaction and limits, cancellation, process cleanup and audit failures.
+
 Install the pinned analysis tools under `bin/` and run the gates that CI runs:
 
 ```sh
@@ -673,6 +705,12 @@ the operator's fleet, with the operator's private scanner
 (`PRIVACY_CHECK`, by default `../herramientas-proyectos/comprobar-privacidad.py`);
 without it, as in CI, it is skipped. `make fuzz FUZZ_PACKAGE=…
 FUZZ_TARGET=…` fuzzes one of the parsers, as CI does for each of them.
+To fuzz the MCP request validator:
+
+```sh
+GOMAXPROCS=2 make fuzz FUZZ_PACKAGE=./internal/mcpbridge FUZZ_TARGET=FuzzRequestCommand
+```
+
 Where Python can import Portage, as on Gentoo, the tests also compare how glus
 orders versions and matches atoms with Portage itself, on the corpus of
 `portage/atom/testdata/portage`; CI runs them in a Gentoo container.

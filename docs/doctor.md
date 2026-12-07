@@ -30,6 +30,16 @@ GLUS doctor on host: 3 checks need attention
 Run it as root: a user reads neither the processes of the others nor some
 directories of `/etc`, and the checks that need them say so.
 
+When querying Portage, `doctor` uses the settings from `glus.yml`, including
+its `environment` section, as `glus update` does. It uses the legacy
+`glus.conf` fallback under the same conditions; see
+[configuration](update.md#glusconf). Slack webhook and Healthchecks ping URLs
+are kept out of those subprocess environments.
+
+The `doctor` tool is also enabled by default in [glus mcp](mcp.md). Through MCP,
+its output is filtered and bounded, and privileged checks run through the
+restricted helper while the MCP server remains unprivileged.
+
 ## Checks
 
 | Check | Needs attention when |

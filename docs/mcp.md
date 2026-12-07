@@ -37,19 +37,91 @@ No arguments are needed unless the table says they are required.
 
 For `query`, `belongs` requires an absolute path and reports package ownership,
 without returning that file's contents. The other questions require a package
-atom. For example, `{"question":"uses","target":"sys-apps/portage"}`.
-Run references for `logs` must start with an alphanumeric character and may
-contain only letters, digits, underscores and hyphens, up to 128 characters.
+atom. After connecting, an MCP client can use these `tools/call` parameters:
+
+```json
+{
+  "name": "query",
+  "arguments": {"question": "uses", "target": "sys-apps/portage"}
+}
+```
+
+For `logs`, omitting `step` returns the run summary and command list. Supplying
+a step reads the output of its commands, for example after enabling `logs` in
+the policy:
+
+```json
+{
+  "name": "logs",
+  "arguments": {"run": "update", "step": "6"}
+}
+```
+
+Run references must start with an alphanumeric character and may contain only
+letters, digits, underscores and hyphens, up to 128 characters. `last` selects
+the newest run; `update`, `sync`, `clean` and `maintain` select the newest run
+of that command. `step` is a string of one to six digits or `standalone`.
 
 `plan` shows the maintenance commands glus would use. It does not execute them
-or resolve an emerge transaction. MCP exposes no update, sync, cleanup,
+or resolve an emerge transaction. Its `scope` adds `--security`, `--system` or
+`--world` to `glus update --plan`; the remaining maintenance settings still
+come from the host's configuration. MCP exposes no update, sync, cleanup,
 configuration write, service restart or SSH execution tool.
 
-Each completed tool call returns the same JSON object as text and as MCP
-structured content. `data` contains structured diagnostic output when
-available; otherwise `text` contains its text. `diagnostics` contains stderr.
-`exit_code` preserves glus's result: 0 success, 1 findings, 2 error and
-3 incomplete. Findings are not MCP tool errors; codes 2 and 3 are.
+## Results and failures
+
+When the helper returns a diagnostic result, MCP supplies the same JSON
+object in its text content and `structuredContent`:
+
+| Field | Meaning |
+| --- | --- |
+| `data` | Filtered structured diagnostic output, when the command produced JSON |
+| `text` | Filtered command output when it was not JSON |
+| `diagnostics` | Filtered stderr, or the reason output was discarded |
+| `exit_code` | The diagnostic's exit code |
+| `truncated` | Whether the output was discarded because it exceeded a size limit |
+
+Empty optional fields are omitted. For example, `status` on a host with no
+recorded runs returns:
+
+```json
+{
+  "text": "No glus run is in progress.\n",
+  "exit_code": 0,
+  "truncated": false
+}
+```
+
+Exit code 0 means success, 1 findings, 2 an error and 3 an incomplete result.
+Findings, including an active run reported by `status`, have `isError: false`;
+codes 2 and 3 have `isError: true`. An incomplete result can still contain
+readable output: if a command log is missing, `logs` preserves the other logs
+and reports the read error with code 3. `truncated: false` alone does not mean
+that a result is complete.
+
+If the encoded helper response exceeds its limit, the result instead contains:
+
+```json
+{
+  "diagnostics": "Encoded output exceeded the transport limit; narrow the query.",
+  "exit_code": 3,
+  "truncated": true
+}
+```
+
+Structured numbers retain their JSON precision through the helper and server,
+including integers outside the exact range of a 64-bit floating-point number.
+Clients that need exact large integers must also preserve that precision when
+decoding the response. The server rejects malformed helper JSON, top-level
+`null`, unknown envelope fields and trailing JSON objects.
+
+Invalid arguments, a busy session, or failure to obtain a helper reply produce
+an MCP tool error message without the normal structured result. A timeout or
+audit failure can end the helper before it writes a reply. Clients must handle
+both error messages and structured diagnostic results. When invoking
+`mcp-helper` directly for installation checks, its process exit status reports
+whether the exchange succeeded; the JSON `exit_code` reports the diagnostic's
+outcome.
 
 ## Policy and limits
 
@@ -77,23 +149,33 @@ invalid limits reject the policy. The helper reloads it before every request,
 so revocations apply to subsequent queries. Restart the MCP server to refresh
 its advertised tools and frontend limits after changing the policy.
 
-Each input frame and helper request is limited to 16 KiB, and each argument to
-512 bytes. `timeout_seconds` must be between 1 and 300 and includes reading
-the helper request and writing its response, even if the client stops reading.
-`max_output_bytes` is
-the captured byte limit for each of stdout and stderr, between 1024 and
-262144. If either stream exceeds it, the entire diagnostic output is discarded
-with `exit_code: 3` and `truncated: true`; partial secrets are not returned.
-JSON encoding and redaction may make the final response larger than the raw
-capture limit. The complete helper response also has a 3 MiB transport limit;
-exceeding it discards the output with `exit_code: 3` and `truncated: true`.
-Narrow the query when a response exceeds either limit.
+| Limit | Default | Allowed range |
+| --- | --- | --- |
+| MCP input frame, helper request or policy file | 16 KiB | Fixed |
+| Each argument value | 512 bytes | Fixed |
+| `timeout_seconds` | 60 seconds | 1–300 seconds |
+| `max_output_bytes`, separately for stdout and stderr | 65536 bytes | 1024–262144 bytes |
+| Encoded helper reply, including its envelope and newline | 3 MiB | Fixed |
+
+The helper deadline includes reading its request, running the diagnostic,
+writing audit events and writing its response, even if a peer stops consuming
+data. If either captured stream exceeds `max_output_bytes`, the whole output
+is discarded with `exit_code: 3` and `truncated: true`.
+
+JSON encoding and redaction may make the reply larger than the captured
+streams. The separate 3 MiB limit applies after these transformations and
+before MCP wraps the result as text and structured content. Exceeding it also
+discards the whole output. Narrow the query when a response exceeds either
+limit; the encoded reply limit cannot be raised through policy.
 
 One diagnostic runs at a time per MCP session. Root helpers also share a
 nonblocking lock at `/run/lock/glus-mcp.lock`, so another session cannot run
 a privileged query concurrently. Cancellation signals the helper, which stops
-the diagnostic's process group. Its own deadline also bounds work if the
-client disconnects abruptly. Busy requests are rejected instead of queued.
+the diagnostic's process group. Remaining children in that group are stopped
+when the diagnostic exits, including when its parent ended normally or with
+an error. The helper's own deadline also bounds work if the client disconnects
+abruptly. Busy requests are rejected instead of queued. The lock file can
+remain on disk after a query; the held file lock determines whether it is busy.
 
 ## Installation
 
@@ -151,9 +233,9 @@ The host must have `/usr/bin/sudo`, `/run/lock` and a working local syslog
 socket. A root helper refuses to execute a diagnostic if it cannot open
 syslog or write the start event. Logging shares the request's deadline, so a
 stalled syslog socket cannot keep the diagnostic lock indefinitely. If the
-finish event fails, the helper reports an incomplete request. Accepted queries
-record start and finish events with the invoking
-sudo UID, tool and exit code under the `glus-mcp` tag at `authpriv.info`.
+finish event fails, the helper exits with code 3 without returning a diagnostic
+reply. Accepted queries record start and finish events with the invoking sudo
+UID, tool and diagnostic exit code under the `glus-mcp` tag at `authpriv.info`.
 Arguments and diagnostic output are not included. Log routing and retention
 remain the host administrator's responsibility; syslog does not acknowledge
 persistent delivery.
@@ -212,6 +294,23 @@ The forced command starts MCP regardless of the requested SSH command.
 token is needed. A client that supports only remote HTTP MCP cannot connect
 directly to this stdio implementation.
 
+## Troubleshooting
+
+| Symptom | Check or action |
+| --- | --- |
+| The server refuses to run as root | Start it as the MCP account and use `--sudo` for privileged diagnostics. |
+| A tool is missing | Check the policy's `tools` list and restart the MCP session after enabling it. |
+| A diagnostic is already running | Wait for it or cancel it; requests are not queued. |
+| The helper fails | Check the exact sudo rule, binary and policy ownership, read permissions and local syslog. |
+| `truncated: true` | Request one package, a shorter history period or one log step. |
+| Requests time out | Check syslog and diagnostic duration; keep the client timeout above the policy deadline. |
+
+Use the direct helper check in [Installation](#installation) to see local
+startup errors. MCP intentionally returns a generic helper failure rather than
+forwarding unfiltered helper stderr. During a syslog failure there may be no
+audit entry: failure to write the start event prevents the diagnostic from
+running, and failure to write its finish event prevents returning its result.
+
 ## Security boundaries
 
 The helper starts diagnostics in `/` with a fixed system `PATH`, locale and
@@ -222,11 +321,14 @@ diagnostic programs as part of the root trust boundary.
 
 Output removes structured `host` fields and common credential fields, scrubs
 recognizable credential assignments, authorization headers, private keys,
-URL passwords and notification URLs, and removes control characters. `redact`
-adds exact strings to replace, for example private infrastructure names.
-Overlapping strings prefer the longest match; replacements are applied once
-and do not rewrite their own markers. The policy is readable by the MCP
-account: do not put real passwords or tokens in that list.
+URL passwords and notification URLs, and removes control characters. Credential
+matching includes quoted fields in embedded JSON log lines, escaped quotes
+inside values, and case-insensitive field names such as `API-KEY`.
+
+`redact` adds exact, case-sensitive strings to replace, for example private
+infrastructure names. Within this replacement pass, the longest match wins
+and the replacement text is not processed again. The policy is readable by
+the MCP account: do not put real passwords or tokens in that list.
 
 Redaction is a precaution, not a guarantee for arbitrary log formats. Account
 names, package lists, paths, command arguments and secrets in unfamiliar
