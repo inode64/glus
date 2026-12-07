@@ -51,7 +51,7 @@ var (
 	slackPattern = regexp.MustCompile(
 		`^https://hooks\.slack(-gov)?\.com/services/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$`,
 	)
-	numberPattern = regexp.MustCompile(`^(0|[1-9]\d{0,5})$`)
+	numberPattern = regexp.MustCompile(`^(0|[1-9]\d{0,6})$`)
 )
 
 // usageError is a mistake on the command line, worded as glus.sh worded it.

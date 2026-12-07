@@ -184,6 +184,22 @@ func TestValidateReportsEveryProblemInGlusShOrder(t *testing.T) {
 	}
 }
 
+func TestValidateTakesTheLargestMinimumFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	for value, want := range map[string]int{"1000000": 1000000, "1000001": 0, "10000000": 0} {
+		set, err := parsed(t, nil, "--min-free-gb", value)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		problems := set.validate(func(string) bool { return true })
+		if set.minFreeGB != want || (len(problems) == 0) != (want != 0) {
+			t.Errorf("%s: got %d and %q", value, set.minFreeGB, problems)
+		}
+	}
+}
+
 func TestValidateFillsInTheNumbers(t *testing.T) {
 	t.Parallel()
 
