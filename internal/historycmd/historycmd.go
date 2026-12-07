@@ -393,7 +393,7 @@ func unmatchedIndexes(matched []bool) []int {
 // matches reports whether deps match cpv, or there are none, and records in matched which ones do.
 func matches(deps []atom.Dep, cpv atom.CPV, matched []bool) bool {
 	found := len(deps) == 0
-	match := atom.Match{Slot: atom.Slot{Main: "", Sub: ""}, Repo: "", CPV: cpv}
+	match := cpv.Match()
 
 	for index, dep := range deps {
 		if dep.Matches(match) {

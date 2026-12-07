@@ -199,9 +199,7 @@ func predict(actions []emergelog.Action, wanted target) prediction {
 	var own []emergelog.Action
 
 	for _, action := range actions {
-		if action.Kind == emergelog.Merge && wanted.dep.Matches(atom.Match{
-			Slot: atom.Slot{Main: "", Sub: ""}, Repo: "", CPV: action.CPV,
-		}) {
+		if action.Kind == emergelog.Merge && wanted.dep.Matches(action.CPV.Match()) {
 			own = append(own, action)
 		}
 	}
@@ -236,7 +234,7 @@ func predict(actions []emergelog.Action, wanted target) prediction {
 
 	if wanted.versions.Op != atom.OpNone {
 		bounded := slices.DeleteFunc(slices.Clone(own), func(action emergelog.Action) bool {
-			return !wanted.versions.Matches(atom.Match{Slot: atom.Slot{Main: "", Sub: ""}, Repo: "", CPV: action.CPV})
+			return !wanted.versions.Matches(action.CPV.Match())
 		})
 		if len(bounded) > 0 {
 			result.estimate = estimateFrom(bounded, "")

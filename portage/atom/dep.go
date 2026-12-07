@@ -69,6 +69,11 @@ type Match struct {
 	CPV  CPV
 }
 
+// Match describes a version with no slot or repository, such as one that the merge log names, to match against.
+func (c CPV) Match() Match {
+	return Match{CPV: c, Slot: Slot{Main: "", Sub: ""}, Repo: ""}
+}
+
 // ParseDep parses a dependency atom.
 func ParseDep(text string, opts DepOptions) (Dep, error) {
 	dep := Dep{

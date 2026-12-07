@@ -203,3 +203,26 @@ func FuzzParseDep(f *testing.F) {
 		}
 	})
 }
+
+func TestCPVMatchHasNoSlotOrRepository(t *testing.T) {
+	t.Parallel()
+
+	cpv, err := atom.ParseCPV("app-misc/foo-1.2-r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for text, want := range map[string]bool{
+		"=app-misc/foo-1.2-r1": true, "app-misc/foo:0": false,
+		"app-misc/foo::gentoo": false, ">app-misc/foo-1.2-r1": false,
+	} {
+		dep, parseErr := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: false})
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+
+		if got := dep.Matches(cpv.Match()); got != want {
+			t.Errorf("%s matches %s = %t; want %t", text, cpv, got, want)
+		}
+	}
+}
