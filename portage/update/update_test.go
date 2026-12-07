@@ -418,6 +418,32 @@ func TestCheckLeavesAnInstalledVersionThatEmergeWouldNotChoose(t *testing.T) {
 	}
 }
 
+func TestCheckDeepFollowsTheVersionThatEmergeChooses(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	// The newest slot of two is masked: emerge updates the older one, and goes deep from its dependencies.
+	tree.Installed("app-misc/two-1.5", "1", map[string]string{rdepend: "app-misc/depone"})
+	tree.Installed("app-misc/two-2.0", "2", map[string]string{rdepend: "app-misc/deptwo"})
+	tree.Ebuild(portagetest.Main, "app-misc/two-1.6", map[string]string{slotVar: "1", keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/two-2.0", map[string]string{slotVar: "2", keywordsVar: stable})
+	tree.File("/etc/portage/package.mask/two", "app-misc/two:2\n")
+	tree.File("/var/lib/portage/world", "app-misc/two\n")
+
+	for _, name := range []string{"depone", "deptwo"} {
+		tree.Installed("app-misc/"+name+"-1", "0", nil)
+		tree.Ebuild(portagetest.Main, "app-misc/"+name+"-1", map[string]string{keywordsVar: stable})
+	}
+
+	_, results := check(t, tree, true, world)
+
+	want := []string{"current app-misc/depone:0 1 -> 1::gentoo", "U app-misc/two:1 1.5 -> 1.6::gentoo @world"}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("deep results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestCheckReportsMetadataProblems(t *testing.T) {
 	t.Parallel()
 

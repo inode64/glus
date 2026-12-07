@@ -45,15 +45,15 @@ func (c *Checker) addDependencies(targets []target) []target {
 }
 
 // installedOf are the installed packages a target stands for: those its atom matches, and of an atom of a set only
-// the highest version, as checkTarget checks them.
+// the one that emerge chooses, as checkTarget checks it.
 func (c *Checker) installedOf(item target) []vdb.Package {
 	if item.installed != nil {
 		return []vdb.Package{*item.installed}
 	}
 
 	found := c.installedMatches(*item.dep)
-	if !item.greedy {
-		return highest(found)
+	if !item.greedy && len(found) > 0 {
+		return c.chosen(found, item.dep)
 	}
 
 	return found
