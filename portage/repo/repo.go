@@ -22,6 +22,9 @@ const (
 	defaultConfig = "/usr/share/portage/config/repos.conf"
 	userConfig    = "/etc/portage/repos.conf"
 	defaultSect   = "DEFAULT"
+	// locationKey and priorityKey are the keys of repos.conf for where a repository is, and which of two wins.
+	locationKey = "location"
+	priorityKey = "priority"
 	// DefaultDepCacheDir is where Portage caches the metadata of repositories without their own cache.
 	DefaultDepCacheDir = "/var/cache/edb/dep"
 )
@@ -99,8 +102,8 @@ func Locations(root *fsroot.Root, vars map[string]string) ([]string, error) {
 	var locations []string
 
 	for _, name := range read.order {
-		if sect := read.sections[name]; sect != nil && name != defaultSect && sect.values["location"] != "" {
-			locations = append(locations, sect.values["location"])
+		if sect := read.sections[name]; sect != nil && name != defaultSect && sect.values[locationKey] != "" {
+			locations = append(locations, sect.values[locationKey])
 		}
 	}
 
@@ -165,13 +168,13 @@ func addLegacy(root *fsroot.Root, vars map[string]string, mainSection string, se
 			*order = append(*order, name)
 		}
 
-		sect.values["location"] = location
+		sect.values[locationKey] = location
 		locations[location] = true
 
 		// As in Portage, each overlay of PORTDIR_OVERLAY wins over the ones before it, whatever their names, unless
 		// repos.conf gives its priority.
-		if _, given := sect.values["priority"]; !given && position > 0 {
-			sect.values["priority"] = strconv.Itoa(position - 1)
+		if _, given := sect.values[priorityKey]; !given && position > 0 {
+			sect.values[priorityKey] = strconv.Itoa(position - 1)
 		}
 	}
 }
@@ -186,11 +189,11 @@ func namedSections(root *fsroot.Root, sections map[string]*section, order []stri
 
 	for _, name := range order {
 		sect := sections[name]
-		if sect == nil || sect.values["location"] == "" {
+		if sect == nil || sect.values[locationKey] == "" {
 			continue
 		}
 
-		location := sect.values["location"]
+		location := sect.values[locationKey]
 
 		locations[location] = true
 
@@ -213,11 +216,11 @@ func (s *Set) Get(name string) *Repo {
 }
 
 func (s *Set) add(sect *section, isMain bool) {
-	if sect.name == defaultSect || sect.values["location"] == "" {
+	if sect.name == defaultSect || sect.values[locationKey] == "" {
 		return
 	}
 
-	location, err := s.root.Realpath(sect.values["location"])
+	location, err := s.root.Realpath(sect.values[locationKey])
 	if err != nil {
 		return
 	}
@@ -225,7 +228,7 @@ func (s *Set) add(sect *section, isMain bool) {
 	layout := readKeyValues(s.root, path.Join(location, "metadata", "layout.conf"))
 	name := nameAt(s.root, location, sect.name)
 
-	priority, err := strconv.Atoi(sect.values["priority"])
+	priority, err := strconv.Atoi(sect.values[priorityKey])
 	if err != nil {
 		priority = 0
 		if isMain {
