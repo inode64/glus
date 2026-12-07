@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -96,6 +97,11 @@ func isClean(name string) bool {
 // Within tells whether name is dir or a path below it, both clean absolute paths: every one is within "/".
 func Within(name, dir string) bool {
 	return name == dir || strings.HasPrefix(name, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// WithinAny tells whether name is one of dirs or a path below one, as Within.
+func WithinAny(name string, dirs ...string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool { return Within(name, dir) })
 }
 
 // Host returns the path of the running system that holds p.

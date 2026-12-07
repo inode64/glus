@@ -258,9 +258,7 @@ const mountedElsewhere = "mounted elsewhere"
 // excluded tells whether the walk leaves out dir whatever is mounted there: it lies within /proc, /sys or a
 // directory of audit_exclude.
 func (a *audit) excluded(dir string) bool {
-	return slices.ContainsFunc(append([]string{"/proc", "/sys"}, a.exclude...), func(out string) bool {
-		return fsroot.Within(dir, out)
-	})
+	return fsroot.WithinAny(dir, "/proc", "/sys") || fsroot.WithinAny(dir, a.exclude...)
 }
 
 // skippedAbove tells whether the walk leaves out a directory above point, by leave. One mounted elsewhere counts

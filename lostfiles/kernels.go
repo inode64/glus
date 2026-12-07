@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -122,7 +121,7 @@ func (s *Scanner) bootImages() ([]string, bool) {
 		return nil, false
 	}
 
-	if slices.ContainsFunc(s.unmounted, func(point string) bool { return fsroot.Within(bootDir, point) }) {
+	if fsroot.WithinAny(bootDir, s.unmounted...) {
 		return nil, false
 	}
 

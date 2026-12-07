@@ -305,13 +305,7 @@ func keptPath(name string) bool {
 }
 
 func kernelPath(name string) bool {
-	for _, prefix := range []string{procDir, "/sys", "/dev"} {
-		if fsroot.Within(name, prefix) {
-			return true
-		}
-	}
-
-	return false
+	return fsroot.WithinAny(name, procDir, "/sys", "/dev")
 }
 
 // mapping is a file of /proc/PID/maps; code tells whether it is mapped to run, written whether it is mapped shared

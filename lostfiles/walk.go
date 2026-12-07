@@ -170,7 +170,7 @@ func (s *Scanner) roots(paths []string) []string {
 	// and /usr/bin.
 	kept := resolved[:0]
 	for _, root := range resolved {
-		if !slices.ContainsFunc(kept, func(parent string) bool { return fsroot.Within(root, parent) }) {
+		if !fsroot.WithinAny(root, kept...) {
 			kept = append(kept, root)
 		}
 	}

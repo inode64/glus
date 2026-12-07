@@ -27,13 +27,7 @@ func runtimeDirs() []string {
 
 // searchesLinks reports whether a scan looks for broken links in dir, a directory that a rule or a policy hides.
 func searchesLinks(dir string) bool {
-	for _, prefix := range linkDirs() {
-		if fsroot.Within(dir, prefix) {
-			return true
-		}
-	}
-
-	return false
+	return fsroot.WithinAny(dir, linkDirs()...)
 }
 
 // brokenTarget reads the link name and tells whether its target is missing. A target is unknown, so the link is not
@@ -63,7 +57,7 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 		unknown = slices.Concat(unknown, runtimeDirs())
 	}
 
-	if slices.ContainsFunc(unknown, func(dir string) bool { return fsroot.Within(absolute, dir) }) {
+	if fsroot.WithinAny(absolute, unknown...) {
 		return target, false
 	}
 

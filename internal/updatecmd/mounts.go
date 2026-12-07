@@ -43,12 +43,8 @@ func sharedTrees(list string) []string {
 			continue
 		}
 
-		for _, root := range []string{"/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles"} {
-			if fsroot.Within(target, root) {
-				shared = append(shared, target)
-
-				break
-			}
+		if fsroot.WithinAny(target, "/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles") {
+			shared = append(shared, target)
 		}
 	}
 

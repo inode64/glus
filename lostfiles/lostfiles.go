@@ -424,7 +424,7 @@ func (s *Scanner) unscanned(name string) string {
 		roots = s.roots(DefaultPaths())
 	}
 
-	if name == "/" || slices.ContainsFunc(roots, func(root string) bool { return fsroot.Within(name, root) }) {
+	if name == "/" || fsroot.WithinAny(name, roots...) {
 		return ""
 	}
 
