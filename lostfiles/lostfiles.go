@@ -585,8 +585,7 @@ func underStatePrefix(dir string) bool {
 func DetectInit(root *fsroot.Root, installed func(cp string) bool) string {
 	// A system that systemd booted has /run/systemd/system, as sd_booted(3) checks, even when the kernel command
 	// line names systemd and /sbin/init is another program; a tree that is not running has nothing in /run.
-	booted, err := root.Lstat("/run/systemd/system")
-	if err == nil && booted.IsDir() {
+	if isDirIn(root, systemdBooted) {
 		return initSystemd
 	}
 
