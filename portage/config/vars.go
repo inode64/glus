@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/conffile"
 )
 
 const (
@@ -79,18 +80,15 @@ func parseVars(root *fsroot.Root, name string, expand map[string]string, shell b
 	return parser.values, nil
 }
 
+// readPath reads a file of variables, or the files of a directory; a missing one sets none, and a directory that
+// cannot be read is left out.
 func (p *varParser) readPath(name string) error {
-	info, err := p.root.Stat(name)
-	if err != nil {
-		return nil //nolint:nilerr // A missing file sets no variables.
-	}
+	for file, unread := range conffile.Files(p.root, name) {
+		if unread != nil {
+			continue
+		}
 
-	if !info.IsDir() {
-		return p.readFile(name)
-	}
-
-	for _, file := range listDir(p.root, name) {
-		err = p.readFile(file)
+		err := p.readFile(file)
 		if err != nil {
 			return err
 		}

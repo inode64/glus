@@ -3,12 +3,12 @@ package config
 import (
 	"cmp"
 	"errors"
-	"path"
 	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/conffile"
 )
 
 // line is a line of a list file such as package.mask, with the file it comes from and its number there.
@@ -35,52 +35,16 @@ type depIndex struct {
 	wild []entry
 }
 
-// listDir lists the files of a configuration directory, below it too, in name order, without hidden files and
-// editor backups, as Portage does.
-func listDir(root *fsroot.Root, dir string) []string {
-	entries, err := root.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
+// readLines reads a list file, or the files of a directory, as Portage's grabfile does: words up to a comment,
+// joined by single spaces, without empty lines. A missing file has no lines, nor one that cannot be read.
+func readLines(root *fsroot.Root, name string) []line {
+	var lines []line
 
-	var files []string
-
-	for _, item := range entries {
-		name := item.Name()
-		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, "~") {
+	for file, err := range conffile.Files(root, name) {
+		if err != nil {
 			continue
 		}
 
-		// As Portage's _recursive_file_list, which stats each entry: a link to a directory is a directory.
-		entry := path.Join(dir, name)
-
-		info, err := root.Stat(entry)
-		if err == nil && info.IsDir() {
-			files = append(files, listDir(root, entry)...)
-		} else {
-			files = append(files, entry)
-		}
-	}
-
-	return files
-}
-
-// readLines reads a list file, or the files of a directory, as Portage's grabfile does: words up to a comment,
-// joined by single spaces, without empty lines. A missing file has no lines.
-func readLines(root *fsroot.Root, name string) []line {
-	info, err := root.Stat(name)
-	if err != nil {
-		return nil
-	}
-
-	files := []string{name}
-	if info.IsDir() {
-		files = listDir(root, name)
-	}
-
-	var lines []line
-
-	for _, file := range files {
 		content, readErr := root.ReadFile(file)
 		if readErr != nil {
 			continue

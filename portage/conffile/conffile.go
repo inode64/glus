@@ -1,0 +1,61 @@
+// Package conffile lists the files of a configuration path of Portage, such as /etc/portage/package.use or
+// repos.conf, which may be a file or a directory of them.
+package conffile
+
+import (
+	"iter"
+	"path"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+)
+
+// Files yields name when it is a file, or else the files below the directory name, in its subdirectories too, in
+// name order and without hidden files and editor backups, as Portage's _recursive_file_list does; nothing when name
+// is missing. As Portage stats each path, a link to a directory is a directory. A directory that cannot be read
+// yields its error, and the walk goes on.
+func Files(root *fsroot.Root, name string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		info, err := root.Stat(name)
+
+		switch {
+		case err != nil:
+		case info.IsDir():
+			walk(root, name, yield)
+		default:
+			yield(name, nil)
+		}
+	}
+}
+
+// walk yields the files below dir, and tells whether yield wants more.
+func walk(root *fsroot.Root, dir string, yield func(string, error) bool) bool {
+	entries, err := root.ReadDir(dir)
+	if err != nil {
+		return yield("", err)
+	}
+
+	for _, item := range entries {
+		name := item.Name()
+		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, "~") {
+			continue
+		}
+
+		entry := path.Join(dir, name)
+
+		info, err := root.Stat(entry)
+		if err == nil && info.IsDir() {
+			if !walk(root, entry, yield) {
+				return false
+			}
+
+			continue
+		}
+
+		if !yield(entry, nil) {
+			return false
+		}
+	}
+
+	return true
+}

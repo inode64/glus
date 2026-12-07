@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/conffile"
 )
 
 const (
@@ -262,39 +263,15 @@ func (s *Set) sortByPriority() {
 	})
 }
 
-// isDir tells whether name is a directory, or a link to one.
-func isDir(root *fsroot.Root, name string) bool {
-	info, err := root.Stat(name)
-	if err != nil {
-		return false
-	}
-
-	return info.IsDir()
-}
-
-// readConfig reads a repos.conf file or the files of a repos.conf directory, sorted by name.
+// readConfig reads a repos.conf file, or the files of a repos.conf directory and of its subdirectories, sorted by
+// name, as Portage does. A missing repos.conf is the absence of configuration.
 func readConfig(root *fsroot.Root, name string, sections map[string]*section, order *[]string) error {
-	info, err := root.Stat(name)
-	if err != nil {
-		return nil //nolint:nilerr // A missing repos.conf is the absence of configuration.
-	}
-
-	if !info.IsDir() {
-		return readConfigFile(root, name, sections, order)
-	}
-
-	entries, err := root.ReadDir(name)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", name, err)
-	}
-
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), "~") || isDir(root,
-			path.Join(name, entry.Name())) {
-			continue
+	for file, err := range conffile.Files(root, name) {
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
 		}
 
-		err = readConfigFile(root, path.Join(name, entry.Name()), sections, order)
+		err = readConfigFile(root, file, sections, order)
 		if err != nil {
 			return err
 		}

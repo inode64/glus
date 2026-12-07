@@ -85,11 +85,16 @@ func TestLayoutConfRenamesTheRepository(t *testing.T) {
 func TestReposConfMayBeALinkToADirectory(t *testing.T) {
 	t.Parallel()
 
-	// A link to a directory in it is not a file of configuration, as a directory is not.
+	// As Portage's _recursive_file_list, the files of its subdirectories count, through links too, but not hidden
+	// files or editor backups.
 	tree := portagetest.New(t)
 	tree.File("/var/db/repos/copy/profiles/repo_name", "mine\n")
+	tree.File("/var/db/repos/extra/profiles/repo_name", "extra\n")
+	tree.File("/var/db/repos/ignored/profiles/repo_name", "ignored\n")
 	tree.File("/srv/repos/mine.conf", "[mine]\nlocation = /var/db/repos/copy\n")
-	tree.File("/srv/other/ignored.conf", "[ignored]\nlocation = /var/db/repos/missing\n")
+	tree.File("/srv/repos/mine.conf~", "[ignored]\nlocation = /var/db/repos/ignored\n")
+	tree.File("/srv/repos/.hidden/ignored.conf", "[ignored]\nlocation = /var/db/repos/ignored\n")
+	tree.File("/srv/other/extra.conf", "[extra]\nlocation = /var/db/repos/extra\n")
 	vdbtest.Link(t, tree.Dir, "/etc/portage/repos.conf", "/srv/repos")
 	vdbtest.Link(t, tree.Dir, "/srv/repos/sub", "../other")
 
@@ -98,8 +103,9 @@ func TestReposConfMayBeALinkToADirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if mine := set.Get("mine"); mine == nil || mine.Location != "/var/db/repos/copy" || set.Get("ignored") != nil {
-		t.Errorf("repositories %v; want mine from the linked repos.conf alone", names(set.Repos()))
+	mine, extra := set.Get("mine"), set.Get("extra")
+	if mine == nil || mine.Location != "/var/db/repos/copy" || extra == nil || set.Get("ignored") != nil {
+		t.Errorf("repositories %v; want mine and extra from the linked repos.conf alone", names(set.Repos()))
 	}
 }
 
