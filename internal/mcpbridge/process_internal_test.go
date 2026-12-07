@@ -47,8 +47,10 @@ func assertChildStopped(t *testing.T, pid int) {
 	t.Helper()
 
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		// A process that ends between the open and the read of its status makes the read fail with ESRCH.
 		content, readErr := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
-		if errors.Is(readErr, fs.ErrNotExist) || strings.Contains(string(content), "\nState:\tZ") {
+		if errors.Is(readErr, fs.ErrNotExist) || errors.Is(readErr, syscall.ESRCH) ||
+			strings.Contains(string(content), "\nState:\tZ") {
 			return
 		}
 
