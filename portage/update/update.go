@@ -408,7 +408,7 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 
 // installedMasks tell why emerge would replace an installed version.
 func (c *Checker) installedMasks(pkg vdb.Package) []config.Mask {
-	return c.cfg.InstalledMasks(installedMatch(pkg), c.db.Var(pkg, "EAPI"), c.db.Var(pkg, "LICENSE"),
+	return c.cfg.InstalledMasks(pkg.Match(), c.db.Var(pkg, "EAPI"), c.db.Var(pkg, "LICENSE"),
 		strings.Fields(c.db.Var(pkg, "USE")))
 }
 
@@ -578,10 +578,6 @@ func hiddenAbove(candidates []candidate, installed atom.CPV, best *repo.Ebuild) 
 	return hidden
 }
 
-func installedMatch(pkg vdb.Package) atom.Match {
-	return atom.Match{CPV: pkg.CPV, Slot: pkg.Slot, Repo: pkg.Repo}
-}
-
 // label names the sets of the targets that hold a result's package.
 func (c *Checker) label(result Result) Result {
 	match := atom.Match{
@@ -591,7 +587,7 @@ func (c *Checker) label(result Result) Result {
 
 	switch {
 	case result.Installed != nil:
-		match = installedMatch(*result.Installed)
+		match = result.Installed.Match()
 	case result.Best != nil:
 		match = result.Best.Match()
 	default:

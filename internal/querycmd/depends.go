@@ -127,7 +127,7 @@ func named(text string, byCP map[string][]vdb.Package) []string {
 	var matches []string
 
 	for _, target := range byCP[dep.CP()] {
-		if dep.Matches(atom.Match{Slot: target.Slot, Repo: target.Repo, CPV: target.CPV}) {
+		if dep.Matches(target.Match()) {
 			matches = append(matches, target.CPV.String())
 		}
 	}
@@ -159,7 +159,7 @@ func markNeeded(needed []bool, deps []atom.Dep, targets []vdb.Package, found []d
 		}
 
 		for index, dep := range deps {
-			if dep.Matches(atom.Match{Slot: target.Slot, Repo: target.Repo, CPV: target.CPV}) {
+			if dep.Matches(target.Match()) {
 				needed[index] = true
 			}
 		}

@@ -53,6 +53,11 @@ type Package struct {
 	Repo string
 }
 
+// Match describes the installed package for atom matching.
+func (p Package) Match() atom.Match {
+	return atom.Match{CPV: p.CPV, Slot: p.Slot, Repo: p.Repo}
+}
+
 // Open finds the database of root.
 func Open(root *fsroot.Root) (*DB, error) {
 	dir, err := root.Realpath(DatabaseDir)

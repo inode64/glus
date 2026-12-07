@@ -13,7 +13,6 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
-	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/glsa"
 	"github.com/inode64/glus/portage/repo"
@@ -199,7 +198,7 @@ func affectedPackages(
 		}
 
 		for _, pkg := range byCP[entry.Name] {
-			if !entry.Affects(match(pkg)) {
+			if !entry.Affects(pkg.Match()) {
 				continue
 			}
 
@@ -251,10 +250,6 @@ func (u upgrader) lowest(entry glsa.Package, pkg vdb.Package) string {
 	}
 
 	return best.CPV.String()
-}
-
-func match(pkg vdb.Package) atom.Match {
-	return atom.Match{Slot: pkg.Slot, Repo: pkg.Repo, CPV: pkg.CPV}
 }
 
 // injected are the advisories that glsa-check --inject marked as applied.

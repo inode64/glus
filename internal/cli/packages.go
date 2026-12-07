@@ -55,7 +55,7 @@ func Select(installed []vdb.Package, deps []atom.Dep) ([]vdb.Package, []int) {
 		taken := false
 
 		for index, dep := range deps {
-			if dep.Matches(atom.Match{Slot: pkg.Slot, Repo: pkg.Repo, CPV: pkg.CPV}) {
+			if dep.Matches(pkg.Match()) {
 				matched[index], taken = true, true
 			}
 		}

@@ -374,7 +374,7 @@ func (d *doctor) binaryPackages() finding {
 	var items []string
 
 	for _, pkg := range d.checker.Installed() {
-		match := atom.Match{CPV: pkg.CPV, Slot: pkg.Slot, Repo: pkg.Repo}
+		match := pkg.Match()
 		if !built[pkg.CPV.String()] && !slices.ContainsFunc(excluded, func(dep atom.Dep) bool {
 			return dep.Matches(match)
 		}) {

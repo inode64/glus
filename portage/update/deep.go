@@ -64,7 +64,7 @@ func (c *Checker) installedMatches(dep atom.Dep) []vdb.Package {
 	var found []vdb.Package
 
 	for _, pkg := range c.byCP[dep.CP()] {
-		if dep.Matches(installedMatch(pkg)) {
+		if dep.Matches(pkg.Match()) {
 			found = append(found, pkg)
 		}
 	}

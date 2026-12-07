@@ -139,7 +139,7 @@ func check(ctx context.Context, opts options, stderr io.Writer) (config.Review, 
 
 	installed := make([]atom.Match, 0, len(packages))
 	for _, pkg := range packages {
-		installed = append(installed, atom.Match{Slot: pkg.Slot, Repo: pkg.Repo, CPV: pkg.CPV})
+		installed = append(installed, pkg.Match())
 	}
 
 	review, err := cfg.Check(ctx, config.CheckOptions{Installed: installed, Uninstalled: opts.uninstalled})
