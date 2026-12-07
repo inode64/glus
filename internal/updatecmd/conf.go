@@ -129,6 +129,21 @@ func loadConf(etc string, vars map[string]string, warn func(string)) (map[string
 	}
 }
 
+// configuredEnvironment lets diagnostics and maintenance query Portage with the same settings. Notification
+// credentials stay in glus rather than reaching subprocesses.
+func configuredEnvironment(env []string, conf map[string]string) []string {
+	for name, value := range conf {
+		env = setenv(env, name, value)
+	}
+
+	env = unsetenv(env, "GLUS_SLACK_WEBHOOK")
+	for _, name := range healthchecksCommands() {
+		env = unsetenv(env, healthchecksVariable(name))
+	}
+
+	return env
+}
+
 // readYAMLConf reads glus.yml into the variables that its keys set. A key without a value sets nothing, so that the
 // environment or the default applies; the environment section sets the variables it names, expanded as glus.conf
 // expanded them. It reports every problem.

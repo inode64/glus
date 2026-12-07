@@ -78,6 +78,25 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
 }
 
+func TestDoctorUsesTheConfiguredPortageEnvironment(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "environment:\n  FEATURES: buildpkg\n  PKGDIR: ${FAKES}/packages\n"+
+		"slack_webhook: "+webhook+"\nhealthchecks:\n  update: "+pingURL+"\n")
+	fix.setenv("FEATURES", "sandbox")
+	fix.setenv("PKGDIR", filepath.Join(fix.dir, "other-packages"))
+	fix.setenv("GLUS_HEALTHCHECKS_SYNC", pingURL)
+	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
+	fix.behave(t, "portageq", `env >"$FAKES/portage-environment"
+printf '%s\n' "$FEATURES" "$PKGDIR" '' '' ''`)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "\n  ok         binpkgs: every installed package has its binary package in "+
+		filepath.Join(fix.dir, "packages")+"\n")
+	assertLacks(t, fix.read(t, "portage-environment"), secret)
+}
+
 // sick breaks every check of the system of fix.
 func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	t.Helper()

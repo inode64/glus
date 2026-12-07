@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"strings"
@@ -106,11 +107,8 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 			cli.ExitUsage)
 	}
 
-	// The settings reach the commands of the run, as glus.sh's "set -a" exported those of glus.conf.
-	for name, value := range conf {
-		vars[name] = value
-		env = setenv(env, name, value)
-	}
+	maps.Copy(vars, conf)
+	env = configuredEnvironment(env, conf)
 
 	set := newSettings(vars)
 	set.restrict(command)
@@ -129,12 +127,6 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 	problems := set.validate(func(name string) bool { return commandExists(name, search) })
 	if len(problems) > 0 {
 		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.Join(problems, "\n[ERROR] ")+"\n", cli.ExitUsage)
-	}
-
-	// The webhook and the ping URLs are secrets: neither the builds nor the hooks get them.
-	env = unsetenv(env, "GLUS_SLACK_WEBHOOK")
-	for _, name := range healthchecksCommands() {
-		env = unsetenv(env, healthchecksVariable(name))
 	}
 
 	return set, env, cli.ExitOK

@@ -160,6 +160,7 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 	}
 
 	maps.Copy(vars, conf)
+	env = configuredEnvironment(env, conf)
 
 	set := newSettings(vars)
 	if problems := set.numbers(); len(problems) > 0 {
