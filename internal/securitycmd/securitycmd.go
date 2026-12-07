@@ -83,20 +83,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
 	}
 
-	status := cli.ExitOK
-
-	switch {
-	case len(checked.Problems) > 0:
-		status = cli.ExitIncomplete
-	case len(checked.Advisories) > 0:
-		status = cli.ExitFound
-	}
+	status := cli.CheckStatus(len(checked.Problems) > 0, len(checked.Advisories) > 0)
 
 	if *asJSON {
 		return cli.WriteJSON(stdout, stderr, command, checked, status)
 	}
 
-	return max(cli.Write(stdout, describe(checked), status), cli.Write(stderr, summary(checked), status))
+	return cli.Report(stdout, stderr, describe(checked), summary(checked), status)
 }
 
 // load reads the configuration of the system at rootDir, unless its tree is not mounted.

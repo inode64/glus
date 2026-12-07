@@ -93,10 +93,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	messages = append(messages, command+": "+cli.Plural(len(review.Findings), "line", "lines")+" to review, of "+
 		cli.Plural(review.Lines, "line", "lines")+"\n")
 
-	return max(
-		cli.Write(stdout, strings.Join(lines, ""), status),
-		cli.Write(stderr, strings.Join(messages, ""), status),
-	)
+	return cli.Report(stdout, stderr, strings.Join(lines, ""), strings.Join(messages, ""), status)
 }
 
 // check loads the configuration and the installed packages, and reviews the package files.
@@ -134,19 +131,11 @@ func check(ctx context.Context, opts options, stderr io.Writer) (config.Review, 
 	}
 
 	review, err := cfg.Check(ctx, config.CheckOptions{Installed: installed, Uninstalled: opts.uninstalled})
-
-	status := cli.ExitOK
-
-	switch {
-	case err != nil:
-		status = fail(stderr, err, cli.ExitIncomplete)
-	case len(review.Problems) > 0:
-		status = cli.ExitIncomplete
-	case len(review.Findings) > 0:
-		status = cli.ExitFound
+	if err != nil {
+		return review, fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	return review, status
+	return review, cli.CheckStatus(len(review.Problems) > 0, len(review.Findings) > 0)
 }
 
 func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {

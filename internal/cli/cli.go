@@ -36,6 +36,24 @@ func Write(out io.Writer, text string, status int) int {
 	return status
 }
 
+// CheckStatus is the exit status of a report command: ExitIncomplete when it could not look at everything, or else
+// ExitFound when it found something to report.
+func CheckStatus(incomplete, found bool) int {
+	switch {
+	case incomplete:
+		return ExitIncomplete
+	case found:
+		return ExitFound
+	default:
+		return ExitOK
+	}
+}
+
+// Report writes the report of a command on out and its notes on errOut, and returns status unless a write failed.
+func Report(out, errOut io.Writer, report, notes string, status int) int {
+	return max(Write(out, report, status), Write(errOut, notes, status))
+}
+
 // Buffered runs write with out buffered, and turns a flush that fails, such as to a closed pipe, into ExitIncomplete,
 // unless write found the command line wrong.
 func Buffered(out io.Writer, write func(*bufio.Writer) int) int {

@@ -84,3 +84,35 @@ func TestShellWordQuotesWhatTheShellInterprets(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckStatusPutsWhatWasNotCheckedFirst(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		incomplete, found bool
+		want              int
+	}{
+		{incomplete: false, found: false, want: cli.ExitOK},
+		{incomplete: false, found: true, want: cli.ExitFound},
+		{incomplete: true, found: true, want: cli.ExitIncomplete},
+	} {
+		if got := cli.CheckStatus(test.incomplete, test.found); got != test.want {
+			t.Errorf("CheckStatus(%t, %t) = %d; want %d", test.incomplete, test.found, got, test.want)
+		}
+	}
+}
+
+func TestReportWritesBothStreams(t *testing.T) {
+	t.Parallel()
+
+	var out, notes bytes.Buffer
+
+	if status := cli.Report(&out, &notes, "report\n", "note\n", cli.ExitFound); status != cli.ExitFound ||
+		out.String() != "report\n" || notes.String() != "note\n" {
+		t.Errorf("Report() = %d, %q, %q", status, out.String(), notes.String())
+	}
+
+	if status := cli.Report(&out, closedPipe{}, "", "note\n", cli.ExitOK); status != cli.ExitIncomplete {
+		t.Errorf("Report() with notes that cannot be written = %d", status)
+	}
+}

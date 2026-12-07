@@ -68,20 +68,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Write(stderr, command+": "+err.Error()+"\n", cli.ExitUsage)
 	}
 
-	status := cli.ExitOK
-
-	switch {
-	case len(found.Unread) > 0:
-		status = cli.ExitIncomplete
-	case len(found.Problems) > 0:
-		status = cli.ExitFound
-	}
+	status := cli.CheckStatus(len(found.Unread) > 0, len(found.Problems) > 0)
 
 	if *asJSON {
 		return writeJSON(stdout, stderr, found, status)
 	}
 
-	return max(cli.Write(stdout, describe(found), status), cli.Write(stderr, summary(found), status))
+	return cli.Report(stdout, stderr, describe(found), summary(found), status)
 }
 
 func check(ctx context.Context, rootDir string, checksums bool) (eclean.PackageCheck, error) {
