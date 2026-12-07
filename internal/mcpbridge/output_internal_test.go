@@ -21,6 +21,30 @@ func TestTextCredentialsInJSONLogsAndEscapedQuotes(t *testing.T) {
 	}
 }
 
+func TestProseAboutCredentialsIsKept(t *testing.T) {
+	t.Parallel()
+
+	// The texts of audit name passwords without giving one.
+	for _, input := range []string{
+		"every account has a strong password or none that logs in",
+		"lock the account with passwd -l NAME",
+		"alice: its password is in /etc/passwd",
+	} {
+		if output := testPolicy().scrub(input); output != input {
+			t.Errorf("prose rewritten: %q -> %q", input, output)
+		}
+	}
+
+	for _, input := range []string{
+		"mysqldump --password hidden after", "tool -token 'hidden value' after", "--api-key=hidden after",
+	} {
+		output := testPolicy().scrub(input)
+		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
+			t.Errorf("option value not redacted: %q -> %q", input, output)
+		}
+	}
+}
+
 func TestNotificationURLsAreRedacted(t *testing.T) {
 	t.Parallel()
 

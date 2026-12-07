@@ -39,12 +39,21 @@ func (r *Result) reply() ([]byte, error) {
 	return append(encoded, '\n'), nil
 }
 
-const replacementPairSize = 2
+const (
+	replacementPairSize = 2
+	// assignedValue is a quoted value, with its escapes, or a bare word.
+	assignedValue = `("(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`
+)
 
 var (
+	// An assignment names its value with ":" or "="; after a blank, the next word of prose would be taken for one.
 	credentials = regexp.MustCompile(
-		`(?i)["']?\b(password|passwd|token|secret|api[_-]?key|authorization)["']?([ \t]*[:=][ \t]*|[ \t]+)` +
-			`("(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`,
+		`(?i)["']?\b(password|passwd|token|secret|api[_-]?key|authorization)["']?[ \t]*[:=][ \t]*` + assignedValue,
+	)
+	// A command-line option, such as --password, gives its value as the next word too.
+	credentialOptions = regexp.MustCompile(
+		`(?i)(^|[\s"'])(--?[a-z0-9_-]*?(?:password|passwd|token|secret|api[_-]?key)[a-z0-9_-]*)[ \t]+` +
+			assignedValue,
 	)
 	authorization  = regexp.MustCompile(`(?i)\bauthorization[ \t]*[:=][ \t]*[^\r\n]*`)
 	urlCredentials = regexp.MustCompile(`(?i)(https?://)[^/@\s]+:[^/@\s]+@`)
@@ -59,6 +68,7 @@ var (
 func (p Policy) scrub(text string) string {
 	text = privateKey.ReplaceAllString(text, "[REDACTED PRIVATE KEY]")
 	text = authorization.ReplaceAllString(text, "authorization=[REDACTED]")
+	text = credentialOptions.ReplaceAllString(text, "${1}${2} [REDACTED]")
 	text = credentials.ReplaceAllString(text, "$1=[REDACTED]")
 	text = urlCredentials.ReplaceAllString(text, "${1}[REDACTED]@")
 
