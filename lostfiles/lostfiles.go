@@ -418,11 +418,7 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 // unscanned is the entry of / that holds name when the last scan, or a default one before any, does not judge name:
 // outside its roots, a scan judges only the entries of / that judgedAtTop takes, and when it is a default one.
 func (s *Scanner) unscanned(name string) string {
-	roots := s.scanned
-	if roots == nil {
-		roots = s.roots(DefaultPaths())
-	}
-
+	roots := s.lastRoots()
 	if name == "/" || fsroot.WithinAny(name, roots...) {
 		return ""
 	}
@@ -482,16 +478,20 @@ func (s *Scanner) explainAbove(explanation *Explanation, isDir bool) {
 	}
 }
 
+// lastRoots are the roots of the last scan, or of a default one before any.
+func (s *Scanner) lastRoots() []string {
+	if s.scanned == nil {
+		return s.roots(DefaultPaths())
+	}
+
+	return s.scanned
+}
+
 // scanRootOf is the root of the last scan, or of a default one before any, that holds name, or "/" when none does.
 func (s *Scanner) scanRootOf(name string) string {
 	best := "/"
 
-	roots := s.scanned
-	if roots == nil {
-		roots = s.roots(DefaultPaths())
-	}
-
-	for _, root := range roots {
+	for _, root := range s.lastRoots() {
 		if fsroot.Within(name, root) && len(root) > len(best) {
 			best = root
 		}
