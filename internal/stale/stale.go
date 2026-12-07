@@ -18,6 +18,16 @@ import (
 // deleted is what the kernel appends to the name of a file that was removed or replaced while it was mapped.
 const deleted = " (deleted)"
 
+// The fields of the files of /proc/PID that stale reads.
+const (
+	// sessionField is the session among the fields of stat after the command: state, ppid, pgrp and session.
+	sessionField = 3
+	// mapsFields are those of a line of maps: address, perms, offset, dev, inode and the path, which may hold spaces.
+	mapsFields = 6
+	// cgroupFields are those of a line of cgroup: hierarchy, controllers and the path, which may hold colons.
+	cgroupFields = 3
+)
+
 // Process is a process that runs or maps replaced files.
 type Process struct {
 	// Name is its command.
@@ -85,11 +95,11 @@ func stat(dir string) (string, int) {
 	name := text[start+1 : end]
 
 	fields := strings.Fields(text[end+1:])
-	if len(fields) < 4 { //nolint:mnd // state, ppid, pgrp and session.
+	if len(fields) <= sessionField {
 		return name, 0
 	}
 
-	session, err := strconv.Atoi(fields[3])
+	session, err := strconv.Atoi(fields[sessionField])
 	if err != nil {
 		return name, 0
 	}
@@ -118,13 +128,12 @@ func replaced(dir string) []string {
 
 	scanner := bufio.NewScanner(maps)
 	for scanner.Scan() {
-		// address perms offset dev inode path: the path may hold spaces.
-		fields := strings.SplitN(scanner.Text(), " ", 6) //nolint:mnd // The fields of a line of maps.
-		if len(fields) < 6 {                             //nolint:mnd // The fields of a line of maps.
+		fields := strings.SplitN(scanner.Text(), " ", mapsFields)
+		if len(fields) < mapsFields {
 			continue
 		}
 
-		file := strings.TrimLeft(fields[5], " ")
+		file := strings.TrimLeft(fields[mapsFields-1], " ")
 		if name, found := strings.CutSuffix(file, deleted); found && library(name) && !slices.Contains(files, name) {
 			files = append(files, name)
 		}
@@ -155,13 +164,12 @@ func service(dir string) string {
 	}
 
 	for line := range strings.Lines(string(content)) {
-		// hierarchy:controllers:path, where the path may hold colons.
-		parts := strings.SplitN(strings.TrimSpace(line), ":", 3) //nolint:mnd // The fields of a line of cgroup.
-		if len(parts) < 3 {                                      //nolint:mnd // The fields of a line of cgroup.
+		parts := strings.SplitN(strings.TrimSpace(line), ":", cgroupFields)
+		if len(parts) < cgroupFields {
 			continue
 		}
 
-		segments := strings.Split(strings.Trim(parts[2], "/"), "/")
+		segments := strings.Split(strings.Trim(parts[cgroupFields-1], "/"), "/")
 		switch {
 		case parts[1] == "name=openrc" && segments[0] != "":
 			return segments[0]
