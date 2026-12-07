@@ -2,7 +2,6 @@ package lostfiles
 
 import (
 	"cmp"
-	"io"
 	"path"
 	"slices"
 	"strconv"
@@ -478,15 +477,8 @@ func ownerOf(index *vdb.Index, name string) (atom.CPV, bool) {
 // readSmall reads at most limit bytes of name. A file that cannot be read, or only in part, loses a name or a
 // mapping, never the scan.
 func readSmall(root *fsroot.Root, name string, limit int64) []byte {
-	file, err := root.Open(name)
+	content, err := root.ReadFileLimit(name, limit)
 	if err != nil {
-		return nil
-	}
-
-	content, readErr := io.ReadAll(io.LimitReader(file, limit))
-	closeErr := file.Close()
-
-	if readErr != nil || closeErr != nil {
 		return nil
 	}
 

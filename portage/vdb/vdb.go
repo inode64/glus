@@ -247,15 +247,8 @@ func (db *DB) describe(cpv atom.CPV) Package {
 }
 
 func (db *DB) readMetadata(name string, limit int64) string {
-	file, err := db.root.Open(name)
+	content, err := db.root.ReadFileLimit(name, limit)
 	if err != nil {
-		return ""
-	}
-
-	content, err := io.ReadAll(io.LimitReader(file, limit))
-	closeErr := file.Close()
-
-	if err != nil || closeErr != nil {
 		return ""
 	}
 

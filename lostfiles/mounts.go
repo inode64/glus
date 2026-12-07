@@ -190,15 +190,8 @@ func localFS(fsType string) bool {
 // only when something asks, as a /usr/portage shared over NFS that glus update mounts while it runs. They are
 // sorted, a parent before the mounts within it; an fstab that cannot be read gives none.
 func OnDemand(root *fsroot.Root) []string {
-	handle, err := root.Open("/etc/fstab")
+	content, err := root.ReadFileLimit("/etc/fstab", fstabMaxSize)
 	if err != nil {
-		return nil
-	}
-
-	content, err := io.ReadAll(io.LimitReader(handle, fstabMaxSize))
-	closeErr := handle.Close()
-
-	if err != nil || closeErr != nil {
 		return nil
 	}
 

@@ -5,8 +5,10 @@
 package fsroot
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"iter"
 	"os"
@@ -171,6 +173,24 @@ func (r *Root) ReadFile(name string) ([]byte, error) {
 	content, err := os.ReadFile(r.Host(resolved))
 
 	return content, treeError("read", name, err)
+}
+
+// ReadFileLimit reads at most limit bytes of the file name, such as a file of /proc or of a package that could be
+// any size.
+func (r *Root) ReadFileLimit(name string, limit int64) ([]byte, error) {
+	file, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+
+	content, readErr := io.ReadAll(io.LimitReader(file, limit))
+	closeErr := file.Close()
+
+	if readErr != nil || closeErr != nil {
+		return nil, treeError("read", name, cmp.Or(readErr, closeErr))
+	}
+
+	return content, nil
 }
 
 // Readlink returns the target of the symbolic link name as written.

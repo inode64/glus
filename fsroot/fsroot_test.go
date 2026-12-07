@@ -150,6 +150,29 @@ func TestReadsGoThroughTheTree(t *testing.T) {
 	}
 }
 
+func TestReadFileLimitReadsTheStartOfAFile(t *testing.T) {
+	t.Parallel()
+
+	root := tree(t)
+
+	err := os.WriteFile(root.Host("/etc/motd"), []byte("hello"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := root.ReadFileLimit("/etc/motd", 4)
+	if err != nil || string(content) != "hell" {
+		t.Fatalf("ReadFileLimit(/etc/motd, 4) = %q, %v; want hell", content, err)
+	}
+
+	_, err = root.ReadFileLimit("/etc/gone", 4)
+
+	pathErr, isPathErr := errors.AsType[*fs.PathError](err)
+	if !errors.Is(err, fs.ErrNotExist) || !isPathErr || pathErr.Path != "/etc/gone" {
+		t.Fatalf("ReadFileLimit(/etc/gone) = %v; want a missing file named within the tree", err)
+	}
+}
+
 func TestFilesAreTheRegularFilesBelowADirectory(t *testing.T) {
 	t.Parallel()
 

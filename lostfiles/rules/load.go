@@ -141,7 +141,7 @@ func readDropIns(root *fsroot.Root, dir string, sources map[string][]byte) error
 			case entry.IsDir():
 				pending = append(pending, name)
 			case isRuleFile(entry):
-				content, err := readFile(root, path.Join(dir, name))
+				content, err := root.ReadFile(path.Join(dir, name))
 				if err != nil {
 					return fmt.Errorf("load rules: %w", err)
 				}
@@ -156,20 +156,6 @@ func readDropIns(root *fsroot.Root, dir string, sources map[string][]byte) error
 
 func isRuleFile(entry fs.DirEntry) bool {
 	return !entry.IsDir() && strings.HasSuffix(entry.Name(), ruleSuffix) && !strings.HasPrefix(entry.Name(), ".")
-}
-
-func readFile(root *fsroot.Root, name string) ([]byte, error) {
-	file, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-
-	var content bytes.Buffer
-
-	_, err = content.ReadFrom(file)
-	closeErr := file.Close()
-
-	return content.Bytes(), errors.Join(err, closeErr)
 }
 
 func appendParsed(files []*File, problems []error, name string, content []byte) ([]*File, []error) {
