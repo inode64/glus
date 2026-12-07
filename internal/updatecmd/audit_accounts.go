@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"iter"
 	"path"
 	"slices"
 	"strconv"
@@ -127,22 +128,26 @@ func contentLines(content string) []string {
 	return strings.Split(strings.TrimSuffix(content, "\n"), "\n")
 }
 
-// splitEntry splits line into its fields, or tells why it is malformed. A blank line, and the "+" and "-" lines of
-// NIS, are no entry.
-func splitEntry(line string, count int) ([]string, string, bool) {
-	if line == "" || line[0] == '+' || line[0] == '-' {
-		return nil, "", false
-	}
+// entries are the entries of an account file, by their line numbers, split into their count fields. A blank line,
+// and the "+" and "-" lines of NIS, are no entry; a malformed line goes to malformed, with why.
+func entries(content string, count int, malformed func(int, string)) iter.Seq2[int, []string] {
+	return func(yield func(int, []string) bool) {
+		for index, line := range contentLines(content) {
+			if line == "" || line[0] == '+' || line[0] == '-' {
+				continue
+			}
 
-	parts := strings.Split(line, ":")
+			parts := strings.Split(line, ":")
 
-	switch {
-	case len(parts) != count:
-		return nil, strconv.Itoa(len(parts)) + " fields, not " + strconv.Itoa(count), false
-	case parts[0] == "":
-		return nil, "no name", false
-	default:
-		return parts, "", true
+			switch {
+			case len(parts) != count:
+				malformed(index+1, strconv.Itoa(len(parts))+" fields, not "+strconv.Itoa(count))
+			case parts[0] == "":
+				malformed(index+1, "no name")
+			case !yield(index+1, parts):
+				return
+			}
+		}
 	}
 }
 
@@ -156,27 +161,18 @@ func parseID(text string) (uint32, bool) {
 func parsePasswd(content string, malformed func(int, string)) []account {
 	var list []account
 
-	for index, line := range contentLines(content) {
-		parts, why, isEntry := splitEntry(line, passwdFields)
-		if !isEntry {
-			if why != "" {
-				malformed(index+1, why)
-			}
-
-			continue
-		}
-
+	for number, parts := range entries(content, passwdFields, malformed) {
 		uid, uidOK := parseID(parts[2])
 		gid, gidOK := parseID(parts[3])
 
 		if !uidOK || !gidOK {
-			malformed(index+1, parts[0]+" has no numeric UID or GID")
+			malformed(number, parts[0]+" has no numeric UID or GID")
 
 			continue
 		}
 
 		list = append(list, account{
-			name: parts[0], password: parts[1], gecos: parts[4], home: parts[5], shell: parts[6], line: index + 1,
+			name: parts[0], password: parts[1], gecos: parts[4], home: parts[5], shell: parts[6], line: number,
 			uid: uid, gid: gid,
 		})
 	}
@@ -187,19 +183,10 @@ func parsePasswd(content string, malformed func(int, string)) []account {
 func parseGroups(content string, malformed func(int, string)) []group {
 	var list []group
 
-	for index, line := range contentLines(content) {
-		parts, why, isEntry := splitEntry(line, groupFields)
-		if !isEntry {
-			if why != "" {
-				malformed(index+1, why)
-			}
-
-			continue
-		}
-
+	for number, parts := range entries(content, groupFields, malformed) {
 		gid, gidOK := parseID(parts[2])
 		if !gidOK {
-			malformed(index+1, parts[0]+" has no numeric GID")
+			malformed(number, parts[0]+" has no numeric GID")
 
 			continue
 		}
@@ -212,7 +199,7 @@ func parseGroups(content string, malformed func(int, string)) []group {
 			}
 		}
 
-		list = append(list, group{name: parts[0], password: parts[1], members: members, line: index + 1, gid: gid})
+		list = append(list, group{name: parts[0], password: parts[1], members: members, line: number, gid: gid})
 	}
 
 	return list
@@ -227,17 +214,8 @@ func readSecrets(root *fsroot.Root, name string, count int, malformed func(int, 
 
 	var list []secretLine
 
-	for index, line := range contentLines(string(content)) {
-		parts, why, isEntry := splitEntry(line, count)
-		if !isEntry {
-			if why != "" {
-				malformed(index+1, why)
-			}
-
-			continue
-		}
-
-		list = append(list, secretLine{name: parts[0], password: parts[1], line: index + 1})
+	for number, parts := range entries(string(content), count, malformed) {
+		list = append(list, secretLine{name: parts[0], password: parts[1], line: number})
 	}
 
 	return list, nil
