@@ -21,8 +21,8 @@ type Result struct {
 
 var (
 	credentials = regexp.MustCompile(
-		`(?i)\b(password|passwd|token|secret|api[_-]?key|authorization)([ \t]*[:=][ \t]*|[ \t]+)` +
-			`("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`,
+		`(?i)["']?\b(password|passwd|token|secret|api[_-]?key|authorization)["']?([ \t]*[:=][ \t]*|[ \t]+)` +
+			`("(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`,
 	)
 	authorization  = regexp.MustCompile(`(?i)\bauthorization[ \t]*[:=][ \t]*[^\r\n]*`)
 	urlCredentials = regexp.MustCompile(`(?i)(https?://)[^/@\s]+:[^/@\s]+@`)
@@ -63,7 +63,7 @@ func (p Policy) scrubValue(value any) any {
 
 		for key, field := range item {
 			switch strings.ToLower(key) {
-			case "password", "passwd", "token", "secret", "api_key", "apikey", "authorization":
+			case "password", "passwd", "token", "secret", "api_key", "api-key", "apikey", "authorization":
 				item[key] = "[REDACTED]"
 			default:
 				item[key] = p.scrubValue(field)
