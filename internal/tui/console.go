@@ -163,6 +163,23 @@ func (t *TTY) control(request func(fd int) error) error {
 	return nil
 }
 
+// Session takes console over, shows list on it as Run does, and gives it back: the error is the first of the three
+// steps that failed.
+func Session(ctx context.Context, list Model, console Console) error {
+	err := console.Start()
+	if err == nil {
+		err = Run(ctx, list, console)
+	}
+
+	closeErr := console.Close()
+
+	if err != nil {
+		return err
+	}
+
+	return closeErr
+}
+
 // Run shows list on console until a key closes it or ctx ends, redrawing it after each key and resize.
 func Run(ctx context.Context, list Model, console Console) error {
 	ctx, cancel := context.WithCancel(ctx)

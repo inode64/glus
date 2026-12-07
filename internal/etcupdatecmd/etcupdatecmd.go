@@ -255,14 +255,9 @@ func (r *reporter) preen(entries []*entry) int {
 
 // browse shows the list on term, then tells what was done.
 func (r *reporter) browse(ctx context.Context, list *screen, term tui.Console) int {
-	err := term.Start()
-	if err == nil {
-		err = tui.Run(ctx, list, term)
-	}
-
-	closeErr := term.Close()
-	if err != nil || closeErr != nil {
-		return fail(r.stderr, cmp.Or(err, closeErr), cli.ExitIncomplete)
+	err := tui.Session(ctx, list, term)
+	if err != nil {
+		return fail(r.stderr, err, cli.ExitIncomplete)
 	}
 
 	text := fmt.Sprintf("glus etc-update: accepted %d, merged in part %d, discarded %d, %s left\n", list.replaced,

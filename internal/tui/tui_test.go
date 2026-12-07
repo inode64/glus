@@ -189,3 +189,15 @@ func TestMoveStaysWithinTheList(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionTakesTheTerminalAndGivesItBack(t *testing.T) {
+	t.Parallel()
+
+	term := tuitest.New(3, 4, "a", "q")
+	list := &counter{keys: nil}
+
+	err := tui.Session(t.Context(), list, term)
+	if err != nil || !term.Started || !term.Closed || !slices.Equal(list.keys, []string{"a"}) {
+		t.Fatalf("Session() = %v, started %t, closed %t, keys %q", err, term.Started, term.Closed, list.keys)
+	}
+}

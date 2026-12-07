@@ -140,14 +140,9 @@ func browse(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root, 
 		list.status = "incomplete scan: " + strings.Join(summary.Incomplete, "; ")
 	}
 
-	err = term.Start()
-	if err == nil {
-		err = tui.Run(ctx, list, term)
-	}
-
-	closeErr := term.Close()
-	if err != nil || closeErr != nil {
-		return fail(stderr, cmp.Or(err, closeErr), cli.ExitIncomplete)
+	err = tui.Session(ctx, list, term)
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
 	text := fmt.Sprintf("deleted %d paths (%s), excluded %d, %d lost paths left", list.removed, cli.Human(list.freed),
