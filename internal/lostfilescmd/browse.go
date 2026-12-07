@@ -359,10 +359,7 @@ func (b *browser) showPackages(ctx context.Context, redraw func()) {
 	case len(names) == 0:
 		b.status = "no package uses " + dirName(dir)
 	default:
-		header := fmt.Sprintf("glus lostfiles  %d packages use %s", len(names), dirName(dir))
-		if len(names) == 1 {
-			header = "glus lostfiles  1 package uses " + dirName(dir)
-		}
+		header := "glus lostfiles  " + cli.Plural(len(names), "package uses", "packages use") + " " + dirName(dir)
 
 		b.status = ""
 		b.page = &page{
@@ -772,11 +769,7 @@ func unshifted(key string) (string, bool) {
 
 // countPaths is "1 path" or "N paths".
 func countPaths(count int) string {
-	if count == 1 {
-		return "1 path"
-	}
-
-	return strconv.Itoa(count) + " paths"
+	return cli.Plural(count, "path", "paths")
 }
 
 // perform runs the action of a question, after redrawing the screen to tell that it runs.
