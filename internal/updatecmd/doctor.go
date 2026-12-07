@@ -40,6 +40,8 @@ const (
 	stateAttention = "attention"
 	stateSkipped   = "skipped"
 	stateUnknown   = "unknown"
+	// asRoot is the hint of a check that could not read what only root can.
+	asRoot = "run it as root"
 	// shownItems are the items of a check that the text names: --json gives them all.
 	shownItems = 20
 	// staleAge is how old a repository or the last update may get.

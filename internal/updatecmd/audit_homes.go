@@ -144,7 +144,7 @@ func (a *audit) sshFiles() finding {
 		"sshd refuses those keys while StrictModes is on", problems)
 	if unread > 0 && result.State == stateOK {
 		return found(name, stateUnknown, cli.Plural(unread, "directory .ssh", "directories .ssh")+
-			" could not be read", "run it as root", nil)
+			" could not be read", asRoot, nil)
 	}
 
 	return result

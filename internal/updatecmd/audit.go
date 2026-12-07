@@ -199,7 +199,7 @@ func (a *audit) unreadShadow(name string) (finding, bool) {
 	case a.accounts == nil:
 		return a.noAccounts(name), true
 	case a.accounts.shadowErr != nil:
-		return found(name, stateUnknown, a.accounts.shadowErr.Error(), "run it as root", nil), true
+		return found(name, stateUnknown, a.accounts.shadowErr.Error(), asRoot, nil), true
 	default:
 		return finding{}, false
 	}

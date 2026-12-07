@@ -457,7 +457,7 @@ func (a *audit) walkTally(name, okSummary, one, many, hint string, problems []st
 	if unread += a.walked.unreadable; unread > 0 {
 		unread := cli.Plural(unread, "path", "paths") + " could not be read"
 		if result.State == stateOK {
-			return found(name, stateUnknown, okSummary+", but "+unread, "run it as root", nil)
+			return found(name, stateUnknown, okSummary+", but "+unread, asRoot, nil)
 		}
 
 		result.Summary += "; " + unread

@@ -289,7 +289,7 @@ func (a *audit) sshd(ctx context.Context) finding {
 	if err != nil {
 		why, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 
-		return found(name, stateUnknown, "sshd -T failed: "+cmp.Or(why, err.Error()), "run it as root", nil)
+		return found(name, stateUnknown, "sshd -T failed: "+cmp.Or(why, err.Error()), asRoot, nil)
 	}
 
 	var problems []string

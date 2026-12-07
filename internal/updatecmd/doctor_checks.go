@@ -203,7 +203,7 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 		unread := strings.Split(err.Error(), "\n")
 
 		return found(name, stateUnknown, cli.Plural(len(unread), "directory", "directories")+" could not be read",
-			"run it as root", unread)
+			asRoot, unread)
 	}
 
 	files := make([]string, 0, len(updates))
