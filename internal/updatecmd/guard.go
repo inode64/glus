@@ -65,7 +65,7 @@ func (j *job) removeUnused(host machine, emerge string, options []string) int {
 		removal = append(removal, "="+cpv)
 	}
 
-	return j.run.command(commandFlags{pretendSafe: false, discard: false},
+	return j.run.command(commandFlags{},
 		host.argv(emerge, concat(options, []string{"--depclean"}, removal)...), nil)
 }
 

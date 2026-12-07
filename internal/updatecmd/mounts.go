@@ -90,7 +90,7 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 			args = host.argv(sermoctl, mount, target)
 		}
 
-		status := j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
+		status := j.run.pretendCommand(args)
 		if status != 0 {
 			j.run.error("Unable to mount " + target + where(host))
 
@@ -131,7 +131,7 @@ func (j *job) releaseOn(host machine, mounted []string, sermo bool) []string {
 			args = host.argv(sermoctl, "umount", target)
 		}
 
-		if j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil) != 0 {
+		if j.run.pretendCommand(args) != 0 {
 			failed = append(failed, target)
 		}
 	}

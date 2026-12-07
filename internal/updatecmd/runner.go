@@ -117,6 +117,11 @@ func (r *runner) tagged(color, label, text string) string {
 	return r.colors.reset + "[" + color + label + r.colors.reset + "] " + text + "\n"
 }
 
+// pretendCommand runs args, a command that honors the pretend mode of the run itself, in pretend mode too.
+func (r *runner) pretendCommand(args []string) int {
+	return r.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
+}
+
 // command runs args, or internal when it is set, as glus.sh's "command" did, and returns their exit status. A
 // failure is reported; in a quiet run, or with discard, with the end of its output.
 func (r *runner) command(flags commandFlags, args []string, internal func(io.Writer) int) int {

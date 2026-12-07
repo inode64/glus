@@ -253,8 +253,7 @@ func (j *job) planMaintenance() {
 	}
 
 	j.add("Maintain world metadata", func() int {
-		return j.run.command(commandFlags{pretendSafe: true, discard: false},
-			concat([]string{emaintProgram}, j.emaintArgs, []string{"world"}), nil)
+		return j.run.pretendCommand(concat([]string{emaintProgram}, j.emaintArgs, []string{"world"}))
 	})
 
 	if set.clean == yes {
@@ -296,7 +295,7 @@ func (j *job) updateWebapps() int {
 		args = append(args, "--pretend")
 	}
 
-	return j.run.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
+	return j.run.pretendCommand(args)
 }
 
 // addHook adds the step of a hook that glus.yml sets.
@@ -436,7 +435,6 @@ func (j *job) etcUpdatePortage() int {
 func (j *job) compile(args ...string) int {
 	set := j.set
 	discard := commandFlags{pretendSafe: false, discard: true}
-	safe := commandFlags{pretendSafe: true, discard: false}
 
 	if !set.selective() {
 		status := j.run.command(discard, []string{"update_devel"}, j.updateDevel)
@@ -466,7 +464,7 @@ func (j *job) compile(args ...string) int {
 
 	// The extra options go before args, which may end with "--" and the packages.
 	build := func(extra ...string) int {
-		return j.run.command(safe, concat([]string{emerge, "-v", "-1"}, flags, extra, args), nil)
+		return j.run.pretendCommand(concat([]string{emerge, "-v", "-1"}, flags, extra, args))
 	}
 
 	oomBefore := j.oomKills()
@@ -476,7 +474,7 @@ func (j *job) compile(args ...string) int {
 		return status
 	}
 
-	status = j.run.command(safe, concat([]string{emaintProgram}, j.emaintArgs, []string{"--yes", "merges"}), nil)
+	status = j.run.pretendCommand(concat([]string{emaintProgram}, j.emaintArgs, []string{"--yes", "merges"}))
 	if status != 0 {
 		return status
 	}
@@ -656,14 +654,12 @@ func (j *job) emergeAction(args ...string) int {
 		return refused
 	}
 
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		concat([]string{emerge}, j.emergeArgs(), args), nil)
+	return j.run.pretendCommand(concat([]string{emerge}, j.emergeArgs(), args))
 }
 
 // eclean removes with glus eclean the distfiles, or the binary packages, as args say, that nothing installed needs.
 func (j *job) eclean(args ...string) int {
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		concat([]string{j.sys.glus, "eclean"}, j.pretendArgs, args), nil)
+	return j.run.pretendCommand(concat([]string{j.sys.glus, "eclean"}, j.pretendArgs, args))
 }
 
 func (j *job) ensureCrypt() int {

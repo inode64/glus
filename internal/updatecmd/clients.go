@@ -212,8 +212,7 @@ func (j *job) copyEtc(host machine) int {
 
 	etc := filepath.Join(etcDir(j.set.vars), "portage")
 
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		append(args, etc+"/", host.destination+":/etc/portage/"), nil)
+	return j.run.pretendCommand(append(args, etc+"/", host.destination+":/etc/portage/"))
 }
 
 // mountClient mounts on the client the trees below Portage's that its fstab lists and are not mounted, and
@@ -277,8 +276,7 @@ func (j *job) installToolchain(host machine, slot string) bool {
 
 // clientEmerge runs emerge with args on the client, which installs binary packages only.
 func (j *job) clientEmerge(host machine, args ...string) int {
-	return j.run.command(commandFlags{pretendSafe: true, discard: false},
-		host.argv("emerge", concat(j.colorArgs, j.pretendArgs, args)...), nil)
+	return j.run.pretendCommand(host.argv("emerge", concat(j.colorArgs, j.pretendArgs, args)...))
 }
 
 // consistent tells whether glus revdep, which the client must have, finds every library that the files of the
@@ -303,7 +301,7 @@ func (j *job) clientHook(host machine, name string) int {
 		return 0
 	}
 
-	return j.run.command(commandFlags{pretendSafe: false, discard: false}, host.argv(program, args...), nil)
+	return j.run.command(commandFlags{}, host.argv(program, args...), nil)
 }
 
 // hookCommand is the program of a hook of glus.yml and its arguments; found is false when the hook is not set, or
