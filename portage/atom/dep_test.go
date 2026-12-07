@@ -64,6 +64,31 @@ func TestDepMatches(t *testing.T) {
 	}
 }
 
+// TestTildeMatchesTheVersionAsWritten checks "~", which takes any revision of the version written as such: Portage
+// compares the text, so a version with other zeros, equal for vercmp, is another one.
+func TestTildeMatchesTheVersionAsWritten(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		dep, cpv string
+		want     bool
+	}{
+		{dep: "~app-misc/foo-1.0", cpv: "app-misc/foo-1.0-r3", want: true},
+		{dep: "~app-misc/foo-1.0-r1", cpv: "app-misc/foo-1.0", want: true},
+		{dep: "~app-misc/foo-1.0", cpv: "app-misc/foo-1.00", want: false},
+		{dep: "~app-misc/foo-00.3-r01", cpv: "app-misc/foo-0.3", want: false},
+	} {
+		dep, err := atom.ParseDep(test.dep, atom.DepOptions{Wildcards: false, Blockers: false})
+		if err != nil {
+			t.Fatalf("ParseDep(%q): %v", test.dep, err)
+		}
+
+		if got := dep.Matches(match(t, test.cpv, "0", "local")); got != test.want {
+			t.Errorf("%q matches %s: %v; want %v", test.dep, test.cpv, got, test.want)
+		}
+	}
+}
+
 // TestGlobMatchesAtVersionBoundaries checks "=*" where the pattern ends in a letter or a suffix without a number:
 // a revision or a later suffix starts a new part, as "._-" do in Portage's match_from_list.
 func TestGlobMatchesAtVersionBoundaries(t *testing.T) {
@@ -85,7 +110,7 @@ func TestGlobMatchesAtVersionBoundaries(t *testing.T) {
 			t.Fatalf("ParseDep(%q): %v", test.dep, err)
 		}
 
-		if got := dep.Matches(match(t, test.cpv, "0", "gentoo")); got != test.want {
+		if got := dep.Matches(match(t, test.cpv, "0", "local")); got != test.want {
 			t.Errorf("%q matches %s: %v; want %v", test.dep, test.cpv, got, test.want)
 		}
 	}

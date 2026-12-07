@@ -239,7 +239,8 @@ func (d Dep) matchesVersion(cpv CPV) bool {
 	case OpTilde:
 		version, _, _ := strings.Cut(d.Version, "-r")
 
-		return CompareVersions(cpv.Version, version) == 0
+		// As the text, as Portage's match_from_list does: ~foo-1.0 does not take foo-1.00.
+		return cpv.Version == version
 	case OpLess:
 		return CompareVersions(cpv.VR(), d.Version) < 0
 	case OpLessEqual:
