@@ -417,7 +417,8 @@ func shell(lines []string, dir string, env []string, owner *account) []command {
 
 // environment is the environment of the commands: the one of glus with vars, and the home of owner.
 func environment(owner *account, vars ...string) []string {
-	env := slices.Clone(os.Environ())
+	// os.Environ returns a copy, which the appends below cannot share with another caller.
+	env := os.Environ()
 	if owner != nil {
 		env = append(env, "HOME="+owner.home, "USER="+owner.name, "LOGNAME="+owner.name)
 	}

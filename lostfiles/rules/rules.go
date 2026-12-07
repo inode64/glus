@@ -330,17 +330,7 @@ func parseTerm(text string) (Term, error) {
 
 // Holds reports whether the condition holds on env.
 func (c Condition) Holds(env Env) bool {
-	if len(c.Terms) == 0 {
-		return true
-	}
-
-	for _, term := range c.Terms {
-		if term.holds(env) {
-			return true
-		}
-	}
-
-	return false
+	return len(c.Terms) == 0 || slices.ContainsFunc(c.Terms, func(term Term) bool { return term.holds(env) })
 }
 
 // String is the condition as a header body: "*" for the zero Condition.
