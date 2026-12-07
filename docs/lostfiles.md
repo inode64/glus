@@ -441,7 +441,7 @@ keep the order by path, and the cursor stays on its path when the order changes.
 | `d`, `Delete` | Delete the path, a directory with everything below it, after a `y` unless the question is off. |
 | `c` | Turn the question before a deletion on or off, until the list closes; the key line says which. |
 | `Shift` and a move | Select the paths that the cursor passes, for `d` to delete them all; see below. |
-| `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file). |
+| `x` | Exclude the path: add it to the `exclude` list of the [settings file](#settings-file); not a broken link or the directory of an interrupted merge, which a scan reports all the same. |
 | `X` | Exclude the directory that holds the path, after a `y`. |
 | `p` | List the packages that use the directory, or the directory that holds the path. |
 | `?`, `h`, `F1` | List every key, those of the editor too; the same key, `q` or `Esc` go back. |

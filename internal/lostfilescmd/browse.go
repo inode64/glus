@@ -832,6 +832,10 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 	name, isDir := current.event.Path, current.event.Type == lostfiles.TypeDir
 	if directory {
 		name, isDir = path.Dir(name), true
+	} else if what := staysReported(current.event); what != "" {
+		b.status = "not excluded: a scan reports " + what + " even where a rule hides it"
+
+		return
 	}
 
 	pattern := literalPattern(name)
@@ -864,6 +868,19 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 	b.status = tui.Bold + "Exclude " + cli.Quote(
 		pattern,
 	) + " and everything below it in " + settingsFile + "? y/N" + tui.Plain
+}
+
+// staysReported names what event is when a scan reports it even where a rule or an exclusion hides it: a broken
+// link, or the directory of an interrupted merge. It is empty for any other path.
+func staysReported(event lostfiles.Event) string {
+	switch {
+	case event.Type == lostfiles.TypeBroken:
+		return "a broken link"
+	case slices.Contains(event.Hints, lostfiles.HintInterruptedMerge):
+		return "the directory of an interrupted merge"
+	default:
+		return ""
+	}
 }
 
 // drop takes name and everything below it off the list.

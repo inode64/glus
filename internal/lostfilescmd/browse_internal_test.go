@@ -1032,7 +1032,15 @@ func TestListExcludes(t *testing.T) {
 	actions := &fakeActions{packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: nil, contents: nil}
 	list.actions = actions
 
-	// /usr/bin/dangling, a file: excluded at once.
+	// /usr/bin/dangling, a broken link, which a scan reports all the same: not excluded.
+	press(t, list, "j", "x")
+
+	if list.status != "not excluded: a scan reports a broken link even where a rule hides it" ||
+		len(actions.excluded) != 0 || !slices.Contains(paths(list), dangling) {
+		t.Fatalf("x on a broken link: status %q, excluded %q", list.status, actions.excluded)
+	}
+
+	// /usr/bin/stray, a file: excluded at once.
 	press(t, list, "j", "x")
 
 	// /usr/share/foo/leftover, a directory listed with its contents: the pattern ends in "/", and the contents go
@@ -1052,13 +1060,13 @@ func TestListExcludes(t *testing.T) {
 
 	press(t, list, "y")
 
-	want := []string{dangling, leftover + "/", cacheOld + "/"}
+	want := []string{strayEntry, leftover + "/", cacheOld + "/"}
 	if !slices.Equal(actions.excluded, want) {
 		t.Errorf("excluded %q; want %q", actions.excluded, want)
 	}
 
 	for _, name := range paths(list) {
-		if name == dangling || strings.HasPrefix(name, leftover) || strings.HasPrefix(name, cacheOld) {
+		if name == strayEntry || strings.HasPrefix(name, leftover) || strings.HasPrefix(name, cacheOld) {
 			t.Errorf("%s is still listed", name)
 		}
 	}
