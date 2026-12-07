@@ -369,12 +369,15 @@ func TestCheckAndUsage(t *testing.T) {
 		}
 	}
 
-	var stdout bytes.Buffer
-
 	none := system{exec: nil, client: nil, root: dir, env: nil}
-	if status := run(t.Context(), []string{"-h"}, &stdout, io.Discard, none); status != 0 ||
-		!strings.HasPrefix(stdout.String(), "usage: glus webapps") {
-		t.Errorf("help: status %d", status)
+
+	for _, help := range []string{"-h", "--help"} {
+		var stdout bytes.Buffer
+
+		if status := run(t.Context(), []string{help}, &stdout, io.Discard, none); status != 0 ||
+			!strings.HasPrefix(stdout.String(), "usage: glus webapps") {
+			t.Errorf("%s: status %d, stdout %q", help, status, stdout.String())
+		}
 	}
 }
 

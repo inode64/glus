@@ -82,7 +82,6 @@ type options struct {
 	apps            []string
 	pretend         bool
 	check           bool
-	help            bool
 	healthchecksSet bool
 	noHealthchecks  bool
 }
@@ -105,11 +104,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, sys system) int {
 	opts, err := parse(args)
 	if err != nil {
-		return cli.Write(stderr, "glus webapps: "+err.Error()+"\n\n"+usage, cli.ExitUsage)
-	}
-
-	if opts.help {
-		return cli.Write(stdout, usage, cli.ExitOK)
+		return cli.Usage(stdout, stderr, "glus webapps", usage, err)
 	}
 
 	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: nil, ConfigDir: opts.configDir})
@@ -211,17 +206,8 @@ func parse(args []string) (options, error) {
 	flags.StringVar(&opts.configDir, configDirFlag, "", "")
 	flags.StringVar(&opts.healthchecks, healthchecksFlag, "", "")
 	flags.BoolVar(&opts.noHealthchecks, "no-"+healthchecksFlag, false, "")
-	flags.BoolVar(&opts.help, "h", false, "")
-	flags.BoolVar(&opts.help, "help", false, "")
 
 	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return options{
-			configDir: "", healthchecks: "", apps: nil, pretend: false, check: false, help: true,
-			healthchecksSet: false, noHealthchecks: false,
-		}, nil
-	}
-
 	if err != nil {
 		return options{}, fmt.Errorf("%w: %w", errUsage, err)
 	}
