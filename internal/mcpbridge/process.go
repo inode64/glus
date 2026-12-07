@@ -48,6 +48,10 @@ func process(ctx context.Context, binary string, args []string, input io.Reader,
 	}
 
 	err := cmd.Run()
+	if cmd.Process != nil {
+		// WaitDelay closes inherited pipes after the parent exits, but leaves its children alive.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) //nolint:errcheck // The group may already be gone.
+	}
 
 	if ctx.Err() != nil {
 		return cli.ExitIncomplete, stdout, stderr, fmt.Errorf("diagnostic cancelled: %w", ctx.Err())
