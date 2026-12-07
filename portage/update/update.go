@@ -576,10 +576,7 @@ func hiddenAbove(candidates []candidate, installed atom.CPV, best *repo.Ebuild) 
 
 // label names the sets of the targets that hold a result's package.
 func (c *Checker) label(result Result) Result {
-	match := atom.Match{
-		CPV:  atom.CPV{Category: "", Name: "", Version: "", Revision: ""},
-		Slot: atom.Slot{Main: result.Slot, Sub: ""}, Repo: "",
-	}
+	var match atom.Match
 
 	switch {
 	case result.Installed != nil:
