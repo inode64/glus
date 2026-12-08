@@ -229,13 +229,17 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 	return nil
 }
 
-// Compare orders releases of the kernel by their numbers, as 6.12.50-gentoo, then by the revision of their sources,
-// as 6.12.50-gentoo-r1, an empty one first, and then by name.
+// Compare orders releases of the kernel as CompareVersions does, and then by name.
 func Compare(one, other string) int {
+	return cmp.Or(CompareVersions(one, other), strings.Compare(one, other))
+}
+
+// CompareVersions orders releases of the kernel by their numbers, as 6.12.50-gentoo, and then by the revision of
+// their sources, as 6.12.50-gentoo-r1, an empty one first: 6.12.50-gentoo and 6.12.50-gentoo-dist are one version.
+func CompareVersions(one, other string) int {
 	return cmp.Or(
 		slices.Compare(releaseNumbers(one), releaseNumbers(other)),
 		cmp.Compare(revision(one), revision(other)),
-		strings.Compare(one, other),
 	)
 }
 

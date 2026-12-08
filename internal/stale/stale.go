@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/internal/kernels"
 )
 
 // deleted is what the kernel appends to the name of a file that was removed or replaced while it was mapped.
@@ -210,7 +212,7 @@ type Kernel struct {
 
 // Pending tells whether a reboot would start a newer kernel.
 func (k Kernel) Pending() bool {
-	return k.Running != "" && compareReleases(k.Newest, k.Running) > 0
+	return k.Running != "" && kernels.CompareVersions(k.Newest, k.Running) > 0
 }
 
 // ReadKernel tells the running and newest kernels of the system at root. The kernels installed are those that
@@ -228,7 +230,7 @@ func ReadKernel(root string) Kernel {
 	}
 
 	for _, release := range releases {
-		if compareReleases(release, kernel.Newest) > 0 {
+		if kernels.CompareVersions(release, kernel.Newest) > 0 {
 			kernel.Newest = release
 		}
 	}
@@ -278,43 +280,4 @@ func names(dir string) []string {
 	}
 
 	return list
-}
-
-// compareReleases orders releases of the kernel by their numbers, as 6.12.50-gentoo, and then by the revision of
-// their sources, as 6.12.50-gentoo-r1: an empty one first.
-func compareReleases(one, other string) int {
-	return cmp.Or(
-		slices.Compare(releaseNumbers(one), releaseNumbers(other)),
-		cmp.Compare(revision(one), revision(other)),
-	)
-}
-
-// revision is the revision of the sources that a release names, as 1 for 6.12.50-gentoo-r1, or 0.
-func revision(release string) int {
-	for part := range strings.SplitSeq(release, "-") {
-		if digits, found := strings.CutPrefix(part, "r"); found {
-			number, err := strconv.Atoi(digits)
-			if err == nil {
-				return number
-			}
-		}
-	}
-
-	return 0
-}
-
-func releaseNumbers(release string) []int {
-	numbers := []int{}
-
-	version, _, _ := strings.Cut(release, "-")
-	for part := range strings.SplitSeq(version, ".") {
-		number, err := strconv.Atoi(part)
-		if err != nil {
-			break
-		}
-
-		numbers = append(numbers, number)
-	}
-
-	return numbers
 }
