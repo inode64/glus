@@ -93,4 +93,4 @@ not checked.
 | 0 | No advisory affects the system. |
 | 1 | Some advisories affect the system. |
 | 2 | Usage or configuration errors, such as a system without a main repository or a tree that is not mounted. |
-| 3 | Incomplete: some advisories or ebuilds could not be read. |
+| 3 | Incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system. |

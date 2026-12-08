@@ -38,7 +38,7 @@ Each affected package is a line: the advisory, the installed version, the title 
 it; a summary follows on standard error.
 
 Exit status: 0 no advisory affects the system, 1 some advisories affect it, 2 usage or configuration errors,
-3 incomplete: some advisories could not be read.
+3 incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system.
 `
 
 // errNoAdvisories reports a system whose main repository holds no advisories.
