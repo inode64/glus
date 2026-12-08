@@ -177,7 +177,7 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 
 	byCP := vdb.ByCP(installed)
 	olds := olderSlots(byCP)
-	selected := d.selectedGCC(byCP[gccPackage])
+	selected, profile := d.selectedGCC(byCP[gccPackage])
 
 	if len(olds) == 0 && selected == "" {
 		return found(name, stateOK, "one slot each of gcc, Python and LLVM", "", nil)
@@ -213,7 +213,7 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 
 	if selected != "" {
 		parts = append(parts, selected)
-		hints = append(hints, "gcc-config "+newestSlot(byCP[gccPackage]).Slot.Main)
+		hints = append(hints, "gcc-config "+profile)
 	}
 
 	if len(parts) > 0 {
@@ -373,32 +373,37 @@ func worldAtoms(root *fsroot.Root) []atom.Dep {
 }
 
 // selectedGCC words the gcc that gcc-config selects when it is installed and older than the newest of slots, the
-// installed versions of gcc, or is empty.
-func (d *doctor) selectedGCC(slots []vdb.Package) string {
+// installed versions of gcc, with the profile of the newest to select instead, or is empty. gcc-config takes a
+// profile by its name, CHOST-SLOT, as it takes a bare number for a position in its list. A CHOST without a profile
+// of the newest slot, as that of a cross compiler of crossdev, does not count.
+func (d *doctor) selectedGCC(slots []vdb.Package) (string, string) {
 	newest := newestSlot(slots)
 	if newest.CPV.Name == "" {
-		return ""
+		return "", ""
 	}
 
 	entries, err := d.root.ReadDir(gccConfigDir)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), "config-") {
+		chost, isConfig := strings.CutPrefix(entry.Name(), "config-")
+		if !isConfig {
 			continue
 		}
 
 		current := repo.KeyValues(d.root, path.Join(gccConfigDir, entry.Name()))["CURRENT"]
+		slot, named := strings.CutPrefix(current, chost+"-")
+		profile := chost + "-" + newest.Slot.Main
+		_, err := d.root.Lstat(path.Join(gccConfigDir, profile))
 
-		slot := current[strings.LastIndexByte(current, '-')+1:]
-		if slot != newest.Slot.Main && slices.ContainsFunc(slots, func(pkg vdb.Package) bool {
+		if named && slot != newest.Slot.Main && err == nil && slices.ContainsFunc(slots, func(pkg vdb.Package) bool {
 			return pkg.Slot.Main == slot
 		}) {
-			return "gcc-config selects gcc " + slot + ", not the newest, " + newest.Slot.Main
+			return "gcc-config selects gcc " + slot + ", not the newest, " + newest.Slot.Main, profile
 		}
 	}
 
-	return ""
+	return "", ""
 }

@@ -392,6 +392,7 @@ func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
 		"RDEPEND": ">=dev-lang/python-3.11 || ( dev-lang/python:3.11 dev-lang/python:3.13 )",
 	})
 	tree.File("/etc/env.d/gcc/config-x86_64-pc-linux-gnu", "CURRENT=x86_64-pc-linux-gnu-13\n")
+	tree.File("/etc/env.d/gcc/x86_64-pc-linux-gnu-14", "")
 	tree.File("/var/lib/portage/world", "app-misc/old\ndev-lang/python\nllvm-core/llvm:18\n")
 
 	got := fix.doctor(t)
@@ -400,11 +401,19 @@ func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
 		"\n  attention  eapi: 1 package built with an EAPI that gentoo bans; 1 with a deprecated EAPI (7); "+
 			"emerge --oneshot them again, or update them\n               =app-misc/old-1 (EAPI 6)\n",
 		"\n  attention  old-slots: 2 older slots that nothing needs; gcc-config selects gcc 13, not the newest, 14; "+
-			"emerge --depclean removes them; gcc-config 14\n"+
+			"emerge --depclean removes them; gcc-config x86_64-pc-linux-gnu-14\n"+
 			"               sys-devel/gcc:13 (13.2.0): nothing installed needs it\n"+
 			"               dev-lang/python:3.11 (3.11.9): nothing installed needs it\n"+
 			"               dev-lang/python:3.12 (3.12.8): needed by app-misc/old-1\n"+
 			"               llvm-core/llvm:18 (18.1.8): the world file asks for it\n")
+
+	// The cross compiler of crossdev, which has no gcc 14, selects its own.
+	tree.File("/etc/env.d/gcc/config-x86_64-pc-linux-gnu", "CURRENT=x86_64-pc-linux-gnu-14\n")
+	tree.File("/etc/env.d/gcc/config-aarch64-unknown-linux-gnu", "CURRENT=aarch64-unknown-linux-gnu-13\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  attention  old-slots: 2 older slots that nothing needs; emerge --depclean removes them\n")
 }
 
 func TestDoctorTellsABootWithoutRoomOrNotMounted(t *testing.T) {
