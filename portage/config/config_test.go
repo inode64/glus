@@ -684,6 +684,31 @@ func TestSets(t *testing.T) {
 	}
 }
 
+func TestSetsTellAWorldThatCannotBeReached(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	selected, err := config.Selected(tree.Root(), config.WorldFile)
+	if len(selected) != 0 || err != nil {
+		t.Errorf("a missing world: %v, %v; want none", selected, err)
+	}
+
+	// A loop of links stands in for /var/lib/portage, 2770 root:portage, which a user outside the group cannot
+	// search: its world is not missing, but unknown.
+	vdbtest.Link(t, tree.Dir, "/var/lib/portage", "portage")
+
+	_, err = config.Selected(tree.Root(), config.WorldFile)
+	if err == nil {
+		t.Error("a world that cannot be reached read as empty")
+	}
+
+	_, err = load(t, tree).Set(config.SetSelected)
+	if err == nil {
+		t.Error("@selected read as empty with a world that cannot be reached")
+	}
+}
+
 func TestGlusConfExpandsAsTheShellDid(t *testing.T) {
 	t.Parallel()
 

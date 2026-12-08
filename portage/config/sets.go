@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -145,14 +146,17 @@ func (c *Config) setMembers(name string) ([]line, error) {
 }
 
 // readSetFile reads a file of atoms and set names; a missing world file is an empty world, but one that cannot
-// be read, as by a user other than root, is an error.
+// be read, as by a user other than root, or whose directory cannot be searched, is an error.
 func readSetFile(root *fsroot.Root, name string) ([]line, error) {
 	_, err := root.Lstat(name)
-	if err != nil {
-		return nil, nil //nolint:nilerr // A missing file is an empty set.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
 
-	_, err = root.ReadFile(name)
+	if err == nil {
+		_, err = root.ReadFile(name)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("read package set: %w", err)
 	}
