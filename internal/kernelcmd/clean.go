@@ -3,6 +3,7 @@ package kernelcmd
 import (
 	"cmp"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
@@ -182,8 +183,8 @@ func (s *system) list(out io.Writer, keep int) int {
 		}
 	}
 
-	lines = append(lines, cli.Plural(len(s.kernels), "kernel", "kernels")+"; clean would remove "+
-		cli.Plural(removed, "of them", "of them")+", "+cli.Human(freed)+"\n")
+	lines = append(lines, kernelCount(len(s.kernels))+"; clean would remove "+strconv.Itoa(removed)+" of them, "+
+		cli.Human(freed)+"\n")
 
 	return cli.Write(out, strings.Join(lines, ""), cli.ExitOK)
 }
@@ -284,12 +285,17 @@ func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
 	run.removed++
 }
 
+// kernelCount words a count of kernels.
+func kernelCount(count int) string {
+	return cli.Plural(count, "kernel", "kernels")
+}
+
 // cleanSummary tells what clean removed, what it left to the packages, and that the boot loader needs its menu
 // updated when it removed files of /boot.
 func (s *system) cleanSummary(run *cleaning) int {
 	text := "No kernel to remove\n"
 	if run.removed > 0 {
-		text = run.verb + cli.Plural(run.removed, "kernel", "kernels") + ", " + cli.Human(run.freed) + "\n"
+		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed) + "\n"
 	}
 
 	if run.left > 0 {
