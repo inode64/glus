@@ -422,6 +422,8 @@ func TestDoctorTellsABootWithoutRoomOrNotMounted(t *testing.T) {
 	fix, tree := doctorFixture(t, "")
 	tree.File("/boot/vmlinuz-"+healthyKernel, strings.Repeat("k", 3000))
 	tree.File("/boot/initramfs-"+healthyKernel+".img", strings.Repeat("i", 2000))
+	// The copy that make install kept when it installed the release again: another release takes no room for it.
+	tree.File("/boot/vmlinuz-"+healthyKernel+".old", strings.Repeat("k", 3000))
 	tree.File("/boot/vmlinuz-6.6.1-gentoo", strings.Repeat("k", 1000))
 
 	fix.sys.freeSpace = func(string) (float64, error) { return 4096, nil }

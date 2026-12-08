@@ -83,12 +83,15 @@ func (d *doctor) boot() finding {
 	return found(name, stateOK, summary, "", nil)
 }
 
-// bootSize is how much the files of kernel in /boot take.
+// bootSize is how much the files of kernel in /boot take, without the .old copies that make install keeps when it
+// installs a release again: another release takes room for its files once.
 func (d *doctor) bootSize(kernel kernels.Kernel) int64 {
 	size := int64(0)
 
 	for _, file := range kernel.Boot {
-		size += kernels.Size(d.root, file)
+		if !strings.HasSuffix(file, ".old") {
+			size += kernels.Size(d.root, file)
+		}
 	}
 
 	return size
