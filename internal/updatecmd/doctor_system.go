@@ -16,6 +16,7 @@ import (
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -25,8 +26,6 @@ const (
 	gccPackage   = "sys-devel/gcc"
 	// shownNeeders are the packages that a line of old-slots names as needing a slot.
 	shownNeeders = 3
-	// configLimit bounds what is read of a file of configuration, such as layout.conf.
-	configLimit = 1 << 20
 )
 
 // toolchainPackages are the packages whose older slots stay installed after an update, until emerge --depclean
@@ -109,7 +108,7 @@ func (d *doctor) eapi(ctx context.Context) finding {
 		return found(name, stateUnknown, d.mainProblem, "", nil)
 	}
 
-	layout := keyValues(d.root, path.Join(d.main.Location, "metadata", "layout.conf"))
+	layout := repo.Layout(d.root, d.main.Location)
 	banned, deprecated := strings.Fields(layout["eapis-banned"]), strings.Fields(layout["eapis-deprecated"])
 
 	if len(banned)+len(deprecated) == 0 {
@@ -150,25 +149,6 @@ func (d *doctor) eapi(ctx context.Context) finding {
 	}
 
 	return result
-}
-
-// keyValues are the "key = value" lines of the file name of root, as layout.conf holds them, or none.
-func keyValues(root *fsroot.Root, name string) map[string]string {
-	values := map[string]string{}
-
-	content, err := root.ReadFileLimit(name, configLimit)
-	if err != nil {
-		return values
-	}
-
-	for _, line := range contentLines(string(content)) {
-		key, value, found := strings.Cut(line, "=")
-		if found && !strings.HasPrefix(strings.TrimSpace(key), "#") {
-			values[strings.TrimSpace(key)] = strings.TrimSpace(value)
-		}
-	}
-
-	return values
 }
 
 // oldSlot is an older slot of a package of the toolchain, and what keeps it installed.
@@ -401,7 +381,7 @@ func (d *doctor) selectedGCC(slots []vdb.Package) string {
 			continue
 		}
 
-		current := keyValues(d.root, path.Join(gccConfigDir, entry.Name()))["CURRENT"]
+		current := repo.KeyValues(d.root, path.Join(gccConfigDir, entry.Name()))["CURRENT"]
 
 		slot := current[strings.LastIndexByte(current, '-')+1:]
 		if slot != newest.Slot.Main && slices.ContainsFunc(slots, func(pkg vdb.Package) bool {

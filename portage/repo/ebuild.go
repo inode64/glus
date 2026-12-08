@@ -114,7 +114,7 @@ func (s *Set) ebuild(repo *Repo, cpv atom.CPV) (Ebuild, error) {
 		path.Join(repo.Location, "metadata", "md5-cache", cpv.Category, cpv.PF()),
 		path.Join(s.depCacheDir, repo.Location, cpv.Category, cpv.PF()),
 	} {
-		values := readKeyValues(s.root, entry)
+		values := KeyValues(s.root, entry)
 		if len(values) == 0 {
 			continue
 		}

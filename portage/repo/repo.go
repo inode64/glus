@@ -225,7 +225,7 @@ func (s *Set) add(sect *section, isMain bool) {
 		return
 	}
 
-	layout := readKeyValues(s.root, path.Join(location, "metadata", "layout.conf"))
+	layout := Layout(s.root, location)
 	name := nameAt(s.root, location, sect.name)
 
 	priority, err := strconv.Atoi(sect.values[priorityKey])
@@ -328,9 +328,15 @@ func sectionNamed(name string, sections map[string]*section, order *[]string) *s
 	return sect
 }
 
-// readKeyValues reads "key = value" lines, such as layout.conf and the entries of the metadata caches; a missing
-// file has none.
-func readKeyValues(root *fsroot.Root, name string) map[string]string {
+// Layout are the keys of the metadata/layout.conf of the repository at location, such as its masters and the EAPIs
+// that it bans; none when it has none.
+func Layout(root *fsroot.Root, location string) map[string]string {
+	return KeyValues(root, path.Join(location, "metadata", "layout.conf"))
+}
+
+// KeyValues reads "key = value" lines, such as layout.conf and the entries of the metadata caches; a missing file
+// has none.
+func KeyValues(root *fsroot.Root, name string) map[string]string {
 	values := map[string]string{}
 
 	content, err := root.ReadFile(name)
@@ -355,9 +361,11 @@ func readKeyValues(root *fsroot.Root, name string) map[string]string {
 // nameAt is the name that the repository at location gives itself, or fallback. The repo-name of layout.conf
 // comes first, as in Portage, which lets it tell apart two copies of a repository with the same repo_name.
 func nameAt(root *fsroot.Root, location, fallback string) string {
-	layout := readKeyValues(root, path.Join(location, "metadata", "layout.conf"))
-
-	return cmp.Or(layout["repo-name"], firstLine(root, path.Join(location, "profiles", "repo_name")), fallback)
+	return cmp.Or(
+		Layout(root, location)["repo-name"],
+		firstLine(root, path.Join(location, "profiles", "repo_name")),
+		fallback,
+	)
 }
 
 func firstLine(root *fsroot.Root, name string) string {
