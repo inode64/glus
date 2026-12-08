@@ -157,6 +157,16 @@ func TestStatusTellsHowTheLastRunEnded(t *testing.T) {
 	assertContains(t, fix.show(t, showLogs).stdout, "  unfinished  -     -         "+name)
 }
 
+func TestStatusAndLogsTellARunThatPretended(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag), 0)
+
+	assertContains(t, fix.show(t, showStatus).stdout, "\nLast run: update (partial), success, started ")
+	assertContains(t, fix.show(t, showLogs).stdout, "  update (partial)  success  ")
+}
+
 func TestStatusFindsTheRunInProgressWithoutTakingTheLock(t *testing.T) {
 	t.Parallel()
 

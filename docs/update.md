@@ -192,7 +192,10 @@ while glus status >/dev/null; [ $? -eq 1 ]; do sleep 60; done
 ```
 
 `glus logs` lists the runs in the log directory, oldest first, with the command,
-the state, the exit status and the duration of each one. `glus logs RUN` shows
+the state, the exit status and the duration of each one. Both mark as
+`(partial)` a run that does not bring the whole system up to date: one that
+pretends, only downloads, or updates only some packages or clients, which
+`glus doctor` does not take for the last update either. `glus logs RUN` shows
 the summary of a run, or what an unfinished run recorded, and the log of each
 command with the number of its step; `glus logs RUN STEP` prints the output of
 the commands of that step. RUN is `last`, the name of a command for its newest

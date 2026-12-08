@@ -100,6 +100,16 @@ type runRecord struct {
 	partial bool
 }
 
+// name is the command of the run, marked as partial when the run did not bring the whole system up to date, as one
+// that pretended: such a run is not the update that the host needs.
+func (r runRecord) name() string {
+	if r.partial {
+		return r.command + " (partial)"
+	}
+
+	return r.command
+}
+
 // commandLog is the log of a command of a run, as its .meta file tells it.
 type commandLog struct {
 	ended    time.Time
@@ -521,7 +531,7 @@ func idleReport(runs []runRecord) string {
 
 	for _, run := range slices.Backward(runs) {
 		if run.finished {
-			lines = append(lines, fmt.Sprintf("Last run: %s, %s, started %s, %s", run.command, run.state,
+			lines = append(lines, fmt.Sprintf("Last run: %s, %s, started %s, %s", run.name(), run.state,
 				run.localTime(), run.duration), "Logs: "+run.dir)
 
 			break
@@ -553,7 +563,7 @@ func activeReport(holder int, where *places, runs []runRecord) string {
 
 	run := runs[index]
 	logs := readCommandLogs(run.dir)
-	lines = append(lines, fmt.Sprintf("Command: %s, started %s, %s ago", run.command,
+	lines = append(lines, fmt.Sprintf("Command: %s, started %s, %s ago", run.name(),
 		run.localTime(), time.Since(run.started).Round(time.Second)), "Logs: "+run.dir)
 	lines = append(lines, stepLines(run.dir)...)
 
@@ -631,7 +641,7 @@ func listRuns(runs []runRecord) string {
 
 	for _, run := range runs {
 		lines = append(lines, strings.Join([]string{
-			run.localTime(), run.command, run.state, run.status, run.duration,
+			run.localTime(), run.name(), run.state, run.status, run.duration,
 			filepath.Base(run.dir),
 		}, "\t"))
 	}
@@ -705,7 +715,7 @@ func showRun(run runRecord, logs []commandLog) string {
 	if err == nil {
 		lines = append(lines, strings.TrimSuffix(string(content), "\n"))
 	} else {
-		lines = append(lines, fmt.Sprintf("%s %s: %s, started %s", run.command, filepath.Base(run.dir), run.state,
+		lines = append(lines, fmt.Sprintf("%s %s: %s, started %s", run.name(), filepath.Base(run.dir), run.state,
 			run.localTime()), "Logs: "+run.dir)
 		lines = append(lines, stepLines(run.dir)...)
 	}
