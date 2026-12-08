@@ -105,15 +105,15 @@ A client that fails does not stop the others. The summary names the clients
 with errors, and those that a broken one left out, and the run fails.
 
 `glus update` updates the clients after cleaning the host and before the check
-of systemd, when `glus.yml` has clients, unless it pretends or builds only some
-packages (`--packages-only`, `--rebuild`).
+of systemd, when `glus.yml` has clients, unless it pretends, only downloads
+(`--fetch`), or builds only some packages (`--packages-only`, `--rebuild`).
 
 A plan (`--plan`) shows the commands for each client and runs none of them: it
 reaches no client. A pretend run (`--pretend`) reaches the clients, asks
 `client_keeps_etc`, mounts and unmounts their trees, copies nothing
-(`rsync -n`), and runs `emerge` and the removal of unused packages in pretend
-mode; it does not run `client_prepare`, `client_mounted` and `client_finish`,
-which change the client.
+(`rsync -n`), runs `emerge` and the removal of unused packages in pretend
+mode, and runs `glus revdep --list`. It does not run `client_prepare`,
+`client_mounted` and `client_finish`, which change the client.
 
 ## Removing unused packages
 

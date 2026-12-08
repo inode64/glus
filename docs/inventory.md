@@ -59,11 +59,13 @@ the same way.
 
 The variables are those of Portage: `make.globals`, the profile and
 `make.conf`. When the repositories cannot be read, as when they are mounted
-only on demand and are not mounted, the profile is where `make.profile` leads,
-`ARCH` is empty, the variables are those of `make.globals` and `make.conf`, and
-`CHOST` is the one the installed packages were built for.
+only on demand and are not mounted, the profile is where `make.profile` leads
+and the variables, `CHOST` and `ARCH` included, are those of `make.globals` and
+`make.conf`. `CHOST` falls back to the one an installed package was built for
+only when those files leave it empty.
 
-The exit status is 0 when done, 2 for usage errors, and 3 when the database of
-installed packages, the world file or `world_sets` could not be read, as the
-world file of a system whose Portage keeps it for root alone; the inventory is
-written all the same, without them.
+The exit status is 0 when done and 2 for usage errors. It is 3, and no
+inventory is written, when the database of installed packages could not be
+read. It is also 3 when the world file or `world_sets` could not be read, as
+the world file of a system whose Portage keeps it for root alone; the inventory
+is written all the same, without those lists.

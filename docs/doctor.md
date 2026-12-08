@@ -82,12 +82,14 @@ nothing until their ebuilds move on. A package of a banned EAPI keeps it until
 it is built again; `emerge --oneshot` of its version, or its update, gives it the
 EAPI of the ebuild of today.
 
-`old-slots` lists every older slot of `sys-devel/gcc`, `dev-lang/python` and
-`llvm-core/llvm` with what keeps it: the world file, or the installed packages
-whose recorded dependencies only it satisfies among the installed slots, those
-of other categories first. An atom within `|| ( )` does not count, nor one that
-a newer slot satisfies as well. Only a slot that nothing keeps asks for
-attention: `emerge --depclean` removes it.
+`old-slots` lists every older slot of `sys-devel/gcc`, `dev-lang/python`,
+`llvm-core/llvm` and `sys-devel/llvm` with what keeps it: the world file, or
+the installed packages whose recorded dependencies only it satisfies among the
+installed slots, those of other categories first. An atom within `|| ( )` does
+not count, nor one that a newer slot satisfies as well. A slot that nothing
+keeps asks for attention, and so does a `gcc-config` that selects an older
+installed gcc than the newest; the items still list the slots that are kept.
+`emerge --depclean` removes a slot that nothing keeps.
 
 `boot` reads fstab and the mount table: `/boot` with `noauto`, which the system
 mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or

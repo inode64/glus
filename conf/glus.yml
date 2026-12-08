@@ -79,8 +79,10 @@
 # and wildcards stay literal.
 #
 # The hooks of the clients, below, run in their update: before_clients here,
-# before the first client; the others on each client over SSH, and not when the
-# run pretends. client_keeps_etc tells whether the client keeps its own
+# before the first client; the others on each client over SSH. A pretend run
+# still runs client_keeps_etc, which only reads, and does not run
+# client_prepare, client_mounted or client_finish. client_keeps_etc tells
+# whether the client keeps its own
 # /etc/portage: exit status 0 keeps it, 1 takes that of this host. Then
 # client_prepare runs, before the trees are mounted, client_mounted with them
 # mounted, before anything is installed, and client_finish at the end.
@@ -113,8 +115,9 @@
 # unless one is in use: true or false.
 # clients_clean: false
 
-# Copy the Portage configuration of this host to each client, with rsync
-# --delete, before its update: true or false. glus.yml is never copied.
+# Copy the Portage configuration of this host to each client, with
+# rsync -a -i --delete-during, before its update: true or false. glus.yml and
+# glus.conf are never copied.
 # clients_etc: true
 
 # The paths below /etc/portage that the copy neither copies nor removes, as
@@ -141,8 +144,9 @@
 # Send mail for alerts and notifications to this address.
 # email: admin@example.com
 
-# An optional Slack incoming webhook, which requires curl; the webhook selects
-# the channel. Keep this URL private, and do not commit a real one.
+# An optional Slack incoming webhook. glus posts the summary itself and does
+# not need curl; the webhook selects the channel. Keep this URL private, and
+# do not commit a real one.
 # slack_webhook: https://hooks.slack.com/services/YOUR/WEBHOOK/URL
 
 # Send one final summary by email and Slack: failures, always or never. --plan,
@@ -172,8 +176,8 @@
 # log_retention_days: 0
 
 # Stop glus update and glus maintain before the builds when the filesystem of
-# PORTAGE_TMPDIR, DISTDIR or, with FEATURES=buildpkg, PKGDIR has less free
-# space, in GiB; 0 disables the check.
+# PORTAGE_TMPDIR/portage, DISTDIR or, with FEATURES=buildpkg or buildsyspkg,
+# PKGDIR has less free space, in GiB; 0 disables the check.
 # min_free_gb: 2
 
 # The directories that glus audit does not walk, such as chroots and the images

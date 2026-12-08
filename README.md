@@ -199,23 +199,26 @@ attempted:
    an instance lock, creates a persistent run log directory and mounts the
    shared Portage trees (see [Shared Portage trees](#shared-portage-trees)).
 
-2. Sync Portage with `emaint -a sync`, unless synchronization is disabled or
-   the tree is shared over the network. A failed sync is retried once, since a
-   second run usually picks another mirror when one fails Manifest
+2. Run `GLUS_BEFORE_SYNC` when it is set, then sync Portage with
+   `emaint -a sync`, unless synchronization is disabled, the run pretends, or
+   `GLUS_SYNC=auto` and the gentoo repository is on a network filesystem. A
+   failed sync is retried once, except for exit 2, 126, 127 and signals, since
+   a second run usually picks another mirror when one fails Manifest
    verification.
 
-3. Run optional sync hooks configured with `GLUS_BEFORE_SYNC` and
-   `GLUS_AFTER_SYNC`.
+3. Run `GLUS_AFTER_SYNC` when it is set.
 
-4. Leave build-directory cleanup to Portage, which coordinates its own locks.
-   Glus no longer deletes `/var/tmp/portage/*`: checking for processes cannot
-   prevent a different build from starting during deletion. Automatically merge
-   Portage configuration updates with `etc-update --automode -5 /etc/portage`.
-   Then stop, before anything is built, when the filesystem of
-   `PORTAGE_TMPDIR/portage`, `DISTDIR` or, with `FEATURES=buildpkg`, `PKGDIR`
-   has less free space than `GLUS_MIN_FREE_GB` (`min_free_gb`,
-   `--min-free-gb`; 2 GiB by default, 0 disables the check): a build that
-   fills it fails midway, maybe after hours. `glus maintain` checks it too.
+4. When the run neither pretends nor only downloads, prepare the builds: run
+   `GLUS_BEFORE_COMPILE` when it is set, leave build-directory cleanup to
+   Portage, which coordinates its own locks, and merge the updates of
+   `/etc/portage` with `etc-update --automode -5`. Glus no longer deletes
+   `/var/tmp/portage/*`: checking for processes cannot prevent a different
+   build from starting during deletion. Then stop, before anything is built,
+   when the filesystem of `PORTAGE_TMPDIR/portage`, `DISTDIR` or, with
+   `FEATURES=buildpkg` or `buildsyspkg`, `PKGDIR` has less free space than
+   `GLUS_MIN_FREE_GB` (`min_free_gb`, `--min-free-gb`; 2 GiB by default, 0
+   disables the check): a build that fills it fails midway, maybe after hours.
+   `glus maintain` checks it too.
 
 5. Update Portage first.
 
@@ -245,11 +248,16 @@ attempted:
    such as a copy that waits for a version, the run goes on with the next steps
    and fails at its end.
 
-10. Rebuild preserved packages, rebuild Perl packages, and run `glus revdep`
-    to find and repair binaries linked against missing or updated libraries.
-    Perl maintenance is skipped in effective binary-only mode (`only`, or
-    `autoonly` when binary packages are available), with the reason included
-    in the final summary. Modes that allow source builds run
+10. With `--clean`, remove unused packages with `emerge --depclean` before the
+    rebuilds, unless it would remove a package that a service or a running
+    program uses (see
+    [docs/clients.md](docs/clients.md#removing-unused-packages)). Then rebuild
+    preserved packages, rebuild Perl packages, and run `glus revdep` to find
+    and repair binaries linked against missing or updated libraries.
+    `glus revdep` runs when `--check` is on, the default, and not while
+    pretending. Perl maintenance is skipped in effective binary-only mode
+    (`only`, or `autoonly` when binary packages are available), with the reason
+    included in the final summary. Modes that allow source builds run
     `glus perl-cleaner`, which builds from source without the binary package
     options of the run or of Portage's configured defaults.
     Nokogiri warns when the libxml2 or libxslt that it loads is not the
@@ -257,17 +265,19 @@ attempted:
     their subslot changes: when Ruby finds that it would warn, the run builds
     it again from source, with `emerge --oneshot --usepkg=n --getbinpkg=n`,
     unless it is binary-only.
-    When `GLUS_QCHECK=true` or `--qcheck` is enabled, also run
-    `glus qcheck` to verify installed package file integrity.
+    When `GLUS_QCHECK=true` or `--qcheck` is enabled, and `--check` is on, also
+    run `glus qcheck` to verify installed package file integrity. `--no-check`
+    leaves both out.
 
-11. Optionally run `emerge --depclean`, unless it would remove a package that a
-    service or a running program uses (see
-    [docs/clients.md](docs/clients.md#removing-unused-packages)), clean old
-    binary packages and distfiles with `glus eclean`, run compile hooks, install
-    the binary packages on the clients of `GLUS_CLIENTS` (see
-    [docs/clients.md](docs/clients.md)), reload systemd when required, and write
-    a final summary. Optionally send that summary by email, Slack, or both, and
-    report the run to a Healthchecks check.
+11. When the run does not pretend, run `GLUS_AFTER_COMPILE`. Then run
+    `emaint world`. With `--clean`, remove old binary packages with
+    `glus eclean packages` when the host uses binary packages or has clients,
+    then distfiles with `glus eclean distfiles`. Install the binary packages
+    on the clients of `GLUS_CLIENTS` (see [docs/clients.md](docs/clients.md)),
+    re-exec systemd with `systemctl daemon-reexec` when the running version is
+    not the installed one, and write a final summary. Optionally send that
+    summary by email, Slack, or both, and report the run to a Healthchecks
+    check.
 
 ## Shared Portage trees
 
@@ -603,6 +613,11 @@ The regular installation does not grant sudo access or start an MCP service.
         recorded them, with glus qcheck.
         (default: false)
 
+     --[no-]webapps, ${GLUS_WEBAPPS}
+        Bring the web applications up to date with glus webapps after the updates,
+        before the clean. Its failure fails the run at its end, without stopping it.
+        (default: true)
+
      -C --[no-]clean, ${GLUS_CLEAN}
         Clean packages and source files after compile.
         (default: false)
@@ -622,6 +637,16 @@ The regular installation does not grant sudo access or start an MCP service.
         Add this packages for update.
         (default: "")
 
+     --packages-only <PACKAGES>
+        Update only these packages and their required dependencies.
+        Skip sync, toolchain changes, hooks and general maintenance.
+
+     --rebuild <CATEGORIES>
+        Rebuild the installed packages of these categories, such as
+        "dev-ruby dev-python", and only them, each slot from the best version
+        it can install. Skip sync, toolchain changes, hooks and general
+        maintenance, as --packages-only does.
+
      -g --[no-]go, ${GLUS_GO}
         Add go lang packages for update.
         (default: false)
@@ -639,13 +664,22 @@ The regular installation does not grant sudo access or start an MCP service.
         (default: true)
 
 
+  CLIENTS:
+     --[no-]clients-clean, ${GLUS_CLIENTS_CLEAN}
+        Remove the packages that nothing needs from each client after its
+        world, unless one is in use. The clients are those of GLUS_CLIENTS.
+        glus update installs its binary packages on them after cleaning and
+        before the systemd check, by the same steps as glus clients.
+        (default: false)
+
+
   ACTIONS:
      --[no-]system
         Compile only system core (weekly process, for example).
         (default: false)
 
      --world
-        Compile only system core (monthly process, for example).
+        Update the whole world set with its dependencies (monthly process, for example).
 
      --full
         Recompile the entire system (annual process, for example).
@@ -653,6 +687,7 @@ The regular installation does not grant sudo access or start an MCP service.
      --dry-run, --plan
         Show the planned steps and commands without executing them.
         Shows commands like --debug and disables --quiet.
+        (default: false)
 
 
   MISC OPTIONS:
@@ -672,11 +707,59 @@ The regular installation does not grant sudo access or start an MCP service.
         Send mail for alerts and notifications.
         (default: "")
 
+     --slack-webhook <URL>, --no-slack, ${GLUS_SLACK_WEBHOOK}
+        Send the final summary to a Slack incoming webhook. URL is never displayed.
+
+     --notify <failures|always|never>, ${GLUS_NOTIFY}
+        Final email/Slack notification policy (default: failures).
+
+     --healthchecks <URL>, --no-healthchecks, ${GLUS_HEALTHCHECKS_UPDATE}
+        Ping this Healthchecks check when the run starts, and when it ends with its exit
+        status and summary; glus.yml sets one per command. URL is never displayed.
+
+     --log-dir <absolute path>, ${GLUS_LOG_DIR}
+        Persistent run logs (default: /var/log/glus).
+
+     --log-retention-days <days>, ${GLUS_LOG_RETENTION_DAYS}
+        Also expire completed runs by age; 0 disables age expiration (default: 0).
+
+     --log-rotations <count>, ${GLUS_LOG_ROTATIONS}
+        Keep this many runs, including the current run; 0 disables the limit (default: 10).
+
+     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
+        Stop before the builds when the filesystem of PORTAGE_TMPDIR/portage,
+        DISTDIR or, with FEATURES=buildpkg or buildsyspkg, PKGDIR has less free
+        space; 0 disables the check (default: 2).
+
+     --fetch-attempts <count>, ${GLUS_FETCH_ATTEMPTS}
+        Total fetch attempts (default: 3).
+
+     --fetch-delay <seconds>, ${GLUS_FETCH_DELAY}
+        Delay between fetch attempts (default: 300).
+
+     --cancel-grace <seconds>, ${GLUS_CANCEL_GRACE}
+        Grace period before killing remaining update processes (default: 10).
+
      -v, --version
         Show version number and quit.
 
      -h, --help
         Show this help and quit.
+
+
+    Hooks:
+      GLUS_BEFORE_SYNC: ""
+      GLUS_AFTER_SYNC: ""
+      GLUS_BEFORE_COMPILE: ""
+      GLUS_AFTER_COMPILE: ""
+      GLUS_BEFORE_CLIENTS: ""
+      GLUS_CLIENT_KEEPS_ETC: ""
+      GLUS_CLIENT_PREPARE: ""
+      GLUS_CLIENT_MOUNTED: ""
+      GLUS_CLIENT_FINISH: ""
+
+    Configuration file: /etc/portage/glus.yml
+    Report bugs to: <https://github.com/inode64/glus/issues>
 ```
 
 ## Usage
@@ -727,9 +810,13 @@ glus update --qcheck
 ## Development
 
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
-`glus clean` and `glus maintain`, `glus status` and `glus logs`, which follow
-their runs, `glus doctor`, `glus audit`, and `glus lostfiles`, `glus emerge`,
-`glus etc-update` and `glus webapps`. Build it with `make build`; it lands in `bin/glus`.
+`glus clean`, `glus maintain` and `glus clients`, `glus status` and `glus logs`,
+which follow their runs, and `glus audit`, `glus binpkg-check`,
+`glus config-check`, `glus doctor`, `glus eclean`, `glus emerge`,
+`glus etc-update`, `glus history`, `glus inventory`, `glus kernel`,
+`glus lostfiles`, `glus mcp`, `glus perl-cleaner`, `glus qcheck`, `glus query`,
+`glus revdep`, `glus security` and `glus webapps`. Build it with `make build`;
+it lands in `bin/glus`.
 
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the
 allowed requests independently of the frontend and runs the single-request

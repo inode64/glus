@@ -156,16 +156,16 @@ glus maintain --plan
   it when the gentoo repository is on a network file system; `-S` syncs anyway.
 * `glus clean` runs `emerge --depclean`, unless it would remove a package in
   use (see [docs/clients.md](clients.md#removing-unused-packages)), then
-  `glus eclean distfiles`, and `glus eclean packages` when the host uses binary
-  packages (`--binary`) or has clients, as `glus update --clean` does. It
-  builds nothing and runs no hook.
+  `glus eclean packages` when the host uses binary packages (`--binary`) or
+  has clients, and then `glus eclean distfiles`, as `glus update --clean` does.
+  It builds nothing and runs no hook.
 * `glus clients` installs the binary packages of the host on its clients; see
   [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:
   `GLUS_BEFORE_COMPILE`, the merge of the updates of `/etc/portage`,
   `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, the build of
   Nokogiri when it warns that libxml2 or libxslt changed, `glus perl-cleaner`,
-  `glus revdep` (with `--check`), `glus qcheck` (with `--qcheck`),
+  `glus revdep` when `--check` is on, `glus qcheck` when `--qcheck` is on too,
   `GLUS_AFTER_COMPILE`, `emaint world` and the check of systemd. It removes
   nothing, whatever `GLUS_CLEAN` says.
 
@@ -184,7 +184,8 @@ steps that it finished, the command that it runs with its log, and what it
 mounted. If none is, it shows how the last run ended, and the newer runs that
 stopped without a summary. It reads `/proc/locks` and the run logs, and takes no
 lock: a run that starts meanwhile is not delayed or refused. It exits with 1
-while a run is in progress and with 0 otherwise, so that a script can wait for
+while a run is in progress, with 0 when none is, with 2 on a usage error and
+with 3 when the lock or the logs cannot be read, so that a script can wait for
 one:
 
 ```sh

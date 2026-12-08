@@ -61,8 +61,8 @@ a step reads the output of its commands, for example with the level `backup`:
 
 Run references must start with an alphanumeric character and may contain only
 letters, digits, underscores and hyphens, up to 128 characters. `last` selects
-the newest run; `update`, `sync`, `clean` and `maintain` select the newest run
-of that command. `step` is a string of one to six digits or `standalone`.
+the newest run; `update`, `sync`, `clean`, `maintain` and `clients` select the
+newest run of that command. `step` is a string of one to six digits or `standalone`.
 
 `plan` shows the maintenance commands glus would use. It does not execute them
 or resolve an emerge transaction. Its `scope` adds `--security`, `--system` or

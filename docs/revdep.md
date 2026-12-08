@@ -13,7 +13,9 @@ glus revdep -l              # list them, and build nothing
 glus revdep -- --jobs=2 -k  # emerge gets the options after --
 ```
 
-`glus update` and `glus maintain` run it with `--check`, the default.
+`glus update` and `glus maintain` run it when `--check` is on, which is the
+default, and not while pretending. The options after `--` include
+`-v --fail-clean y` and those of the run.
 
 ## What it checks
 

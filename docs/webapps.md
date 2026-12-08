@@ -21,8 +21,10 @@ applications that could be upgraded are only listed, as `manual`.
 `glus update` and `glus maintain` run it after the updates, and before the
 cleanup that would remove the versions that an upgrade goes through; with
 `--pretend`, they run `glus webapps --pretend`. They also run it when an
-update fails, so that the packages merged before the failure are configured;
-the other steps after the failure are skipped. When it needs attention, the
+update fails, as `glus webapps --no-healthchecks`, so that the packages merged
+before the failure are configured and the ping stays that of the update. The
+check of the systemd version still runs after a failure; the other steps after
+it are skipped. When it needs attention, the
 step fails without stopping the run, which goes on with the rebuilds and fails
 at its end. `webapps: false` in `/etc/portage/glus.yml`, or `--no-webapps`,
 leaves it out.
@@ -134,9 +136,11 @@ after:
 * `services`: services stopped while the application is brought up to date,
   those that run, and started again after it, even when the run is interrupted.
 
-The commands get `WEBAPP_NAME`, the application; `WEBAPP_DIR`, the directory of
-the copy; `WEBAPP_HOST`, its host; and `WEBAPP_FROM` and `WEBAPP_TO`, the
-version before and after, in their environment. A file with only comments is a
+The commands of a copy get `WEBAPP_NAME`, the application; `WEBAPP_DIR`, the
+directory of the copy; `WEBAPP_HOST`, its host; and `WEBAPP_FROM` and
+`WEBAPP_TO`, the version before and after. `emerge --config` and `commands`
+get `WEBAPP_NAME`, an empty `WEBAPP_DIR`, `WEBAPP_FROM` and `WEBAPP_TO`, and
+no `WEBAPP_HOST`. A file with only comments is a
 valid definition: `webapp-config -U` is all that its application needs. The
 file is YAML, read as `glus.yml` is; a key or value that it does not take
 stops the run with exit status 2 before anything runs.

@@ -98,8 +98,9 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
   CLIENTS:
      --[no-]clients-clean, ${GLUS_CLIENTS_CLEAN}
         Remove the packages that nothing needs from each client after its
-        world, unless one is in use. The clients are those of GLUS_CLIENTS,
-        which glus update brings up to date at its end with glus clients.
+        world, unless one is in use. The clients are those of GLUS_CLIENTS.
+        glus update installs its binary packages on them after cleaning and
+        before the systemd check, by the same steps as glus clients.
         (default: {clientsClean})
 
 
@@ -157,9 +158,9 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         Keep this many runs, including the current run; 0 disables the limit (default: {logRotations}).
 
      --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
-        Stop before the builds when the filesystem of PORTAGE_TMPDIR, DISTDIR
-        or, with FEATURES=buildpkg, PKGDIR has less free space; 0 disables the
-        check (default: {minFree}).
+        Stop before the builds when the filesystem of PORTAGE_TMPDIR/portage,
+        DISTDIR or, with FEATURES=buildpkg or buildsyspkg, PKGDIR has less free
+        space; 0 disables the check (default: {minFree}).
 
      --fetch-attempts <count>, ${GLUS_FETCH_ATTEMPTS}
         Total fetch attempts (default: {fetchAttempts}).

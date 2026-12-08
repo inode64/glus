@@ -91,9 +91,10 @@ that name in any category, also with a version, as `>=portage-3.0`.
 
 ## In the maintenance run
 
-`glus update --qcheck` and `glus maintain --qcheck`, or `qcheck: true` in
-`glus.yml`, run `glus qcheck` after the check of reverse dependencies; a
-difference fails the step, as `qcheck -B -P` did before.
+`glus update` and `glus maintain` run `glus qcheck` after `glus revdep` when
+`--qcheck` or `qcheck: true` is set and `--check` is on, which is the default,
+and not while pretending. `--no-check` or `check: false` leaves it out even
+with `qcheck: true`. A difference fails the step, as `qcheck -B -P` did before.
 
 ## Differences from qcheck
 

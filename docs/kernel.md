@@ -71,9 +71,10 @@ After it removes files of `/boot`, it tells to update the menu of GRUB, when
 `clean` refuses to run when `fstab` mounts `/boot` and it is not mounted, as
 with `noauto`: the kernels of `/boot` would not count, and clean would remove
 their modules. Mount `/boot` first. It refuses as well when the boot loader has
-entries, in `/boot/loader/entries`, `/efi/loader/entries` or the `EFI/Linux`
-of unified kernel images: `kernel-install` installs those kernels and removes
-them. `list` tells both and goes on.
+entries, in `/boot/loader/entries`, `/efi/loader/entries`,
+`/boot/efi/loader/entries`, or `EFI/Linux` under `/boot`, `/efi` or
+`/boot/efi`: `kernel-install` installs those kernels and removes them. `list`
+tells which directory and goes on.
 
 ## Options and exit status
 
