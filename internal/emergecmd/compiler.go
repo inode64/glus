@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -13,8 +14,8 @@ import (
 
 func compilerOptions(opts *options) error {
 	if opts.compiler == "" {
-		if opts.includeUnknown {
-			return fmt.Errorf("%w: --include-unknown requires --rebuild-compiler", errUsage)
+		if opts.includeUnknown || opts.exclude != "" {
+			return fmt.Errorf("%w: --include-unknown and --exclude require --rebuild-compiler", errUsage)
 		}
 
 		return nil
@@ -34,7 +35,10 @@ func compilerOptions(opts *options) error {
 
 func checkCompilers(ctx context.Context, root *fsroot.Root, opts *options, out *bufio.Writer, stderr io.Writer) int {
 	plan, err := compilerplan.Build(ctx, root, compilerplan.Options{
-		Compilers: opts.compiler, Packages: opts.targets, IncludeUnknown: opts.includeUnknown, Exclude: nil,
+		Compilers:      opts.compiler,
+		Packages:       opts.targets,
+		IncludeUnknown: opts.includeUnknown,
+		Exclude:        strings.Fields(opts.exclude),
 	})
 	if err != nil {
 		return fail(stderr, err, failure(err))

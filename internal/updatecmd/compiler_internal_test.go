@@ -117,3 +117,19 @@ func TestCompilerRebuildRejectsConflictingModes(t *testing.T) {
 		}
 	}
 }
+
+func TestCompilerExclusionAliasesPreventInspectionAndCompilation(t *testing.T) {
+	t.Parallel()
+
+	for _, flag := range []string{"-X", "--exclude", "-e"} {
+		fix := newFixture(t, "")
+		tree := nativeTree(t, fix)
+		tree.File("/var/db/pkg/app-misc/native-example-1/environment.bz2", "broken")
+
+		got := fix.run(t, planFlag, colorOff, compilerFlag, "gcc", "--include-unknown", flag, "app-misc/*")
+		assertStatus(t, got, 0)
+		assertContains(t, got.stdout, "0 inspected, 0 selected")
+		assertLacks(t, got.stdout, planCommand)
+		assertLacks(t, got.stderr, "environment", "invalid")
+	}
+}

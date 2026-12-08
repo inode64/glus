@@ -115,7 +115,7 @@ with both.
 
 * The help says `glus update`, and describes `--world` as the update of the
   whole world set with its dependencies.
-* An empty word after `-e` (`--exclude`) or `--email` excludes nothing or
+* An empty word after `-e` or `-X` (`--exclude`) or `--email` excludes nothing or
   sends no email, as an empty `GLUS_EXCLUDE` or `GLUS_EMAIL` does, and one
   after `-b` is refused with the values it may take; `glus.sh` stopped on a
   shell error for all three.
@@ -275,7 +275,7 @@ glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch
 
 The selection uses the same [compiler inventory](emerge.md#inventory-by-compiler)
 as `glus emerge`. `--rebuild-packages` limits the inventory to installed atoms
-or sets; `--exclude` removes packages before inspection. Configured `packages`
+or sets; `--exclude` (`-X`, also `-e`) removes packages before inspection. Configured `packages`
 is not a compiler filter. `--include-unknown` broadens coverage and can select
 packages containing only scripts or data; review its output before a large run.
 

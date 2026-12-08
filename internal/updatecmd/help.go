@@ -26,7 +26,7 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         installed it uses sermoctl mount/umount.
         (default: {mount})
 
-     -e, --exclude <EXCLUDE>, ${GLUS_EXCLUDE}
+     -e, -X, --exclude <EXCLUDE>, ${GLUS_EXCLUDE}
         Exclude packages.
         (default: "{exclude}")
 

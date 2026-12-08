@@ -40,6 +40,7 @@ Options:
                          ignore recorded := bindings instead of reporting rebuilds (default n)
   --rebuild-compiler LIST inventory gcc, clang (llvm), or gcc,clang; select exact installed versions
   --include-unknown      also select indeterminate packages (may include scripts and data)
+  -X, --exclude LIST     omit installed atoms from the compiler inventory before inspecting them
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
   --json                 write JSON Lines: header, one record per slot, summary
   --check                print nothing and answer with the exit status: 0 when there is something to install,
@@ -64,6 +65,7 @@ var errUsage = errors.New("invalid usage")
 
 type options struct {
 	compiler                    string
+	exclude                     string
 	root                        string
 	withBdeps                   string
 	ignoreBuiltSlotOperatorDeps string
@@ -179,16 +181,9 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 
 func parse(args []string) (*options, error) {
 	opts := options{
-		compiler:                    "",
-		includeUnknown:              false,
-		root:                        "/",
-		targets:                     nil,
-		deep:                        false,
-		verbose:                     false,
-		json:                        false,
-		check:                       false,
-		withBdeps:                   "y",
-		ignoreBuiltSlotOperatorDeps: "n",
+		compiler: "", exclude: "", includeUnknown: false,
+		root: "/", targets: nil, deep: false, verbose: false, json: false, check: false,
+		withBdeps: "y", ignoreBuiltSlotOperatorDeps: "n",
 	}
 
 	flags := cli.Flags(command)
@@ -197,6 +192,8 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.json, "json", false, "")
 	flags.BoolVar(&opts.check, "check", false, "")
 	flags.Func("rebuild-compiler", "", opts.setCompiler)
+	flags.StringVar(&opts.exclude, "exclude", "", "")
+	flags.StringVar(&opts.exclude, "X", "", "")
 	flags.BoolVar(&opts.includeUnknown, "include-unknown", false, "")
 	flags.StringVar(&opts.withBdeps, "with-bdeps", "y", "")
 	flags.StringVar(&opts.ignoreBuiltSlotOperatorDeps, "ignore-built-slot-operator-deps", "n", "")

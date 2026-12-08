@@ -370,7 +370,7 @@ func (s *settings) switches() []namedSetting {
 // words are the settings that options give a word.
 func (s *settings) words() []namedSetting {
 	return []namedSetting{
-		{&s.exclude, []string{"-e", "--exclude"}, emergeGroup},
+		{&s.exclude, []string{"-e", "-X", "--exclude"}, emergeGroup},
 		{&s.packages, []string{"-p", "--packages"}, updateOnly},
 		{&s.withBdeps, []string{"--with-bdeps"}, updateOnly},
 		{&s.binary, []string{"-b", "--binary"}, emergeGroup},
