@@ -14,6 +14,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -36,9 +37,8 @@ be read.
 `
 
 const (
-	releaseFile = "/proc/sys/kernel/osrelease"
-	worldFile   = "/var/lib/portage/world"
-	setsFile    = "/var/lib/portage/world_sets"
+	worldFile = "/var/lib/portage/world"
+	setsFile  = "/var/lib/portage/world_sets"
 	// fileLimit bounds what is read of a file of the system.
 	fileLimit = 16 << 20
 	// inventoryFields are the lines of text that tell the system.
@@ -139,7 +139,7 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 	sets, setsErr := lines(root, setsFile)
 
 	found := &inventory{
-		Host: host, Kernel: firstLine(root, releaseFile), Profile: profile(root), CHOST: vars["CHOST"],
+		Host: host, Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars["CHOST"],
 		Arch: arch, CFLAGS: vars["CFLAGS"], CXXFLAGS: vars["CXXFLAGS"], LDFLAGS: vars["LDFLAGS"],
 		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, 0, len(packages)),
 		problems: slices.DeleteFunc([]error{worldErr, setsErr}, func(err error) bool { return err == nil }),
@@ -237,17 +237,6 @@ func lines(root *fsroot.Root, name string) ([]string, error) {
 	}
 
 	return found, nil
-}
-
-func firstLine(root *fsroot.Root, name string) string {
-	content, err := root.ReadFileLimit(name, fileLimit)
-	if err != nil {
-		return ""
-	}
-
-	line, _, _ := strings.Cut(string(content), "\n")
-
-	return strings.TrimSpace(line)
 }
 
 // text words the inventory as lines: the system, then a package per line.

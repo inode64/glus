@@ -220,7 +220,7 @@ func (k Kernel) Pending() bool {
 // modules of kernels built and not installed, or left behind.
 func ReadKernel(root string) Kernel {
 	kernel := Kernel{
-		Running: firstLine(filepath.Join(root, "proc", "sys", "kernel", "osrelease")), Newest: "",
+		Running: firstLine(filepath.Join(root, kernels.RunningFile)), Newest: "",
 		ModulesGone: false,
 	}
 

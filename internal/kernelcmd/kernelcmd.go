@@ -10,10 +10,10 @@ import (
 	"os"
 	"path"
 	"strconv"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -47,10 +47,7 @@ const (
 	defaultKeep = 2
 	// exitFailed tells that something could not be removed.
 	exitFailed = 1
-	// releaseFile tells the release of the running kernel.
-	releaseFile  = "/proc/sys/kernel/osrelease"
-	releaseLimit = 4096
-	grubConfig   = "/boot/grub/grub.cfg"
+	grubConfig = "/boot/grub/grub.cfg"
 )
 
 var (
@@ -95,7 +92,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func parse(args []string) (*options, error) {
-	opts := &options{root: "/", mountInfo: "/proc/self/mountinfo", action: "", keep: defaultKeep, pretend: false}
+	opts := &options{root: "/", mountInfo: fstab.MountInfo, action: "", keep: defaultKeep, pretend: false}
 	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
@@ -155,7 +152,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	}
 
 	sys := &system{
-		root: root, index: index, kernels: found, running: runningRelease(root), entries: bootEntries(root),
+		root: root, index: index, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
 		mount: kernels.BootMount(root, opts.mountInfo),
 	}
 
@@ -169,16 +166,6 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	}
 
 	return sys.clean(opts, stdout, stderr)
-}
-
-// runningRelease is the release of the running kernel, as uname -r tells it, or empty.
-func runningRelease(root *fsroot.Root) string {
-	content, err := root.ReadFileLimit(releaseFile, releaseLimit)
-	if err != nil {
-		return ""
-	}
-
-	return strings.TrimSpace(string(content))
 }
 
 // bootEntries is the first directory of entryDirs that holds an entry, or empty.

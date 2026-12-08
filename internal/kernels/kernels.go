@@ -22,9 +22,13 @@ const (
 	SourcesDir = "/usr/src"
 	// SelectedLink is the source tree that eselect kernel selects, which external modules build against.
 	SelectedLink = "/usr/src/linux"
+	// RunningFile tells the release of the running kernel.
+	RunningFile = "/proc/sys/kernel/osrelease"
 	// releaseFile is where a source tree that was built keeps the release of its kernel, as kbuild writes it.
 	releaseFile = "include/config/kernel.release"
-	fstabFile   = "/etc/fstab"
+	// releaseLimit bounds what is read of a file that holds a release.
+	releaseLimit = 4096
+	fstabFile    = "/etc/fstab"
 	// fstabLimit bounds what is read of fstab.
 	fstabLimit = 1 << 20
 	// The fields of a line of fstab.
@@ -211,13 +215,8 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 			continue
 		}
 
-		content, err := root.ReadFileLimit(path.Join(tree, releaseFile), fstabLimit)
-		if err != nil {
-			continue
-		}
-
-		release, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
-		if release == "" || strings.ContainsAny(release, "/ \t") {
+		release, err := readRelease(root, path.Join(tree, releaseFile))
+		if err != nil || release == "" || strings.ContainsAny(release, "/ \t") {
 			continue
 		}
 
@@ -227,6 +226,24 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 	}
 
 	return nil
+}
+
+// Running is the release of the running kernel, as uname -r tells it, or empty.
+func Running(root *fsroot.Root) string {
+	release, err := readRelease(root, RunningFile)
+	if err != nil {
+		return ""
+	}
+
+	return release
+}
+
+// readRelease is the release that the file name holds on its first line.
+func readRelease(root *fsroot.Root, name string) (string, error) {
+	content, err := root.ReadFileLimit(name, releaseLimit)
+	line, _, _ := strings.Cut(string(content), "\n")
+
+	return strings.TrimSpace(line), err
 }
 
 // Compare orders releases of the kernel as CompareVersions does, and then by name.

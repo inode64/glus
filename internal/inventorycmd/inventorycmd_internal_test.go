@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -27,7 +28,7 @@ func newSystem(t *testing.T) *portagetest.Tree {
 	tree.File(makeConf, "CFLAGS=\"-O2 -pipe\"\nCXXFLAGS=\"${CFLAGS}\"\nLDFLAGS=\"-Wl,-O1\"\n")
 	tree.File(worldFile, "# kept by hand\napp-editors/vim\n\nnet-misc/openssh\n")
 	tree.File(setsFile, "@kernels\n")
-	tree.File(releaseFile, "6.12.58-gentoo\n")
+	tree.File(kernels.RunningFile, "6.12.58-gentoo\n")
 	tree.Installed(openssl, "0/3", map[string]string{
 		"IUSE": "+asm -fips test ktls", "USE": "abi_x86_64 amd64 asm ktls", "BUILD_TIME": "1765000000",
 		"CHOST": "x86_64-pc-linux-gnu",
