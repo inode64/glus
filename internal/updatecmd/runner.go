@@ -61,7 +61,9 @@ const (
 type commandRecord struct {
 	label string
 	// log is the output of the command, which tells why it failed.
-	log     string
+	log string
+	// step is the index of the step of the plan that ran the command, or empty.
+	step    string
 	seconds int
 	status  int
 	// remote tells that the command ran on a client, whose build logs this host cannot read.
@@ -220,7 +222,7 @@ func (r *runner) finish(log string, args []string, status, seconds int) {
 	text := formatCommand(args)
 	label := commandLabel(args)
 	r.commands = append(r.commands, commandRecord{
-		label: label, log: log, seconds: seconds, status: status, remote: args[0] == sshProgram,
+		label: label, log: log, seconds: seconds, status: status, remote: args[0] == sshProgram, step: r.step,
 	})
 
 	err := errors.Join(

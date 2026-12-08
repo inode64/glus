@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -146,12 +147,13 @@ func (j *job) failureSummary() ([]string, []string) {
 }
 
 // failures are those that the logs of the commands that failed tell, each package once, with the end of its build
-// log when the command ran on this host.
+// log when the command ran on this host. A command whose step ended well, as a download that passed when retried,
+// tells none.
 func (j *job) failures() []failure {
 	var found []failure
 
 	for _, command := range j.run.commands {
-		if command.status == 0 || command.log == "" {
+		if command.status == 0 || command.log == "" || j.stepPassed(command.step) {
 			continue
 		}
 
@@ -172,6 +174,13 @@ func (j *job) failures() []failure {
 	}
 
 	return found
+}
+
+// stepPassed tells whether the step of the plan with that index ended well.
+func (j *job) stepPassed(step string) bool {
+	return slices.ContainsFunc(j.records, func(record stepRecord) bool {
+		return strconv.Itoa(record.index) == step && record.status == 0
+	})
 }
 
 // same tells whether other is the same failure: of the same package, or for emerge itself, of the same cause.

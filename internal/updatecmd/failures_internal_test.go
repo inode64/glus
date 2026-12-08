@@ -107,6 +107,21 @@ case " $* " in *" --keep-going "*) cat "$FAKES/emerge.out"; exit 1 ;; esac`)
 	}
 }
 
+func TestADownloadThatPassedWhenRetriedIsNoFailure(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\n")
+	failingFetch(t, fix, 1, 2, " * Fetch failed for 'dev-libs/foo-1.2', Log file:")
+
+	got := fix.run(t, noSync, noSec, colorOff, quietFlag, "--fetch-attempts", "3", "--fetch-delay", "0")
+	assertStatus(t, got, 0)
+
+	if summary, sent := fix.runFile(t, summaryTx), fix.runFile(t, "slack.json"); strings.Contains(summary,
+		"Failures") || strings.Contains(sent, "Failed: ") {
+		t.Errorf("a run that passed tells a failure:\n%s\n%s", summary, sent)
+	}
+}
+
 func TestFailuresTellWhyEmergeStopped(t *testing.T) {
 	t.Parallel()
 
@@ -123,7 +138,7 @@ emerge: there are no ebuilds to satisfy "dev-libs/gone".
 		t.Fatal(err)
 	}
 
-	found, err := readFailures(commandRecord{label: "emerge", log: log, seconds: 0, status: 1, remote: false})
+	found, err := readFailures(commandRecord{label: "emerge", log: log, seconds: 0, status: 1, remote: false, step: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +155,7 @@ emerge: there are no ebuilds to satisfy "dev-libs/gone".
 	}
 
 	missing, err := readFailures(commandRecord{
-		label: "emerge", log: filepath.Join(dir, "missing.log"), seconds: 0, status: 1, remote: false,
+		label: "emerge", log: filepath.Join(dir, "missing.log"), seconds: 0, status: 1, remote: false, step: "",
 	})
 	if missing != nil || !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a missing log tells %v, %v", missing, err)
