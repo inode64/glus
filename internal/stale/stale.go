@@ -6,7 +6,7 @@ package stale
 
 import (
 	"bufio"
-	"cmp"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -48,7 +48,7 @@ type Process struct {
 func Processes(root string) []Process {
 	dir := filepath.Join(root, "proc")
 
-	entries, err := os.ReadDir(dir)
+	pids, err := PIDs(dir)
 	if err != nil {
 		return nil
 	}
@@ -57,13 +57,8 @@ func Processes(root string) []Process {
 
 	var processes []Process
 
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil {
-			continue
-		}
-
-		processDir := filepath.Join(dir, entry.Name())
+	for _, pid := range pids {
+		processDir := filepath.Join(dir, strconv.Itoa(pid))
 
 		name, session := stat(processDir)
 		if own != 0 && session == own {
@@ -75,9 +70,28 @@ func Processes(root string) []Process {
 		}
 	}
 
-	slices.SortFunc(processes, func(one, other Process) int { return cmp.Compare(one.PID, other.PID) })
-
 	return processes
+}
+
+// PIDs are the processes that the /proc at proc lists, in order.
+func PIDs(proc string) ([]int, error) {
+	entries, err := os.ReadDir(proc)
+	if err != nil {
+		return nil, fmt.Errorf("list the processes: %w", err)
+	}
+
+	pids := make([]int, 0, len(entries))
+
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err == nil {
+			pids = append(pids, pid)
+		}
+	}
+
+	slices.Sort(pids)
+
+	return pids, nil
 }
 
 // stat is the command and the session of the process at dir, from its stat, "pid (comm) state ppid pgrp session

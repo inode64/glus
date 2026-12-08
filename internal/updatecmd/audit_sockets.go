@@ -243,7 +243,7 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 	owners := socketOwners{}
 	unread := 0
 
-	entries, err := os.ReadDir(proc)
+	pids, err := stale.PIDs(proc)
 	if err != nil {
 		return owners, 1
 	}
@@ -254,13 +254,13 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 		ownRoot = nil
 	}
 
-	for _, entry := range entries {
-		_, err := strconv.Atoi(entry.Name())
-		if err != nil || ctx.Err() != nil {
-			continue
+	for _, pid := range pids {
+		if ctx.Err() != nil {
+			break
 		}
 
-		dir := filepath.Join(proc, entry.Name())
+		name := strconv.Itoa(pid)
+		dir := filepath.Join(proc, name)
 
 		inodes, err := heldSockets(dir, wanted)
 		if err != nil {
@@ -273,7 +273,7 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 			continue
 		}
 
-		holder := a.describeProcess(ctx, dir, entry.Name(), ownRoot)
+		holder := a.describeProcess(ctx, dir, name, ownRoot)
 		for _, inode := range inodes {
 			owners[inode] = append(owners[inode], holder)
 		}

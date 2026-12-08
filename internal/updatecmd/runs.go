@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/stale"
 )
 
 const statusUsage = `usage: glus status [--log-dir DIR]
@@ -291,21 +292,10 @@ func lockOwner(taker int, path string) int {
 		return taker
 	}
 
-	entries, err := os.ReadDir("/proc")
+	pids, err := stale.PIDs("/proc")
 	if err != nil {
 		return 0
 	}
-
-	pids := make([]int, 0, len(entries))
-
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err == nil {
-			pids = append(pids, pid)
-		}
-	}
-
-	slices.Sort(pids)
 
 	for _, pid := range pids {
 		if holds(pid, info) && !holds(parent(pid), info) {
