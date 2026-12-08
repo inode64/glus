@@ -23,6 +23,9 @@ const staleAfter = 10 * day
 // buildLog is where Portage writes the log of a build, below PORTAGE_TMPDIR: "portage/cat/pkg-1/temp/build.log".
 const buildLog = "/temp/build.log"
 
+// logSuffix ends the name of a build log of PORT_LOGDIR, before the suffix of its compression.
+const logSuffix = ".log"
+
 type runningReport struct {
 	// Expected is how many seconds it is expected to take in all, when that is known.
 	Expected *int64 `json:"expected_seconds,omitempty"`
@@ -265,8 +268,8 @@ func processBuild(root *fsroot.Root, dir string, found map[string]bool) {
 // PORTAGE_TMPDIR, or one of PORT_LOGDIR, "cat:pkg-1:20261206-101500.log" or with FEATURES=split-log
 // "build/cat/pkg-1:20261206-101500.log", any of them compressed; or empty.
 func logBuild(target string) string {
-	if extension := path.Ext(target); extension != ".log" && strings.HasSuffix(strings.TrimSuffix(target, extension),
-		".log") {
+	if extension := path.Ext(target); extension != logSuffix &&
+		strings.HasSuffix(strings.TrimSuffix(target, extension), logSuffix) {
 		target = strings.TrimSuffix(target, extension)
 	}
 
@@ -274,7 +277,7 @@ func logBuild(target string) string {
 		return path.Base(path.Dir(dir)) + "/" + path.Base(dir)
 	}
 
-	name, found := strings.CutSuffix(path.Base(target), ".log")
+	name, found := strings.CutSuffix(path.Base(target), logSuffix)
 	if !found {
 		return ""
 	}
