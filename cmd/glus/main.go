@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
 	"github.com/inode64/glus/internal/historycmd"
+	"github.com/inode64/glus/internal/inventorycmd"
 	"github.com/inode64/glus/internal/kernelcmd"
 	"github.com/inode64/glus/internal/lostfilescmd"
 	"github.com/inode64/glus/internal/mcpbridge"
@@ -52,6 +53,7 @@ Commands:
   emerge        tell which packages emerge --update would update, without running emerge
   etc-update    review and merge the configuration updates that Portage sets aside
   history       tell what emerge merged and unmerged, and how long it took, from emerge.log
+  inventory     tell the host, its kernel, profile and flags, its world file and its packages, to compare hosts
   kernel        list the kernels, or remove those of /boot, /lib/modules and /usr/src that are no longer needed
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles     list the files that no installed package records
@@ -107,6 +109,7 @@ func commands() map[string]command {
 		"emerge":       emergecmd.Run,
 		"etc-update":   etcupdatecmd.Run,
 		"history":      historycmd.Run,
+		"inventory":    inventorycmd.Run,
 		"kernel":       kernelcmd.Run,
 		"logs":         updatecmd.Logs,
 		"lostfiles":    lostfilescmd.Run,

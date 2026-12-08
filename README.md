@@ -82,6 +82,10 @@ that other projects can use to read a Gentoo system:
 * `glus eclean`, which removes the distfiles and the binary packages that the
   installed packages no longer need, as `eclean --deep` does. See
   [docs/eclean.md](docs/eclean.md);
+* `glus inventory`, which tells the host, its kernel, profile, flags and world
+  file, and each installed package with its slot, repository, USE flags and
+  build time, as text or JSON, to keep an inventory of the hosts or compare
+  them. See [docs/inventory.md](docs/inventory.md);
 * `glus kernel`, which lists the kernels of the system and removes those it no
   longer needs: their files of `/boot`, their modules and the source trees
   they were built from, but the running one, the newest and those a package
