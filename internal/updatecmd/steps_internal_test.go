@@ -323,6 +323,8 @@ func TestFetchIsRetriedAfterAFailureThatMayPass(t *testing.T) {
 		{"", 130, 99, 1, 130, 0},
 		{"", 143, 99, 1, 143, 0},
 		{"!!! x is not a valid package atom.", 1, 99, 1, 1, 0},
+		// An invalid atom of /etc/portage is left out, and keeps no download from passing another time.
+		{"--- Invalid atom in /etc/portage/package.mask/local: dev-libs/foo-1.2", 1, 2, 2, 0, 1},
 		{"emerge: error: unrecognized arguments: -z", 1, 99, 1, 1, 0},
 	} {
 		fix := newFixture(t, "")

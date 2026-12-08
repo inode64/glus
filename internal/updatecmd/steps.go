@@ -41,6 +41,9 @@ var badInvocation = regexp.MustCompile(
 	`Invalid atom|is not a valid package atom|unrecognized arguments:|no such option:`,
 )
 
+// atomWarning is what Portage writes for an atom of a file of /etc/portage that it leaves out, and goes on.
+var atomWarning = regexp.MustCompile(`(?m)^--- Invalid atom in .*$`)
+
 // step is a step of the plan: a title and what it runs, which returns an exit status. The failure of a step stops
 // the run, unless it goes on: then the run fails at its end.
 type step struct {
@@ -541,7 +544,7 @@ func (j *job) retryable(status int) bool {
 		return true
 	}
 
-	return !badInvocation.Match(content)
+	return !badInvocation.Match(atomWarning.ReplaceAll(content, nil))
 }
 
 func (j *job) logRetry(text string) {
