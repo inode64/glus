@@ -159,7 +159,8 @@ func libraryDirs(root *fsroot.Root) []string {
 	return dirs
 }
 
-// readLdSoConf reads the directories that the file conf of ld.so.conf names, and the files that it includes.
+// readLdSoConf reads the directories that the file conf of ld.so.conf names, and the files that it includes. As
+// ldconfig does, a comment may end any line.
 func readLdSoConf(root *fsroot.Root, conf string) ([]string, []string) {
 	data, err := root.ReadFile(conf)
 	if err != nil {
@@ -169,10 +170,11 @@ func readLdSoConf(root *fsroot.Root, conf string) ([]string, []string) {
 	var dirs, included []string
 
 	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
 		line = strings.TrimSpace(line)
 
 		switch {
-		case line == "" || strings.HasPrefix(line, "#"):
+		case line == "":
 		case strings.HasPrefix(line, "include"):
 			for _, pattern := range strings.Fields(line)[1:] {
 				if !path.IsAbs(pattern) {

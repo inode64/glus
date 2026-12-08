@@ -119,6 +119,24 @@ func TestFindTakesTheSettingsOfTheEnvironmentToo(t *testing.T) {
 	}
 }
 
+func TestFindReadsTheDirectoriesOfLinesThatEndInAComment(t *testing.T) {
+	t.Parallel()
+
+	root := system(t)
+	vdbtest.File(t, root.Dir(), "/etc/ld.so.conf.d/10vendor.conf", "/opt/acme/lib # vendor libraries\n")
+	revdeptest.Object(t, root.Dir(), "/opt/acme/lib/libv.so.1", wide, "libv.so.1", "libc.so.6")
+	revdeptest.Object(t, root.Dir(), "/usr/bin/vendored", wide, "", "libv.so.1", "libc.so.6")
+
+	found, err := revdep.Find(t.Context(), root, revdep.Options{SearchDirs: "", SearchDirsMask: "", LibraryMask: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := describe(found); strings.Contains(got, "/usr/bin/vendored") {
+		t.Errorf("Find() =\n%s", got)
+	}
+}
+
 func TestOwnersFindTheFilesThroughTheLinksOfTheirDirectories(t *testing.T) {
 	t.Parallel()
 
