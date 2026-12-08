@@ -37,6 +37,23 @@ func (c *Checker) projectedPackages(results []Result) map[string][]atom.Match {
 	return packages
 }
 
+func (c *Checker) checkRebuilds(ctx context.Context, results []Result, opts Options) ([]Result, error) {
+	if opts.IgnoreBuiltSlotOperatorDeps {
+		return results, nil
+	}
+
+	err := c.markRebuilds(ctx, results, opts.WithBdeps)
+	if err != nil {
+		return nil, err
+	}
+
+	if opts.IncludeReverseRebuilds {
+		return c.includeReverseRebuilds(ctx, results, opts.WithBdeps)
+	}
+
+	return results, nil
+}
+
 func (c *Checker) markRebuilds(ctx context.Context, results []Result, withBdeps bool) error {
 	view := rebuildView{packages: c.projectedPackages(results), providers: nil}
 

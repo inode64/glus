@@ -155,3 +155,25 @@ func TestReverseRebuildRequiresSelectedProviderInCurrentEbuild(t *testing.T) {
 		t.Errorf("results %v; unrelated stale binding must not pull the consumer in", describeAll(results))
 	}
 }
+
+func TestCheckKeepsInstallationTargetsLimited(t *testing.T) {
+	t.Parallel()
+
+	tree := reverseTree(t, true)
+
+	checker, err := update.New(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Category rebuilds and revdep use Check to choose installable versions, not to expand their target lists.
+	results, err := checker.Check(t.Context(), []string{"go"}, false)
+	if err != nil || len(results) != 1 || results[0].CP != "dev-lang/go" {
+		t.Fatalf("results %v, error %v; want only the requested compiler", describeAll(results), err)
+	}
+
+	targets, warnings := update.Installable(results)
+	if len(targets) != 1 || len(warnings) != 0 {
+		t.Errorf("installable %v, warnings %v", targets, warnings)
+	}
+}

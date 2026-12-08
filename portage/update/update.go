@@ -173,7 +173,9 @@ func (c *Checker) Config() *config.Config {
 // "@world". Without targets it checks every installed package. With deep it also checks the installed packages
 // that the dependencies of the targets reach, as emerge --deep does.
 func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result, error) {
-	return c.CheckWithOptions(ctx, args, Options{Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false})
+	return c.CheckWithOptions(ctx, args, Options{
+		Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false,
+	})
 }
 
 // Options controls traversal of installed dependencies and detection of slot-operator rebuilds.
@@ -181,6 +183,8 @@ type Options struct {
 	Deep                        bool
 	WithBdeps                   bool
 	IgnoreBuiltSlotOperatorDeps bool
+	// IncludeReverseRebuilds adds direct consumers; installation callers keep their explicit target list.
+	IncludeReverseRebuilds bool
 }
 
 // CheckWithOptions is Check with explicit emerge dependency options.
@@ -216,16 +220,9 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 		}
 	}
 
-	if !opts.IgnoreBuiltSlotOperatorDeps {
-		err = c.markRebuilds(ctx, results, opts.WithBdeps)
-		if err != nil {
-			return nil, err
-		}
-
-		results, err = c.includeReverseRebuilds(ctx, results, opts.WithBdeps)
-		if err != nil {
-			return nil, err
-		}
+	results, err = c.checkRebuilds(ctx, results, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	slices.SortFunc(results, func(a, b Result) int {

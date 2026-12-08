@@ -99,7 +99,7 @@ func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writ
 
 	results, err := checker.CheckWithOptions(ctx, opts.targets, update.Options{
 		Deep: opts.deep, WithBdeps: opts.withBdeps == "y",
-		IgnoreBuiltSlotOperatorDeps: opts.ignoreBuiltSlotOperatorDeps == "y",
+		IgnoreBuiltSlotOperatorDeps: opts.ignoreBuiltSlotOperatorDeps == "y", IncludeReverseRebuilds: true,
 	})
 	if err != nil {
 		return fail(stderr, err, failure(err))

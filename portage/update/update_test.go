@@ -96,7 +96,9 @@ func check(t *testing.T, tree *portagetest.Tree, deep bool, args ...string) (*up
 		t.Fatal(err)
 	}
 
-	results, err := checker.Check(t.Context(), args, deep)
+	results, err := checker.CheckWithOptions(t.Context(), args, update.Options{
+		Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: true,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
