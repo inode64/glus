@@ -119,7 +119,12 @@ func hostCommand(ctx context.Context, cmd *command, out, errOut io.Writer) (*exe
 		return nil, fmt.Errorf("%w", err)
 	}
 
+	// A process group of its own: the interrupt of a terminal, or the SIGTERM that glus update sends to the group
+	// of glus webapps, reaches glus, which stops between commands, and not the command, which it would leave half
+	// done.
 	attributes := new(syscall.SysProcAttr)
+	attributes.Setpgid = true
+
 	if cmd.as != nil {
 		attributes.Credential = &syscall.Credential{
 			Uid: cmd.as.uid, Gid: cmd.as.gid, Groups: cmd.as.groups, NoSetGroups: false,

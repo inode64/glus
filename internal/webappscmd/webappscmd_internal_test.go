@@ -429,6 +429,18 @@ func TestHostExecutor(t *testing.T) {
 		t.Error("true failed")
 	}
 
+	// A command leads a process group of its own, which a signal to that of glus does not reach.
+	var group bytes.Buffer
+
+	_, err = host.run(t.Context(), &command{
+		as: nil, dir: "/", args: []string{shellProgram, "-c", `echo $$ $(cut -d ' ' -f 5 /proc/$$/stat)`}, env: nil,
+	}, &group, io.Discard)
+
+	pid, pgid, _ := strings.Cut(strings.TrimSpace(group.String()), " ")
+	if err != nil || pid == "" || pgid != pid {
+		t.Errorf("a command runs as pid %q in the process group %q, %v", pid, pgid, err)
+	}
+
 	file := filepath.Join(t.TempDir(), "config.php")
 	vdbtest.File(t, filepath.Dir(file), "/config.php", "")
 
