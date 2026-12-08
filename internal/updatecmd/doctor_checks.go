@@ -176,12 +176,14 @@ func (d *doctor) lastUpdate() finding {
 
 // news tells the unread news of the configured repositories.
 func (d *doctor) news() finding {
+	const name = "news"
+
 	unread := len(unreadNews(d.root))
 	if unread == 0 {
-		return found("news", stateOK, "none unread", "", nil)
+		return found(name, stateOK, "none unread", "", nil)
 	}
 
-	return found("news", stateAttention, strconv.Itoa(unread)+" unread", "eselect news read", nil)
+	return found(name, stateAttention, strconv.Itoa(unread)+" unread", "eselect news read", nil)
 }
 
 // etcUpdates tells the configuration files with updates that Portage set aside.
@@ -445,9 +447,11 @@ func buildExclusions(options string) []atom.Dep {
 
 // restart tells the services and processes that run replaced files.
 func (d *doctor) restart() finding {
+	const name = "restart"
+
 	services, others := staleWords(d.sys.root)
 	if len(services)+len(others) == 0 {
-		return found("restart", stateOK, "no process runs replaced files", "", nil)
+		return found(name, stateOK, "no process runs replaced files", "", nil)
 	}
 
 	var summary string
@@ -462,22 +466,24 @@ func (d *doctor) restart() finding {
 			cli.Plural(len(others), "other process", "other processes") + " run"
 	}
 
-	return found("restart", stateAttention, summary+" replaced files", "restart them",
+	return found(name, stateAttention, summary+" replaced files", "restart them",
 		slices.Concat(services, others))
 }
 
 // kernel tells a newer kernel to boot, and a running kernel whose modules are gone.
 func (d *doctor) kernel() finding {
+	const name = "kernel"
+
 	kernel := stale.ReadKernel(d.sys.root)
 	if kernel.Running == "" {
-		return found("kernel", stateUnknown, "the running kernel cannot be read", "", nil)
+		return found(name, stateUnknown, "the running kernel cannot be read", "", nil)
 	}
 
 	if lines := kernelSummary(kernel); len(lines) > 0 {
-		return found("kernel", stateAttention, strings.Join(lines, "; "), "reboot", nil)
+		return found(name, stateAttention, strings.Join(lines, "; "), "reboot", nil)
 	}
 
-	return found("kernel", stateOK, kernel.Running+" runs, the newest installed", "", nil)
+	return found(name, stateOK, kernel.Running+" runs, the newest installed", "", nil)
 }
 
 // freeSpace tells the filesystems of the builds with less free space than min_free_gb.
