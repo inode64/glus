@@ -100,6 +100,29 @@ func TestCheckFollowsAMountPointThatIsALink(t *testing.T) {
 	}
 }
 
+func TestCheckFollowsADirectoryThatLeadsToTheMountPoint(t *testing.T) {
+	t.Parallel()
+
+	// Portage names the tree through a link to fstab's point, which is not mounted until glus update mounts it.
+	repos := "/var/db/repos/gentoo"
+
+	for _, mounted := range []bool{true, false} {
+		var mounts []string
+		if mounted {
+			mounts = append(mounts, tree)
+		}
+
+		root, mountInfo := system(t, "server:/usr/portage "+tree+" nfs noauto 0 0\n", mounts...)
+		vdbtest.Dir(t, root.Dir(), tree)
+		vdbtest.Link(t, root.Dir(), repos, tree)
+
+		err := fstab.Check(root, mountInfo, repos+"/profiles")
+		if mounted && err != nil || !mounted && (err == nil || err.Error() != tree+" "+fstab.ErrNotMounted.Error()) {
+			t.Errorf("Check of %s, a link to %s mounted %t = %v", repos, tree, mounted, err)
+		}
+	}
+}
+
 func TestCheckLeavesWhatItCannotTell(t *testing.T) {
 	t.Parallel()
 

@@ -4,6 +4,7 @@ package fstab
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
@@ -41,7 +42,7 @@ func Check(root *fsroot.Root, mountInfo string, dirs ...string) error {
 			continue
 		}
 
-		if holds(point, dirs) || holds(resolved, dirs) {
+		if holds(root, point, dirs) || holds(root, resolved, dirs) {
 			return &notMountedError{point: point}
 		}
 	}
@@ -49,15 +50,12 @@ func Check(root *fsroot.Root, mountInfo string, dirs ...string) error {
 	return nil
 }
 
-// holds tells whether one of dirs is point or a directory below it.
-func holds(point string, dirs []string) bool {
-	for _, dir := range dirs {
-		if dir != "" && fsroot.Within(fsroot.Clean(dir), point) {
-			return true
-		}
-	}
-
-	return false
+// holds tells whether one of dirs is point or a directory below it, as written or through its links: a directory
+// may lead to the point, as /var/db/repos/gentoo to /usr/portage.
+func holds(root *fsroot.Root, point string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool {
+		return dir != "" && (fsroot.Within(fsroot.Clean(dir), point) || fsroot.Within(root.RealDir(dir), point))
+	})
 }
 
 // notMountedError names the mount point that ErrNotMounted reports.
