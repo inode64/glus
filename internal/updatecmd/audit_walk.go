@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -520,26 +521,46 @@ func (a *audit) unownedFiles() finding {
 // their package installed. Packages record no permissions: a file of a package that someone made setuid since
 // does not show.
 func (a *audit) setuidFiles(ctx context.Context) finding {
-	const name = "setuid-files"
+	return a.privileged(ctx, privilege{
+		words: a.setuidWords,
+		files: func(walked *walk) ([]privilegedFile, int) { return walked.setuid, walked.inertSetuid },
+		name:  "setuid-files", one: "setuid or setgid file", many: "setuid or setgid files",
+		hint:  "reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs",
+		inert: "the bit does nothing",
+	})
+}
 
-	if skipped, isSkipped := a.walkSkipped(name); isSkipped {
+// privilege is a kind of file that runs with more rights than those of its user, which the walk finds.
+type privilege struct {
+	// words tell a file, and files are those of the walk, with how many more are on file systems mounted nosuid or
+	// noexec, where inert tells what their privilege does.
+	words func(privilegedFile) string
+	files func(*walk) ([]privilegedFile, int)
+	// name is the name of the check, one and many name the files, and hint tells what to do with them.
+	name, one, many, hint, inert string
+}
+
+// privileged tells the files of the walk with the privilege that no package installed, or whose content differs
+// from what their package installed.
+func (a *audit) privileged(ctx context.Context, kind privilege) finding {
+	if skipped, isSkipped := a.walkSkipped(kind.name); isSkipped {
 		return skipped
 	}
 
 	index, err := a.packageIndex(ctx)
 	if err != nil {
-		return unknown(name, err)
+		return unknown(kind.name, err)
 	}
 
-	problems, unread := a.unpackaged(ctx, index, a.walked.setuid, a.setuidWords)
+	files, inert := kind.files(a.walked)
+	problems, unread := a.unpackaged(ctx, index, files, kind.words)
 
-	result := a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
-		", each as its package installed it", "file", "files",
-		"reinstall the package of a changed file; chmod u-s,g-s a file that nothing needs", problems, unread)
+	result := a.walkTally(kind.name, cli.Plural(len(files), kind.one, kind.many)+", each as its package installed it",
+		"file", "files", kind.hint, problems, unread)
 
-	if a.walked.inertSetuid > 0 {
-		result.Summary += "; " + cli.Plural(a.walked.inertSetuid, "more", "more") +
-			" on file systems mounted nosuid or noexec, where the bit does nothing"
+	if inert > 0 {
+		result.Summary += "; " + strconv.Itoa(inert) + " more on file systems mounted nosuid or noexec, where " +
+			kind.inert
 	}
 
 	return result

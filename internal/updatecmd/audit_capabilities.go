@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-
-	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -159,29 +157,11 @@ func capabilityName(number int) string {
 // or whose content differs from what their package installed. A package gives them in pkg_postinst, with fcaps, and
 // records none: a file of a package whose capabilities someone changed since does not show.
 func (a *audit) capabilities(ctx context.Context) finding {
-	const name = "capabilities"
-
-	if skipped, isSkipped := a.walkSkipped(name); isSkipped {
-		return skipped
-	}
-
-	index, err := a.packageIndex(ctx)
-	if err != nil {
-		return unknown(name, err)
-	}
-
-	problems, unread := a.unpackaged(ctx, index, a.walked.capable, func(file privilegedFile) string {
-		return file.name + ": " + file.caps
+	return a.privileged(ctx, privilege{
+		words: func(file privilegedFile) string { return file.name + ": " + file.caps },
+		files: func(walked *walk) ([]privilegedFile, int) { return walked.capable, walked.inertCapable },
+		name:  "capabilities", one: "file with capabilities", many: "files with capabilities",
+		hint:  "reinstall the package of a changed file; setcap -r a file that nothing needs",
+		inert: "they do nothing",
 	})
-
-	result := a.walkTally(name, cli.Plural(len(a.walked.capable), "file with capabilities", "files with capabilities")+
-		", each as its package installed it", "file", "files",
-		"reinstall the package of a changed file; setcap -r a file that nothing needs", problems, unread)
-
-	if a.walked.inertCapable > 0 {
-		result.Summary += "; " + cli.Plural(a.walked.inertCapable, "more", "more") +
-			" on file systems mounted nosuid or noexec, where they do nothing"
-	}
-
-	return result
 }
