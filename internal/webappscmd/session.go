@@ -68,6 +68,11 @@ func (s *session) notef(kind, format string, args ...any) {
 	s.notes = append(s.notes, note{kind: kind, text: fmt.Sprintf(format, args...)})
 }
 
+// failed notes that what subject names failed, for err.
+func (s *session) failed(subject string, err error) {
+	s.notef(failedNote, "%s: %v", subject, err)
+}
+
 // printf writes to the output; a write that fails makes the run exit as incomplete.
 func (s *session) printf(format string, args ...any) {
 	_, err := fmt.Fprintf(s.out, format, args...)
@@ -109,7 +114,7 @@ func (s *session) upgradeAll(ctx context.Context, installs []webapps.Install) {
 func (s *session) upgradeCopy(ctx context.Context, install *webapps.Install, definition *webapps.Definition) {
 	available, err := webapps.Available(s.root, install.App)
 	if err != nil {
-		s.notef(failedNote, "%s: %v", install, err)
+		s.failed(install.String(), err)
 
 		return
 	}
@@ -162,14 +167,14 @@ func (s *session) upgrade(
 
 	owner, err := s.runAs(install, definition)
 	if err != nil {
-		s.notef(failedNote, "%s: %v", install, err)
+		s.failed(install.String(), err)
 
 		return install.Version
 	}
 
 	webappArgs, err := ownerArgs(install.Owner)
 	if err != nil {
-		s.notef(failedNote, "%s: %v", install, err)
+		s.failed(install.String(), err)
 
 		return install.Version
 	}
@@ -251,21 +256,21 @@ func (s *session) configureAll(ctx context.Context, definitions []webapps.Defini
 
 		installed, err := webapps.Installed(s.root, definition.Package)
 		if err != nil {
-			s.notef(failedNote, "%s: %v", definition.Package, err)
+			s.failed(definition.Package, err)
 
 			continue
 		}
 
 		configured, err := webapps.Configured(s.root, definition.Package)
 		if err != nil {
-			s.notef(failedNote, "%s: %v", definition.Package, err)
+			s.failed(definition.Package, err)
 
 			continue
 		}
 
 		merge, err := webapps.LastMerge(s.root, definition.Watch)
 		if err != nil {
-			s.notef(failedNote, "%s: %v", definition.Package, err)
+			s.failed(definition.Package, err)
 
 			continue
 		}
@@ -326,7 +331,7 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 	if !s.pretend {
 		err := webapps.MarkConfigured(s.root, definition.Package, state)
 		if err != nil {
-			s.notef(failedNote, "%s: %v", subject, err)
+			s.failed(subject, err)
 
 			return
 		}
