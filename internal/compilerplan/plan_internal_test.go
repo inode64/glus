@@ -245,3 +245,51 @@ func TestCompilerNamesDoNotInferFromGenericDriversOrLLVMBackend(t *testing.T) {
 		}
 	}
 }
+
+func TestCompilerPlanIgnoresUnrelatedMissingMetadata(t *testing.T) {
+	t.Parallel()
+
+	tree := compilerTree(t)
+	tree.Ebuild(portagetest.Main, "app-misc/c-example-3", nil)
+	tree.Repo("overlay", "/var/db/repos/overlay", portagetest.Main)
+	tree.Ebuild("overlay", gccPackage, nil)
+
+	plan, err := Build(t.Context(), tree.Root(), Options{
+		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + gccPackage + ":0::gentoo"}) {
+		t.Fatalf("unrelated metadata blocked the installed version: %+v, %v", plan, err)
+	}
+}
+
+func TestCompilerPlanStillRefusesMissingOrStaleTargetMetadata(t *testing.T) {
+	t.Parallel()
+
+	for _, stale := range []bool{false, true} {
+		tree := compilerTree(t)
+		if stale {
+			tree.Ebuild(portagetest.Main, gccPackage, map[string]string{
+				keywordsVar: stable, "_md5_": portagetest.StaleDigest,
+			})
+		} else {
+			tree.File(portagetest.MainLocation+"/metadata/md5-cache/"+gccPackage, "")
+		}
+
+		plan, err := Build(t.Context(), tree.Root(), Options{
+			Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = plan.Targets()
+		if err == nil || plan.Records[0].Blocked == "" {
+			t.Fatalf("stale=%v: unsafe plan %+v", stale, plan)
+		}
+	}
+}

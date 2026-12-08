@@ -11,6 +11,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/update"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -103,16 +104,10 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 	plan := &Plan{}
 	plan.Warnings = slices.Concat(checker.Config().Warnings, checker.Warnings)
 
-	var targets []string
-
 	for _, pkg := range packages {
 		record := inspect(ctx, root, database, pkg)
 
 		record.Selected = opts.IncludeUnknown && record.Unknown || intersects(families, record.Compilers)
-		if record.Selected {
-			targets = append(targets, record.Atom)
-		}
-
 		if record.Selected && strings.HasSuffix(pkg.CPV.Name, "-bin") {
 			record.Blocked = "binary recipe (-bin); a source recipe must be chosen separately"
 		}
@@ -126,17 +121,10 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, fmt.Errorf("compiler inventory: %w", err)
 	}
 
-	if len(targets) == 0 {
-		return plan, nil
-	}
-
-	results, err := checker.Check(ctx, targets, false)
+	err = plan.checkVersions(ctx, checker.Config())
 	if err != nil {
 		return nil, err
 	}
-
-	plan.Problems = append(plan.Problems, checker.Problems...)
-	plan.checkVersions(results)
 
 	return plan, nil
 }
@@ -244,27 +232,47 @@ func (p *Plan) Targets() ([]string, error) {
 	return targets, nil
 }
 
-func (p *Plan) checkVersions(results []update.Result) {
-	byAtom := map[string]update.Result{}
-
-	for _, result := range results {
-		if result.Installed != nil {
-			byAtom[exact(*result.Installed)] = result
-		}
-	}
-
+func (p *Plan) checkVersions(ctx context.Context, cfg *config.Config) error {
 	for index := range p.Records {
+		err := ctx.Err()
+		if err != nil {
+			return fmt.Errorf("check compiler rebuild: %w", err)
+		}
+
 		record := &p.Records[index]
 		if !record.Selected || record.Blocked != "" {
 			continue
 		}
 
-		result, found := byAtom[record.Atom]
-		switch {
-		case !found || result.Best == nil:
-			record.Blocked = "installed version has no visible ebuild in its original repository"
-		case result.Unread || result.Best.Stale:
-			record.Blocked = "repository metadata is missing or stale"
+		for _, problem := range record.checkVersion(cfg) {
+			p.Problems = append(p.Problems, problem.Error())
 		}
 	}
+
+	return nil
+}
+
+func (r *Record) checkVersion(cfg *config.Config) []error {
+	dep, err := atom.ParseDep(r.Atom, atom.DepOptions{Wildcards: false, Blockers: false})
+	if err != nil {
+		return []error{err}
+	}
+
+	ebuilds, problems := cfg.Repos().MatchingEbuilds(dep)
+	r.Blocked = "installed version has no visible ebuild in its original repository"
+
+	for _, ebuild := range ebuilds {
+		if len(cfg.EbuildMasks(ebuild)) > 0 {
+			continue
+		}
+
+		r.Blocked = ""
+		if len(problems) > 0 || ebuild.Stale {
+			r.Blocked = "repository metadata is missing or stale"
+		}
+
+		break
+	}
+
+	return problems
 }

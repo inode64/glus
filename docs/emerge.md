@@ -252,7 +252,9 @@ for a blocked selection. Missing or masked installed versions, stale metadata
 and recognized `-bin` recipes block execution; the name check cannot recognize
 every recipe that installs prebuilt software. No replacement source package or
 newer version is chosen automatically. Missing files and unreadable metadata
-make the inventory incomplete.
+make the inventory incomplete. Metadata checks are limited to the selected
+installed versions and their original repositories; missing cache entries for
+unrelated versions or repositories do not block these rebuilds.
 
 In this mode `--json` produces **one JSON document**, with `packages`, `problems`
 and `warnings`, rather than the update mode's JSON Lines. Exit codes retain

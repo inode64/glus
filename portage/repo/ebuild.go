@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/portage/atom"
@@ -52,13 +53,42 @@ func (s *Set) Ebuilds(cp string) ([]Ebuild, []error) {
 		return nil, []error{err}
 	}
 
+	var dep atom.Dep
+
+	dep.Category, dep.Name = category, name
+
+	return s.MatchingEbuilds(dep)
+}
+
+// MatchingEbuilds lists matching versions of a concrete category/name, in repository priority order.
+// Repository and version constraints are applied before reading metadata; slot constraints require metadata.
+// Missing metadata is reported only for versions that could match. Wildcard package names are not supported.
+func (s *Set) MatchingEbuilds(dep atom.Dep) ([]Ebuild, []error) {
+	category, name, err := atom.ParseCP(dep.CP())
+	if err != nil {
+		return nil, []error{err}
+	}
+
+	version := dep
+	version.Slot, version.SubSlot = "", ""
+
 	var (
 		ebuilds []Ebuild
 		errs    []error
 	)
 
 	for _, repo := range s.repos {
-		for _, cpv := range s.versions(repo, category, name) {
+		if dep.Repo != "" && dep.Repo != repo.Name {
+			continue
+		}
+
+		versions := slices.DeleteFunc(s.versions(repo, category, name), func(cpv atom.CPV) bool {
+			match := cpv.Match()
+			match.Repo = repo.Name
+
+			return !version.Matches(match)
+		})
+		for _, cpv := range versions {
 			ebuild, metaErr := s.ebuild(repo, cpv)
 			if metaErr != nil {
 				errs = append(errs, fmt.Errorf("%s::%s: %w", cpv, repo.Name, metaErr))
@@ -66,7 +96,9 @@ func (s *Set) Ebuilds(cp string) ([]Ebuild, []error) {
 				continue
 			}
 
-			ebuilds = append(ebuilds, ebuild)
+			if dep.Matches(ebuild.Match()) {
+				ebuilds = append(ebuilds, ebuild)
+			}
 		}
 	}
 
