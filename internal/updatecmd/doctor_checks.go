@@ -71,10 +71,7 @@ func (d *doctor) profile() finding {
 		return unknown(name, err)
 	}
 
-	profile := dir
-	if _, below, cut := strings.Cut(dir, "/profiles/"); cut {
-		profile = below
-	}
+	profile := portageconfig.ProfileName(dir)
 
 	content, err := d.root.ReadFile(path.Join(dir, "deprecated"))
 	if errors.Is(err, fs.ErrNotExist) {

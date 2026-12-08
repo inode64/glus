@@ -59,12 +59,28 @@ func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
 	return loader.nodes, nil
 }
 
+// ProfileLinks are the links that lead to the profile: make.profile, and the old /etc/make.profile that Portage
+// still accepts.
+func ProfileLinks() []string {
+	return []string{makeProfile, legacyProfile}
+}
+
+// ProfileName is the profile at dir as eselect profile names it, below the profiles directory of its repository, or
+// dir when it lies elsewhere.
+func ProfileName(dir string) string {
+	if _, below, found := strings.Cut(dir, "/profiles/"); found {
+		return below
+	}
+
+	return dir
+}
+
 // ProfileDir is the directory of the profile, which /etc/portage/make.profile points to or, as Portage still
 // accepts when that is no directory, /etc/make.profile.
 func ProfileDir(root *fsroot.Root) (string, error) {
 	var problem error
 
-	for _, link := range []string{makeProfile, legacyProfile} {
+	for _, link := range ProfileLinks() {
 		dir, err := root.Realpath(link)
 		if err == nil {
 			var info fs.FileInfo
@@ -111,7 +127,7 @@ func Dirs(root *fsroot.Root) []string {
 	}
 
 	// The links are read, not followed: their target may be missing.
-	for _, link := range []string{makeProfile, legacyProfile} {
+	for _, link := range ProfileLinks() {
 		target, err := root.Readlink(link)
 		if err != nil {
 			continue

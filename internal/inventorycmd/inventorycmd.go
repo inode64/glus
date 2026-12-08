@@ -37,11 +37,6 @@ be read.
 // inventoryFields are the lines of text that tell the system.
 const inventoryFields = 11
 
-// profileLinks point to the profile: make.profile and, as Portage still accepts it, the old /etc/make.profile.
-func profileLinks() []string {
-	return []string{"/etc/portage/make.profile", "/etc/make.profile"}
-}
-
 type inventory struct {
 	Host           string      `json:"host"`
 	Kernel         string      `json:"kernel"`
@@ -174,18 +169,11 @@ func configuration(root *fsroot.Root) (map[string]string, string, []string) {
 // profile is the profile that make.profile selects, as eselect profile names it below the profiles of its
 // repository, or where the link leads when it is not there.
 func profile(root *fsroot.Root) string {
-	for _, link := range profileLinks() {
+	for _, link := range config.ProfileLinks() {
 		target, err := root.Readlink(link)
-		if err != nil {
-			continue
+		if err == nil {
+			return config.ProfileName(target)
 		}
-
-		_, below, found := strings.Cut(target, "/profiles/")
-		if found {
-			return below
-		}
-
-		return target
 	}
 
 	return ""
