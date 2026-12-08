@@ -267,6 +267,13 @@ func TestServicesThatDoNotRunStayStopped(t *testing.T) {
 	if !slices.Equal(got.ran, []string{configCmd}) {
 		t.Errorf("ran %v", got.ran)
 	}
+
+	// A name that no definition and no copy has is misspelt, not one with nothing to do.
+	got = runFixture(t.Context(), t, fixture(t), &fakeExecutor{status: nil, running: nil, ran: nil}, "nextcloud",
+		"nextclod")
+	if got.status != cli.ExitUsage || len(got.ran) != 0 || !strings.Contains(got.stderr, "nextclod names no") {
+		t.Errorf("a misspelt application: status %d, ran %v, stderr %q", got.status, got.ran, got.stderr)
+	}
 }
 
 func TestLocalDefinitions(t *testing.T) {

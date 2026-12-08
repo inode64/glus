@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -154,6 +155,12 @@ func work(ctx context.Context, sys system, stdout, stderr io.Writer, opts option
 		return cli.Fail(stderr, commandName, err, cli.ExitIncomplete), err.Error() + "\n"
 	}
 
+	if app := unknownApp(opts.apps, definitions, installs); app != "" {
+		err = fmt.Errorf("%w: %s names no definition and no copy", errUsage, app)
+
+		return cli.Fail(stderr, commandName, err, cli.ExitUsage), err.Error() + "\n"
+	}
+
 	run := newSession(root, sys.exec, stdout, stderr, opts, definitions)
 
 	run.upgradeAll(ctx, installs)
@@ -234,6 +241,24 @@ func parse(args []string) (options, error) {
 	}
 
 	return opts, nil
+}
+
+// unknownApp is the first of apps that names neither a definition, by its name or its package, nor a copy, as a
+// misspelt one, or is empty.
+func unknownApp(apps []string, definitions []webapps.Definition, installs []webapps.Install) string {
+	for _, app := range apps {
+		known := slices.ContainsFunc(installs, func(install webapps.Install) bool { return install.App == app })
+
+		for index := range definitions {
+			known = known || definitions[index].Name() == app || definitions[index].Package == app
+		}
+
+		if !known {
+			return app
+		}
+	}
+
+	return ""
 }
 
 // listDefinitions lists the packages that have a definition, with what it does and the files that define it.
