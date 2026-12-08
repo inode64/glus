@@ -200,7 +200,7 @@ func (j *job) fsType(path string) string {
 
 // findmnt is the answer of findmnt to args.
 func (j *job) findmnt(args []string) string {
-	out, _ := j.run.output(concat([]string{"findmnt"}, args), io.Discard)
+	out, _ := j.run.output(concat([]string{findmntProgram}, args), io.Discard)
 
 	return out
 }

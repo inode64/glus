@@ -98,7 +98,8 @@ func commandLabel(args []string) string {
 	}
 
 	label := baseName(name)
-	if strings.HasSuffix(label, "emerge") && (slices.Contains(rest, "-f") || slices.Contains(rest, "--fetchonly")) {
+	if strings.HasSuffix(label, emergeProgram) &&
+		(slices.Contains(rest, "-f") || slices.Contains(rest, "--fetchonly")) {
 		label += " (fetch)"
 	}
 

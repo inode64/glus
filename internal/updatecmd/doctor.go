@@ -188,7 +188,7 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 
 // unmountedTrees are the shared trees of fstab, which glus update mounts while it runs, that are not mounted.
 func unmountedTrees(ctx context.Context, env []string) []string {
-	list, _ := runOutput(ctx, env, "findmnt", fstabTargets()...)
+	list, _ := runOutput(ctx, env, findmntProgram, fstabTargets()...)
 
 	var unmounted []string
 

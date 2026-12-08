@@ -488,7 +488,7 @@ func (f *failure) classify() {
 func (f *failure) head() string {
 	name := f.pkg
 	if name == "" {
-		name = "emerge"
+		name = emergeProgram
 	}
 
 	head := name + ": " + f.cause

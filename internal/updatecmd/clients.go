@@ -154,7 +154,7 @@ func (j *job) installWorld(host machine) bool {
 	}
 
 	if j.set.clientsClean == yes &&
-		j.removeUnused(host, "emerge", concat(j.colorArgs, []string{"--with-bdeps=n"})) != 0 {
+		j.removeUnused(host, emergeProgram, concat(j.colorArgs, []string{"--with-bdeps=n"})) != 0 {
 		return false
 	}
 
@@ -219,7 +219,7 @@ func (j *job) copyEtc(host machine) int {
 // returns them with whether it uses Sermo.
 func (j *job) mountClient(host machine) ([]string, bool, bool) {
 	// findmnt exits with 1 when fstab lists nothing.
-	list, status := j.read(host.argv("findmnt", fstabTargets()...), 1)
+	list, status := j.read(host.argv(findmntProgram, fstabTargets()...), 1)
 	if status != 0 {
 		j.run.error(host.destination + ": unable to read its fstab")
 
@@ -276,7 +276,7 @@ func (j *job) installToolchain(host machine, slot string) bool {
 
 // clientEmerge runs emerge with args on the client, which installs binary packages only.
 func (j *job) clientEmerge(host machine, args ...string) int {
-	return j.run.pretendCommand(host.argv("emerge", concat(j.colorArgs, j.pretendArgs, args)...))
+	return j.run.pretendCommand(host.argv(emergeProgram, concat(j.colorArgs, j.pretendArgs, args)...))
 }
 
 // consistent tells whether glus revdep, which the client must have, finds every library that the files of the

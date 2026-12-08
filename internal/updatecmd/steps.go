@@ -24,7 +24,10 @@ const (
 	stepSkipped   = "skipped"
 	stepFailed    = "failed"
 	// Programs that several steps run.
+	emergeProgram   = "emerge"
 	emaintProgram   = "emaint"
+	eselectProgram  = "eselect"
+	findmntProgram  = "findmnt"
 	portageqProgram = "portageq"
 	envProgram      = "env"
 	secondsPerHour  = 3600
@@ -583,14 +586,14 @@ func (j *job) updateDevel(out io.Writer) int {
 	}
 
 	search := searchPath(j.run.env)
-	_, err := lookPath("eselect", search)
+	_, err := lookPath(eselectProgram, search)
 
 	merge := func() int { return j.runTo(out, "etc-update", "--automode", "-5", "/etc/python-exec") }
 
 	// The selector runs before and after the merge of python-exec's configuration: the new Python may only exist
 	// after it.
-	if err == nil && j.run.quietly("eselect", "modules", "has", "python") {
-		update := func() int { return j.runTo(out, "eselect", "python", "update", "--python3") }
+	if err == nil && j.run.quietly(eselectProgram, "modules", "has", "python") {
+		update := func() int { return j.runTo(out, eselectProgram, "python", "update", "--python3") }
 		actions = append(actions, update, merge, update)
 	} else {
 		actions = append(actions, func() int {
@@ -641,7 +644,7 @@ func (j *job) reloadProfile(out io.Writer) int {
 // findEmerge finds the emerge of the newest Python that python-exec has: the plain emerge may be broken while
 // Python changes.
 func (j *job) findEmerge() (string, bool) {
-	pattern := filepath.Join(j.sys.pythonExec, "python*", "emerge")
+	pattern := filepath.Join(j.sys.pythonExec, "python*", emergeProgram)
 
 	candidates, err := filepath.Glob(pattern)
 	if err == nil {
