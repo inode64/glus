@@ -75,7 +75,7 @@ type privilegedFile struct {
 // FUSE, which root may not read, and those of the network, which belong to other systems.
 func skippedFS(fsType string) bool {
 	return networkFS(fsType) || strings.HasPrefix(fsType, "fuse.") || slices.Contains([]string{
-		procFS, "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs", "pstore",
+		procFS, sysFS, "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs", "pstore",
 		"bpf", "configfs", "fusectl", "fuse", "mqueue", "hugetlbfs", "efivarfs", "binfmt_misc", "autofs", "nsfs",
 		"rpc_pipefs", "nfsd", "selinuxfs", "overlay",
 	}, fsType)
@@ -202,8 +202,8 @@ func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 
 	later := a.later(points, shown, leave)
 
-	leave["/proc"] = procFS
-	leave["/sys"] = "sysfs"
+	leave[procDir] = procFS
+	leave[sysDir] = sysFS
 
 	for _, dir := range a.exclude {
 		leave[dir] = "excluded"
@@ -261,7 +261,7 @@ const mountedElsewhere = "mounted elsewhere"
 // excluded tells whether the walk leaves out dir whatever is mounted there: it lies within /proc, /sys or a
 // directory of audit_exclude.
 func (a *audit) excluded(dir string) bool {
-	return fsroot.WithinAny(dir, "/proc", "/sys") || fsroot.WithinAny(dir, a.exclude...)
+	return fsroot.WithinAny(dir, procDir, sysDir) || fsroot.WithinAny(dir, a.exclude...)
 }
 
 // skippedAbove tells whether the walk leaves out a directory above point, by leave. One mounted elsewhere counts

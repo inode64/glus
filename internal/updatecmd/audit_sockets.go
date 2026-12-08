@@ -307,7 +307,7 @@ func heldSockets(dir string, wanted map[string]bool) ([]string, error) {
 // of that root, which the packages of the system do not tell. A service that systemd sandboxes in a mount namespace
 // of its own keeps the root of the system.
 func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs.FileInfo) process {
-	comm, err := a.root.ReadFileLimit(path.Join("/proc", pid, "comm"), commLimit)
+	comm, err := a.root.ReadFileLimit(path.Join(procDir, pid, "comm"), commLimit)
 	if err != nil {
 		comm = nil
 	}

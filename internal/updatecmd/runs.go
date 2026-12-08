@@ -292,7 +292,7 @@ func lockOwner(taker int, path string) int {
 		return taker
 	}
 
-	pids, err := stale.PIDs("/proc")
+	pids, err := stale.PIDs(procDir)
 	if err != nil {
 		return 0
 	}

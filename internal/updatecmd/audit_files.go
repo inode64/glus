@@ -41,7 +41,7 @@ func layoutDirs() []layoutDir {
 			{path: "/root", forbidden: privateBits, required: true, shared: false},
 		},
 		closedDirs(true, "/", "/etc", "/usr", "/usr/bin", "/var", "/dev"),
-		closedDirs(false, "/bin", "/sbin", "/lib", "/lib64", "/boot", "/home", "/opt", "/run", "/proc", "/sys",
+		closedDirs(false, "/bin", "/sbin", "/lib", "/lib64", "/boot", "/home", "/opt", "/run", procDir, sysDir,
 			"/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/libexec", "/usr/local", "/usr/local/bin", "/usr/local/sbin",
 			"/usr/share", "/var/lib", "/var/log", "/var/cache", "/var/db", "/var/spool", "/var/empty"),
 	)
