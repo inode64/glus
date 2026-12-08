@@ -191,20 +191,13 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
-	world := worldAtoms(d.root)
-	items := make([]string, 0, len(olds))
-	unneeded := 0
+	world, worldErr := worldAtoms(d.root)
+	items, unneeded := wordOldSlots(olds, world, byCP)
 
-	for index := range olds {
-		old := &olds[index]
-		old.selected = old.selectedBy(world, byCP[old.pkg.CPV.CP()])
-
-		item, needed := old.words()
-		if !needed {
-			unneeded++
-		}
-
-		items = append(items, item)
+	// The world file, which only root may read, may ask for a slot that no installed package needs.
+	if worldErr != nil && unneeded > 0 {
+		return found(name, stateUnknown, cli.Plural(unneeded, "older slot", "older slots")+
+			" that no installed package needs; the world file could not be read", asRoot, items)
 	}
 
 	var parts, hints []string
@@ -356,11 +349,31 @@ func eachStrictAtom(node atom.Node, visit func(text string)) {
 	}
 }
 
+// wordOldSlots marks the slots of olds that world asks for, and words each, with how many of them nothing needs.
+func wordOldSlots(olds []oldSlot, world []atom.Dep, byCP map[string][]vdb.Package) ([]string, int) {
+	items := make([]string, 0, len(olds))
+	unneeded := 0
+
+	for index := range olds {
+		old := &olds[index]
+		old.selected = old.selectedBy(world, byCP[old.pkg.CPV.CP()])
+
+		item, needed := old.words()
+		if !needed {
+			unneeded++
+		}
+
+		items = append(items, item)
+	}
+
+	return items, unneeded
+}
+
 // worldAtoms are the packages of the world file of root, without the sets of world_sets.
-func worldAtoms(root *fsroot.Root) []atom.Dep {
+func worldAtoms(root *fsroot.Root) ([]atom.Dep, error) {
 	selected, err := portageconfig.Selected(root, portageconfig.WorldFile)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("world: %w", err)
 	}
 
 	var deps []atom.Dep
@@ -372,7 +385,7 @@ func worldAtoms(root *fsroot.Root) []atom.Dep {
 		}
 	}
 
-	return deps
+	return deps, nil
 }
 
 // selectedGCC words the gcc that gcc-config selects when it is installed and older than the newest of slots, the

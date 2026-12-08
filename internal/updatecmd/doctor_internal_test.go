@@ -414,6 +414,23 @@ func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
 	got = fix.doctor(t)
 	assertContains(t, got.stdout,
 		"\n  attention  old-slots: 2 older slots that nothing needs; emerge --depclean removes them\n")
+
+	// A user other than root cannot read the world file, which may ask for the slots that nothing installed needs.
+	err := os.Chmod(filepath.Join(tree.Dir, "var", "lib", "portage", "world"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = tree.Root().ReadFile("/var/lib/portage/world")
+	if err == nil {
+		t.Skip("running as root: the world file stays readable")
+	}
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  unknown    old-slots: 3 older slots that no installed package needs; the world file could not be read; "+
+			"run it as root\n               sys-devel/gcc:13 (13.2.0): nothing installed needs it\n",
+		"\n               llvm-core/llvm:18 (18.1.8): nothing installed needs it\n")
 }
 
 func TestDoctorTellsABootWithoutRoomOrNotMounted(t *testing.T) {
