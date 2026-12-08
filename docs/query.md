@@ -3,13 +3,16 @@
 `glus query` tells what the database of installed packages, `/var/db/pkg`,
 records, as `equery` and the applets of portage-utils do, without running
 Portage: which package records a path, which packages depend on a package,
-which paths a package recorded, and which USE flags it was built with.
+which paths a package recorded, how much the packages take, and which USE
+flags a package was built with.
 
 ```sh
 glus query belongs /usr/bin/emerge /bin/sh # the packages that record each path
 glus query depends dev-libs/openssl        # the packages that depend on it
 glus query files zlib                      # the paths that zlib recorded
 glus query files --type obj,sym openssh    # its files and links, without directories
+glus query size | head                     # the largest packages
+glus query size gcc llvm-core/llvm         # how much these take
 glus query uses sys-apps/portage           # the USE flags it was built with
 glus query uses --json portage             # the same, as JSON
 ```
@@ -80,6 +83,29 @@ sorted, with the target of a symbolic link after ` -> `, as `equery files` and
 `qlist` do. `--type` lists only some kinds of path, separated by commas: `dir`
 for directories, `obj` for files, `sym` for symbolic links, `dev` for devices
 and `fif` for FIFOs.
+
+## size
+
+`glus query size [PACKAGE...]` writes how much each package, or every
+installed package without one, takes, the largest first, as `qsize` does: the
+size of the files it installed, the package and how many files those are, then
+the count and the size of them all:
+
+```text
+  15.9G  media-video/davinci-resolve-studio-21.2.1 (4884 files)
+   2.0G  sys-kernel/linux-firmware-20261124 (4835 files)
+   1.5G  sys-kernel/gentoo-sources-7.3.6 (96002 files)
+…
+1716 packages, 46.0G
+```
+
+The size is the one that Portage records in `SIZE` when it merges a package,
+of the files it installed then; a package without it, merged by an old
+Portage, is measured on the disk, by its files that are there now. Neither
+counts what the package's programs wrote since, such as the build outputs
+of a kernel source tree, which `glus lostfiles` finds. The files are those of
+`CONTENTS`, without directories and links. `--json` gives each package with
+its `size` in bytes and its `files`, and the `size` of them all.
 
 ## uses
 

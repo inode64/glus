@@ -277,8 +277,11 @@ func TestQueryUsage(t *testing.T) {
 		message string
 		args    []string
 	}{
-		{args: nil, message: "glus query: ask belongs, depends, files or uses\n"},
-		{args: []string{"needs", bash}, message: "glus query: unknown question needs: ask belongs, depends, files or uses\n"},
+		{args: nil, message: "glus query: ask belongs, depends, files, size or uses\n"},
+		{
+			args:    []string{"needs", bash},
+			message: "glus query: unknown question needs: ask belongs, depends, files, size or uses\n",
+		},
 		{args: []string{"belongs"}, message: "glus query: belongs needs a PATH\n"},
 		{args: []string{"uses"}, message: "glus query: uses needs a PACKAGE\n"},
 		{args: []string{"belongs", "bin/bash"}, message: "glus query: PATH is not absolute: bin/bash\n"},
@@ -390,5 +393,40 @@ func TestDependsOnAMalformedStringIsIncomplete(t *testing.T) {
 	if status != cli.ExitIncomplete || !strings.Contains(stdout, "app-misc/user-1: ") ||
 		!strings.HasPrefix(stderr, "glus query: app-misc/newer-1: RDEPEND: ") {
 		t.Fatalf("query depends = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestSizeTellsTheLargestPackagesFirst(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	// libfoo and foo-1 record their size; bash, without it, is measured on the disk, without its link.
+	vdbtest.File(t, dir, pkgdir+libfooCPV+"/SIZE", "3000\n")
+	vdbtest.File(t, dir, pkgdir+"dev-lang/foo-1/SIZE", "1500\n")
+	vdbtest.File(t, dir, pkgdir+"sys-apps/baselayout-2.18/SIZE", "0\n")
+	vdbtest.File(t, dir, pkgdir+"dev-lang/foo-2/SIZE", "1500\n")
+	vdbtest.File(t, dir, bashPath, strings.Repeat("b", 2048))
+
+	status, stdout, stderr := query(t, "size", rootFlag, dir)
+	want := "   2.9K  " + libfooCPV + " (2 files)\n" +
+		"   2.0K  " + bashCPV + " (1 file)\n" +
+		"   1.5K  dev-lang/foo-1 (1 file)\n" +
+		"   1.5K  dev-lang/foo-2 (1 file)\n" +
+		"      0  sys-apps/baselayout-2.18 (0 files)\n" +
+		"5 packages, 7.9K\n"
+
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("query size = %d, stdout %q, stderr %q; want stdout %q", status, stdout, stderr, want)
+	}
+
+	status, stdout, stderr = query(t, "size", jsonFlag, rootFlag, dir, bash, "zsh")
+
+	var report sizesReport
+
+	err := json.Unmarshal([]byte(stdout), &report)
+	if err != nil || status != cli.ExitFound || stderr != "glus query: no installed package matches zsh\n" ||
+		len(report.Packages) != 1 || report.Packages[0].Package != bashCPV || report.Packages[0].Size != 2048 ||
+		report.Packages[0].Files != 1 || report.Size != 2048 {
+		t.Fatalf("query size --json = %d, %+v, %v, stderr %q", status, report, err, stderr)
 	}
 }

@@ -56,8 +56,9 @@ that other projects can use to read a Gentoo system:
   [docs/config-check.md](docs/config-check.md);
 * `glus query`, which tells what the database of installed packages records,
   as `equery` and `qfile` do: the packages that record a path, the packages
-  that depend on a package, the paths of a package and the USE flags it was
-  built with, as text or JSON. See
+  that depend on a package, the paths of a package, how much the packages
+  take, the largest first, and the USE flags a package was built with, as text
+  or JSON. See
   [docs/query.md](docs/query.md);
 * `glus mcp`, which exposes read-only diagnostics to an MCP client over
   standard input and output, with an optional restricted root helper. See
