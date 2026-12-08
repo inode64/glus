@@ -1,0 +1,306 @@
+package kernelcmd
+
+import (
+	"cmp"
+	"io"
+	"strings"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/kernels"
+)
+
+// kernelPath is a path of a kernel, how much it takes, the package that installed it, if one did, and the kernel
+// kept that shares it, if one does, as two builds of one source tree do.
+type kernelPath struct {
+	name, owner, sharedWith string
+	size                    int64
+	// remove tells that clean removes it.
+	remove bool
+}
+
+// kernelPlan is what clean does with a kernel.
+type kernelPlan struct {
+	release string
+	// reasons are why it is kept, or none.
+	reasons []string
+	// modulesOwner is the package whose files its modules hold, which keeps it whole.
+	modulesOwner string
+	paths        []kernelPath
+}
+
+// plan tells what clean does with each kernel, the newest first.
+func (s *system) plan(keep int) []kernelPlan {
+	plans := make([]kernelPlan, 0, len(s.kernels))
+	// kept are the paths of the kernels that clean keeps whole, by the release of one of them.
+	kept := map[string]string{}
+
+	for position, item := range s.kernels {
+		plan := kernelPlan{
+			release: item.Release, reasons: s.reasons(item, position, keep), modulesOwner: "", paths: nil,
+		}
+
+		if item.Modules != "" {
+			plan.modulesOwner, _ = s.owner(item.Modules)
+		}
+
+		if plan.whole() {
+			for _, name := range paths(item) {
+				kept[name] = cmp.Or(kept[name], item.Release)
+			}
+		}
+
+		plans = append(plans, plan)
+	}
+
+	for index, item := range s.kernels {
+		plans[index].paths = s.kernelPaths(item, plans[index].whole(), kept)
+	}
+
+	return plans
+}
+
+// whole tells that clean keeps the kernel whole: it is kept, or its modules hold the files of a package.
+func (p *kernelPlan) whole() bool {
+	return len(p.reasons) > 0 || p.modulesOwner != ""
+}
+
+// kernelPaths are the paths of the kernel and what clean does with them: it removes those of a kernel that it does
+// not keep whole, unless a package installed them or a kernel kept, of kept, uses them.
+func (s *system) kernelPaths(item kernels.Kernel, whole bool, kept map[string]string) []kernelPath {
+	names := paths(item)
+	list := make([]kernelPath, 0, len(names))
+
+	for _, name := range names {
+		owner, owned := s.owner(name)
+
+		shared := ""
+		if !whole {
+			shared = kept[name]
+		}
+
+		list = append(list, kernelPath{
+			name: name, owner: owner, sharedWith: shared, size: s.size(name), remove: !whole && !owned && shared == "",
+		})
+	}
+
+	return list
+}
+
+// removes tells whether clean removes a path of the kernel, and freed how much it frees.
+func (p *kernelPlan) removes() bool {
+	for _, item := range p.paths {
+		if item.remove {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (p *kernelPlan) freed() int64 {
+	var total int64
+
+	for _, item := range p.paths {
+		if item.remove {
+			total += item.size
+		}
+	}
+
+	return total
+}
+
+// owned counts the paths of the kernel that a package installed.
+func (p *kernelPlan) owned() int {
+	count := 0
+
+	for _, item := range p.paths {
+		count += boolCount(item.owner != "")
+	}
+
+	return count
+}
+
+func boolCount(value bool) int {
+	if value {
+		return 1
+	}
+
+	return 0
+}
+
+// state words what clean does with the kernel.
+func (p *kernelPlan) state() string {
+	switch {
+	case len(p.reasons) > 0:
+		return "kept: " + strings.Join(p.reasons, ", ")
+	case p.modulesOwner != "":
+		return "left to " + p.modulesOwner + ", whose files its modules hold"
+	case !p.removes():
+		return "left: packages or the kernels kept hold its paths"
+	default:
+		return "clean removes it"
+	}
+}
+
+// pathLine words a path of a kernel, with its size, its package and the kernel kept that shares it.
+func pathLine(item kernelPath) string {
+	line := "  " + cli.Quote(item.name) + " (" + cli.Human(item.size) + ")"
+	if item.owner != "" {
+		line += ", of " + item.owner
+	}
+
+	if item.sharedWith != "" {
+		line += ", which " + item.sharedWith + " uses as well"
+	}
+
+	return line + "\n"
+}
+
+// list tells the kernels, the newest first, with their paths and what clean does with them.
+func (s *system) list(out io.Writer, keep int) int {
+	lines := s.notes()
+
+	if len(s.kernels) == 0 {
+		return cli.Write(out, strings.Join(append(lines, "No kernel found\n"), ""), cli.ExitOK)
+	}
+
+	var (
+		removed int
+		freed   int64
+	)
+
+	for _, plan := range s.plan(keep) {
+		lines = append(lines, plan.release+": "+plan.state()+"\n")
+
+		for _, item := range plan.paths {
+			lines = append(lines, pathLine(item))
+		}
+
+		if plan.removes() {
+			removed++
+			freed += plan.freed()
+		}
+	}
+
+	lines = append(lines, cli.Plural(len(s.kernels), "kernel", "kernels")+"; clean would remove "+
+		cli.Plural(removed, "of them", "of them")+", "+cli.Human(freed)+"\n")
+
+	return cli.Write(out, strings.Join(lines, ""), cli.ExitOK)
+}
+
+// notes tell what keeps list from telling every kernel.
+func (s *system) notes() []string {
+	var lines []string
+
+	switch {
+	case s.mount.Listed && !s.mount.Known:
+		lines = append(lines, "Note: whether /boot, which fstab mounts, is mounted could not be told\n")
+	case s.mount.Listed && !s.mount.Mounted:
+		lines = append(lines, "Note: /boot is not mounted: its kernels are not listed; mount /boot\n")
+	}
+
+	if s.entries != "" {
+		lines = append(lines, "Note: "+s.entries+" holds entries of the boot loader, which list does not tell\n")
+	}
+
+	return lines
+}
+
+// cleaning is a clean in progress: what it told, and what it removed and left.
+type cleaning struct {
+	out, errOut   io.Writer
+	verb          string
+	removed, left int
+	freed         int64
+	status        int
+	pretend       bool
+	bootChanged   bool
+}
+
+func (c *cleaning) say(text string) {
+	c.status = max(c.status, cli.Write(c.out, text, cli.ExitOK))
+}
+
+// clean removes the kernels that are not kept, or tells what it would remove.
+func (s *system) clean(opts *options, stdout, stderr io.Writer) int {
+	run := &cleaning{
+		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, freed: 0, status: cli.ExitOK,
+		pretend: opts.pretend, bootChanged: false,
+	}
+	if opts.pretend {
+		run.verb = "Would remove "
+	}
+
+	for _, plan := range s.plan(opts.keep) {
+		if plan.removes() {
+			s.cleanKernel(run, plan)
+
+			continue
+		}
+
+		run.say(plan.release + ": " + plan.state() + "\n")
+
+		// A kernel that is not kept stays for its paths.
+		if len(plan.reasons) == 0 {
+			run.left += plan.owned()
+
+			for _, item := range plan.paths {
+				if plan.modulesOwner == "" {
+					run.say(pathLine(item))
+				}
+			}
+		}
+	}
+
+	return max(run.status, s.cleanSummary(run))
+}
+
+// cleanKernel removes the paths of the kernel of plan that are its own.
+func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
+	run.say(run.verb + plan.release + ":\n")
+
+	for _, item := range plan.paths {
+		if !item.remove {
+			run.left += boolCount(item.owner != "")
+			run.say(strings.TrimSuffix(pathLine(item), "\n") + ": left\n")
+
+			continue
+		}
+
+		if !run.pretend {
+			err := s.removePath(item.name)
+			if err != nil {
+				run.status = max(run.status, fail(run.errOut, err, exitFailed))
+
+				continue
+			}
+		}
+
+		run.freed += item.size
+		run.bootChanged = run.bootChanged || strings.HasPrefix(item.name, kernels.BootDir+"/")
+		run.say(pathLine(item))
+	}
+
+	run.removed++
+}
+
+// cleanSummary tells what clean removed, what it left to the packages, and that the boot loader needs its menu
+// updated when it removed files of /boot.
+func (s *system) cleanSummary(run *cleaning) int {
+	text := "No kernel to remove\n"
+	if run.removed > 0 {
+		text = run.verb + cli.Plural(run.removed, "kernel", "kernels") + ", " + cli.Human(run.freed) + "\n"
+	}
+
+	if run.left > 0 {
+		text += "A package installed what was left: emerge --depclean removes it when nothing needs it, and " +
+			"emerge @module-rebuild builds external modules for the selected kernel\n"
+	}
+
+	_, err := s.root.Lstat(grubConfig)
+	if run.bootChanged && !run.pretend && err == nil {
+		text += "Update the menu of the boot loader: grub-mkconfig -o " + grubConfig + "\n"
+	}
+
+	return cli.Write(run.out, text, cli.ExitOK)
+}

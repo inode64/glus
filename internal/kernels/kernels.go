@@ -1,0 +1,310 @@
+// Package kernels finds the kernels of a Gentoo system: their files in /boot, their modules in /lib/modules and the
+// source trees in /usr/src that they were built from, by the release that each kernel reports, as uname -r.
+package kernels
+
+import (
+	"cmp"
+	"errors"
+	"io/fs"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles"
+)
+
+// The directories that hold the kernels.
+const (
+	BootDir    = "/boot"
+	ModulesDir = "/lib/modules"
+	SourcesDir = "/usr/src"
+	// SelectedLink is the source tree that eselect kernel selects, which external modules build against.
+	SelectedLink = "/usr/src/linux"
+	// releaseFile is where a source tree that was built keeps the release of its kernel, as kbuild writes it.
+	releaseFile = "include/config/kernel.release"
+	fstabFile   = "/etc/fstab"
+	// fstabLimit bounds what is read of fstab.
+	fstabLimit = 1 << 20
+	// The fields of a line of fstab.
+	fstabPointField   = 1
+	fstabOptionsField = 3
+)
+
+// Kernel is a release of the kernel and the paths of the tree that hold it.
+type Kernel struct {
+	Release string
+	// Modules is the directory of its modules, or empty.
+	Modules string
+	// Sources is the source tree it was built from, within /usr/src, or empty: the tree that the build link of its
+	// modules leads to, or one whose build records its release.
+	Sources string
+	// Boot are the files of /boot named after the release: its image, System.map, config and initramfs, and the
+	// .old copies that make install keeps of them.
+	Boot []string
+	// Links are the links of /boot that lead to one of its files, such as vmlinuz and vmlinuz.old.
+	Links []string
+	// Selected tells that /usr/src/linux leads to its sources.
+	Selected bool
+}
+
+// bootPrefixes start the names of the files of /boot that make install, installkernel, dracut, ugrd and genkernel
+// write for a release.
+func bootPrefixes() []string {
+	return []string{
+		"vmlinuz-", "vmlinux-", "kernel-", "bzImage-", "System.map-", "config-", "initramfs-", "initrd-", "initrd.img-",
+	}
+}
+
+// Find lists the kernels of the system at root, the newest first. A kernel may have only some of its paths, such as
+// a release that was built but not installed, whose modules wait without an image in /boot. /boot is read as it is:
+// see Mount for one that fstab mounts and that is not mounted.
+func Find(root *fsroot.Root) ([]Kernel, error) {
+	found := map[string]*Kernel{}
+
+	kernel := func(release string) *Kernel {
+		if found[release] == nil {
+			found[release] = &Kernel{
+				Release: release, Modules: "", Sources: "", Boot: nil, Links: nil, Selected: false,
+			}
+		}
+
+		return found[release]
+	}
+
+	err := errors.Join(readBoot(root, kernel), readModules(root, kernel), readSources(root, found, kernel))
+
+	selected, selectErr := root.Realpath(SelectedLink)
+
+	list := make([]Kernel, 0, len(found))
+
+	for _, item := range found {
+		item.Selected = selectErr == nil && item.Sources != "" && item.Sources == selected
+		list = append(list, *item)
+	}
+
+	slices.SortFunc(list, func(one, other Kernel) int { return Compare(other.Release, one.Release) })
+
+	return list, err
+}
+
+// readBoot adds the files of /boot to the kernels of their releases, and the links that lead to them. A /boot that
+// does not exist holds none.
+func readBoot(root *fsroot.Root, kernel func(string) *Kernel) error {
+	entries, err := root.ReadDir(BootDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		name := path.Join(BootDir, entry.Name())
+
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			target, err := root.Readlink(name)
+			if err != nil {
+				continue
+			}
+
+			if release, isKernel := BootRelease(path.Base(target)); isKernel {
+				owner := kernel(release)
+				owner.Links = append(owner.Links, name)
+			}
+		case entry.IsDir():
+		default:
+			if release, isKernel := BootRelease(entry.Name()); isKernel {
+				owner := kernel(release)
+				owner.Boot = append(owner.Boot, name)
+			}
+		}
+	}
+
+	return nil
+}
+
+// BootRelease is the release that the name of a file of /boot holds, such as 6.12.9-gentoo for vmlinuz-6.12.9-gentoo,
+// initramfs-6.12.9-gentoo.img.old or kernel-genkernel-x86_64-6.12.9-gentoo, and whether it names one.
+func BootRelease(name string) (string, bool) {
+	for _, prefix := range bootPrefixes() {
+		release, found := strings.CutPrefix(name, prefix)
+		if !found {
+			continue
+		}
+
+		if rest, genkernel := strings.CutPrefix(release, "genkernel-"); genkernel {
+			// genkernel puts the architecture first, as x86_64.
+			_, release, _ = strings.Cut(rest, "-")
+		}
+
+		release = strings.TrimSuffix(strings.TrimSuffix(release, ".old"), ".img")
+		if release != "" && release[0] >= '0' && release[0] <= '9' {
+			return release, true
+		}
+	}
+
+	return "", false
+}
+
+// readModules adds the directories of /lib/modules to the kernels of their releases, with the source trees within
+// /usr/src that their build links lead to.
+func readModules(root *fsroot.Root, kernel func(string) *Kernel) error {
+	dir, err := root.Realpath(ModulesDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	entries, err := root.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+
+	sources := root.RealDir(SourcesDir)
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		owner := kernel(entry.Name())
+		owner.Modules = path.Join(dir, entry.Name())
+
+		tree, err := root.Realpath(path.Join(owner.Modules, "build"))
+		if err == nil && tree != sources && fsroot.Within(tree, sources) {
+			owner.Sources = tree
+		}
+	}
+
+	return nil
+}
+
+// readSources adds the source trees of /usr/src that were built to the kernels of the releases that they record,
+// unless the modules of the release lead to another tree. A tree that was never built records no release.
+func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string) *Kernel) error {
+	dir := root.RealDir(SourcesDir)
+
+	entries, err := root.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	claimed := map[string]bool{}
+	for _, item := range found {
+		claimed[item.Sources] = true
+	}
+
+	for _, entry := range entries {
+		tree := path.Join(dir, entry.Name())
+		if !entry.IsDir() || claimed[tree] {
+			continue
+		}
+
+		content, err := root.ReadFileLimit(path.Join(tree, releaseFile), fstabLimit)
+		if err != nil {
+			continue
+		}
+
+		release, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
+		if release == "" || strings.ContainsAny(release, "/ \t") {
+			continue
+		}
+
+		if owner := kernel(release); owner.Sources == "" {
+			owner.Sources = tree
+		}
+	}
+
+	return nil
+}
+
+// Compare orders releases of the kernel by their numbers, as 6.12.50-gentoo, then by the revision of their sources,
+// as 6.12.50-gentoo-r1, an empty one first, and then by name.
+func Compare(one, other string) int {
+	return cmp.Or(
+		slices.Compare(releaseNumbers(one), releaseNumbers(other)),
+		cmp.Compare(revision(one), revision(other)),
+		strings.Compare(one, other),
+	)
+}
+
+// revision is the revision of the sources that a release names, as 1 for 6.12.50-gentoo-r1, or 0.
+func revision(release string) int {
+	for part := range strings.SplitSeq(release, "-") {
+		if digits, found := strings.CutPrefix(part, "r"); found {
+			number, err := strconv.Atoi(digits)
+			if err == nil {
+				return number
+			}
+		}
+	}
+
+	return 0
+}
+
+func releaseNumbers(release string) []int {
+	numbers := []int{}
+
+	version, _, _ := strings.Cut(release, "-")
+	for part := range strings.SplitSeq(version, ".") {
+		number, err := strconv.Atoi(part)
+		if err != nil {
+			break
+		}
+
+		numbers = append(numbers, number)
+	}
+
+	return numbers
+}
+
+// Mount tells how the system mounts /boot.
+type Mount struct {
+	// Listed tells that fstab mounts a file system on /boot, and OnDemand that it does with noauto, only when asked.
+	Listed, OnDemand bool
+	// Mounted tells that a file system is mounted on /boot now, and Known that the mount table could be read.
+	Mounted, Known bool
+}
+
+// BootMount tells how fstab of the system at root mounts /boot, and whether the mount table at mountInfo, of the
+// running system, has it mounted.
+func BootMount(root *fsroot.Root, mountInfo string) Mount {
+	mount := Mount{Listed: false, OnDemand: false, Mounted: false, Known: false}
+
+	content, err := root.ReadFileLimit(fstabFile, fstabLimit)
+	if err == nil {
+		for line := range strings.Lines(string(content)) {
+			fields := strings.Fields(line)
+			if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") ||
+				fsroot.Clean(fields[fstabPointField]) != BootDir {
+				continue
+			}
+
+			mount.Listed = true
+			mount.OnDemand = slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto")
+		}
+	}
+
+	table, known := lostfiles.ReadMountTable(mountInfo)
+	mount.Known = known
+
+	point := root.Host(BootDir)
+	for _, mounted := range table {
+		if mounted.Point == point {
+			mount.Mounted = true
+		}
+	}
+
+	return mount
+}

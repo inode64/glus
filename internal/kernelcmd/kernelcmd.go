@@ -1,0 +1,292 @@
+// Package kernelcmd implements "glus kernel".
+package kernelcmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const command = "glus kernel"
+
+const usage = `usage: glus kernel [options] list|clean
+
+Lists the kernels of the system, or removes those it no longer needs: their files in /boot, as make install,
+installkernel and the initramfs generators name them, their modules in /lib/modules, and the source trees of
+/usr/src they were built from. A kernel is kept when it runs, is among the newest, has a file that a link of /boot
+leads to, as vmlinuz and vmlinuz.old do, or was built from the sources that eselect kernel selects.
+
+A path that a package installed, as the sources of gentoo-sources, the modules of gentoo-kernel-bin or those that
+an external module such as nvidia-drivers put there, is left to its package: emerge --depclean removes it. A kernel
+whose modules hold the files of a package is left whole.
+
+Options:
+  -p, --pretend  tell what clean would remove, and remove nothing
+  -k, --keep N   keep the N newest kernels, 2 by default, besides the running one
+
+Exit status: 0 done; 1 something could not be removed; 2 usage errors; 3 incomplete: the system could not be read,
+fstab mounts /boot and it is not mounted, or the kernels are entries of the boot loader, which clean leaves alone.
+`
+
+const (
+	listAction  = "list"
+	cleanAction = "clean"
+	// defaultKeep is how many of the newest kernels are kept: the one just installed and the one before, to go
+	// back to when it does not boot.
+	defaultKeep = 2
+	// exitFailed tells that something could not be removed.
+	exitFailed = 1
+	// releaseFile tells the release of the running kernel.
+	releaseFile  = "/proc/sys/kernel/osrelease"
+	releaseLimit = 4096
+	grubConfig   = "/boot/grub/grub.cfg"
+)
+
+var (
+	errArguments = errors.New("list or clean the kernels")
+	errKeep      = errors.New("--keep takes a number of kernels, 1 or more")
+	// errNotMounted refuses to clean while /boot is not mounted: its kernels would not count, and their modules
+	// would go.
+	errNotMounted = errors.New("fstab mounts /boot, which is not mounted: mount /boot, so that its kernels count")
+	errUnknown    = errors.New("fstab mounts /boot, and the mount table could not tell whether it is mounted")
+	// errEntries refuses to clean the kernels that kernel-install installs as entries of the boot loader.
+	errEntries = errors.New(
+		"the boot loader has entries, whose kernels clean does not tell: kernel-install removes them",
+	)
+)
+
+// entryDirs hold the kernels that kernel-install and systemd-boot install as entries of the boot loader, or as
+// unified kernel images, which glus kernel does not tell apart.
+func entryDirs() []string {
+	return []string{
+		"/boot/loader/entries", "/efi/loader/entries", "/boot/efi/loader/entries",
+		"/boot/EFI/Linux", "/efi/EFI/Linux", "/boot/efi/EFI/Linux",
+	}
+}
+
+type options struct {
+	root string
+	// mountInfo is the mount table of the running system.
+	mountInfo string
+	action    string
+	keep      int
+	pretend   bool
+}
+
+// Run runs "glus kernel" with args, the arguments after the command name, and returns the exit status.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	opts, err := parse(args)
+	if err != nil {
+		return cli.Usage(stdout, stderr, command, usage, err)
+	}
+
+	return run(ctx, opts, stdout, stderr)
+}
+
+func parse(args []string) (*options, error) {
+	opts := &options{root: "/", mountInfo: "/proc/self/mountinfo", action: "", keep: defaultKeep, pretend: false}
+	flags := cli.Flags(command)
+
+	flags.BoolVar(&opts.pretend, "p", false, "")
+	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	flags.IntVar(&opts.keep, "k", defaultKeep, "")
+	flags.IntVar(&opts.keep, "keep", defaultKeep, "")
+
+	words, err := cli.ParseWords(flags, args)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(words) != 1 || words[0] != listAction && words[0] != cleanAction {
+		return nil, errArguments
+	}
+
+	if opts.keep < 1 {
+		return nil, errKeep
+	}
+
+	opts.action = words[0]
+
+	return opts, nil
+}
+
+// system is what glus kernel knows of the kernels of the system.
+type system struct {
+	root  *fsroot.Root
+	index *vdb.Index
+	// running is the release of the running kernel, or empty.
+	running string
+	// entries is a directory of entries of the boot loader that holds some, or empty.
+	entries string
+	kernels []kernels.Kernel
+	mount   kernels.Mount
+}
+
+func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	found, err := kernels.Find(root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	index, err := vdb.BuildIndex(ctx, database, vdb.IndexOptions{StatePrefixes: nil})
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	sys := &system{
+		root: root, index: index, kernels: found, running: runningRelease(root), entries: bootEntries(root),
+		mount: kernels.BootMount(root, opts.mountInfo),
+	}
+
+	if opts.action == listAction {
+		return sys.list(stdout, opts.keep)
+	}
+
+	err = sys.refuse()
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	return sys.clean(opts, stdout, stderr)
+}
+
+// runningRelease is the release of the running kernel, as uname -r tells it, or empty.
+func runningRelease(root *fsroot.Root) string {
+	content, err := root.ReadFileLimit(releaseFile, releaseLimit)
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(content))
+}
+
+// bootEntries is the first directory of entryDirs that holds an entry, or empty.
+func bootEntries(root *fsroot.Root) string {
+	for _, dir := range entryDirs() {
+		entries, err := root.ReadDir(dir)
+		if err == nil && len(entries) > 0 {
+			return dir
+		}
+	}
+
+	return ""
+}
+
+// refuse tells why clean cannot tell the kernels that the system boots.
+func (s *system) refuse() error {
+	switch {
+	case s.mount.Listed && !s.mount.Known:
+		return errUnknown
+	case s.mount.Listed && !s.mount.Mounted:
+		return errNotMounted
+	case s.entries != "":
+		return fmt.Errorf("%s: %w", s.entries, errEntries)
+	default:
+		return nil
+	}
+}
+
+// reasons are why the kernel at position, among the kernels newest first, is kept, or none.
+func (s *system) reasons(item kernels.Kernel, position, keep int) []string {
+	var reasons []string
+
+	if item.Release == s.running {
+		reasons = append(reasons, "running")
+	}
+
+	if position < keep {
+		reasons = append(reasons, "among the "+strconv.Itoa(keep)+" newest")
+	}
+
+	for _, link := range item.Links {
+		reasons = append(reasons, path.Base(link)+" leads to it")
+	}
+
+	if item.Selected {
+		reasons = append(reasons, "eselect kernel selects its sources")
+	}
+
+	return reasons
+}
+
+// owner is the package that installed the path, or several packages, and whether one did.
+func (s *system) owner(name string) (string, bool) {
+	owner, found := s.index.Lookup(name)
+
+	switch {
+	case !found:
+		return "", false
+	case owner.Package == vdb.SeveralPackages:
+		return "several packages", true
+	default:
+		return s.index.Packages()[owner.Package].CPV.String(), true
+	}
+}
+
+// paths are the paths of the kernel: its files of /boot, its modules and its sources.
+func paths(item kernels.Kernel) []string {
+	list := append([]string(nil), item.Boot...)
+
+	for _, name := range []string{item.Modules, item.Sources} {
+		if name != "" {
+			list = append(list, name)
+		}
+	}
+
+	return list
+}
+
+// size is how much the path takes: a file, or the regular files below a directory.
+func (s *system) size(name string) int64 {
+	info, err := s.root.Lstat(name)
+	if err != nil {
+		return 0
+	}
+
+	if !info.IsDir() {
+		return info.Size()
+	}
+
+	var total int64
+
+	for _, file := range s.root.Files(name) {
+		total += file.Size()
+	}
+
+	return total
+}
+
+func fail(stderr io.Writer, err error, status int) int {
+	return cli.Fail(stderr, command, err, status)
+}
+
+// removePath removes the path, a file or a tree, from the system.
+func (s *system) removePath(name string) error {
+	err := os.RemoveAll(s.root.Host(name))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the kernel: %w", err)
+	}
+
+	return nil
+}

@@ -1,0 +1,235 @@
+package kernelcmd
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	modules   = "/lib/modules/"
+	running   = "6.12.3-gentoo"
+	mountInfo = "/proc/self/mountinfo"
+)
+
+type result struct {
+	stdout, stderr string
+	status         int
+}
+
+// newSystem is a system that runs 6.12.3-gentoo, with:
+//   - 6.12.5-gentoo and 6.12.4-gentoo, the newest, built from the sources that gentoo-sources installed and from
+//     a tree of its own;
+//   - 6.6.1-gentoo, with its files of /boot, its modules and the tree it was built from, which nothing keeps;
+//   - 6.6.0-gentoo, which vmlinuz.old leads to;
+//   - 6.1.0-gentoo-dist, whose modules gentoo-kernel-bin installed;
+//   - 5.15.0-gentoo, whose sources gentoo-sources installed;
+//   - 5.10.0-gentoo, built from the tree of 6.12.4-gentoo.
+func newSystem(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	file := func(name, content string) { vdbtest.File(t, dir, name, content) }
+
+	file("/proc/sys/kernel/osrelease", running+"\n")
+	file(mountInfo, "")
+	file("/boot/grub/grub.cfg", "menu\n")
+
+	for _, release := range []string{"6.12.5-gentoo", "6.12.4-gentoo", running, "6.6.1-gentoo", "6.1.0-gentoo-dist"} {
+		file("/boot/vmlinuz-"+release, "kernel")
+		file(modules+release+"/kernel/a.ko", "module")
+	}
+
+	file("/boot/vmlinuz-6.6.0-gentoo", "kernel")
+	vdbtest.Link(t, dir, "/boot/vmlinuz.old", "vmlinuz-6.6.0-gentoo")
+	file("/boot/System.map-6.6.1-gentoo", "map")
+	file("/boot/initramfs-6.6.1-gentoo.img.old", "initramfs")
+	file("/boot/config-5.15.0-gentoo", "config")
+	file(modules+"5.15.0-gentoo/kernel/a.ko", "module")
+	file(modules+"5.10.0-gentoo/kernel/a.ko", "module")
+
+	for release, tree := range map[string]string{
+		"6.12.5-gentoo": "linux-6.12.5-gentoo", "6.12.4-gentoo": "linux-6.12.4-gentoo",
+		"6.6.1-gentoo": "linux-6.6.1-gentoo", "5.15.0-gentoo": "linux-5.15.0-gentoo",
+		"5.10.0-gentoo": "linux-6.12.4-gentoo",
+	} {
+		file("/usr/src/"+tree+"/Makefile", "all:\n")
+		vdbtest.Link(t, dir, modules+release+"/build", "/usr/src/"+tree)
+	}
+
+	vdbtest.Link(t, dir, "/usr/src/linux", "linux-6.12.5-gentoo")
+	vdbtest.Install(t, dir, "sys-kernel/gentoo-sources-6.12.5", "6.12.5", "dir /usr/src/linux-6.12.5-gentoo",
+		"obj /usr/src/linux-6.12.5-gentoo/Makefile 0 1")
+	vdbtest.Install(t, dir, "sys-kernel/gentoo-sources-5.15.0", "5.15.0", "dir /usr/src/linux-5.15.0-gentoo",
+		"obj /usr/src/linux-5.15.0-gentoo/Makefile 0 1")
+	vdbtest.Install(t, dir, "sys-kernel/gentoo-kernel-bin-6.1.0", "6.1.0", "dir /lib/modules/6.1.0-gentoo-dist",
+		"obj /lib/modules/6.1.0-gentoo-dist/kernel/a.ko 0 1")
+
+	return dir
+}
+
+func runKernel(t *testing.T, dir string, args ...string) result {
+	t.Helper()
+
+	opts, err := parse(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts.root, opts.mountInfo = dir, filepath.Join(dir, mountInfo)
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), opts, &stdout, &stderr)
+
+	return result{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+const listed = `6.12.5-gentoo: kept: among the 2 newest, eselect kernel selects its sources
+  /boot/vmlinuz-6.12.5-gentoo (6)
+  /lib/modules/6.12.5-gentoo (6)
+  /usr/src/linux-6.12.5-gentoo (5), of sys-kernel/gentoo-sources-6.12.5
+6.12.4-gentoo: kept: among the 2 newest
+  /boot/vmlinuz-6.12.4-gentoo (6)
+  /lib/modules/6.12.4-gentoo (6)
+  /usr/src/linux-6.12.4-gentoo (5)
+6.12.3-gentoo: kept: running
+  /boot/vmlinuz-6.12.3-gentoo (6)
+  /lib/modules/6.12.3-gentoo (6)
+6.6.1-gentoo: clean removes it
+  /boot/System.map-6.6.1-gentoo (3)
+  /boot/initramfs-6.6.1-gentoo.img.old (9)
+  /boot/vmlinuz-6.6.1-gentoo (6)
+  /lib/modules/6.6.1-gentoo (6)
+  /usr/src/linux-6.6.1-gentoo (5)
+6.6.0-gentoo: kept: vmlinuz.old leads to it
+  /boot/vmlinuz-6.6.0-gentoo (6)
+6.1.0-gentoo-dist: left to sys-kernel/gentoo-kernel-bin-6.1.0, whose files its modules hold
+  /boot/vmlinuz-6.1.0-gentoo-dist (6)
+  /lib/modules/6.1.0-gentoo-dist (6), of sys-kernel/gentoo-kernel-bin-6.1.0
+5.15.0-gentoo: clean removes it
+  /boot/config-5.15.0-gentoo (6)
+  /lib/modules/5.15.0-gentoo (6)
+  /usr/src/linux-5.15.0-gentoo (5), of sys-kernel/gentoo-sources-5.15.0
+5.10.0-gentoo: clean removes it
+  /lib/modules/5.10.0-gentoo (6)
+  /usr/src/linux-6.12.4-gentoo (5), which 6.12.4-gentoo uses as well
+8 kernels; clean would remove 3 of them, 47
+`
+
+func TestListTellsTheKernelsAndWhatKeepsThem(t *testing.T) {
+	t.Parallel()
+
+	got := runKernel(t, newSystem(t), "list")
+	if got.status != cli.ExitOK || got.stdout != listed || got.stderr != "" {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
+func TestCleanRemovesTheKernelsThatNothingKeeps(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+
+	pretended := runKernel(t, dir, "clean", "--pretend")
+	if !strings.Contains(pretended.stdout, "Would remove 6.6.1-gentoo:\n") ||
+		!strings.HasSuffix(pretended.stdout, "\nWould remove 3 kernels, 47\nA package installed what was left: "+
+			"emerge --depclean removes it when nothing needs it, and emerge @module-rebuild builds external "+
+			"modules for the selected kernel\n") {
+		t.Errorf("pretend:\n%s", pretended.stdout)
+	}
+
+	_, err := os.Stat(filepath.Join(dir, "boot", "vmlinuz-6.6.1-gentoo"))
+	if err != nil {
+		t.Fatal("--pretend removed a kernel")
+	}
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || got.stderr != "" {
+		t.Fatalf("status %d, stderr %q", got.status, got.stderr)
+	}
+
+	for _, want := range []string{
+		"6.12.5-gentoo: kept: among the 2 newest, eselect kernel selects its sources\n",
+		"6.1.0-gentoo-dist: left to sys-kernel/gentoo-kernel-bin-6.1.0, whose files its modules hold\n",
+		"Removed 6.6.1-gentoo:\n  /boot/System.map-6.6.1-gentoo (3)\n",
+		"Removed 5.15.0-gentoo:\n  /boot/config-5.15.0-gentoo (6)\n  /lib/modules/5.15.0-gentoo (6)\n" +
+			"  /usr/src/linux-5.15.0-gentoo (5), of sys-kernel/gentoo-sources-5.15.0: left\n",
+		"  /usr/src/linux-6.12.4-gentoo (5), which 6.12.4-gentoo uses as well: left\n",
+		"\nRemoved 3 kernels, 47\n",
+		"\nUpdate the menu of the boot loader: grub-mkconfig -o /boot/grub/grub.cfg\n",
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("no %q in:\n%s", want, got.stdout)
+		}
+	}
+
+	for name, kept := range map[string]bool{
+		"/boot/vmlinuz-6.6.1-gentoo": false, "/boot/System.map-6.6.1-gentoo": false,
+		"/lib/modules/6.6.1-gentoo": false, "/usr/src/linux-6.6.1-gentoo": false, "/lib/modules/5.10.0-gentoo": false,
+		"/boot/config-5.15.0-gentoo": false, "/usr/src/linux-5.15.0-gentoo": true, "/usr/src/linux-6.12.4-gentoo": true,
+		"/boot/vmlinuz-6.6.0-gentoo": true, "/lib/modules/6.1.0-gentoo-dist": true,
+		"/boot/vmlinuz-6.1.0-gentoo-dist": true, "/boot/vmlinuz-6.12.3-gentoo": true,
+		"/lib/modules/6.12.4-gentoo": true,
+	} {
+		_, err := os.Lstat(filepath.Join(dir, name))
+		if (err == nil) != kept {
+			t.Errorf("%s: kept %t, want %t", name, err == nil, kept)
+		}
+	}
+
+	again := runKernel(t, dir, "clean", "--keep", "3")
+	if !strings.Contains(again.stdout, "\nNo kernel to remove\n") || strings.Contains(again.stdout, "grub-mkconfig") {
+		t.Errorf("again:\n%s", again.stdout)
+	}
+}
+
+func TestCleanNeedsTheKernelsOfBoot(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /boot ext4 noauto,noatime 0 2\n")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: fstab mounts /boot, which is not mounted: "+
+		"mount /boot, so that its kernels count\n" {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+
+	got = runKernel(t, dir, "list")
+	if got.status != cli.ExitOK ||
+		!strings.HasPrefix(got.stdout, "Note: /boot is not mounted: its kernels are not listed; mount /boot\n") {
+		t.Errorf("list: %d\n%s", got.status, got.stdout)
+	}
+
+	vdbtest.File(t, dir, mountInfo, "30 1 8:1 / "+filepath.Join(dir, "boot")+" rw - ext4 /dev/sda1 rw\n")
+	vdbtest.File(t, dir, "/boot/loader/entries/machine-6.12.5-gentoo.conf", "title Gentoo\n")
+
+	got = runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: /boot/loader/entries: the boot loader has "+
+		"entries, whose kernels clean does not tell: kernel-install removes them\n" {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+}
+
+func TestKernelArguments(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{}, {"prune"}, {"list", "clean"}, {"clean", "--keep", "0"}} {
+		_, err := parse(args)
+		if err == nil {
+			t.Errorf("%q parsed", args)
+		}
+	}
+
+	var stdout, stderr bytes.Buffer
+	if status := Run(t.Context(), []string{"--help"}, &stdout, &stderr); status != cli.ExitOK ||
+		!strings.HasPrefix(stdout.String(), "usage: glus kernel [options] list|clean\n") {
+		t.Errorf("--help: %d %q", status, stdout.String())
+	}
+}
