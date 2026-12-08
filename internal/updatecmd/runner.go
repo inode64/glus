@@ -49,6 +49,14 @@ type commandFlags struct {
 	pretendSafe, discard bool
 }
 
+// The log of a command is command-STEP-RANDOM.log, in the logs of its run, and its .meta file tells the command and
+// how it ended.
+const (
+	commandLogPrefix = "command-"
+	commandLogSuffix = ".log"
+	metaSuffix       = ".meta"
+)
+
 // commandRecord is a line of commands.tsv, kept for the summary.
 type commandRecord struct {
 	label string
@@ -151,7 +159,7 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 		return 0
 	}
 
-	log, err := os.CreateTemp(r.logs, "command-"+r.stepID()+"-*.log")
+	log, err := os.CreateTemp(r.logs, commandLogPrefix+r.stepID()+"-*"+commandLogSuffix)
 	if err != nil {
 		r.error("Unable to create a command log; command was not executed")
 
@@ -167,7 +175,7 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	r.lastLog = log.Name()
 	started := time.Now()
 
-	err = appendFile(log.Name()+".meta", "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
+	err = appendFile(log.Name()+metaSuffix, "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
 	if err != nil {
 		r.error("Unable to record the command in its log; command was not executed: " + err.Error())
 
@@ -216,7 +224,7 @@ func (r *runner) finish(log string, args []string, status, seconds int) {
 	})
 
 	err := errors.Join(
-		appendFile(log+".meta", fmt.Sprintf("Exit: %d\nDuration: %ds\n", status, seconds)),
+		appendFile(log+metaSuffix, fmt.Sprintf("Exit: %d\nDuration: %ds\n", status, seconds)),
 		appendFile(filepath.Join(r.logs, commandsFile), fmt.Sprintf("%d\t%s\t%d\t%s\t%s\t%s\n", status,
 			filepath.Base(log), seconds, r.stepID(), text, label)),
 	)
