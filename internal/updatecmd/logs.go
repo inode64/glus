@@ -58,6 +58,8 @@ func (j *job) initialize() int {
 		return lockBusy
 	}
 
+	j.run.held = []*os.File{j.lock}
+
 	return j.createLogs()
 }
 

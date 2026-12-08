@@ -206,14 +206,13 @@ func (j *job) unlock() {
 		return
 	}
 
-	// A process forked meanwhile shares the open lock until it runs its program, and Close alone would leave the
-	// lock held until then: unlocking releases it at once.
+	// The commands share the open lock, and a process that one left behind would keep it: unlocking releases it.
 	err := errors.Join(syscall.Flock(int(j.lock.Fd()), syscall.LOCK_UN), j.lock.Close())
 	if err != nil {
 		j.run.warn("Unable to release the lock: " + err.Error())
 	}
 
-	j.lock = nil
+	j.lock, j.run.held = nil, nil
 }
 
 // supervise runs work, and stops it on a signal. It returns the exit status: 128 plus the signal for one.

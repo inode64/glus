@@ -78,24 +78,27 @@ type runner struct {
 	done        chan struct{}
 	colors      palette
 	env         []string
-	logs        string
-	step        string
-	lastLog     string
-	commands    []commandRecord
-	mu          sync.Mutex
-	active      int
-	stopped     bool
-	quiet       bool
-	debug       bool
-	dryRun      bool
-	pretend     bool
+	// held is the lock of the run, which its commands hold too, as glus.sh's did: when glus dies, an emerge that
+	// goes on keeps another run from starting.
+	held     []*os.File
+	logs     string
+	step     string
+	lastLog  string
+	commands []commandRecord
+	mu       sync.Mutex
+	active   int
+	stopped  bool
+	quiet    bool
+	debug    bool
+	dryRun   bool
+	pretend  bool
 }
 
 func newRunner(out, errOut io.Writer, env []string) *runner {
 	return &runner{
 		out: out, errOut: errOut, done: make(chan struct{}), colors: palette{reset: "", red: "", green: "", yellow: ""},
 		env: env, commands: nil, logs: "", step: "", lastLog: "", mu: sync.Mutex{}, active: 0, stopped: false,
-		quiet: false, debug: false, dryRun: false, pretend: false,
+		quiet: false, debug: false, dryRun: false, pretend: false, held: nil,
 	}
 }
 
@@ -256,6 +259,7 @@ func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	// kills the command alone: stop ends its whole process group.
 	cmd := &exec.Cmd{ //nolint:exhaustruct_v5 // The zero values of the other fields are exec's defaults.
 		Path: program, Args: args, Env: r.env, Stdin: stdin, Stdout: stdout, Stderr: stderr, SysProcAttr: group,
+		ExtraFiles: r.held,
 	}
 
 	err = r.start(cmd)

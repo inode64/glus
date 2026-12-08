@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -245,6 +246,26 @@ func TestAnotherRunHoldsTheLock(t *testing.T) {
 	got := fix.run(t, noSync, noSec, colorOff)
 	assertStatus(t, got, lockBusy)
 	assertContains(t, got.stderr, "Another glus run holds "+filepath.Join(fix.dir, "lock"))
+}
+
+func TestTheCommandsHoldTheLockUntilTheRunEnds(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+
+	readlink, err := exec.LookPath("readlink")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.link(t, "bin/readlink", readlink)
+	// emerge leaves a process behind, which keeps the open lock.
+	fix.behave(t, emergeFn, `for fd in /proc/$$/fd/*; do readlink "$fd"; done >>"$FAKES/fds"
+sleep 5 >/dev/null 2>&1 &`)
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+	assertContains(t, fix.read(t, "fds"), filepath.Join(fix.dir, "lock")+"\n")
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
 }
 
 func TestQuietTargetedRunSummarizesCommandTimes(t *testing.T) {
