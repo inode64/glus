@@ -27,10 +27,12 @@ const (
 	erpDir     = "/var/www/erp/htdocs"
 	pretendArg = "--pretend"
 	occUpgrade = "php occ upgrade"
-	stopCmd    = "rc-service listmonk stop"
-	configCmd  = "emerge --config =www-apps/listmonk-bin-6.2.0"
-	startCmd   = "rc-service listmonk start"
-	statusCmd  = "rc-service --quiet listmonk status"
+	// maintenanceOff ends the maintenance mode that occ upgrade keeps when it found it on.
+	maintenanceOff = "php occ maintenance:mode --off"
+	stopCmd        = "rc-service listmonk stop"
+	configCmd      = "emerge --config =www-apps/listmonk-bin-6.2.0"
+	startCmd       = "rc-service listmonk start"
+	statusCmd      = "rc-service --quiet listmonk status"
 )
 
 // fakeExecutor records the commands instead of running them.
@@ -170,12 +172,14 @@ func TestRunUpgradesAndConfigures(t *testing.T) {
 		"php occ maintenance:mode --on" + owner,
 		"webapp-config -U nextcloud 32.0.6 -h nextcloud -d / -u root -g root",
 		occUpgrade + owner,
+		maintenanceOff + owner,
 		"php occ db:add-missing-columns" + owner,
 		"php occ db:add-missing-indices" + owner,
 		"php occ db:add-missing-primary-keys" + owner,
 		"php occ maintenance:mode --on" + owner,
 		"webapp-config -U nextcloud 33.0.5 -h nextcloud -d / -u root -g root",
 		occUpgrade + owner,
+		maintenanceOff + owner,
 		"php occ db:add-missing-columns" + owner,
 		"php occ db:add-missing-indices" + owner,
 		"php occ db:add-missing-primary-keys" + owner,
@@ -351,7 +355,7 @@ func TestCheckAndUsage(t *testing.T) {
 	got := runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "--check")
 	if got.status != cli.ExitOK ||
 		!strings.Contains(got.stdout, "www-apps/nextcloud: webapp-config -U, one major version at a time, "+
-			"before: 1, after: 4\n  www-apps/nextcloud.yml\n") ||
+			"before: 1, after: 5\n  www-apps/nextcloud.yml\n") ||
 		!strings.Contains(got.stdout, "www-apps/listmonk-bin: emerge --config, services: 1\n") {
 		t.Errorf("status %d:\n%s", got.status, got.stdout)
 	}

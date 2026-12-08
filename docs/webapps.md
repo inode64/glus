@@ -108,6 +108,7 @@ before:
   - php occ maintenance:mode --on
 after:
   - php occ upgrade
+  - php occ maintenance:mode --off
 ```
 
 * `step`: `major` to upgrade one major version at a time; `any`, the default,
