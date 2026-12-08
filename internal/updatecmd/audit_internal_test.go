@@ -194,6 +194,7 @@ func TestAuditFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         sensitive-files: 10 files of the accounts, logins and root's programs have their owners and "+
 			"modes\n",
 		"\n  ok         preload: no /etc/ld.so.preload\n",
+		"\n  skipped    sysctl: no /proc/sys\n",
 		"\n  ok         passwd: 4 accounts, each with its own name and UID\n",
 		"\n  ok         group: 6 groups, each with its own name and GID\n",
 		"\n  ok         shadow: a line in /etc/shadow for each account, and in /etc/gshadow for each group\n",
@@ -206,8 +207,10 @@ func TestAuditFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         login-shells: every login shell is a program of /etc/shells\n",
 		"\n  ok         ssh-files: only their accounts can change the SSH files of the homes\n",
 		"\n  ok         sshd: no setting lets someone log in too easily\n",
+		"\n  ok         listening: no socket waits for connections\n",
 		auditWalked,
 		"\n  ok         setuid-files: 1 setuid or setgid file, each as its package installed it\n",
+		"\n  ok         capabilities: 0 files with capabilities, each as its package installed it\n",
 		"\n  ok         world-writable: no file that everyone can write, and the sticky bit on the directories that "+
 			"everyone can write\n")
 }
@@ -717,6 +720,7 @@ func TestAuditOptions(t *testing.T) {
 	assertStatus(t, got, cli.ExitOK)
 	assertContains(t, got.stdout, "\n  skipped    unowned-files: --quick leaves out the walk of the file systems\n",
 		"\n  skipped    setuid-files: --quick leaves out the walk of the file systems\n",
+		"\n  skipped    capabilities: --quick leaves out the walk of the file systems\n",
 		"\n  skipped    world-writable: --quick leaves out the walk of the file systems\n")
 	assertLacks(t, got.stdout, auditWalked)
 
@@ -726,7 +730,7 @@ func TestAuditOptions(t *testing.T) {
 	var report doctorReport
 
 	err := json.Unmarshal([]byte(got.stdout), &report)
-	if err != nil || report.Attention != 0 || len(report.Checks) != 18 || report.Checks[0].Name != "base-layout" {
+	if err != nil || report.Attention != 0 || len(report.Checks) != 21 || report.Checks[0].Name != "base-layout" {
 		t.Fatalf("JSON report %+v, %v", report, err)
 	}
 

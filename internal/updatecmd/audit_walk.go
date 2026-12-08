@@ -31,17 +31,20 @@ type walk struct {
 	// writable are the regular files that everyone can write, and the directories without the sticky bit, that
 	// others can reach.
 	writable pathGroups
-	// setuid are the regular files with the setuid or setgid bit.
-	setuid []setuidFile
+	// setuid are the regular files with the setuid or setgid bit, and capable those that someone can run with file
+	// capabilities.
+	setuid  []privilegedFile
+	capable []privilegedFile
 	// inert are the mount points of the file systems walked, and whether they are mounted nosuid or noexec.
 	inert map[string]bool
 	// mounts are the mount points that hold the path being walked, the innermost last.
 	mounts []string
 	// inertSetuid counts the setuid and setgid files on a file system mounted nosuid or noexec: the kernel ignores
-	// the bit, or runs nothing there.
-	inertSetuid int
-	files       int
-	unreadable  int
+	// the bit, or runs nothing there. inertCapable counts so the files with capabilities, which it ignores as well.
+	inertSetuid  int
+	inertCapable int
+	files        int
+	unreadable   int
 }
 
 // pathGroups are the paths of a problem that the walk found, depth first, as few as tell them: a directory stands
@@ -59,9 +62,12 @@ type pathGroup struct {
 	dir                bool
 }
 
-type setuidFile struct {
+// privilegedFile is a file that runs with rights that its user does not have: setuid, setgid, or with the
+// capabilities that caps words.
+type privilegedFile struct {
 	info fs.FileInfo
 	name string
+	caps string
 }
 
 // skippedFS are the file systems whose files are no files of the system: the virtual ones of the kernel, those of
@@ -77,9 +83,9 @@ func skippedFS(fsType string) bool {
 // walk walks the local file systems of the system, and notes the files that the checks of the walk report.
 func (a *audit) walk(ctx context.Context) *walk {
 	walked := &walk{
-		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil,
+		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil, capable: nil,
 		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0, inert: nil, mounts: nil,
-		inertSetuid: 0,
+		inertSetuid: 0, inertCapable: 0,
 	}
 
 	leave, inert, later := a.leftOut()
@@ -311,6 +317,28 @@ func (a *audit) note(walked *walk, name string, info fs.FileInfo) {
 
 	a.noteOwner(walked, name, info.Mode(), uid, gid)
 	walked.noteMode(name, info)
+	a.noteCapabilities(walked, name, info)
+}
+
+// noteCapabilities notes the regular file name, described by info, that someone can run and that has file
+// capabilities, or only counts it on a file system mounted nosuid or noexec, where the kernel ignores them. A file
+// that no one can run gets no rights from them.
+func (a *audit) noteCapabilities(walked *walk, name string, info fs.FileInfo) {
+	if !info.Mode().IsRegular() || info.Mode().Perm()&runBits == 0 {
+		return
+	}
+
+	value, err := a.sys.capability(a.root.Host(name))
+
+	switch {
+	case err != nil:
+		walked.unreadable++
+	case len(value) == 0:
+	case walked.inertMount():
+		walked.inertCapable++
+	default:
+		walked.capable = append(walked.capable, privilegedFile{info: info, name: name, caps: capabilityWords(value)})
+	}
 }
 
 // noteOwner notes name, with mode, when its user or group has no account.
@@ -376,13 +404,18 @@ func (w *walk) enter(name string, dir bool) {
 // nosuid or noexec, where it runs with no one's rights: a copy of a system kept there, such as a backup, would bury
 // those that matter.
 func (w *walk) noteSetuid(name string, info fs.FileInfo) {
-	if len(w.mounts) > 0 && w.inert[w.mounts[len(w.mounts)-1]] {
+	if w.inertMount() {
 		w.inertSetuid++
 
 		return
 	}
 
-	w.setuid = append(w.setuid, setuidFile{info: info, name: name})
+	w.setuid = append(w.setuid, privilegedFile{info: info, name: name, caps: ""})
+}
+
+// inertMount tells whether the path being walked lies on a file system mounted nosuid or noexec.
+func (w *walk) inertMount() bool {
+	return len(w.mounts) > 0 && w.inert[w.mounts[len(w.mounts)-1]]
 }
 
 // add notes name, with problem, of the kind key: below a directory noted with the same kind, or after a file of its
@@ -498,31 +531,7 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
-	var (
-		problems []string
-		unread   int
-	)
-
-	byPackage := map[int][]setuidFile{}
-
-	for _, file := range a.walked.setuid {
-		owner, recorded := index.Lookup(file.name)
-
-		switch {
-		case !recorded || owner.Flags&vdb.FlagObj == 0:
-			problems = append(problems, a.setuidWords(file)+", which no package installed")
-		case owner.Package != vdb.SeveralPackages:
-			byPackage[owner.Package] = append(byPackage[owner.Package], file)
-		}
-	}
-
-	for position, files := range byPackage {
-		changed, unreadable := a.changedSetuid(ctx, index.Packages()[position], files)
-		problems = append(problems, changed...)
-		unread += unreadable
-	}
-
-	slices.Sort(problems)
+	problems, unread := a.unpackaged(ctx, index, a.walked.setuid, a.setuidWords)
 
 	result := a.walkTally(name, cli.Plural(len(a.walked.setuid), "setuid or setgid file", "setuid or setgid files")+
 		", each as its package installed it", "file", "files",
@@ -536,10 +545,46 @@ func (a *audit) setuidFiles(ctx context.Context) finding {
 	return result
 }
 
-// changedSetuid are the files of pkg among files whose content differs from what it installed, and how many of them
-// could not be read, as a file installed 4711 by a user.
-func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setuidFile) ([]string, int) {
-	wanted := map[string]setuidFile{}
+// unpackaged words, sorted, the files among files that no package installed, and those whose content differs from
+// what their package installed, each after what words tells of it; and how many could not be read.
+func (a *audit) unpackaged(ctx context.Context, index *vdb.Index, files []privilegedFile,
+	words func(privilegedFile) string,
+) ([]string, int) {
+	var (
+		problems []string
+		unread   int
+	)
+
+	byPackage := map[int][]privilegedFile{}
+
+	for _, file := range files {
+		owner, recorded := index.Lookup(file.name)
+
+		switch {
+		case !recorded || owner.Flags&vdb.FlagObj == 0:
+			problems = append(problems, words(file)+", which no package installed")
+		case owner.Package != vdb.SeveralPackages:
+			byPackage[owner.Package] = append(byPackage[owner.Package], file)
+		}
+	}
+
+	for position, files := range byPackage {
+		changed, unreadable := a.changedFiles(ctx, index.Packages()[position], files, words)
+		problems = append(problems, changed...)
+		unread += unreadable
+	}
+
+	slices.Sort(problems)
+
+	return problems, unread
+}
+
+// changedFiles words the files of pkg among files whose content differs from what it installed, each after what
+// words tells of it, and tells how many of them could not be read, as a file installed 4711 by a user.
+func (a *audit) changedFiles(ctx context.Context, pkg vdb.Package, files []privilegedFile,
+	words func(privilegedFile) string,
+) ([]string, int) {
+	wanted := map[string]privilegedFile{}
 	for _, file := range files {
 		wanted[file.name] = file
 	}
@@ -567,8 +612,7 @@ func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setu
 		switch {
 		case !isWanted:
 		case difference.Change == vdb.Checksum:
-			problems = append(problems, a.setuidWords(file)+", which differs from what "+pkg.CPV.String()+
-				" installed")
+			problems = append(problems, words(file)+", which differs from what "+pkg.CPV.String()+" installed")
 		case difference.Change == vdb.Unreadable:
 			unread++
 		}
@@ -578,7 +622,7 @@ func (a *audit) changedSetuid(ctx context.Context, pkg vdb.Package, files []setu
 }
 
 // setuidWords tells the path of file and as whom it runs.
-func (a *audit) setuidWords(file setuidFile) string {
+func (a *audit) setuidWords(file privilegedFile) string {
 	uid, gid := a.sys.owner(file.info)
 
 	var roles []string

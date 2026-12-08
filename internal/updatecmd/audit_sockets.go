@@ -1,0 +1,355 @@
+package updatecmd
+
+import (
+	"cmp"
+	"context"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const (
+	// The fields of a line of /proc/net/tcp and its kin.
+	socketLocalField = 1
+	socketStateField = 3
+	socketInodeField = 9
+	// tcpListen is the state of a TCP socket that waits for connections, and udpUnconnected that of a UDP socket
+	// that takes datagrams from anyone.
+	tcpListen      = "0A"
+	udpUnconnected = "07"
+	// deletedSuffix ends the link of /proc/PID/exe when the program was replaced or removed since it started.
+	deletedSuffix = " (deleted)"
+	socketPrefix  = "socket:["
+	// commLimit bounds the name of a process, which the kernel keeps to 16 bytes.
+	commLimit   = 4096
+	protocolTCP = "tcp"
+	protocolUDP = "udp"
+)
+
+// socketTable is a table of /proc/net and the state of the sockets of it that wait.
+type socketTable struct {
+	name, protocol, state string
+}
+
+func socketTables() []socketTable {
+	return []socketTable{
+		{name: protocolTCP, protocol: protocolTCP, state: tcpListen},
+		{name: protocolTCP + "6", protocol: protocolTCP, state: tcpListen},
+		{name: protocolUDP, protocol: protocolUDP, state: udpUnconnected},
+		{name: protocolUDP + "6", protocol: protocolUDP, state: udpUnconnected},
+	}
+}
+
+// socket is a socket that waits, and the programs of the processes that hold it.
+type socket struct {
+	address  netip.AddrPort
+	protocol string
+	inode    string
+	programs []string
+	// alien tells that a program of no package holds it.
+	alien bool
+}
+
+// process is what glus audit tells of a process that holds a socket.
+type process struct {
+	words string
+	// alien tells that its program is in the mount namespace of the system, and no package installed it.
+	alien bool
+}
+
+// listening tells the sockets that wait for connections, over TCP, or for datagrams, over UDP, with the programs that
+// hold them and their packages. A program that no package installed needs attention: what waits on the network
+// should come from a package. The programs of containers, in other mount namespaces, are named as they are.
+func (a *audit) listening(ctx context.Context) finding {
+	const name = "listening"
+
+	sockets, err := a.readSockets()
+	if err != nil {
+		return unknown(name, err)
+	}
+
+	if len(sockets) == 0 {
+		return found(name, stateOK, "no socket waits for connections", "", nil)
+	}
+
+	holders, unread := a.socketHolders(ctx, sockets)
+
+	var aliens, unknownHolders int
+
+	for index := range sockets {
+		item := &sockets[index]
+		item.programs, item.alien = holders.of(item.inode)
+
+		switch {
+		case item.inode == "0":
+			item.programs = []string{"the kernel"}
+		case len(item.programs) == 0:
+			unknownHolders++
+			item.programs = []string{"no process found"}
+		}
+
+		if item.alien {
+			aliens++
+		}
+	}
+
+	// Those of programs of no package first.
+	slices.SortStableFunc(sockets, func(one, other socket) int {
+		return cmp.Compare(boolRank(!one.alien), boolRank(!other.alien))
+	})
+
+	items := make([]string, 0, len(sockets))
+	for index := range sockets {
+		items = append(items, sockets[index].words())
+	}
+
+	summary := cli.Plural(len(sockets), "socket waits", "sockets wait")
+
+	switch {
+	case aliens > 0:
+		return found(name, stateAttention, summary+"; "+cli.Plural(aliens, "held", "held")+" by a program that no "+
+			"package installed", "find what started them", items)
+	case unknownHolders > 0 && unread > 0:
+		return found(name, stateUnknown, summary+"; "+cli.Plural(unknownHolders, "has", "have")+
+			" no process that could be read", asRoot, items)
+	default:
+		return found(name, stateOK, summary+", each held by a program of a package or by the kernel", "", items)
+	}
+}
+
+// words tell the socket and what holds it.
+func (s *socket) words() string {
+	return s.protocol + " " + s.address.String() + ": " + strings.Join(s.programs, "; ")
+}
+
+// readSockets are the sockets that wait, from the tables of /proc/net of the running system, sorted by protocol,
+// port and address. A table that does not exist, as without IPv6, has none.
+func (a *audit) readSockets() ([]socket, error) {
+	var sockets []socket
+
+	for _, table := range socketTables() {
+		content, err := os.ReadFile(filepath.Join(a.sys.root, "proc", "net", table.name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("read the sockets: %w", err)
+		}
+
+		for _, line := range contentLines(string(content))[1:] {
+			fields := strings.Fields(line)
+			if len(fields) <= socketInodeField || fields[socketStateField] != table.state {
+				continue
+			}
+
+			address, ok := socketAddress(fields[socketLocalField])
+			if ok {
+				sockets = append(sockets, socket{
+					address: address, protocol: table.protocol, inode: fields[socketInodeField], programs: nil,
+					alien: false,
+				})
+			}
+		}
+	}
+
+	slices.SortFunc(sockets, func(one, other socket) int {
+		return cmp.Or(strings.Compare(one.protocol, other.protocol),
+			cmp.Compare(one.address.Port(), other.address.Port()), one.address.Addr().Compare(other.address.Addr()))
+	})
+
+	return sockets, nil
+}
+
+// socketAddress reads an address of /proc/net, such as 0100007F:0035: the address in hexadecimal, in words of 32
+// bits in the order of the host, then the port.
+func socketAddress(field string) (netip.AddrPort, bool) {
+	host, portText, found := strings.Cut(field, ":")
+	if !found {
+		return netip.AddrPort{}, false
+	}
+
+	raw, err := hex.DecodeString(host)
+	if err != nil || (len(raw) != net4Size && len(raw) != net6Size) {
+		return netip.AddrPort{}, false
+	}
+
+	port, err := strconv.ParseUint(portText, 16, 16)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+
+	// Each word as the host stores it, to the order of the network.
+	for offset := 0; offset < len(raw); offset += capWordSize {
+		binary.BigEndian.PutUint32(raw[offset:], binary.NativeEndian.Uint32(raw[offset:]))
+	}
+
+	address, _ := netip.AddrFromSlice(raw)
+
+	return netip.AddrPortFrom(address.Unmap(), uint16(port)), true
+}
+
+// The sizes of IPv4 and IPv6 addresses.
+const (
+	net4Size = 4
+	net6Size = 16
+)
+
+// socketOwners are the processes that hold each socket, by its inode.
+type socketOwners map[string][]process
+
+// of are the words of the processes that hold the socket inode, each program once, and whether one of them is a
+// program that no package installed.
+func (o socketOwners) of(inode string) ([]string, bool) {
+	var (
+		words []string
+		alien bool
+	)
+
+	for _, holder := range o[inode] {
+		if !slices.Contains(words, holder.words) {
+			words = append(words, holder.words)
+		}
+
+		alien = alien || holder.alien
+	}
+
+	return words, alien
+}
+
+// socketHolders finds the processes that hold sockets, through the links of their open files, and how many
+// processes could not be read, as those of others without root.
+func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwners, int) {
+	wanted := map[string]bool{}
+	for _, item := range sockets {
+		wanted[item.inode] = true
+	}
+
+	proc := filepath.Join(a.sys.root, "proc")
+	owners := socketOwners{}
+	unread := 0
+
+	entries, err := os.ReadDir(proc)
+	if err != nil {
+		return owners, 1
+	}
+
+	ownRoot, err := os.Stat(a.sys.root)
+	if err != nil {
+		// Without it, no process has a root of its own.
+		ownRoot = nil
+	}
+
+	for _, entry := range entries {
+		_, err := strconv.Atoi(entry.Name())
+		if err != nil || ctx.Err() != nil {
+			continue
+		}
+
+		dir := filepath.Join(proc, entry.Name())
+
+		inodes, err := heldSockets(dir, wanted)
+		if err != nil {
+			unread++
+
+			continue
+		}
+
+		if len(inodes) == 0 {
+			continue
+		}
+
+		holder := a.describeProcess(ctx, dir, entry.Name(), ownRoot)
+		for _, inode := range inodes {
+			owners[inode] = append(owners[inode], holder)
+		}
+	}
+
+	return owners, unread
+}
+
+// heldSockets are the sockets among wanted that the process of dir holds open.
+func heldSockets(dir string, wanted map[string]bool) ([]string, error) {
+	files, err := os.ReadDir(filepath.Join(dir, "fd"))
+	if err != nil {
+		return nil, fmt.Errorf("read the open files: %w", err)
+	}
+
+	var inodes []string
+
+	for _, file := range files {
+		target, err := os.Readlink(filepath.Join(dir, "fd", file.Name()))
+		if err != nil {
+			continue
+		}
+
+		inode, isSocket := strings.CutPrefix(target, socketPrefix)
+		inode = strings.TrimSuffix(inode, "]")
+
+		if isSocket && wanted[inode] && !slices.Contains(inodes, inode) {
+			inodes = append(inodes, inode)
+		}
+	}
+
+	return inodes, nil
+}
+
+// describeProcess tells the program of the process pid, whose directory of /proc is dir, and its package. A process
+// whose root directory is not ownRoot, that of the system, runs in a container or a chroot: its program is a path
+// of that root, which the packages of the system do not tell. A service that systemd sandboxes in a mount namespace
+// of its own keeps the root of the system.
+func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs.FileInfo) process {
+	comm, err := a.root.ReadFileLimit(path.Join("/proc", pid, "comm"), commLimit)
+	if err != nil {
+		comm = nil
+	}
+
+	words := cmp.Or(strings.TrimSpace(string(comm)), "pid "+pid)
+
+	program, err := os.Readlink(filepath.Join(dir, "exe"))
+	if err != nil {
+		return process{words: words + " (pid " + pid + ")", alien: false}
+	}
+
+	program, replaced := strings.CutSuffix(program, deletedSuffix)
+
+	root, err := os.Stat(filepath.Join(dir, "root"))
+	if err == nil && ownRoot != nil && !os.SameFile(root, ownRoot) {
+		return process{words: words + ": " + program + " in a container", alien: false}
+	}
+
+	if replaced {
+		return process{words: words + ": " + program + ", replaced since it started", alien: false}
+	}
+
+	index, err := a.packageIndex(ctx)
+	if err != nil {
+		return process{words: words + ": " + program, alien: false}
+	}
+
+	owner, recorded := index.Lookup(vdb.Canonical(a.root, program))
+
+	switch {
+	case !recorded || owner.Flags&vdb.FlagObj == 0:
+		return process{words: words + ": " + program + ", of no package", alien: true}
+	case owner.Package == vdb.SeveralPackages:
+		return process{words: words + ": " + program, alien: false}
+	default:
+		return process{
+			words: words + ": " + program + " of " + index.Packages()[owner.Package].CPV.String(),
+			alien: false,
+		}
+	}
+}

@@ -141,6 +141,8 @@ func fakeSystem(dir, bin string, client *http.Client) *system {
 		sshd:      filepath.Join(bin, sshdFn),
 		mountInfo: filepath.Join(dir, "mountinfo"),
 		owner:     fileOwner,
+		// No file has capabilities but those that a test gives.
+		capability: func(string) ([]byte, error) { return nil, nil },
 		// The builds have room, whatever the disk of the tests has.
 		freeSpace: func(string) (float64, error) { return 1 << 40, nil },
 	}

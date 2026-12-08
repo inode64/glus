@@ -21,11 +21,14 @@ Checks the security of the system, without changing anything:
 
   - the base directories, and the files that hold the accounts, the logins and what root runs, with their owners
     and permissions;
+  - the settings of the running kernel that harden it, as /proc/sys tells them;
   - the accounts of passwd, group, shadow and gshadow: their homes, groups, shells and passwords, those that their
     acct-user packages set, and those whose packages were removed;
   - the SSH server's settings and the SSH files of each home;
-  - walking the local file systems, the files whose user or group has no account, the setuid and setgid files that
-    no package installed or that changed since, and the files that everyone can write.
+  - the sockets that wait for connections, with the programs that hold them and their packages;
+  - walking the local file systems, the files whose user or group has no account, the setuid and setgid files and
+    those with capabilities that no package installed or that changed since, and the files that everyone can
+    write.
 
 Options:
   --json    write one JSON object: the host, how many checks need attention, and each check
@@ -169,9 +172,10 @@ func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 // checks are the checks of the system, in the order that the report gives them.
 func (a *audit) checks(ctx context.Context) []finding {
 	return []finding{
-		a.baseLayout(), a.sensitiveFiles(), a.preload(), a.passwd(), a.groups(), a.shadow(), a.superusers(),
-		a.primaryGroups(), a.packagedAccounts(ctx), a.removedAccounts(ctx), a.homes(), a.passwords(),
-		a.loginShells(), a.sshFiles(), a.sshd(ctx), a.unownedFiles(), a.setuidFiles(ctx), a.worldWritable(),
+		a.baseLayout(), a.sensitiveFiles(), a.preload(), a.sysctl(), a.passwd(), a.groups(), a.shadow(),
+		a.superusers(), a.primaryGroups(), a.packagedAccounts(ctx), a.removedAccounts(ctx), a.homes(), a.passwords(),
+		a.loginShells(), a.sshFiles(), a.sshd(ctx), a.listening(ctx), a.unownedFiles(), a.setuidFiles(ctx),
+		a.capabilities(ctx), a.worldWritable(),
 	}
 }
 

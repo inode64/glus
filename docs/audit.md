@@ -11,10 +11,13 @@ glus audit --json    # one JSON object, for monitoring
 ```
 
 ```text
-GLUS audit on host: 4 checks need attention
+GLUS audit on host: 5 checks need attention
   ok         base-layout: the base directories have their owners and modes
   ok         sensitive-files: 241 files of the accounts, logins and root's programs have their owners and modes
   ok         preload: no /etc/ld.so.preload
+  attention  sysctl: 2 kernel settings to harden; set them in /etc/sysctl.d, and run sysctl --system
+               kernel.dmesg_restrict = 0, 1 wanted
+               dev.tty.ldisc_autoload = 1, 0 wanted
   attention  passwd: 1 problem; the accounts of a shared UID own each other's files
                UID 120: app, app-old
   ok         group: 88 groups, each with its own name and GID
@@ -31,9 +34,17 @@ GLUS audit on host: 4 checks need attention
   ok         login-shells: every login shell is a program of /etc/shells
   ok         ssh-files: only their accounts can change the SSH files of the homes
   ok         sshd: no setting lets someone log in too easily
+  ok         listening: 6 sockets wait, each held by a program of a package or by the kernel
+               tcp 0.0.0.0:22: sshd: /usr/sbin/sshd of net-misc/openssh-10.2_p1
+               tcp [::]:22: sshd: /usr/sbin/sshd of net-misc/openssh-10.2_p1
+               tcp 127.0.0.1:3306: mariadbd: /usr/sbin/mariadbd of dev-db/mariadb-11.4.8
+               tcp [::]:443: nginx: /usr/sbin/nginx of www-servers/nginx-1.28.0
+               udp 0.0.0.0:123: chronyd: /usr/sbin/chronyd of net-misc/chrony-4.7
+               udp [::1]:123: chronyd: /usr/sbin/chronyd of net-misc/chrony-4.7
   attention  unowned-files: 1 path; give them an owner with chown, or delete them
                /home/joe: UID 1005 without an account, and 840 paths below it
   ok         setuid-files: 29 setuid or setgid files, each as its package installed it
+  ok         capabilities: 3 files with capabilities, each as its package installed it
   ok         world-writable: no file that everyone can write, and the sticky bit on the directories that everyone can write
 ```
 
@@ -47,6 +58,7 @@ others, and the checks that need them are `unknown`.
 | `base-layout` | a base directory is missing, is not root's, or others can write it; `/tmp` and such are not 1777 |
 | `sensitive-files` | a file that decides who logs in or what root runs is not root's, or others can change or read it |
 | `preload` | `/etc/ld.so.preload` names libraries, which every program loads |
+| `sysctl` | a setting of the running kernel could harden it more, such as `kernel.dmesg_restrict = 0` |
 | `passwd` | a line of `/etc/passwd` is malformed, or accounts share a name or a UID |
 | `group` | a line of `/etc/group` is malformed, groups share a name or a GID, or a member has no account |
 | `shadow` | `shadow` or `gshadow` miss an account or a group, or hold others; `passwd` or `group` hold a password |
@@ -59,8 +71,10 @@ others, and the checks that need them are `unknown`.
 | `login-shells` | a login shell is no program of `/etc/shells`, or a system account logs in with a password |
 | `ssh-files` | others can change a `.ssh` or its authorized keys, or read a private key there |
 | `sshd` | a setting of the SSH server lets someone in too easily, such as `PermitRootLogin yes` |
+| `listening` | a program that no package installed holds a socket that waits for connections or datagrams |
 | `unowned-files` | the user or the group of a file has no account |
 | `setuid-files` | no package installed a setuid or setgid file, or its content changed since |
+| `capabilities` | no package installed a file with capabilities, or its content changed since |
 | `world-writable` | others can reach a file that everyone can write, or such a directory without the sticky bit |
 
 `base-layout` checks `/`, `/etc`, `/usr`, `/usr/bin`, `/var`, `/dev`, `/root`,
@@ -129,9 +143,46 @@ reports `PermitEmptyPasswords yes`, `PermitRootLogin yes`, `StrictModes no`,
 `IgnoreRhosts no`. It is `skipped` without `/usr/sbin/sshd`, and `unknown` when
 `sshd -T` fails, as it does for a user who cannot read the host keys.
 
+`sysctl` reads the settings of the running kernel in `/proc/sys`, not the files
+of `/etc/sysctl.d`, and wants:
+
+| Setting | Wanted | Why |
+| --- | --- | --- |
+| `kernel.kptr_restrict` | 1 or 2 | hides the addresses of the kernel from the users |
+| `kernel.dmesg_restrict` | 1 | keeps the log of the kernel from the users |
+| `kernel.yama.ptrace_scope` | 1 or more | a process traces only its children |
+| `kernel.perf_event_paranoid` | 2 or more | the users do not profile the kernel |
+| `kernel.unprivileged_bpf_disabled` | 1 or 2 | the users load no BPF programs into the kernel |
+| `kernel.randomize_va_space` | 2 | the stack, the libraries and the heap lie at random addresses |
+| `dev.tty.ldisc_autoload` | 0 | the users do not load line disciplines, an old source of exploits |
+| `fs.protected_hardlinks`, `fs.protected_symlinks` | 1 | links in shared directories do not lead others astray |
+| `fs.protected_fifos`, `fs.protected_regular` | 1 or 2 | nor FIFOs and files of others in sticky directories |
+| `fs.suid_dumpable` | 0 or 2 | a setuid program leaves no core that its user can read |
+| `net.ipv4.tcp_syncookies` | 1 | a SYN flood does not fill the queue of connections |
+| `net.ipv4.icmp_echo_ignore_broadcasts` | 1 | the host does not answer pings to broadcast addresses |
+| `net.ipv4.conf.{all,default}.accept_redirects` | 0 | no one changes the routes of the host with ICMP redirects |
+| `net.ipv6.conf.{all,default}.accept_redirects` | 0 | nor with those of ICMPv6 |
+| `net.ipv{4,6}.conf.all.accept_source_route` | 0 | the host drops packets that choose their own route |
+
+A setting that the kernel lacks, such as `kernel.yama.ptrace_scope` without
+Yama, does not count; one that cannot be read makes the check `unknown`.
+
+`listening` reads the sockets of TCP that wait for connections and those of UDP
+that take datagrams from anyone, in `/proc/net/tcp`, `tcp6`, `udp` and `udp6`,
+and finds the processes that hold each through their open files. Each line
+tells the protocol, the address and the programs, with their packages: `the
+kernel` for a socket of the kernel, as that of NFS, `replaced since it started`
+for a program that an update replaced, and `in a container` for a process
+whose root is not that of the system, whose program the packages of the system
+do not tell. A service that systemd sandboxes keeps the root of the system and
+counts. A program run by an interpreter, such as a Python script, is the
+interpreter's. Those of no package come first. As a user, the processes of the
+others cannot be read: their sockets tell `no process found`, and the check is
+`unknown`.
+
 ### The walk
 
-`unowned-files`, `setuid-files` and `world-writable` walk the local file
+`unowned-files`, `setuid-files`, `capabilities` and `world-writable` walk the local file
 systems, and `--quick` leaves them out. The walk does not follow links, walks a
 file system mounted twice, as by a bind mount, once, where it is mounted
 closest to the root (`/usr` rather than the `/usr` of a chroot), and still
@@ -179,6 +230,14 @@ the bit does nothing, such as one that keeps copies of other systems, and its
 summary tells how many: `18739 more on file systems mounted nosuid or noexec,
 where the bit does nothing`. A file system mounted within one of them without
 those options counts again.
+
+`capabilities` reads the file capabilities, the `security.capability`
+attribute that `setcap` writes, of the regular files that someone can run, and
+compares them with the package database as `setuid-files` does. Each line tells
+them as `getcap` does, such as `cap_net_admin,cap_net_raw=p`. A package gives
+them in `pkg_postinst`, with `fcaps`, and records none: a file of a package
+whose capabilities someone changed since does not show. The kernel ignores them
+on a file system mounted `nosuid`, and those are only counted.
 
 When a path could not be read, the checks of the walk say how many, and those
 that found nothing are `unknown`.

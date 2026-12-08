@@ -38,7 +38,9 @@ type system struct {
 	// freeSpace tells the free space of the filesystem of a path, in bytes.
 	freeSpace func(path string) (float64, error)
 	// owner tells the user and group IDs that own a file: tests, which cannot give files to other users, fake them.
-	owner          func(info fs.FileInfo) (uid, gid uint32)
+	owner func(info fs.FileInfo) (uid, gid uint32)
+	// capability reads the file capabilities of a file, or none: tests, which cannot set them, fake them.
+	capability     func(path string) ([]byte, error)
 	pythonExec     string
 	etcUpdate      string
 	binutilsConfig string
@@ -91,6 +93,7 @@ func defaultSystem() *system {
 		sshd:           "/usr/sbin/sshd",
 		mountInfo:      lostfiles.DefaultMountInfo,
 		owner:          fileOwner,
+		capability:     fileCapability,
 		freeSpace:      freeSpace,
 	}
 }

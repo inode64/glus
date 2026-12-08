@@ -29,11 +29,13 @@ that other projects can use to read a Gentoo system:
   JSON. See [docs/doctor.md](docs/doctor.md);
 * `glus audit`, which checks the security of the system without changing
   anything: the owners and modes of the base directories and of the files that
-  decide who logs in and what root runs; the accounts, with their homes,
-  groups, shells and passwords, those their `acct-user` packages set and those
-  of removed packages; the settings of the SSH server; and the files without an
-  owner, the setuid files that no package installed and the files that
-  everyone can write. See [docs/audit.md](docs/audit.md);
+  decide who logs in and what root runs; the settings of the kernel that harden
+  it; the accounts, with their homes, groups, shells and passwords, those their
+  `acct-user` packages set and those of removed packages; the settings of the
+  SSH server; the sockets that wait for connections, with their programs and
+  packages; and the files without an owner, the setuid files and those with
+  capabilities that no package installed, and the files that everyone can
+  write. See [docs/audit.md](docs/audit.md);
 * `glus lostfiles`, which lists the files that no installed package records:
   leftovers of removed packages, files copied by hand and other clutter, and
   with `-i` lets you browse them, delete them or exclude them, leaving and
