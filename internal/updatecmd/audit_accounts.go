@@ -295,12 +295,15 @@ func removed(user account) bool {
 	return strings.Contains(user.gecos, removedMark)
 }
 
-// loginShell tells whether shell lets its account log in; an empty one is /bin/sh.
+// defaultShell is the shell that login runs for an account whose entry of passwd names none.
+const defaultShell = "/bin/sh"
+
+// loginShell tells whether shell lets its account log in; an empty one is defaultShell.
 func loginShell(shell string) bool {
 	// sync, halt and shutdown are the shells of the accounts that run those programs when they log in.
 	return !slices.Contains(
 		strings.Fields("nologin false true sync halt shutdown"),
-		path.Base(cmp.Or(shell, "/bin/sh")),
+		path.Base(cmp.Or(shell, defaultShell)),
 	)
 }
 
@@ -538,7 +541,7 @@ func (a *audit) removedAccounts(ctx context.Context) finding {
 		}
 
 		if loginShell(user.shell) {
-			problem += ", with the login shell " + cmp.Or(user.shell, "/bin/sh")
+			problem += ", with the login shell " + cmp.Or(user.shell, defaultShell)
 		}
 
 		if a.walked != nil && a.walked.owned[user.uid] > 0 {
@@ -628,7 +631,7 @@ func (a *audit) loginShells() finding {
 			continue
 		}
 
-		shell := cmp.Or(user.shell, "/bin/sh")
+		shell := cmp.Or(user.shell, defaultShell)
 
 		if !a.runnable(shell) {
 			problems = append(problems, user.name+": its shell "+shell+" is not a program")
