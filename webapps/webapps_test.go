@@ -260,16 +260,18 @@ func TestAvailableIsSortedByVersion(t *testing.T) {
 func TestPath(t *testing.T) {
 	t.Parallel()
 
-	available := []string{"30.0.1", "31.0.2", "32.0.6", "33.0.3", v33, v35}
+	const v31 = "31.0.2"
+
+	available := []string{"30.0.1", v31, "32.0.6", "33.0.3", v33, v35}
 
 	for name, test := range map[string]struct {
 		current, step, blocked string
 		want                   []string
 	}{
 		"up to date":        {v35, webapps.StepMajor, "", nil},
-		"newest at once":    {"31.0.2", "", "", []string{v35}},
+		"newest at once":    {v31, "", "", []string{v35}},
 		"any":               {"30.0.1", webapps.StepAny, "", []string{v35}},
-		"one major at once": {"31.0.0", webapps.StepMajor, v35, []string{"32.0.6", v33}},
+		"one major at once": {"31.0.0", webapps.StepMajor, v35, []string{v31, "32.0.6", v33}},
 		"within a major":    {"33.0.3", webapps.StepMajor, v35, []string{v33}},
 		"held":              {v33, webapps.StepMajor, v35, nil},
 		"next major newest": {"34.0.0", webapps.StepMajor, "", []string{v35}},

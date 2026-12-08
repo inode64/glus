@@ -266,13 +266,16 @@ func Path(current string, available []string, step string) ([]string, string) {
 	return steps, ""
 }
 
-// nextMajorStep is the newest of versions, sorted oldest first, that is newer than from and at most one major
-// version ahead of it, or empty.
+// Finish the current major's maintenance updates before entering the next major.
 func nextMajorStep(from string, versions []string) string {
 	next := ""
 
 	for _, version := range versions {
 		if atom.CompareVersions(version, from) > 0 && major(version) <= major(from)+1 {
+			if next != "" && major(next) == major(from) && major(version) > major(from) {
+				break
+			}
+
 			next = version
 		}
 	}

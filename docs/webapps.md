@@ -44,7 +44,8 @@ on with the others. `webapp-config` records the new version as soon as it
 replaced the files, so `/var/lib/glus/webapps-unfinished` keeps the upgrade
 until its `after` commands succeed: the next run runs them again, with the same
 `WEBAPP_FROM` and `WEBAPP_TO`, before any other step. With `step: major`, an upgrade does not skip a major
-version: from 31.0.9 it goes to the newest 32.x, then to the newest 33.x, as far
+version: from 31.0.9 it first applies any newer installed 31.x, then the newest
+32.x and the newest 33.x, as far
 as the versions in `/usr/share/webapps` reach. When the next major version is
 not there, the copy waits, and the summary says which version to install
 (`emerge --oneshot '=www-apps/nextcloud-32*'`), since Portage keeps every
