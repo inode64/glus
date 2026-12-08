@@ -24,6 +24,9 @@ var (
 	errAudit  = errors.New("audit log unavailable")
 )
 
+// helperCommand is the name of the helper in its messages.
+const helperCommand = "glus mcp-helper"
+
 const helperUsage = `usage: glus mcp-helper
 
 Read one bounded diagnostic request on standard input and return one JSON result.
@@ -42,12 +45,12 @@ func Helper(ctx context.Context, args []string, stdin io.ReadCloser, stdout, std
 	}
 
 	if os.Getuid() != os.Geteuid() {
-		return cli.Write(stderr, "glus mcp-helper: setuid execution is not supported\n", cli.ExitUsage)
+		return cli.Write(stderr, helperCommand+": setuid execution is not supported\n", cli.ExitUsage)
 	}
 
 	policy, err := LoadPolicy(os.Geteuid() == 0)
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitUsage)
+		return cli.Fail(stderr, helperCommand, err, cli.ExitUsage)
 	}
 
 	binary, err := os.Executable()
@@ -56,7 +59,7 @@ func Helper(ctx context.Context, args []string, stdin io.ReadCloser, stdout, std
 	}
 
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitUsage)
+		return cli.Fail(stderr, helperCommand, err, cli.ExitUsage)
 	}
 
 	return serveHelper(ctx, policy, binary, stdin, stdout, stderr)
@@ -77,17 +80,17 @@ func serveHelper(ctx context.Context, policy Policy, binary string, stdin io.Rea
 			return cli.ExitIncomplete
 		}
 
-		return cli.Write(stderr, "glus mcp-helper: invalid request\n", cli.ExitUsage)
+		return cli.Write(stderr, helperCommand+": invalid request\n", cli.ExitUsage)
 	}
 
 	command, err := policy.permit(request)
 	if err != nil {
-		return cli.Write(stderr, "glus mcp-helper: diagnostic not permitted\n", cli.ExitUsage)
+		return cli.Write(stderr, helperCommand+": diagnostic not permitted\n", cli.ExitUsage)
 	}
 
 	release, audit, err := helperGuard(ctx, request.Client)
 	if err != nil {
-		return cli.Fail(stderr, "glus mcp-helper", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, helperCommand, err, cli.ExitIncomplete)
 	}
 	defer release()
 
