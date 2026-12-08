@@ -312,9 +312,14 @@ func lockOwner(taker int, path string) int {
 	return 0
 }
 
+// processFile is the file name of the directory of process pid in /proc.
+func processFile(pid int, name string) string {
+	return filepath.Join(procDir, strconv.Itoa(pid), name)
+}
+
 // holds tells whether process pid keeps the file open.
 func holds(pid int, info os.FileInfo) bool {
-	dir := "/proc/" + strconv.Itoa(pid) + "/fd"
+	dir := processFile(pid, "fd")
 
 	fds, err := os.ReadDir(dir)
 	if err != nil {
@@ -333,7 +338,7 @@ func holds(pid int, info os.FileInfo) bool {
 
 // parent is the parent of process pid, 0 when it cannot be read.
 func parent(pid int) int {
-	content, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	content, err := os.ReadFile(processFile(pid, "status"))
 	if err != nil {
 		return 0
 	}
@@ -533,7 +538,7 @@ func activeReport(holder int, where *places, runs []runRecord) string {
 	if holder > 0 {
 		process = "pid " + strconv.Itoa(holder)
 
-		line, err := os.ReadFile("/proc/" + strconv.Itoa(holder) + "/cmdline")
+		line, err := os.ReadFile(processFile(holder, "cmdline"))
 		if err == nil {
 			process += ", " + strings.TrimSpace(strings.ReplaceAll(string(line), "\x00", " "))
 		}
