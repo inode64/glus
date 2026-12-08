@@ -235,7 +235,7 @@ func (c *Checker) targets(args []string) ([]target, error) {
 }
 
 // resolveArg turns an argument into atoms: a set, an atom, or a package name whose category the installed
-// packages or the repositories tell.
+// packages tell.
 func (c *Checker) resolveArg(arg string) ([]atom.Dep, error) {
 	if name, isSet := strings.CutPrefix(arg, "@"); isSet {
 		deps, err := c.cfg.Set(name)
