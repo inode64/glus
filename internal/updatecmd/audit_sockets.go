@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -29,9 +30,7 @@ const (
 	// that takes datagrams from anyone.
 	tcpListen      = "0A"
 	udpUnconnected = "07"
-	// deletedSuffix ends the link of /proc/PID/exe when the program was replaced or removed since it started.
-	deletedSuffix = " (deleted)"
-	socketPrefix  = "socket:["
+	socketPrefix   = "socket:["
 	// commLimit bounds the name of a process, which the kernel keeps to 16 bytes.
 	commLimit   = 4096
 	protocolTCP = "tcp"
@@ -326,7 +325,7 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 		return process{words: words + " (pid " + pid + ")", alien: false}
 	}
 
-	program, replaced := strings.CutSuffix(program, deletedSuffix)
+	program, replaced := strings.CutSuffix(program, stale.Deleted)
 
 	root, err := os.Stat(filepath.Join(dir, "root"))
 	if err == nil && ownRoot != nil && !os.SameFile(root, ownRoot) {

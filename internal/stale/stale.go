@@ -17,8 +17,9 @@ import (
 	"github.com/inode64/glus/internal/kernels"
 )
 
-// deleted is what the kernel appends to the name of a file that was removed or replaced while it was mapped.
-const deleted = " (deleted)"
+// Deleted is what the kernel appends to the name of a file that was removed or replaced while it was mapped, or
+// while it ran as the program of a process.
+const Deleted = " (deleted)"
 
 // The fields of the files of /proc/PID that stale reads.
 const (
@@ -115,8 +116,8 @@ func replaced(dir string) []string {
 
 	// A kernel thread has no program.
 	program, err := os.Readlink(filepath.Join(dir, "exe"))
-	if err == nil && strings.HasSuffix(program, deleted) {
-		files = append(files, strings.TrimSuffix(program, deleted))
+	if err == nil && strings.HasSuffix(program, Deleted) {
+		files = append(files, strings.TrimSuffix(program, Deleted))
 	}
 
 	maps, err := os.Open(filepath.Join(dir, "maps")) //nolint:gosec // A file of /proc.
@@ -136,7 +137,7 @@ func replaced(dir string) []string {
 		}
 
 		file := strings.TrimLeft(fields[mapsFields-1], " ")
-		if name, found := strings.CutSuffix(file, deleted); found && library(name) && !slices.Contains(files, name) {
+		if name, found := strings.CutSuffix(file, Deleted); found && library(name) && !slices.Contains(files, name) {
 			files = append(files, name)
 		}
 	}
