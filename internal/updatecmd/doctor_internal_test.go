@@ -378,7 +378,8 @@ func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
 	tree.Installed("app-misc/older-1", "0", map[string]string{"EAPI": "7"})
 
 	// gcc 13 is left, and selected; python 3.12 is needed by old-1; 3.11 only by an atom that 3.13 satisfies too,
-	// or within || ( ), and the world file asks for llvm 18.
+	// or within || ( ), and the world file asks for llvm 18, and for python without a slot, which keeps only the
+	// newest.
 	for cpv, slot := range map[string]string{
 		"sys-devel/gcc-13.2.0": "13", "sys-devel/gcc-14.2.1_p20250101": "14", "dev-lang/python-3.11.9": "3.11",
 		"dev-lang/python-3.12.8": "3.12", "dev-lang/python-3.13.1": "3.13", "llvm-core/llvm-18.1.8": "18/18.1",
@@ -391,7 +392,7 @@ func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
 		"RDEPEND": ">=dev-lang/python-3.11 || ( dev-lang/python:3.11 dev-lang/python:3.13 )",
 	})
 	tree.File("/etc/env.d/gcc/config-x86_64-pc-linux-gnu", "CURRENT=x86_64-pc-linux-gnu-13\n")
-	tree.File("/var/lib/portage/world", "app-misc/old\nllvm-core/llvm:18\n")
+	tree.File("/var/lib/portage/world", "app-misc/old\ndev-lang/python\nllvm-core/llvm:18\n")
 
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitFound)

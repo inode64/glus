@@ -194,7 +194,7 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 
 	for index := range olds {
 		old := &olds[index]
-		old.selected = slices.ContainsFunc(world, func(dep atom.Dep) bool { return dep.Matches(old.pkg.Match()) })
+		old.selected = old.selectedBy(world, byCP[old.pkg.CPV.CP()])
 
 		item, needed := old.words()
 		if !needed {
@@ -222,6 +222,15 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 
 	return found(name, stateOK, cli.Plural(len(olds), "older slot", "older slots")+", which installed packages "+
 		"need or the world file asks for", "", items)
+}
+
+// selectedBy tells whether an atom of world, the world file, asks for the slot, among slots, the installed slots of
+// its package: emerge --depclean keeps for an atom the newest slot that it matches, as for a dependency, so
+// dev-lang/python keeps no older slot.
+func (o *oldSlot) selectedBy(world []atom.Dep, slots []vdb.Package) bool {
+	return slices.ContainsFunc(world, func(dep atom.Dep) bool {
+		return dep.Matches(o.pkg.Match()) && !matchesNewer(dep, slots, o.pkg)
+	})
 }
 
 // words tell the slot, its version and what keeps it installed, and whether something does.
