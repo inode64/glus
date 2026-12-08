@@ -188,19 +188,15 @@ func profile(root *fsroot.Root) string {
 
 // enabledFlags are the flags of IUSE that pkg was built with, sorted.
 func enabledFlags(database *vdb.DB, pkg vdb.Package) []string {
-	enabled := strings.Fields(database.Var(pkg, "USE"))
 	flags := []string{}
 
-	for flag := range strings.FieldsSeq(database.Var(pkg, "IUSE")) {
-		name := strings.TrimLeft(flag, "+-")
-		if slices.Contains(enabled, name) {
-			flags = append(flags, name)
+	for _, flag := range database.Flags(pkg) {
+		if flag.Enabled {
+			flags = append(flags, flag.Name)
 		}
 	}
 
-	slices.Sort(flags)
-
-	return slices.Compact(flags)
+	return flags
 }
 
 // text words the inventory as lines: the system, then a package per line.

@@ -198,6 +198,34 @@ func (db *DB) Number(pkg Package, name string) (int64, bool) {
 	return number, true
 }
 
+// Flag is a USE flag that a package declares, and whether it was built with it.
+type Flag struct {
+	Name    string
+	Enabled bool
+}
+
+// Flags are the flags of the IUSE of pkg, without the sign of their default, sorted, and whether its USE enabled
+// each one. The flags that the profile adds to every package, such as the architecture, are not in IUSE: they are
+// left out, as equery uses leaves them.
+func (db *DB) Flags(pkg Package) []Flag {
+	enabled := map[string]bool{}
+	for flag := range strings.FieldsSeq(db.Var(pkg, "USE")) {
+		enabled[flag] = true
+	}
+
+	declared := strings.Fields(db.Var(pkg, "IUSE"))
+	flags := make([]Flag, 0, len(declared))
+
+	for _, flag := range declared {
+		name := strings.TrimLeft(flag, "+-")
+		flags = append(flags, Flag{Name: name, Enabled: enabled[name]})
+	}
+
+	slices.SortFunc(flags, func(one, other Flag) int { return strings.Compare(one.Name, other.Name) })
+
+	return slices.CompactFunc(flags, func(one, other Flag) bool { return one.Name == other.Name })
+}
+
 // Dependencies yields each metadata file in which pkg records its dependencies, with them as a tree reduced to the
 // USE flags that pkg was built with. Portage records them with the conditions on USE flags resolved but the
 // "|| ( )" groups kept. A file that does not parse goes to problem instead.

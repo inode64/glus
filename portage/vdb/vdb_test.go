@@ -470,13 +470,15 @@ func TestByCPGroupsTheVersionsOfAPackage(t *testing.T) {
 	}
 }
 
-func TestNumberReadsTheIntegersThatAPackageRecords(t *testing.T) {
+func TestNumberAndFlagsReadWhatAPackageRecords(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	vdbtest.Install(t, dir, bashCPV, "0")
 	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/SIZE", "8123456\n")
 	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/BUILD_TIME", "soon\n")
+	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/IUSE", "+readline -static nls readline\n")
+	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/USE", "amd64 elibc_glibc readline\n")
 
 	_, database := openTree(t, dir)
 
@@ -490,5 +492,14 @@ func TestNumberReadsTheIntegersThatAPackageRecords(t *testing.T) {
 		if recorded != (want >= 0) || recorded && number != want || !recorded && number != 0 {
 			t.Errorf("%s: %d, %t; want %d", name, number, recorded, want)
 		}
+	}
+
+	want := []vdb.Flag{
+		{Name: "nls", Enabled: false},
+		{Name: "readline", Enabled: true},
+		{Name: "static", Enabled: false},
+	}
+	if flags := database.Flags(packages[0]); !slices.Equal(flags, want) {
+		t.Errorf("flags %v, want %v", flags, want)
 	}
 }

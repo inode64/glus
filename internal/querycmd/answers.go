@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -239,24 +238,14 @@ func (o *output) uses(database *vdb.DB, packages []vdb.Package, asJSON bool) {
 	}
 }
 
-// useFlags are the flags of IUSE, without the sign of their default, sorted, and whether USE enabled each one.
-// The flags that the profile adds to every package, such as the architecture, are not in IUSE: they are left out,
-// as equery uses leaves them.
+// useFlags are the flags of IUSE that pkg declares, and whether it was built with each one.
 func useFlags(database *vdb.DB, pkg vdb.Package) []flagReport {
-	enabled := map[string]bool{}
-	for flag := range strings.FieldsSeq(database.Var(pkg, "USE")) {
-		enabled[flag] = true
+	flags := database.Flags(pkg)
+	reports := make([]flagReport, 0, len(flags))
+
+	for _, flag := range flags {
+		reports = append(reports, flagReport(flag))
 	}
 
-	declared := strings.Fields(database.Var(pkg, "IUSE"))
-	flags := make([]flagReport, 0, len(declared))
-
-	for _, flag := range declared {
-		name := strings.TrimLeft(flag, "+-")
-		flags = append(flags, flagReport{Name: name, Enabled: enabled[name]})
-	}
-
-	slices.SortFunc(flags, func(a, b flagReport) int { return cmp.Compare(a.Name, b.Name) })
-
-	return slices.CompactFunc(flags, func(a, b flagReport) bool { return a.Name == b.Name })
+	return reports
 }
