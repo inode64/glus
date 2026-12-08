@@ -86,7 +86,8 @@ type job struct {
 	// elogPath is Portage's summary.log, which was elogFile and ended at elogOffset when the run started.
 	elogPath string
 	elogFile fs.FileInfo
-	// notes end the summary: the warnings and errors of the packages, the news, and what runs the old code.
+	// notes end the summary: why the commands failed, the warnings and errors of the packages, the news, and what
+	// runs the old code.
 	notes   []string
 	mounts  []string
 	mounted []string

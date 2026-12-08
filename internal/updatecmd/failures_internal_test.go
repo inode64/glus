@@ -1,0 +1,179 @@
+package updatecmd
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// emergeFailures is what emerge tells of a run in which a build fails with its output shown, another without it,
+// whose build log tells the disk filled, a download fails its checksum, and a merge collides with the files of
+// another package, as emerge --keep-going tells them, with colors.
+const emergeFailures = `>>> Emerging (1 of 4) dev-libs/foo-1.2::gentoo
+>>> Compiling source in /var/tmp/portage/dev-libs/foo-1.2/work/foo-1.2 ...
+make -j4
+x86_64-pc-linux-gnu-gcc -O2 -c foo.c
+foo.c:12:5: error: implicit declaration of function 'bar' [-Wimplicit-function-declaration]
+foo.c:12:5: error: implicit declaration of function 'bar' [-Wimplicit-function-declaration]
+make: *** [Makefile:10: foo.o] Error 1
+` + " \x1b[31;01m*\x1b[0m" + ` ERROR: dev-libs/foo-1.2::gentoo failed (compile phase):
+ *   emake failed
+ *
+ * If you need support, post the output of ` + "`emerge --info '=dev-libs/foo-1.2::gentoo'`" + `,
+ * The complete build log is located at '/var/tmp/portage/dev-libs/foo-1.2/temp/build.log'.
+ * Working directory: '/var/tmp/portage/dev-libs/foo-1.2/work/foo-1.2'
+>>> Emerging (2 of 4) dev-lang/big-3::gentoo
+ * ERROR: dev-lang/big-3::gentoo failed (install phase):
+ *   ninja install failed
+ * The complete build log is located at 'BIGLOG'.
+!!! Fetched file: baz-1.0.tar.gz VERIFY FAILED!
+!!! Reason: Filesize does not match recorded size
+!!! Couldn't download 'baz-1.0.tar.gz'. Aborting.
+!!! Fetch failed for 'net-misc/baz-1.0', Log file:
+!!!  '/var/tmp/portage/net-misc/baz-1.0/temp/build.log'
+ * Detected file collision(s):
+ * 
+ * 	/usr/bin/qux
+ * 
+ * Package 'app-misc/qux-2' NOT merged due to file collisions. If necessary, refer to your elog messages for
+ * The following packages have failed to build, install, or execute postinst:
+ *
+ *  (dev-libs/foo-1.2:0/0::gentoo, ebuild scheduled for merge), Log file:
+ *   '/var/tmp/portage/dev-libs/foo-1.2/temp/build.log'
+ *  (app-misc/qux-2:0/0::gentoo, ebuild scheduled for merge), Log file:
+ *   '/var/tmp/portage/app-misc/qux-2/temp/build.log'
+
+ * Messages for package dev-libs/foo-1.2:
+ * ERROR: dev-libs/foo-1.2::gentoo failed (compile phase):
+ *   emake failed
+`
+
+func TestTheSummaryTellsWhyTheBuildsFailed(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "slack_webhook: "+webhook+"\nnotify: always\n")
+	bigLog := filepath.Join(fix.dir, "big-build.log")
+	fix.write(t, "big-build.log", strings.Repeat("filler\n", 100)+
+		"/usr/lib/gcc/x86_64-pc-linux-gnu/14/../../../../x86_64-pc-linux-gnu/bin/ld: final link failed: "+
+		"No space left on device\nninja: build stopped: subcommand failed.\n")
+	fix.write(t, "emerge.out", strings.ReplaceAll(emergeFailures, "BIGLOG", bigLog))
+	fix.behave(t, emergeFn, `printf 'Fake emerge: %s\n' "$*"
+case " $* " in *" --keep-going "*) cat "$FAKES/emerge.out"; exit 1 ;; esac`)
+
+	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+	assertStatus(t, got, 1)
+
+	summary := fix.runFile(t, summaryTx)
+	assertContains(t, summary, "\nFailures (the logs of the commands tell the rest):\n"+
+		"  dev-libs/foo-1.2: compile error\n"+
+		"    emake failed\n"+
+		"    foo.c:12:5: error: implicit declaration of function 'bar' [-Wimplicit-function-declaration]\n"+
+		"    Build log: /var/tmp/portage/dev-libs/foo-1.2/temp/build.log\n"+
+		"  dev-lang/big-3: out of disk space (install phase)\n"+
+		"    ninja install failed\n"+
+		"    /usr/lib/gcc/x86_64-pc-linux-gnu/14/../../../../x86_64-pc-linux-gnu/bin/ld: final link failed: No space "+
+		"left on device\n"+
+		"    Build log: "+bigLog+"\n"+
+		"  net-misc/baz-1.0: checksum mismatch\n"+
+		"    !!! Fetched file: baz-1.0.tar.gz VERIFY FAILED!\n"+
+		"    !!! Reason: Filesize does not match recorded size\n"+
+		"    !!! Couldn't download 'baz-1.0.tar.gz'. Aborting.\n"+
+		"  app-misc/qux-2: file collision\n"+
+		"    Package 'app-misc/qux-2' NOT merged due to file collisions. If necessary, refer to your elog messages "+
+		"for\n"+
+		"    Build log: /var/tmp/portage/app-misc/qux-2/temp/build.log\n")
+
+	var message slackMessage
+
+	err := json.Unmarshal([]byte(fix.runFile(t, "slack.json")), &message)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := strings.Split(message.Blocks[0].Text.Text, "\n")
+	want := []string{
+		"Failed: dev-libs/foo-1.2: compile error", "Failed: dev-lang/big-3: out of disk space (install phase)",
+		"Failed: net-misc/baz-1.0: checksum mismatch",
+	}
+
+	if len(lines) != slackLines+len(want) || !slices.Equal(lines[slackLines:], want) {
+		t.Errorf("Slack got %q", lines)
+	}
+}
+
+func TestFailuresTellWhyEmergeStopped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	log := filepath.Join(dir, "command.log")
+
+	err := os.WriteFile(log, []byte(`Calculating dependencies... done!
+!!! Multiple package instances within a single package slot have been pulled
+!!! into the dependency graph, resulting in a slot conflict:
+emerge: there are no ebuilds to satisfy "dev-libs/gone".
+!!! Multiple package instances within a single package slot have been pulled
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{label: "emerge", log: log, seconds: 0, status: 1, remote: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	heads := make([]string, 0, len(found))
+
+	for _, item := range found {
+		item.classify()
+		heads = append(heads, item.head())
+	}
+
+	if want := []string{"emerge: slot conflict", "emerge: no ebuild"}; !slices.Equal(heads, want) {
+		t.Errorf("heads %q, want %q", heads, want)
+	}
+
+	missing, err := readFailures(commandRecord{
+		label: "emerge", log: filepath.Join(dir, "missing.log"), seconds: 0, status: 1, remote: false,
+	})
+	if missing != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a missing log tells %v, %v", missing, err)
+	}
+}
+
+func TestFailureCauses(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		phase, line, want string
+	}{
+		{phase: "compile", line: "cc1plus: out of memory allocating 65536 bytes", want: "out of memory"},
+		{phase: "test", line: "ACCESS DENIED:  open_wr:      /root/.cache", want: "sandbox violation"},
+		{phase: "test", line: "FAIL: test_foo", want: "test failure"},
+		{phase: "prepare", line: "patch failed", want: "unpack or patch error"},
+		{phase: "pretend", line: "", want: "requirements of the package"},
+		{phase: "", line: "", want: "build error"},
+		{phase: "postinst", line: "", want: "postinst error"},
+	} {
+		item := failure{pkg: "a/b-1", phase: test.phase, cause: "", log: "", lines: nil, context: []string{test.line}}
+		item.classify()
+
+		if item.cause != test.want {
+			t.Errorf("%s with %q: %q, want %q", test.phase, test.line, item.cause, test.want)
+		}
+	}
+
+	long := failure{
+		pkg: "a/b-1", phase: "compile", cause: "", log: "", lines: []string{strings.Repeat("x", lineWidth+10)},
+		context: []string{"make[2]: *** [all] Error 2", "make: *** [all] Error 2"},
+	}
+	if got := long.details(); len(got) != 2 || len(got[0]) != lineWidth+len("…") ||
+		got[1] != "make: *** [all] Error 2" {
+		t.Errorf("details %q", got)
+	}
+}

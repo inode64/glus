@@ -204,7 +204,7 @@ func (j *job) copyEtc(host machine) int {
 		args = append(args, "-n")
 	}
 
-	args = append(args, "-e", strings.Join(concat([]string{"ssh"}, sshOptions()), " "),
+	args = append(args, "-e", strings.Join(concat([]string{sshProgram}, sshOptions()), " "),
 		"--exclude=/"+confFile, "--exclude=/"+legacyConfFile)
 	for _, path := range fields(j.set.clientsEtcExclude) {
 		args = append(args, "--exclude="+path)

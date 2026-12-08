@@ -46,9 +46,9 @@ type slackMessage struct {
 	Blocks []slackBlock `json:"blocks"`
 }
 
-// notify sends the summary by email and to Slack, as GLUS_NOTIFY tells. A notification that fails does not change
-// the run's exit status.
-func (j *job) notify(ctx context.Context, status int) {
+// notify sends the summary by email and to Slack, as GLUS_NOTIFY tells, failures naming the first failures for
+// Slack. A notification that fails does not change the run's exit status.
+func (j *job) notify(ctx context.Context, status int, failures []string) {
 	set := j.set
 	if j.run.dryRun || set.debug == yes || set.pretend == yes || set.notify == never ||
 		set.notify != always && status == 0 {
@@ -62,7 +62,7 @@ func (j *job) notify(ctx context.Context, status int) {
 	}
 
 	if set.slackWebhook != "" {
-		j.notified("Slack", sentOrFailed(j.postSlack(ctx, summaryFile)))
+		j.notified("Slack", sentOrFailed(j.postSlack(ctx, summaryFile, failures)))
 	}
 }
 
@@ -113,16 +113,21 @@ func mailMessage(recipient, subject string, body []byte, date time.Time) ([]byte
 	return []byte(strings.Join(headers, "\n") + "\n\n" + strings.ReplaceAll(text.String(), "\r\n", "\n")), nil
 }
 
-// postSlack sends the head of the summary to the Slack webhook, once: without retries, a message cannot arrive
-// twice. The webhook never reaches a log, an argument or the environment of a command.
-func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
+// postSlack sends the head of the summary, and a line for each of failures, to the Slack webhook, once: without
+// retries, a message cannot arrive twice. The webhook never reaches a log, an argument or the environment of a
+// command.
+func (j *job) postSlack(ctx context.Context, summaryFile string, failures []string) bool {
 	content, err := os.ReadFile(summaryFile) //nolint:gosec // The summary of this run.
 	if err != nil {
 		return false
 	}
 
 	lines := strings.SplitAfterN(string(content), "\n", slackLines+1)
-	head := strings.TrimRight(strings.Join(lines[:min(len(lines), slackLines)], ""), "\n")
+
+	head := []string{strings.TrimRight(strings.Join(lines[:min(len(lines), slackLines)], ""), "\n")}
+	for _, failure := range failures {
+		head = append(head, "Failed: "+failure)
+	}
 
 	var body bytes.Buffer
 
@@ -130,7 +135,7 @@ func (j *job) postSlack(ctx context.Context, summaryFile string) bool {
 	encoder.SetEscapeHTML(false)
 
 	err = encoder.Encode(slackMessage{Blocks: []slackBlock{{
-		Text: slackText{Type: "plain_text", Text: head}, Type: "section",
+		Text: slackText{Type: "plain_text", Text: strings.Join(head, "\n")}, Type: "section",
 	}}})
 	if err != nil {
 		return false

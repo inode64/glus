@@ -2,6 +2,9 @@ package updatecmd
 
 import "github.com/inode64/glus/internal/cli"
 
+// sshProgram runs the commands of a client.
+const sshProgram = "ssh"
+
 // sshOptions make ssh fail rather than ask, and wait for a network whose tunnel takes over a minute to be set up
 // again: ConnectionAttempts repeats the connection, never the command.
 func sshOptions() []string {
@@ -32,5 +35,5 @@ func (m machine) argv(program string, args ...string) []string {
 		words = append(words, cli.ShellWord(arg))
 	}
 
-	return concat([]string{"ssh"}, sshOptions(), []string{"--", m.destination}, words)
+	return concat([]string{sshProgram}, sshOptions(), []string{"--", m.destination}, words)
 }

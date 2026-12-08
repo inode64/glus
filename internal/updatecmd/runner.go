@@ -51,9 +51,13 @@ type commandFlags struct {
 
 // commandRecord is a line of commands.tsv, kept for the summary.
 type commandRecord struct {
-	label   string
+	label string
+	// log is the output of the command, which tells why it failed.
+	log     string
 	seconds int
 	status  int
+	// remote tells that the command ran on a client, whose build logs this host cannot read.
+	remote bool
 }
 
 // runner runs the commands of a run as glus.sh's "command" did: it shows them, runs them unless the run only
@@ -207,7 +211,9 @@ func (r *runner) capture(flags commandFlags, args []string, internal func(io.Wri
 func (r *runner) finish(log string, args []string, status, seconds int) {
 	text := formatCommand(args)
 	label := commandLabel(args)
-	r.commands = append(r.commands, commandRecord{label: label, seconds: seconds, status: status})
+	r.commands = append(r.commands, commandRecord{
+		label: label, log: log, seconds: seconds, status: status, remote: args[0] == sshProgram,
+	})
 
 	err := errors.Join(
 		appendFile(log+".meta", fmt.Sprintf("Exit: %d\nDuration: %ds\n", status, seconds)),

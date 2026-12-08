@@ -149,7 +149,8 @@ func (j *job) finalize(ctx context.Context, status int) int {
 		j.skipFrom(stopped+1, "run stopped")
 	}
 
-	j.notes = concat(j.oomSummary(), j.collectMessages(), news, j.staleSummary())
+	failures, heads := j.failureSummary()
+	j.notes = concat(failures, j.oomSummary(), j.collectMessages(), news, j.staleSummary())
 	text := j.summary(state, status)
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)
@@ -158,7 +159,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	}
 
 	say(j.run.out, text)
-	j.notify(ctx, status)
+	j.notify(ctx, status, heads)
 	j.finishCheck(ctx, status, text)
 	j.pruneLogs()
 

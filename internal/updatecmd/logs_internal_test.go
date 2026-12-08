@@ -395,7 +395,7 @@ func TestSlackGetsTheSummaryAsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !job.postSlack(t.Context(), file) {
+	if !job.postSlack(t.Context(), file, nil) {
 		t.Fatalf("not sent: %s", out.String())
 	}
 

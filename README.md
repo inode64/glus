@@ -318,7 +318,8 @@ Each execution creates a private directory under `/var/log/glus`, named
 run before maintenance begins.
 
 * `summary.txt`: final status, exit code, total duration and each step's result,
-  then the warnings and errors that the packages of the run told (see below).
+  then why the builds failed and the warnings and errors that the packages of
+  the run told (see below).
 * `messages.txt`: every message that the packages merged or removed during the
   run told, as Portage appended them to `/var/log/portage/elog/summary.log`.
 * `steps.tsv`: step index, result, exit code, seconds and title. Remaining steps
@@ -335,6 +336,31 @@ run before maintenance begins.
 Use `--quiet` (or `GLUS_QUIET=true`) when wrapping Glus with runitor: the final
 summary includes each command's name, duration and exit code, while full command
 output stays in the local logs. Failures show only the last 20 output lines.
+
+When a command of emerge fails, the summary tells why, from its log: each
+package that failed, with the cause, the phase, what `die` told, the first
+errors of the build, such as those of the compiler, and its build log. The
+causes are the disk filled, the memory exhausted, a sandbox violation, a file
+collision, a read-only file system, a download that failed or whose checksum
+differs, and otherwise the phase: `compile error`, `test failure` and such.
+When emerge stops before building anything, the summary tells why: a slot
+conflict, blocked or masked packages, a package without an ebuild, unmet
+`REQUIRED_USE`, configuration changes needed or circular dependencies. The
+build log of a package that failed on this host gives the errors when emerge
+did not show the build, as with `--quiet-build` or `--jobs`; Portage keeps it
+only with `PORTAGE_LOGDIR`, since glus builds with `--fail-clean y`. Slack gets
+a line for each of the first three failures.
+
+```text
+Failures (the logs of the commands tell the rest):
+  dev-libs/foo-1.2: compile error
+    emake failed
+    foo.c:12:5: error: implicit declaration of function 'bar' [-Wimplicit-function-declaration]
+    Build log: /var/tmp/portage/dev-libs/foo-1.2/temp/build.log
+  net-misc/baz-1.0: checksum mismatch
+    !!! Fetched file: baz-1.0.tar.gz VERIFY FAILED!
+    !!! Reason: Filesize does not match recorded size
+```
 
 The messages of the packages, such as a `pkg_postinst` that asks to run a
 command after the update, scroll past in a run that nobody watches. The summary
@@ -427,8 +453,9 @@ notify: failures
 Once an execution has started, one final summary is sent according to that
 policy, including interrupted runs. Email now receives the final summary
 instead of separate messages for individual command failures. Slack receives
-the host, result, duration, step counts and the local log path; command output
-is retained locally. A local path is not a downloadable link in Slack.
+the host, result, duration, step counts and the local log path, and a line for
+each of the first three failures of emerge; command output is retained locally.
+A local path is not a downloadable link in Slack.
 
 Create an [incoming webhook in Slack](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)
 for the destination channel. glus posts to it itself, through the proxy of the
