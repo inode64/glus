@@ -222,6 +222,26 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 	return nil
 }
 
+// Size is how much a path of a kernel takes: a file, or the regular files below a directory.
+func Size(root *fsroot.Root, name string) int64 {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return 0
+	}
+
+	if !info.IsDir() {
+		return info.Size()
+	}
+
+	var total int64
+
+	for _, file := range root.Files(name) {
+		total += file.Size()
+	}
+
+	return total
+}
+
 // Running is the release of the running kernel, as uname -r tells it, or empty.
 func Running(root *fsroot.Root) string {
 	release, err := readRelease(root, RunningFile)

@@ -89,10 +89,7 @@ func (d *doctor) bootSize(kernel kernels.Kernel) int64 {
 	size := int64(0)
 
 	for _, file := range kernel.Boot {
-		info, err := d.root.Lstat(file)
-		if err == nil {
-			size += info.Size()
-		}
+		size += kernels.Size(d.root, file)
 	}
 
 	return size

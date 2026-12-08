@@ -80,7 +80,11 @@ func (s *system) kernelPaths(item kernels.Kernel, whole bool, kept map[string]st
 		}
 
 		list = append(list, kernelPath{
-			name: name, owner: owner, sharedWith: shared, size: s.size(name), remove: !whole && !owned && shared == "",
+			name:       name,
+			owner:      owner,
+			sharedWith: shared,
+			size:       kernels.Size(s.root, name),
+			remove:     !whole && !owned && shared == "",
 		})
 	}
 

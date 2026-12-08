@@ -244,26 +244,6 @@ func paths(item kernels.Kernel) []string {
 	return list
 }
 
-// size is how much the path takes: a file, or the regular files below a directory.
-func (s *system) size(name string) int64 {
-	info, err := s.root.Lstat(name)
-	if err != nil {
-		return 0
-	}
-
-	if !info.IsDir() {
-		return info.Size()
-	}
-
-	var total int64
-
-	for _, file := range s.root.Files(name) {
-		total += file.Size()
-	}
-
-	return total
-}
-
 func fail(stderr io.Writer, err error, status int) int {
 	return cli.Fail(stderr, command, err, status)
 }
