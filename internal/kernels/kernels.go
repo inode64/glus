@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -265,13 +266,30 @@ func Compare(one, other string) int {
 	return cmp.Or(CompareVersions(one, other), strings.Compare(one, other))
 }
 
-// CompareVersions orders releases of the kernel by their numbers, as 6.12.50-gentoo, and then by the revision of
-// their sources, as 6.12.50-gentoo-r1, an empty one first: 6.12.50-gentoo and 6.12.50-gentoo-dist are one version.
+// CompareVersions orders releases of the kernel by their numbers, as 6.12.50-gentoo, a release candidate, as
+// 7.0.0-rc7, before the release, and then by the revision of their sources, as 6.12.50-gentoo-r1, an empty one
+// first: 6.12.50-gentoo and 6.12.50-gentoo-dist are one version.
 func CompareVersions(one, other string) int {
 	return cmp.Or(
 		slices.Compare(releaseNumbers(one), releaseNumbers(other)),
+		cmp.Compare(candidate(one), candidate(other)),
 		cmp.Compare(revision(one), revision(other)),
 	)
+}
+
+// candidate is the number of the release candidate that a release names, as 7 for 7.0.0-rc7, or the largest of
+// all for the release itself, which comes after its candidates.
+func candidate(release string) int {
+	for part := range strings.SplitSeq(release, "-") {
+		if digits, found := strings.CutPrefix(part, "rc"); found {
+			number, err := strconv.Atoi(digits)
+			if err == nil {
+				return number
+			}
+		}
+	}
+
+	return math.MaxInt
 }
 
 // revision is the revision of the sources that a release names, as 1 for 6.12.50-gentoo-r1, or 0.

@@ -32,10 +32,17 @@ func TestBootReleaseReadsTheNamesOfBoot(t *testing.T) {
 func TestCompareOrdersTheReleases(t *testing.T) {
 	t.Parallel()
 
-	releases := []string{"6.12.10-gentoo", "6.6.58-gentoo-r1", release, "6.6.58-gentoo", "7.0-rc1", "6.12.9-dist"}
+	// A release candidate comes before the release, whose sources may have a revision too.
+	releases := []string{
+		"6.12.10-gentoo", "6.6.58-gentoo-r1", release, "6.6.58-gentoo", "7.0.0", "7.0.0-rc10", "7.0.0-rc2",
+		"6.12.9-dist", "7.0.0-rc7-git-r1",
+	}
 	slices.SortFunc(releases, kernels.Compare)
 
-	want := []string{"6.6.58-gentoo", "6.6.58-gentoo-r1", "6.12.9-dist", release, "6.12.10-gentoo", "7.0-rc1"}
+	want := []string{
+		"6.6.58-gentoo", "6.6.58-gentoo-r1", "6.12.9-dist", release, "6.12.10-gentoo", "7.0.0-rc2",
+		"7.0.0-rc7-git-r1", "7.0.0-rc10", "7.0.0",
+	}
 	if !slices.Equal(releases, want) {
 		t.Errorf("sorted %q, want %q", releases, want)
 	}
