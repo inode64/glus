@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -131,6 +132,19 @@ func TestParseWordsTakesWordsBetweenOptionsAndAfterTheEnd(t *testing.T) {
 	_, err = cli.ParseWords(cli.Flags("glus test"), []string{"a", "-x"})
 	if err == nil {
 		t.Fatal("ParseWords took an unknown option")
+	}
+}
+
+func TestHumanWritesTheUnitOfTheRoundedSize(t *testing.T) {
+	t.Parallel()
+
+	for size, want := range map[int64]string{
+		0: "0", 1023: "1023", 1024: "1.0K", 1<<20 - 53: "1023.9K", 1<<20 - 1: "1.0M", 1<<30 - 1: "1.0G",
+		5 << 20: "5.0M", math.MaxInt64: "8.0E",
+	} {
+		if got := cli.Human(size); got != want {
+			t.Errorf("Human(%d) = %q; want %q", size, got, want)
+		}
 	}
 }
 

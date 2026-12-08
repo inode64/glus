@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,6 +16,9 @@ import (
 
 // kibibyte is the step between the units of Human.
 const kibibyte = 1024
+
+// tenths is the precision of Human, which writes one decimal.
+const tenths = 10
 
 // Exit statuses. 2 matches glus.sh, which reserved it for invocation errors.
 const (
@@ -223,7 +227,8 @@ func Human(bytes int64) string {
 	value := float64(bytes)
 	unit := 0
 
-	for value >= kibibyte && unit < len("KMGTPE") {
+	// The value as written, with one decimal: 1023.96K is written 1.0M, not 1024.0K.
+	for math.Round(value*tenths)/tenths >= kibibyte && unit < len("KMGTPE") {
 		value /= kibibyte
 		unit++
 	}
