@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	goSlot    = "dev-lang/go:0"
 	oldGoSlot = "0/1.26.1"
 	newGoSlot = "0/1.26.2"
 	goBinding = ">=dev-lang/go-1.24:0/1.26.1="
@@ -44,11 +45,11 @@ func TestCompilerSubSlotRebuilds(t *testing.T) {
 		{"outside targets", goBinding, goSource, oldGoSlot, newGoSlot, false, update.StatusCurrent},
 		{"already replaced", goBinding, goSource, newGoSlot, newGoSlot, false, update.StatusRebuild},
 		{"unchanged subslot", goBinding, goSource, oldGoSlot, oldGoSlot, true, update.StatusCurrent},
-		{"no operator", "dev-lang/go:0", goSource, oldGoSlot, newGoSlot, true, update.StatusCurrent},
+		{"no operator", goSlot, goSource, oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"star operator", "dev-lang/go:*", goSource, oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"fixed subslot", "dev-lang/go:0/1.26.1", goSource, oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"removed dependency", goBinding, "", oldGoSlot, newGoSlot, true, update.StatusCurrent},
-		{"removed operator", goBinding, "dev-lang/go:0", oldGoSlot, newGoSlot, true, update.StatusCurrent},
+		{"removed operator", goBinding, goSlot, oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"disabled recorded USE", "build? ( " + goBinding + " )", goSource, oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"disabled source flag", goBinding, "build? ( " + goSource + " )", oldGoSlot, newGoSlot, true, update.StatusCurrent},
 		{"version constraint", goBinding, ">=dev-lang/go-2:=", oldGoSlot, newGoSlot, true, update.StatusCurrent},

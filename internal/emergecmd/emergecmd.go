@@ -23,6 +23,7 @@ const usage = `usage: glus emerge [options] [ATOM|@SET...]
 Tells which packages emerge --update would install, as emerge --pretend --update shows them, from the
 repositories and the configuration, without running emerge. Each installed slot of a package is checked on its
 own, and so is a newer slot that is not installed. Without arguments every installed package is checked.
+Installed consumers needing a rebuild against a selected compiler or library are also listed, even without -D.
 Nothing is installed.
 
 Arguments:

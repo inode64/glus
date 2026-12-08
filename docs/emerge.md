@@ -12,6 +12,7 @@ glus emerge                         # every installed package, every slot
 glus emerge @world                  # the packages of @world
 glus emerge -D @world               # and the installed packages they depend on
 glus emerge -D --with-bdeps=y @world # including build tools and their sub-slot rebuilds (the default)
+glus emerge -v go                   # Go and applications needing a rebuild against its sub-slot
 glus emerge dev-lang/python         # every installed slot, and a newer one
 glus emerge -v dev-lang/python:3.13 # with the masked newer versions and why
 glus emerge --json > updates.jsonl  # for scripts
@@ -64,8 +65,17 @@ using `:=`, and to a binding left behind by an earlier update.
 
 The provider must either already be installed with the new sub-slot or be
 selected by this check. Use `-D` to include dependency updates when checking
-a particular application or set. Without targets every installed package is
-checked, including its rebuild bindings. The current ebuild must still have
+a particular application or set. Selecting a compiler or library also checks
+its installed direct consumers, even without `-D`: `glus emerge -v go` lists
+applications still built against an older Go sub-slot, even when Go itself
+is already current. Consumers already rebuilt are omitted unless explicitly
+selected; a consumer with a newer version is listed as an upgrade with its
+rebuild reason. Unrelated upgrades and broken bindings are left out.
+To install those rebuilds, include the consumers in the update, for example
+with `glus update --go`; updating the compiler alone can leave them behind.
+
+Without targets every installed package is checked, including its rebuild
+bindings. The current ebuild must still have
 an active `:=` dependency on that provider. A satisfied alternative in a
 `|| ( )` group does not request a rebuild, nor does a plain version change
 that keeps the sub-slot unchanged.
@@ -127,9 +137,9 @@ mask them, but `package.mask`, licenses and an unsupported EAPI do.
 * it does not resolve the dependencies of the new versions, so it neither lists
   the new packages they would pull in nor detects blockers, slot conflicts or
   dependencies that forbid an update (`emerge` would skip that update);
-* rebuilds are checked for the selected installed packages, using their
-  recorded USE flags; reverse dependencies outside those targets, USE
-  changes, new main slots and `--rebuild-if-*` modes are not resolved;
+* rebuilds are checked using recorded USE flags, including direct consumers
+  of the selected providers; cascading changes from newly added consumer
+  upgrades, USE changes, new main slots and `--rebuild-if-*` modes are not resolved;
 * the USE flags of an ebuild that is not installed are unknown: a license that
   depends on a USE flag counts as not required;
 * binary packages (`--usepkg`, `PKGDIR`) are not considered;

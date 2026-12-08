@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	ignoreBindings  = "--ignore-built-slot-operator-deps=y"
 	buildDependency = "BDEPEND"
 	consumer        = "app-misc/consumer"
 	binding         = "dev-lang/go:0/1.26.1="
@@ -73,7 +74,7 @@ func TestRunDependencyOptions(t *testing.T) {
 	}{
 		{args: []string{"--with-bdeps=n"}, want: "Total: 0 packages\n", code: cli.ExitOK},
 		{args: []string{"--with-bdeps", "n"}, want: "Total: 0 packages\n", code: cli.ExitOK},
-		{args: []string{"--ignore-built-slot-operator-deps=y"}, want: "Total: 1 package (1 upgrade)\n", code: cli.ExitFound},
+		{args: []string{ignoreBindings}, want: "Total: 1 package (1 upgrade)\n", code: cli.ExitFound},
 		{
 			args: []string{"--ignore-built-slot-operator-deps", "y"},
 			want: "Total: 1 package (1 upgrade)\n", code: cli.ExitFound,
@@ -111,7 +112,7 @@ func TestRunCheckAnswersForRebuildOnly(t *testing.T) {
 	}{
 		{nil, cli.ExitFound},
 		{[]string{checkFlag}, cli.ExitOK},
-		{[]string{checkFlag, "--ignore-built-slot-operator-deps=y"}, cli.ExitFound},
+		{[]string{checkFlag, ignoreBindings}, cli.ExitFound},
 	} {
 		args := append([]string{rootFlag, tree.Dir, consumer}, test.args...)
 
@@ -119,5 +120,31 @@ func TestRunCheckAnswersForRebuildOnly(t *testing.T) {
 		if status != test.code || stderr != "" {
 			t.Errorf("%v = %d %s; want %d", test.args, status, stderr, test.code)
 		}
+	}
+}
+
+func TestCompilerQueryReportsReverseRebuilds(t *testing.T) {
+	t.Parallel()
+
+	tree := rebuildSystem(t)
+	for _, args := range [][]string{{"go"}, {"-v", "go"}, {"-D", "go"}} {
+		status, stdout, stderr := run(t, append([]string{rootFlag, tree.Dir}, args...)...)
+		if status != cli.ExitFound || stderr != "" || !strings.Contains(stdout, "[R ] "+consumer) {
+			t.Errorf("%v = %d\n%s%s", args, status, stdout, stderr)
+		}
+	}
+
+	for _, option := range []string{"--with-bdeps=n", ignoreBindings} {
+		status, stdout, stderr := run(t, rootFlag, tree.Dir, option, "go")
+		if status != cli.ExitFound || stderr != "" || strings.Contains(stdout, consumer) {
+			t.Errorf("%s = %d\n%s%s", option, status, stdout, stderr)
+		}
+	}
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "--json", "go")
+
+	records := decode(t, stdout)
+	if status != cli.ExitFound || stderr != "" || len(records) != 4 || records[1]["status"] != "R" {
+		t.Errorf("JSON = %d\n%s%s", status, stdout, stderr)
 	}
 }

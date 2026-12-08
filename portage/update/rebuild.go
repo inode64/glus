@@ -9,6 +9,12 @@ import (
 	"github.com/inode64/glus/portage/atom"
 )
 
+// rebuildView holds the selected installations and, for reverse dependencies, the providers whose changes matter.
+type rebuildView struct {
+	packages  map[string][]atom.Match
+	providers map[string][]atom.Match
+}
+
 // projectedPackages replaces installed slots only when this check selects an installation. An update outside
 // the targets must not cause a rebuild merely because a newer compiler or library is visible.
 func (c *Checker) projectedPackages(results []Result) map[string][]atom.Match {
@@ -32,7 +38,7 @@ func (c *Checker) projectedPackages(results []Result) map[string][]atom.Match {
 }
 
 func (c *Checker) markRebuilds(ctx context.Context, results []Result, withBdeps bool) error {
-	packages := c.projectedPackages(results)
+	view := rebuildView{packages: c.projectedPackages(results), providers: nil}
 
 	for index := range results {
 		err := ctx.Err()
@@ -45,7 +51,7 @@ func (c *Checker) markRebuilds(ctx context.Context, results []Result, withBdeps 
 			continue
 		}
 
-		result.RebuildReasons = c.rebuildReasons(*result, packages, withBdeps)
+		result.RebuildReasons = c.rebuildReasons(*result, view, withBdeps)
 		if len(result.RebuildReasons) > 0 {
 			result.Status = StatusRebuild
 		}
@@ -54,7 +60,7 @@ func (c *Checker) markRebuilds(ctx context.Context, results []Result, withBdeps 
 	return nil
 }
 
-func (c *Checker) rebuildReasons(result Result, packages map[string][]atom.Match, withBdeps bool) []string {
+func (c *Checker) rebuildReasons(result Result, view rebuildView, withBdeps bool) []string {
 	var reasons []string
 
 	pkg := *result.Installed
@@ -79,7 +85,7 @@ func (c *Checker) rebuildReasons(result Result, packages map[string][]atom.Match
 		}
 
 		current = current.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
-		reasons = append(reasons, changedBindings(recorded, current, packages)...)
+		reasons = append(reasons, view.changedBindings(recorded, current)...)
 	}
 
 	slices.Sort(reasons)
@@ -89,41 +95,53 @@ func (c *Checker) rebuildReasons(result Result, packages map[string][]atom.Match
 
 // A satisfied alternative keeps an any-of group valid. Only an explicit recorded := binding can request a
 // rebuild; an ordinary version dependency, a blocker or a missing provider needs dependency resolution instead.
-func changedBindings(recorded, current atom.Node, packages map[string][]atom.Match) []string {
-	if recorded.AnyOf && satisfiedBy(recorded, packages) {
+func (v rebuildView) changedBindings(recorded, current atom.Node) []string {
+	if recorded.AnyOf && satisfiedBy(recorded, v.packages) {
 		return nil
 	}
 
 	if recorded.Leaf != "" {
-		return changedBinding(recorded.Leaf, current, packages)
+		return v.changedBinding(recorded.Leaf, current)
 	}
 
 	var reasons []string
 	for _, child := range recorded.Children {
-		reasons = append(reasons, changedBindings(child, current, packages)...)
+		reasons = append(reasons, v.changedBindings(child, current)...)
 	}
 
 	return reasons
 }
 
-func changedBinding(text string, current atom.Node, packages map[string][]atom.Match) []string {
-	if !builtSubSlot(text) {
-		return nil
-	}
-
-	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
-	if err != nil || dep.Blocker || slices.ContainsFunc(packages[dep.CP()], dep.Matches) {
-		return nil
-	}
-
-	dep.SubSlot = ""
-	for _, provider := range packages[dep.CP()] {
-		if dep.Matches(provider) && subscribesTo(current, provider) {
+func (v rebuildView) changedBinding(text string, current atom.Node) []string {
+	for _, provider := range v.bindingProviders(text) {
+		if subscribesTo(current, provider) {
 			return []string{text + " -> " + provider.CPV.String() + ":" + provider.Slot.String()}
 		}
 	}
 
 	return nil
+}
+
+func (v rebuildView) bindingProviders(text string) []atom.Match {
+	if !builtSubSlot(text) {
+		return nil
+	}
+
+	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
+	if err != nil || dep.Blocker || slices.ContainsFunc(v.packages[dep.CP()], dep.Matches) {
+		return nil
+	}
+
+	dep.SubSlot = ""
+
+	var providers []atom.Match
+	for _, provider := range v.packages[dep.CP()] {
+		if dep.Matches(provider) && (v.providers == nil || slices.Contains(v.providers[dep.CP()], provider)) {
+			providers = append(providers, provider)
+		}
+	}
+
+	return providers
 }
 
 // The current ebuild must still subscribe: an eclass may have dropped the compiler dependency or its := operator

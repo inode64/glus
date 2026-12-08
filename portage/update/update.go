@@ -221,6 +221,11 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 		if err != nil {
 			return nil, err
 		}
+
+		results, err = c.includeReverseRebuilds(ctx, results, opts.WithBdeps)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	slices.SortFunc(results, func(a, b Result) int {
