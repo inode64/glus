@@ -37,6 +37,16 @@ be read.
 // inventoryFields are the lines of text that tell the system.
 const inventoryFields = 11
 
+// The variables of Portage that the inventory tells.
+const (
+	chostVar    = "CHOST"
+	archVar     = "ARCH"
+	cflagsVar   = "CFLAGS"
+	cxxflagsVar = "CXXFLAGS"
+	ldflagsVar  = "LDFLAGS"
+	keywordsVar = "ACCEPT_KEYWORDS"
+)
+
 type inventory struct {
 	Host           string      `json:"host"`
 	Kernel         string      `json:"kernel"`
@@ -126,8 +136,8 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 	sets, setsErr := config.Selected(root, config.WorldSetsFile)
 
 	found := &inventory{
-		Host: host, Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars["CHOST"],
-		Arch: arch, CFLAGS: vars["CFLAGS"], CXXFLAGS: vars["CXXFLAGS"], LDFLAGS: vars["LDFLAGS"],
+		Host: host, Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars[chostVar],
+		Arch: arch, CFLAGS: vars[cflagsVar], CXXFLAGS: vars[cxxflagsVar], LDFLAGS: vars[ldflagsVar],
 		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, 0, len(packages)),
 		problems: slices.DeleteFunc([]error{worldErr, setsErr}, func(err error) bool { return err == nil }),
 	}
@@ -144,7 +154,7 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 		})
 
 		// Each package records the CHOST it was built for, which a profile out of reach does not tell.
-		found.CHOST = cmp.Or(found.CHOST, strings.TrimSpace(database.Var(pkg, "CHOST")))
+		found.CHOST = cmp.Or(found.CHOST, strings.TrimSpace(database.Var(pkg, chostVar)))
 	}
 
 	return found
@@ -163,7 +173,7 @@ func configuration(root *fsroot.Root) (map[string]string, string, []string) {
 		return map[string]string{}, "", nil
 	}
 
-	return vars, vars["ARCH"], strings.Fields(vars["ACCEPT_KEYWORDS"])
+	return vars, vars[archVar], strings.Fields(vars[keywordsVar])
 }
 
 // profile is the profile that make.profile selects, as eselect profile names it below the profiles of its
@@ -204,12 +214,12 @@ func (i *inventory) text() string {
 		{"Host", i.Host},
 		{"Kernel", i.Kernel},
 		{"Profile", i.Profile},
-		{"CHOST", i.CHOST},
-		{"ARCH", i.Arch},
-		{"CFLAGS", i.CFLAGS},
-		{"CXXFLAGS", i.CXXFLAGS},
-		{"LDFLAGS", i.LDFLAGS},
-		{"ACCEPT_KEYWORDS", strings.Join(i.AcceptKeywords, " ")},
+		{chostVar, i.CHOST},
+		{archVar, i.Arch},
+		{cflagsVar, i.CFLAGS},
+		{cxxflagsVar, i.CXXFLAGS},
+		{ldflagsVar, i.LDFLAGS},
+		{keywordsVar, strings.Join(i.AcceptKeywords, " ")},
 		{"World", cli.Plural(len(i.World), "package", "packages") + ", " + cli.Plural(len(i.WorldSets), "set", "sets")},
 		{"Packages", strconv.Itoa(len(i.Packages))},
 	} {
