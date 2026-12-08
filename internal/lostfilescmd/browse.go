@@ -894,7 +894,7 @@ func (b *browser) line(entry item) string {
 	}
 
 	if len(notes) > 0 {
-		text += "  # " + strings.Join(notes, ", ")
+		text += commentMark + strings.Join(notes, ", ")
 	}
 
 	return text

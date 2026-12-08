@@ -138,11 +138,11 @@ func rulesTest(set *rules.Set, list string, out *bufio.Writer, stderr io.Writer)
 
 		switch {
 		case covered && !rule.Known:
-			line = "covered  " + cli.Quote(name) + "  # " + rule.String() + " at " + cli.Quote(matchedAt)
+			line = "covered  " + cli.Quote(name) + commentMark + rule.String() + " at " + cli.Quote(matchedAt)
 			status = cli.ExitFound
 		case covered:
 			// A "dir" line: the directory itself is not reported, and what it holds still is.
-			line = "expected " + cli.Quote(name) + "  # " + rule.String()
+			line = "expected " + cli.Quote(name) + commentMark + rule.String()
 		}
 
 		_, err = out.WriteString(line + "\n")

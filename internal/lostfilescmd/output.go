@@ -30,6 +30,8 @@ const (
 	ageYears  = 2 * year
 	dateForm  = "2006-01-02 15:04"
 	permForm  = 8
+	// commentMark starts what a line tells of its path, as a comment of the shell, so that the path can be pasted.
+	commentMark = "  # "
 )
 
 // output writes the events of a scan in one format. Writes go through a mutex, since heartbeats come from
@@ -215,7 +217,7 @@ func (o *output) event(event lostfiles.Event) error {
 		return o.writeLost(event)
 	case lostfiles.EventPruned:
 		if o.opts.long {
-			return o.write("pruned  " + cli.Quote(event.Path) + "  # " + event.Reason + "\n")
+			return o.write("pruned  " + cli.Quote(event.Path) + commentMark + event.Reason + "\n")
 		}
 
 		return o.note("covered " + cli.Quote(event.Path) + " (" + event.Reason + ")")
@@ -253,7 +255,7 @@ func (o *output) writeLost(event lostfiles.Event) error {
 	}
 
 	if len(event.Hints) > 0 {
-		line += "  # " + strings.Join(event.Hints, ", ")
+		line += commentMark + strings.Join(event.Hints, ", ")
 	}
 
 	return o.write(line + "\n")
