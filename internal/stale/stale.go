@@ -239,9 +239,9 @@ func ReadKernel(root string) Kernel {
 		ModulesGone: false,
 	}
 
-	releases := bootReleases(filepath.Join(root, "boot"))
+	releases := bootReleases(filepath.Join(root, kernels.BootDir))
 	if len(releases) == 0 {
-		releases = names(filepath.Join(root, "lib", "modules"))
+		releases = names(filepath.Join(root, kernels.ModulesDir))
 	}
 
 	for _, release := range releases {
@@ -251,7 +251,7 @@ func ReadKernel(root string) Kernel {
 	}
 
 	// A kernel without modules has no directory for them, and loads none.
-	_, err := os.Stat(filepath.Join(root, "lib", "modules", kernel.Running))
+	_, err := os.Stat(filepath.Join(root, kernels.ModulesDir, kernel.Running))
 	kernel.ModulesGone = kernel.Running != "" && os.IsNotExist(err) &&
 		firstLine(filepath.Join(root, "proc", "modules")) != ""
 
