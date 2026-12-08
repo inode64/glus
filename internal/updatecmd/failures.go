@@ -31,6 +31,8 @@ const (
 	slackFailures = 3
 	// lineLimit bounds a line read from the log of a command.
 	lineLimit = 1 << 20
+	// dieIndent starts each line of what die tells, after its first.
+	dieIndent = " *   "
 )
 
 var (
@@ -239,12 +241,14 @@ type failureParser struct {
 }
 
 func (p *failureParser) read(line string) {
-	switch {
-	case p.inDie && strings.HasPrefix(line, " *   "):
-		p.found[p.current].lines = append(p.found[p.current].lines, strings.TrimSpace(line[len(" *   "):]))
+	if p.inDie {
+		text, told := strings.CutPrefix(line, dieIndent)
+		if told {
+			p.found[p.current].lines = append(p.found[p.current].lines, strings.TrimSpace(text))
 
-		return
-	case p.inDie:
+			return
+		}
+
 		p.inDie = false
 	}
 
@@ -272,7 +276,7 @@ func (p *failureParser) read(line string) {
 // die starts the failure of pkg in phase, with the lines read before as its context. emerge tells the same failure
 // again at its end, among the messages of the packages, which may come after its list of the packages that failed.
 func (p *failureParser) die(pkg, phase string) {
-	index := slices.IndexFunc(p.found, func(item failure) bool { return item.pkg == pkg })
+	index := p.index(pkg)
 	if index >= 0 {
 		item := &p.found[index]
 		p.current, p.inDie = index, len(item.lines) == 0
@@ -285,6 +289,11 @@ func (p *failureParser) die(pkg, phase string) {
 		pkg: pkg, phase: phase, cause: "", log: "", lines: nil, context: slices.Clone(p.recent),
 	})
 	p.current, p.inDie = len(p.found)-1, true
+}
+
+// index is the position in found of the failure of pkg, or -1.
+func (p *failureParser) index(pkg string) int {
+	return slices.IndexFunc(p.found, func(item failure) bool { return item.pkg == pkg })
 }
 
 // failedList notes the packages of the list of those that failed, which emerge tells at its end: one that failed
@@ -307,7 +316,7 @@ func (p *failureParser) failedList(line string) {
 		return
 	}
 
-	p.listed = slices.IndexFunc(p.found, func(item failure) bool { return item.pkg == match[1] })
+	p.listed = p.index(match[1])
 	if p.listed >= 0 {
 		return
 	}
@@ -326,7 +335,7 @@ func (p *failureParser) failedList(line string) {
 // package, or the file systems it goes to are read-only.
 func (p *failureParser) refusedMerge(line string) {
 	match := notMerged.FindStringSubmatch(line)
-	if len(match) == 0 || slices.ContainsFunc(p.found, func(item failure) bool { return item.pkg == match[1] }) {
+	if len(match) == 0 || p.index(match[1]) >= 0 {
 		return
 	}
 
@@ -357,7 +366,7 @@ func (p *failureParser) download(line string) {
 	case fetchFailed.MatchString(line):
 		pkg := fetchFailed.FindStringSubmatch(line)[1]
 
-		if !slices.ContainsFunc(p.found, func(item failure) bool { return item.pkg == pkg }) {
+		if p.index(pkg) < 0 {
 			cause := "download failed"
 
 			if slices.ContainsFunc(p.fetchLines, func(fetched string) bool {
@@ -405,8 +414,10 @@ func (f *failure) readBuildLog() {
 		return
 	}
 
-	content, start, err := logTail(file)
-	if errors.Join(err, file.Close()) != nil {
+	content, start, read := logTail(file)
+
+	err = file.Close()
+	if !read || err != nil {
 		return
 	}
 
@@ -423,21 +434,18 @@ func (f *failure) readBuildLog() {
 	f.context = lines
 }
 
-// logTail is the end of the build log file, and where it starts.
-func logTail(file *os.File) ([]byte, int64, error) {
+// logTail is the end of the build log file, where it starts, and whether it could be read.
+func logTail(file *os.File) ([]byte, int64, bool) {
 	info, err := file.Stat()
 	if err != nil {
-		return nil, 0, fmt.Errorf("read the build log: %w", err)
+		return nil, 0, false
 	}
 
 	start := max(info.Size()-buildLogTail, 0)
 
 	content, err := io.ReadAll(io.NewSectionReader(file, start, info.Size()-start))
-	if err != nil {
-		return nil, 0, fmt.Errorf("read the build log: %w", err)
-	}
 
-	return content, start, nil
+	return content, start, err == nil
 }
 
 // classify sets the cause of the failure, unless the output of emerge told it: the disk, the memory, the sandbox
