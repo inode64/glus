@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -73,19 +72,14 @@ func objects() map[vdb.EntryType]bool {
 
 // packageSize measures pkg; not ok when its CONTENTS could not be read.
 func (o *output) packageSize(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (packageSize, bool) {
-	recorded, err := strconv.ParseInt(strings.TrimSpace(database.Var(pkg, "SIZE")), 10, 64)
-	measure := err != nil
-
-	var size int64
+	size, recorded := database.Number(pkg, "SIZE")
 
 	entries, ok := o.entries(database, pkg, objects())
 	if !ok {
 		return packageSize{packageReport: reportPackage(pkg), Size: 0, Files: 0}, false
 	}
 
-	if !measure {
-		size = recorded
-	} else {
+	if !recorded {
 		for _, entry := range entries {
 			info, err := root.Lstat(entry.Path)
 			if err == nil {

@@ -469,3 +469,26 @@ func TestByCPGroupsTheVersionsOfAPackage(t *testing.T) {
 		t.Errorf("ByCP() = %v", grouped)
 	}
 }
+
+func TestNumberReadsTheIntegersThatAPackageRecords(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.Install(t, dir, bashCPV, "0")
+	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/SIZE", "8123456\n")
+	vdbtest.File(t, dir, "/var/db/pkg/"+bashCPV+"/BUILD_TIME", "soon\n")
+
+	_, database := openTree(t, dir)
+
+	packages, err := database.Packages(t.Context())
+	if err != nil || len(packages) != 1 {
+		t.Fatalf("packages %v, %v", packages, err)
+	}
+
+	for name, want := range map[string]int64{"SIZE": 8123456, "BUILD_TIME": -1, "COUNTER": -1} {
+		number, recorded := database.Number(packages[0], name)
+		if recorded != (want >= 0) || recorded && number != want || !recorded && number != 0 {
+			t.Errorf("%s: %d, %t; want %d", name, number, recorded, want)
+		}
+	}
+}

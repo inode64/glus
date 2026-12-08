@@ -187,6 +187,17 @@ func (db *DB) Var(pkg Package, name string) string {
 	return db.readMetadata(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), name), maxVarSize)
 }
 
+// Number is the integer that pkg records in the metadata file name, such as SIZE or BUILD_TIME, and whether it
+// records one.
+func (db *DB) Number(pkg Package, name string) (int64, bool) {
+	number, err := strconv.ParseInt(db.Var(pkg, name), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+
+	return number, true
+}
+
 // Dependencies yields each metadata file in which pkg records its dependencies, with them as a tree reduced to the
 // USE flags that pkg was built with. Portage records them with the conditions on USE flags resolved but the
 // "|| ( )" groups kept. A file that does not parse goes to problem instead.

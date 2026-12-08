@@ -143,10 +143,7 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 	}
 
 	for _, pkg := range packages {
-		built, err := strconv.ParseInt(strings.TrimSpace(database.Var(pkg, "BUILD_TIME")), 10, 64)
-		if err != nil {
-			built = 0
-		}
+		built, _ := database.Number(pkg, "BUILD_TIME")
 
 		found.Packages = append(found.Packages, installed{
 			Package: pkg.CPV.String(), Slot: pkg.Slot.String(), Repository: pkg.Repo, USE: enabledFlags(database, pkg),
