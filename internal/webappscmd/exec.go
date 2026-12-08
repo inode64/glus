@@ -44,7 +44,7 @@ type account struct {
 
 // String is the command as a shell line: the line itself for a command of the shell.
 func (c *command) String() string {
-	if len(c.args) == 3 && c.args[0] == "/bin/sh" && c.args[1] == "-c" {
+	if len(c.args) == 3 && c.args[0] == shellProgram && c.args[1] == "-c" {
 		return c.args[2]
 	}
 

@@ -410,11 +410,14 @@ func failure(status int, err error) string {
 	return "exited with " + strconv.Itoa(status)
 }
 
-// shell turns the commands of a definition into commands of /bin/sh, run in dir with env as owner.
+// shellProgram runs the commands of a definition, as shellProgram -c LINE.
+const shellProgram = "/bin/sh"
+
+// shell turns the commands of a definition into commands of shellProgram, run in dir with env as owner.
 func shell(lines []string, dir string, env []string, owner *account) []command {
 	commands := make([]command, 0, len(lines))
 	for _, line := range lines {
-		commands = append(commands, command{args: []string{"/bin/sh", "-c", line}, dir: dir, env: env, as: owner})
+		commands = append(commands, command{args: []string{shellProgram, "-c", line}, dir: dir, env: env, as: owner})
 	}
 
 	return commands
