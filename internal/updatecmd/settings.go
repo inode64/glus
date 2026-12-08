@@ -431,7 +431,7 @@ func (s *settings) validate(found func(string) bool) []string {
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
 	if s.email != "" && !emailPattern.MatchString(s.email) {
-		check("Invalid GLUS_EMAIL: " + s.email + ". Expected an email address.")
+		check(invalid("GLUS_EMAIL", s.email+". Expected an email address."))
 	}
 
 	check(choice("GLUS_NOTIFY", s.notify, "failures", always, never))
@@ -586,8 +586,8 @@ func (s *settings) numbers() []string {
 		value, err := strconv.Atoi(number.value)
 		if err != nil || !numberPattern.MatchString(number.value) || value < number.minimum ||
 			value > number.maximum {
-			problems = append(problems, "Invalid "+number.name+": expected an integer from "+
-				strconv.Itoa(number.minimum)+" to "+strconv.Itoa(number.maximum))
+			problems = append(problems, invalid(number.name, "expected an integer from "+
+				strconv.Itoa(number.minimum)+" to "+strconv.Itoa(number.maximum)))
 
 			continue
 		}
@@ -622,12 +622,17 @@ func checkWord(name, value string, used int) (string, int, error) {
 	return value, used, nil
 }
 
+// invalid words why the setting name has an invalid value.
+func invalid(name, why string) string {
+	return "Invalid " + name + ": " + why
+}
+
 func boolean(name, value string) string {
 	if value == yes || value == no {
 		return ""
 	}
 
-	return "Invalid " + name + ": " + value + ". Expected true or false."
+	return invalid(name, value+". Expected true or false.")
 }
 
 func choice(name, value string, choices ...string) string {
@@ -635,7 +640,7 @@ func choice(name, value string, choices ...string) string {
 		return ""
 	}
 
-	return "Invalid " + name + ": " + value + ". Expected one of: " + strings.Join(choices, "|") + "."
+	return invalid(name, value+". Expected one of: "+strings.Join(choices, "|")+".")
 }
 
 // validHook checks that a hook splits into a command that exists.
@@ -644,12 +649,12 @@ func validHook(name, value string, found func(string) bool) string {
 
 	switch {
 	case errors.Is(err, errShellOperators):
-		return "Invalid " + name + ": shell operators are not supported. Use a wrapper script instead."
+		return invalid(name, "shell operators are not supported. Use a wrapper script instead.")
 	case err != nil:
-		return "Invalid " + name + ": unbalanced quotes or unparseable value: " + value
+		return invalid(name, "unbalanced quotes or unparseable value: "+value)
 	case len(args) == 0 || found(args[0]):
 		return ""
 	default:
-		return "Invalid " + name + ": command not found: " + args[0]
+		return invalid(name, "command not found: "+args[0])
 	}
 }

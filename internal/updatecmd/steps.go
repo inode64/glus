@@ -323,7 +323,7 @@ func (j *job) addHook(title, name string) {
 func (j *job) runHook(name string) int {
 	args, err := splitHook(j.set.vars[name])
 	if err != nil {
-		j.run.error("Invalid " + name + ": " + err.Error())
+		j.run.error(invalid(name, err.Error()))
 
 		return refused
 	}
