@@ -157,6 +157,7 @@ func TestDefinitionsRejected(t *testing.T) {
 		"absolute owner":  {nextcloudYML, "run_as_owner_of: /etc/passwd\n", "relative to its directory"},
 		"outside owner":   {nextcloudYML, "run_as_owner_of: ../x\n", "relative to its directory"},
 		"relative exists": {nextcloudYML, "if_exists: etc/x\n", "an absolute path"},
+		"relative path":   {nextcloudYML, "path: usr/lib64/php8.4/bin\n", "path takes an absolute path"},
 		"config":          {nextcloudYML, "config: yes\n", "config takes true or false"},
 		"list as value":   {nextcloudYML, "after: occ upgrade\n", "list the after below it"},
 		"commands value":  {nextcloudYML, "commands: occ upgrade\n", "list the commands below it"},

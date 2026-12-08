@@ -56,6 +56,8 @@ Definitions:
     watch:                  packages, as category/name with the wildcards of a file name, such as dev-ruby/*,
                             whose merges also run emerge --config and commands again
     if_exists: PATH         run emerge --config and commands only where PATH exists
+    path: DIR               search DIR first for the programs of the commands, such as /usr/lib64/php8.4/bin
+                            where the php that eselect chose is not the one that the application needs
     services:               stop those that run while the application is brought up to date, and start them
                             again after it; with config or commands, run them only where one is enabled
   The lists of a file of the system follow the shipped ones, and the values that it sets replace the shipped

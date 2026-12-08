@@ -38,6 +38,7 @@ const (
 	stepKey     = "step"
 	ownerKey    = "run_as_owner_of"
 	ifExistsKey = "if_exists"
+	pathKey     = "path"
 	configKey   = "config"
 	beforeKey   = "before"
 	afterKey    = "after"
@@ -68,6 +69,9 @@ type Definition struct {
 	// IfExists is a path that must exist for emerge --config and Commands to run, such as the configuration that
 	// the application needs, which a host that only builds the package lacks.
 	IfExists string
+	// Path is a directory searched first for the programs of the commands, such as /usr/lib64/php8.4/bin where
+	// the php of eselect is another version than the one that the application needs.
+	Path string
 	// Files are the files that define the package: the shipped one first, then the system's own.
 	Files []string
 	// Before and After are shell commands run around the upgrade of each copy, in its directory, or around emerge
@@ -210,6 +214,7 @@ func (d *Definition) add(file string, more *layer) {
 	d.Step = cmp.Or(more.Step, d.Step)
 	d.RunAsOwnerOf = cmp.Or(more.RunAsOwnerOf, d.RunAsOwnerOf)
 	d.IfExists = cmp.Or(more.IfExists, d.IfExists)
+	d.Path = cmp.Or(more.Path, d.Path)
 	d.Before = append(d.Before, more.Before...)
 	d.After = append(d.After, more.After...)
 	d.Services = append(d.Services, more.Services...)
@@ -246,7 +251,7 @@ func parse(name, text string) (layer, []error) {
 // read reads the key of entry into l.
 func (l *layer) read(entry yamlconf.Entry) error {
 	switch entry.Key {
-	case stepKey, ownerKey, ifExistsKey, configKey:
+	case stepKey, ownerKey, ifExistsKey, pathKey, configKey:
 		if entry.Kind != yamlconf.Scalar {
 			return fmt.Errorf("%w: %s takes one value", ErrDefinition, entry.Key)
 		}
@@ -261,7 +266,8 @@ func (l *layer) read(entry yamlconf.Entry) error {
 	default:
 		return fmt.Errorf("%w: unknown key %q; the keys are %s", ErrDefinition, entry.Key,
 			strings.Join([]string{
-				stepKey, ownerKey, ifExistsKey, configKey, beforeKey, afterKey, servicesKey, commandsKey, watchKey,
+				stepKey, ownerKey, ifExistsKey, pathKey, configKey, beforeKey, afterKey, servicesKey, commandsKey,
+				watchKey,
 			}, ", "))
 	}
 }
@@ -283,11 +289,9 @@ func (l *layer) readScalar(key, value string) error {
 
 		l.RunAsOwnerOf = value
 	case ifExistsKey:
-		if value != "" && (!path.IsAbs(value) || path.Clean(value) != value) {
-			return fmt.Errorf("%w: %s takes an absolute path, not %q", ErrDefinition, key, value)
-		}
-
-		l.IfExists = value
+		return setAbsolute(key, value, &l.IfExists)
+	case pathKey:
+		return setAbsolute(key, value, &l.Path)
 	default:
 		if !yamlconf.Boolean(value) {
 			return fmt.Errorf("%w: %s takes true or false", ErrDefinition, key)
@@ -295,6 +299,17 @@ func (l *layer) readScalar(key, value string) error {
 
 		l.Config, l.configSet = value == trueValue, value != ""
 	}
+
+	return nil
+}
+
+// setAbsolute sets target to value, an absolute path, or to none when value is empty.
+func setAbsolute(key, value string, target *string) error {
+	if value != "" && (!path.IsAbs(value) || path.Clean(value) != value) {
+		return fmt.Errorf("%w: %s takes an absolute path, not %q", ErrDefinition, key, value)
+	}
+
+	*target = value
 
 	return nil
 }

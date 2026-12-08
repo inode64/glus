@@ -127,6 +127,9 @@ after:
   again.
 * `if_exists`: an absolute path that must exist for `emerge --config` and
   `commands` to run.
+* `path`: a directory searched first for the programs of the commands, such as
+  `/usr/lib64/php8.4/bin` on a system where the `php` that `eselect php`
+  chose is a version that the application does not run on.
 * `services`: services stopped while the application is brought up to date,
   those that run, and started again after it, even when the run is interrupted.
 

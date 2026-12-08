@@ -207,7 +207,7 @@ func (s *session) upgrade(
 	// webapp-config recorded the version of an upgrade whose commands after it failed in an earlier run: they run
 	// again before any other step.
 	if unfinished != "" {
-		env := upgradeEnv(owner, install, unfinished, install.Version)
+		env := upgradeEnv(owner, definition, install, unfinished, install.Version)
 		if !s.runAll(ctx, install.App+" "+unfinished+" in "+install.Dir+" → "+install.Version,
 			shell(definition.After, install.Dir, env, owner)) || !s.finished(install, unfinished, install.Version) {
 			return install.Version
@@ -237,7 +237,7 @@ func (s *session) upgradeTo(
 	webappArgs []string,
 	from, target string,
 ) bool {
-	env := upgradeEnv(owner, install, from, target)
+	env := upgradeEnv(owner, definition, install, from, target)
 
 	upgrade := command{args: slices.Concat([]string{
 		"webapp-config", "-U", install.App, target, "-h", install.Host, "-d", install.InstallDir,
@@ -278,9 +278,18 @@ func (s *session) finished(install *webapps.Install, from, target string) bool {
 }
 
 // upgradeEnv is the environment of the commands of an upgrade of the copy from a version to target.
-func upgradeEnv(owner *account, install *webapps.Install, from, target string) []string {
-	return environment(owner, "WEBAPP_NAME="+install.App, "WEBAPP_DIR="+install.Dir, "WEBAPP_HOST="+install.Host,
-		"WEBAPP_FROM="+from, "WEBAPP_TO="+target)
+func upgradeEnv(
+	owner *account, definition *webapps.Definition, install *webapps.Install, from, target string,
+) []string {
+	return environment(
+		owner,
+		definition.Path,
+		"WEBAPP_NAME="+install.App,
+		"WEBAPP_DIR="+install.Dir,
+		"WEBAPP_HOST="+install.Host,
+		"WEBAPP_FROM="+from,
+		"WEBAPP_TO="+target,
+	)
 }
 
 // runAs is who runs the commands of the definition in the copy: the owner of its file, or root.
@@ -385,7 +394,7 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 		return
 	}
 
-	env := environment(nil, "WEBAPP_NAME="+definition.Name(), "WEBAPP_DIR=", "WEBAPP_FROM="+from,
+	env := environment(nil, definition.Path, "WEBAPP_NAME="+definition.Name(), "WEBAPP_DIR=", "WEBAPP_FROM="+from,
 		"WEBAPP_TO="+installed)
 
 	commands := shell(definition.Before, "/", env, nil)
@@ -494,12 +503,20 @@ func shell(lines []string, dir string, env []string, owner *account) []command {
 	return commands
 }
 
-// environment is the environment of the commands: the one of glus with vars, and the home of owner.
-func environment(owner *account, vars ...string) []string {
+// environment is the environment of the commands: the one of glus with vars, the home of owner, and dir, if any,
+// searched first for their programs.
+func environment(owner *account, dir string, vars ...string) []string {
 	// os.Environ returns a copy, which the appends below cannot share with another caller.
 	env := os.Environ()
 	if owner != nil {
 		env = append(env, "HOME="+owner.home, "USER="+owner.name, "LOGNAME="+owner.name)
+	}
+
+	// A process takes the last value of a variable that its environment repeats. An empty PATH gets no separator,
+	// which would search the directory of the command too.
+	if dir != "" {
+		env = append(env, "PATH="+strings.Join(slices.DeleteFunc([]string{dir, os.Getenv("PATH")},
+			func(part string) bool { return part == "" }), string(os.PathListSeparator)))
 	}
 
 	return append(env, vars...)

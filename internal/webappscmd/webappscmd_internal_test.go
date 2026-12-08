@@ -354,6 +354,55 @@ func TestLocalDefinitions(t *testing.T) {
 	}
 }
 
+// pathExecutor records the commands, and the PATH with which each one runs.
+type pathExecutor struct {
+	fakeExecutor
+
+	paths []string
+}
+
+func (p *pathExecutor) run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error) {
+	found := ""
+
+	for _, variable := range cmd.env {
+		if value, ok := strings.CutPrefix(variable, "PATH="); ok {
+			found = value
+		}
+	}
+
+	p.paths = append(p.paths, found)
+
+	return p.fakeExecutor.run(ctx, cmd, out, errOut)
+}
+
+func TestAPathIsSearchedFirstForThePrograms(t *testing.T) {
+	t.Parallel()
+
+	const phpDir = "/usr/lib64/php8.4/bin"
+
+	dir := fixture(t)
+	vdbtest.File(t, dir, "/etc/portage/webapps.d/www-apps/nextcloud.yml", "path: "+phpDir+"\n")
+
+	for app, want := range map[string]bool{"nextcloud": true, "roundcube": false} {
+		exec := new(pathExecutor)
+
+		var stdout, stderr bytes.Buffer
+
+		run(t.Context(), []string{"--" + configDirFlag, dir + webapps.DefaultConfigDir, app}, &stdout, &stderr,
+			system{exec: exec, client: nil, root: dir, env: nil})
+
+		if len(exec.paths) == 0 {
+			t.Fatalf("%s ran nothing: %s", app, stderr.String())
+		}
+
+		for index, got := range exec.paths {
+			if strings.HasPrefix(got, phpDir+":") != want {
+				t.Errorf("%s: %s runs with PATH %q", app, exec.ran[index], got)
+			}
+		}
+	}
+}
+
 func TestInterruptedRunStops(t *testing.T) {
 	t.Parallel()
 
