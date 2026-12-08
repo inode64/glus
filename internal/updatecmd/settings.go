@@ -131,12 +131,21 @@ func newSettings(vars map[string]string) *settings {
 }
 
 // restrict makes the settings those of command. glus maintain checks and rebuilds whatever glus.yml sets for
-// update: it neither only downloads nor removes packages, which glus clean does.
+// update, but does not remove packages, which glus clean does. Only glus update only downloads, and the pretend
+// mode of glus.yml holds only for the commands that take --pretend: glus sync, which does not, syncs.
 func (s *settings) restrict(command string) {
 	s.command, s.healthchecks = command, s.vars[healthchecksVariable(command)]
 
 	if command == maintainCommand {
-		s.fetch, s.clean = no, no
+		s.clean = no
+	}
+
+	if !s.takes(updateOnly) {
+		s.fetch = no
+	}
+
+	if !s.takes(pretendGroup) {
+		s.pretend = no
 	}
 }
 

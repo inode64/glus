@@ -137,6 +137,24 @@ func TestSyncFollowsGlusSync(t *testing.T) {
 	assertContains(t, allCalls(t, fix), syncCall)
 }
 
+func TestGlusYmlSetsOnlyWhatACommandTakes(t *testing.T) {
+	t.Parallel()
+
+	// glus sync takes neither --fetch nor --pretend, and glus clean no --fetch: they run, and ping their checks.
+	for _, test := range []struct{ command, set string }{
+		{syncCommand, "fetch: true"}, {syncCommand, "pretend: true"}, {cleanCommand, "fetch: true"},
+	} {
+		fix := commandFixture(t, test.command, test.set+"\nsync: true\nhealthchecks:\n  "+test.command+": "+
+			pingURL+"\n")
+
+		assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+		if len(fix.pings()) != 2 || test.command == syncCommand && !strings.Contains(allCalls(t, fix), syncCall) {
+			t.Errorf("glus %s with %s: pings %q, calls:\n%s", test.command, test.set, fix.pings(), allCalls(t, fix))
+		}
+	}
+}
+
 func TestCommandsRefuseTheOptionsThatDoNotApply(t *testing.T) {
 	t.Parallel()
 

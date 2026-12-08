@@ -139,7 +139,9 @@ with both.
 `glus update`, with what makes a run: `glus.yml`, the lock, the mounts of the
 shared trees, the logs and the summary, the notifications and the handling of
 signals. Each takes the options of `glus update` that apply to it and refuses
-the others; its `--help` lists them.
+the others; its `--help` lists them. `fetch` of `glus.yml` holds only for
+`glus update`, and `pretend` only for the commands that take `--pretend`:
+`glus sync` syncs whatever it says.
 
 ```sh
 glus sync                   # sync Portage where GLUS_SYNC lets it
