@@ -129,11 +129,18 @@ func (s *session) upgradeCopy(ctx context.Context, install *webapps.Install, def
 		return
 	}
 
+	unfinished, err := install.Unfinished(s.root)
+	if err != nil {
+		s.failed(install.String(), err)
+
+		return
+	}
+
 	steps, blocked := webapps.Path(install.Version, available, definition.Step)
 	reached := install.Version
 
-	if len(steps) > 0 {
-		reached = s.upgrade(ctx, install, definition, steps)
+	if len(steps) > 0 || unfinished != "" {
+		reached = s.upgrade(ctx, install, definition, unfinished, steps)
 	}
 
 	// A failed step has its note; the copy waits for a version only once it reached the last one it could.
@@ -156,14 +163,25 @@ func (s *session) checkConfig(install *webapps.Install, version string) {
 	}
 }
 
-// upgrade upgrades the copy through steps, and returns the version that it reached.
+// upgrade finishes the upgrade of the copy from unfinished, when it is not empty, then upgrades the copy through
+// steps, and returns the version that it reached.
 func (s *session) upgrade(
 	ctx context.Context,
 	install *webapps.Install,
 	definition *webapps.Definition,
+	unfinished string,
 	steps []string,
 ) string {
-	s.printf(">>> %s: upgrade to %s\n", install, strings.Join(steps, ", then "))
+	var plan []string
+	if unfinished != "" {
+		plan = append(plan, "finish the upgrade from "+unfinished)
+	}
+
+	if len(steps) > 0 {
+		plan = append(plan, "upgrade to "+strings.Join(steps, ", then "))
+	}
+
+	s.printf(">>> %s: %s\n", install, strings.Join(plan, ", then "))
 
 	owner, err := s.runAs(install, definition)
 	if err != nil {
@@ -186,30 +204,83 @@ func (s *session) upgrade(
 		return install.Version
 	}
 
+	// webapp-config recorded the version of an upgrade whose commands after it failed in an earlier run: they run
+	// again before any other step.
+	if unfinished != "" {
+		env := upgradeEnv(owner, install, unfinished, install.Version)
+		if !s.runAll(ctx, install.App+" "+unfinished+" in "+install.Dir+" → "+install.Version,
+			shell(definition.After, install.Dir, env, owner)) || !s.finished(install, unfinished, install.Version) {
+			return install.Version
+		}
+	}
+
 	from := install.Version
 
 	for _, target := range steps {
-		env := environment(owner, "WEBAPP_NAME="+install.App, "WEBAPP_DIR="+install.Dir,
-			"WEBAPP_HOST="+install.Host, "WEBAPP_FROM="+from, "WEBAPP_TO="+target)
-
-		upgrade := command{args: slices.Concat([]string{
-			"webapp-config", "-U", install.App, target, "-h", install.Host, "-d", install.InstallDir,
-		}, webappArgs), dir: "/", env: env, as: nil}
-
-		if !s.runAll(
-			ctx,
-			install.String()+" → "+target,
-			slices.Concat(shell(definition.Before, install.Dir, env, owner),
-				[]command{upgrade}, shell(definition.After, install.Dir, env, owner)),
-		) {
+		if !s.upgradeTo(ctx, install, definition, owner, webappArgs, from, target) {
 			return from
 		}
 
-		s.notef(upgradedNote, "%s in %s: %s → %s", install.App, install.Dir, from, target)
 		from = target
 	}
 
 	return from
+}
+
+// upgradeTo upgrades the copy from a version to target, and tells whether it did. The mark of the upgrade keeps it
+// unfinished until the commands after it succeed, as webapp-config records target before they run.
+func (s *session) upgradeTo(
+	ctx context.Context,
+	install *webapps.Install,
+	definition *webapps.Definition,
+	owner *account,
+	webappArgs []string,
+	from, target string,
+) bool {
+	env := upgradeEnv(owner, install, from, target)
+
+	upgrade := command{args: slices.Concat([]string{
+		"webapp-config", "-U", install.App, target, "-h", install.Host, "-d", install.InstallDir,
+	}, webappArgs), dir: "/", env: env, as: nil}
+
+	if !s.pretend {
+		err := webapps.MarkUnfinished(s.root, install.Dir, from, target)
+		if err != nil {
+			s.failed(install.String(), err)
+
+			return false
+		}
+	}
+
+	return s.runAll(
+		ctx,
+		install.String()+" → "+target,
+		slices.Concat(shell(definition.Before, install.Dir, env, owner),
+			[]command{upgrade}, shell(definition.After, install.Dir, env, owner)),
+	) && s.finished(install, from, target)
+}
+
+// finished notes the copy upgraded from a version to target, once the commands after the upgrade succeeded, and
+// tells whether it could record it.
+func (s *session) finished(install *webapps.Install, from, target string) bool {
+	if !s.pretend {
+		err := webapps.MarkFinished(s.root, install.Dir)
+		if err != nil {
+			s.failed(install.String(), err)
+
+			return false
+		}
+	}
+
+	s.notef(upgradedNote, "%s in %s: %s → %s", install.App, install.Dir, from, target)
+
+	return true
+}
+
+// upgradeEnv is the environment of the commands of an upgrade of the copy from a version to target.
+func upgradeEnv(owner *account, install *webapps.Install, from, target string) []string {
+	return environment(owner, "WEBAPP_NAME="+install.App, "WEBAPP_DIR="+install.Dir, "WEBAPP_HOST="+install.Host,
+		"WEBAPP_FROM="+from, "WEBAPP_TO="+target)
 }
 
 // runAs is who runs the commands of the definition in the copy: the owner of its file, or root.

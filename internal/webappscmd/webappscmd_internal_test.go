@@ -258,6 +258,57 @@ func TestAFailedCommandStopsItsCopy(t *testing.T) {
 	}
 }
 
+// recordUpgrade records the copy of app at dir as webapp-config -U does when it upgrades it from one version to
+// another.
+func recordUpgrade(t *testing.T, dir, app, copyDir, from, to string) {
+	t.Helper()
+
+	vdbtest.File(t, dir, copyDir+"/.webapp", webappFile(app, to))
+	vdbtest.File(t, dir, webapps.DatabaseDir+"/"+app+"/"+to+"/installs", "1 0 0 "+copyDir+"\n")
+	vdbtest.File(t, dir, webapps.DatabaseDir+"/"+app+"/"+from+"/installs", "")
+}
+
+func TestAFailedUpgradeIsFinishedByTheNextRun(t *testing.T) {
+	t.Parallel()
+
+	// bin/update.sh fails after webapp-config -U recorded Roundcube 1.6.22: the database is still that of 1.6.14.
+	const update = `php bin/update.sh --version="$WEBAPP_FROM" -y`
+
+	dir := fixture(t)
+	got := runFixture(t.Context(), t, dir, &fakeExecutor{status: map[string]int{update: 1}, running: nil, ran: nil},
+		"roundcube")
+	recordUpgrade(t, dir, "roundcube", mailDir, "1.6.14", "1.6.22")
+
+	exec := &fakeExecutor{status: nil, running: nil, ran: nil}
+	again := runFixture(t.Context(), t, dir, exec, "roundcube")
+
+	if got.status != cli.ExitFound || again.status != cli.ExitOK ||
+		!slices.Equal(again.ran, []string{update, "php bin/indexcontacts.sh"}) ||
+		!strings.Contains(again.stdout, ">>> roundcube 1.6.22 in "+mailDir+": finish the upgrade from 1.6.14\n") ||
+		!strings.Contains(again.stdout, "upgraded: roundcube in "+mailDir+": 1.6.14 → 1.6.22\n") {
+		t.Errorf("status %d, then %d, ran %v:\n%s", got.status, again.status, again.ran, again.stdout)
+	}
+
+	again = runFixture(t.Context(), t, dir, &fakeExecutor{status: nil, running: nil, ran: nil}, "roundcube")
+	if len(again.ran) != 0 || again.status != cli.ExitOK {
+		t.Errorf("a finished upgrade ran %v again, status %d", again.ran, again.status)
+	}
+
+	// occ upgrade of Nextcloud 32 fails twice: the copy takes no step to 33 over a database of 31.
+	dir = fixture(t)
+	failing := &fakeExecutor{status: map[string]int{occUpgrade: 1}, running: nil, ran: nil}
+	runFixture(t.Context(), t, dir, failing, "nextcloud")
+	recordUpgrade(t, dir, "nextcloud", cloudDir, "31.0.9", "32.0.6")
+
+	failing = &fakeExecutor{status: map[string]int{occUpgrade: 1}, running: nil, ran: nil}
+	got = runFixture(t.Context(), t, dir, failing, "nextcloud")
+
+	if got.status != cli.ExitFound || len(got.ran) != 1 || !strings.HasPrefix(got.ran[0], occUpgrade) ||
+		!strings.Contains(got.stdout, "failed: nextcloud 31.0.9 in "+cloudDir+" → 32.0.6: php occ upgrade exited") {
+		t.Errorf("status %d, ran %v:\n%s", got.status, got.ran, got.stdout)
+	}
+}
+
 func TestServicesThatDoNotRunStayStopped(t *testing.T) {
 	t.Parallel()
 
