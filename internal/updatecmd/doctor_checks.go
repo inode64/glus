@@ -19,6 +19,7 @@ import (
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/eclean"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -27,9 +28,6 @@ const (
 	defaultPkgdir   = "/var/cache/binpkgs"
 	timeOfDayLayout = "2006-01-02 15:04"
 )
-
-// binaryExtensions are the files of binary packages: .gpkg.tar first, as it ends in .tar.
-var binaryExtensions = []string{".gpkg.tar", ".tbz2", ".xpak"} //nolint:gochecknoglobals // Fixed.
 
 // buildID is the build of a binary package that FEATURES=binpkg-multi-instance appends to its name.
 var buildID = regexp.MustCompile(`-\d+$`)
@@ -394,13 +392,9 @@ func binaryCPVs(pkgdir string) (map[string]bool, error) {
 			return nil
 		}
 
-		for _, extension := range binaryExtensions {
-			if stem, cut := strings.CutSuffix(entry.Name(), extension); cut {
-				cpvs[category+"/"+stem] = true
-				cpvs[category+"/"+buildID.ReplaceAllString(stem, "")] = true
-
-				break
-			}
+		if stem, binary := eclean.BinaryStem(entry.Name()); binary {
+			cpvs[category+"/"+stem] = true
+			cpvs[category+"/"+buildID.ReplaceAllString(stem, "")] = true
 		}
 
 		return nil

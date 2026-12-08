@@ -62,7 +62,7 @@ func (s *System) readIndex(pkgdir string) (map[string][]map[string]string, error
 
 		name := entry["PATH"]
 		if name == "" {
-			name = entry["CPV"] + ".tbz2"
+			name = entry["CPV"] + tbz2Suffix
 		}
 
 		entries[name] = append(entries[name], entry)

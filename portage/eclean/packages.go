@@ -149,9 +149,30 @@ func (f binaryFile) describedBy(entry map[string]string) bool {
 	return mtimeErr == nil && sizeErr == nil && mtime == f.mtime && size == f.size
 }
 
-// isBinary tells whether a file is named as a binary package: xpak, in a .tbz2 or a .xpak, or gpkg.
+// The names of the files of binary packages: xpak, in a .tbz2 or, with a build id, a .xpak, and gpkg.
+const (
+	tbz2Suffix = ".tbz2"
+	xpakSuffix = ".xpak"
+	gpkgSuffix = ".gpkg.tar"
+)
+
+// BinaryStem is the name of a binary package file without its suffix, as foo-1.2 for foo-1.2.gpkg.tar, and whether
+// the name is one of a binary package. .gpkg.tar is tried first, as it ends in .tar.
+func BinaryStem(name string) (string, bool) {
+	for _, suffix := range []string{gpkgSuffix, tbz2Suffix, xpakSuffix} {
+		if stem, cut := strings.CutSuffix(name, suffix); cut {
+			return stem, true
+		}
+	}
+
+	return "", false
+}
+
+// isBinary tells whether a file is named as a binary package.
 func isBinary(name string) bool {
-	return strings.HasSuffix(name, ".tbz2") || strings.HasSuffix(name, ".xpak") || strings.HasSuffix(name, ".gpkg.tar")
+	_, binary := BinaryStem(name)
+
+	return binary
 }
 
 // describe reads the version and the build of the binary package file, below pkgdir: from the entry of the index
@@ -168,7 +189,7 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 		}
 	}
 
-	if strings.HasSuffix(file.name, ".gpkg.tar") {
+	if strings.HasSuffix(file.name, gpkgSuffix) {
 		return binpkg{}, errUnread
 	}
 
@@ -200,14 +221,14 @@ func builtAs(cpv atom.CPV, fields map[string]string) binpkg {
 func placed(name string, cpv atom.CPV) bool {
 	dir, base := path.Split(name)
 
-	if build, found := strings.CutSuffix(base, ".xpak"); found {
+	if build, found := strings.CutSuffix(base, xpakSuffix); found {
 		build, found = strings.CutPrefix(build, cpv.PF()+"-")
 		id, err := strconv.Atoi(build)
 
 		return found && err == nil && id > 0 && strconv.Itoa(id) == build && dir == cpv.CP()+"/"
 	}
 
-	return base == cpv.PF()+".tbz2" && (dir == cpv.Category+"/" || dir == "All/")
+	return base == cpv.PF()+tbz2Suffix && (dir == cpv.Category+"/" || dir == "All/")
 }
 
 // debugTarball is the debug tarball of the package found, when there is one.
