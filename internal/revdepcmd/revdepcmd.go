@@ -38,8 +38,9 @@ Options:
 
 The options after -- go to emerge.
 
-Exit status: 0 nothing is broken, or emerge built it again; 1 with --list, something is broken; 2 usage errors;
-3 incomplete: the system could not be read; else the status of emerge.
+Exit status: 0 nothing is broken, or emerge built again what it can, which --pretend only shows: a file of no package
+or of no installable version is reported and left; 1 with --list, something is broken; 2 usage errors; 3 incomplete:
+the system could not be read; else the status of emerge.
 `
 
 type options struct {

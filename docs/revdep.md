@@ -61,9 +61,10 @@ reported. Without broken files, it writes `Your system is consistent`.
 | `-l`, `--list` | List the broken files and their packages, and build nothing. |
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`; implies `--list`. |
 
-Exit status: 0 nothing is broken, or emerge built it again; 1 with `--list`,
-something is broken; 2 usage errors; 3 incomplete: the system could not be read;
-otherwise, the status of emerge.
+Exit status: 0 nothing is broken, or emerge built again what it can, which
+`--pretend` only shows: a file of no package, or of no installable version, is
+reported and left; 1 with `--list`, something is broken; 2 usage errors; 3
+incomplete: the system could not be read; otherwise, the status of emerge.
 
 ## Differences from revdep-rebuild
 
