@@ -92,7 +92,7 @@ func (a *audit) listening(ctx context.Context) finding {
 		return found(name, stateOK, "no socket waits for connections", "", nil)
 	}
 
-	holders, unread := a.socketHolders(ctx, sockets)
+	holders := a.socketHolders(ctx, sockets)
 
 	var aliens, unknownHolders int
 
@@ -129,7 +129,8 @@ func (a *audit) listening(ctx context.Context) finding {
 	case aliens > 0:
 		return found(name, stateAttention, summary+"; "+strconv.Itoa(aliens)+" held by a program that no package "+
 			"installed", "find what started them", items)
-	case unknownHolders > 0 && unread > 0:
+	// Without root, or with /proc mounted hidepid, the processes of others are not read, or not even listed.
+	case unknownHolders > 0:
 		return found(name, stateUnknown, summary+"; "+cli.Plural(unknownHolders, "has", "have")+
 			" no process that could be read", asRoot, items)
 	default:
@@ -231,9 +232,9 @@ func (o socketOwners) of(inode string) ([]string, bool) {
 	return words, alien
 }
 
-// socketHolders finds the processes that hold sockets, through the links of their open files, and how many
-// processes could not be read, as those of others without root.
-func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwners, int) {
+// socketHolders finds the processes that hold sockets, through the links of their open files. Those that cannot be
+// read, as those of others without root, hold none.
+func (a *audit) socketHolders(ctx context.Context, sockets []socket) socketOwners {
 	wanted := map[string]bool{}
 	for _, item := range sockets {
 		wanted[item.inode] = true
@@ -241,11 +242,10 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 
 	proc := a.sys.proc()
 	owners := socketOwners{}
-	unread := 0
 
 	pids, err := stale.PIDs(proc)
 	if err != nil {
-		return owners, 1
+		return owners
 	}
 
 	ownRoot, err := os.Stat(a.sys.root)
@@ -263,13 +263,7 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 		dir := filepath.Join(proc, name)
 
 		inodes, err := heldSockets(dir, wanted)
-		if err != nil {
-			unread++
-
-			continue
-		}
-
-		if len(inodes) == 0 {
+		if err != nil || len(inodes) == 0 {
 			continue
 		}
 
@@ -279,7 +273,7 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 		}
 	}
 
-	return owners, unread
+	return owners
 }
 
 // heldSockets are the sockets among wanted that the process of dir holds open.

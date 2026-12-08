@@ -109,6 +109,15 @@ func TestAuditTellsTheKernelTheSocketsAndTheCapabilities(t *testing.T) {
 			"               udp [::1]:53: the kernel\n",
 		"\n  attention  capabilities: 1 file; reinstall the package of a changed file; setcap -r a file that nothing "+
 			"needs\n               /usr/local/bin/tool: cap_net_admin,cap_net_raw=p, which no package installed\n")
+
+	// No process that /proc lists holds the socket on 127.0.0.1:8080, as when it hides those of others.
+	tree.file("/proc/net/tcp", socketHeader+socketLine("00000000:0016", tcpListen, "1001")+
+		socketLine("0100007F:1F90", tcpListen, "1005"), 0o644)
+
+	got = fix.audit(t)
+	assertContains(t, got.stdout,
+		"\n  unknown    listening: 4 sockets wait; 1 has no process that could be read; run it as root\n",
+		"\n               tcp 127.0.0.1:8080: no process found\n")
 }
 
 func TestCapabilityWordsReadsEveryRevision(t *testing.T) {
