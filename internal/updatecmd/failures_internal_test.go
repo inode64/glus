@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // emergeFailures is what emerge tells of a run in which a build fails with its output shown, another without it,
@@ -174,6 +175,14 @@ func TestFailureCauses(t *testing.T) {
 	}
 	if got := long.details(); len(got) != 2 || len(got[0]) != lineWidth+len("…") ||
 		got[1] != "make: *** [all] Error 2" {
+		t.Errorf("details %q", got)
+	}
+
+	// The cut falls within the ‘ that gcc writes, of three bytes.
+	quoted := strings.Repeat("x", lineWidth-1) + "‘name’"
+	long.lines = []string{quoted}
+
+	if got := long.details(); len(got) != 2 || got[0] != quoted[:lineWidth-1]+"…" || !utf8.ValidString(got[0]) {
 		t.Errorf("details %q", got)
 	}
 }

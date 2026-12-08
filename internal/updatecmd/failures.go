@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -510,7 +511,13 @@ func (f *failure) details() []string {
 
 	for index, line := range lines {
 		if len(line) > lineWidth {
-			lines[index] = line[:lineWidth] + "…"
+			// The cut goes before a character, not within it, as gcc quotes names as ‘name’ in a UTF-8 locale.
+			end := lineWidth
+			for end > 0 && !utf8.RuneStart(line[end]) {
+				end--
+			}
+
+			lines[index] = line[:end] + "…"
 		}
 	}
 
