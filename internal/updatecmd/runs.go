@@ -38,14 +38,14 @@ Exit status: 0 no run in progress, 1 a run in progress, 2 usage errors, 3 the lo
 
 const logsUsage = `usage: glus logs [--log-dir DIR] [RUN [STEP]]
 
-Without RUN, lists the runs of glus update, sync, clean, maintain and clients in the log directory, oldest first: when each
-started, the command, how it ended and the directory of its logs. With RUN, shows the summary of that run, or what
-an unfinished run recorded, and the log of each command with its step. With STEP too, shows the output of the
-commands of that step.
+Without RUN, lists the runs of glus update, sync, clean, maintain and clients in the log directory, oldest first:
+when each started, the command, how it ended and the directory of its logs. With RUN, shows the summary of that run,
+or what an unfinished run recorded, and the log of each command with its step. With STEP too, shows the output of
+the commands of that step.
 
 Arguments:
-  RUN    last, the newest run; update, sync, clean, maintain or clients, the newest run of that command; or the name of a
-         run directory, or a part of it that names one run, such as 20261204T1152
+  RUN    last, the newest run; update, sync, clean, maintain or clients, the newest run of that command; or the name
+         of a run directory, or a part of it that names one run, such as 20261204T1152
   STEP   the number of a step, as steps.tsv and the list of commands count them, or standalone for the commands
          that run outside the steps, such as the mounts
 
