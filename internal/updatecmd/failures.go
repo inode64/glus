@@ -183,7 +183,9 @@ func readFailures(command commandRecord) ([]failure, error) {
 		return nil, fmt.Errorf("open the log: %w", err)
 	}
 
-	parser := failureParser{found: nil, recent: nil, fetchLines: nil, current: -1, listed: -1, inDie: false}
+	parser := failureParser{
+		found: nil, recent: nil, fetchLines: nil, causes: resolverCauses(), current: -1, listed: -1, inDie: false,
+	}
 	reader := bufio.NewReader(file)
 
 	for {
@@ -228,6 +230,8 @@ type failureParser struct {
 	recent []string
 	// fetchLines are the lines of a download that failed, until emerge names its package.
 	fetchLines []string
+	// causes are resolverCauses, compiled once for all the lines of a log.
+	causes []resolverCause
 	// current is the failure in found whose die message is being read, or -1, and listed the one that the list of
 	// failed packages named last.
 	current, listed int
@@ -373,7 +377,7 @@ func (p *failureParser) download(line string) {
 
 // resolver notes a message that stops emerge before it builds anything.
 func (p *failureParser) resolver(line string) {
-	for _, known := range resolverCauses() {
+	for _, known := range p.causes {
 		if !known.pattern.MatchString(line) {
 			continue
 		}
