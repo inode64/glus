@@ -136,7 +136,7 @@ func configure(command string, args, env []string, stdout, stderr io.Writer) (*s
 func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	job := &job{
 		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil, check: nil,
-		syncWord: set.sync, skipped: "", syncSkip: "", systemd: "", plan: nil, records: nil, colorArgs: nil,
+		syncWord: set.sync, skipped: "", syncSkip: "", plan: nil, records: nil, colorArgs: nil,
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
 		packageArgs: fields(set.packages), theirs: nil, mounts: nil, mounted: nil, clientMounts: nil,
 		unmountFailed: nil, active: -1, clientsRead: false, notes: nil, elogPath: "", elogFile: nil, elogOffset: 0,
@@ -187,7 +187,7 @@ func (j *job) prepare() int {
 	return 0
 }
 
-// work is the run proper, once its logs are ready: it notes the version of systemd, which the run may update.
+// work is the run proper, once its logs are ready.
 func (j *job) work() int {
 	j.markMessages()
 	j.markNews()
@@ -196,8 +196,6 @@ func (j *job) work() int {
 	if status != 0 {
 		return status
 	}
-
-	j.systemd = j.systemdVersion()
 
 	return j.execute()
 }

@@ -30,6 +30,7 @@ const (
 	findmntProgram    = "findmnt"
 	mountpointProgram = "mountpoint"
 	portageqProgram   = "portageq"
+	systemctlProgram  = "systemctl"
 	envProgram        = "env"
 	secondsPerHour    = 3600
 	secondsPerMin     = 60
@@ -75,7 +76,6 @@ type job struct {
 	syncWord    string
 	skipped     string
 	syncSkip    string
-	systemd     string
 	plan        []step
 	records     []stepRecord
 	colorArgs   []string
@@ -278,7 +278,8 @@ func (j *job) planMaintenance() {
 		j.add("Update clients", j.updateClients)
 	}
 
-	j.add("Check systemd version", j.changeVersions)
+	// systemd may have been merged before a step that failed.
+	j.plan = append(j.plan, step{run: j.changeVersions, title: "Check systemd version", goesOn: false, always: true})
 }
 
 func (j *job) addDepclean() {
@@ -730,30 +731,38 @@ func (j *job) rebuildDependencies() int {
 		concat([]string{j.sys.glus, "revdep", "--", "-v", "--fail-clean", "y"}, j.emergeArgs()), nil)
 }
 
-// systemdVersion is what systemctl --version writes on a system that runs systemd, else nothing.
-func (j *job) systemdVersion() string {
-	if !accessible(j.sys.systemd, executable) {
-		return ""
-	}
-
-	version, _ := j.run.output([]string{"systemctl", "--version"}, j.run.errOut)
-
-	return version
-}
-
-// changeVersions re-executes systemd when the run updated it.
+// changeVersions re-executes systemd when the version that runs is not the one installed, as after a run, this one
+// or an earlier one, that updated it: systemctl, the new one, tells both.
 func (j *job) changeVersions() int {
 	if j.set.pretend == yes || j.set.debug == yes || !accessible(j.sys.systemd, executable) {
 		return 0
 	}
 
-	if j.systemdVersion() == j.systemd {
+	installed, _ := j.run.output([]string{systemctlProgram, "--version"}, j.run.errOut)
+	running, _ := j.run.output([]string{systemctlProgram, "show", "--property=Version", "--value"}, j.run.errOut)
+
+	if strings.TrimSpace(running) == "" || strings.TrimSpace(running) == systemdVersion(installed) {
 		return 0
 	}
 
 	j.run.info("systemd has changed, reloading")
 
-	return j.run.exec([]string{"systemctl", "daemon-reexec"}, nil, j.run.out, j.run.errOut)
+	return j.run.exec([]string{systemctlProgram, "daemon-reexec"}, nil, j.run.out, j.run.errOut)
+}
+
+// systemdVersion is the version that systemctl --version tells, as 257.9 for "systemd 257 (257.9)", which the
+// manager tells as its Version; that of a systemd that writes no full version, as "systemd 239", is the number.
+func systemdVersion(written string) string {
+	first, _, _ := strings.Cut(written, "\n")
+	if _, full, found := strings.Cut(first, "("); found {
+		version, _, _ := strings.Cut(full, ")")
+
+		return version
+	}
+
+	_, number, _ := strings.Cut(strings.TrimSpace(first), " ")
+
+	return number
 }
 
 // processTime words how long a step took.

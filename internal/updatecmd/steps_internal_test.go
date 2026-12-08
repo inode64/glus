@@ -478,27 +478,37 @@ func TestCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 	}
 }
 
-func TestSystemdIsReexecutedWhenTheRunUpdatesIt(t *testing.T) {
+func TestSystemdIsReexecutedWhenAnotherVersionIsInstalled(t *testing.T) {
 	t.Parallel()
 
-	// Each call reports a newer version.
-	changing := `version=$(($(cat "$FAKES/systemd" 2>/dev/null || echo 256) + 1)); echo "$version" >"$FAKES/systemd"
-echo "systemd $version"`
+	// systemctl tells the installed version, and the manager the one that runs.
+	installed := `case "$1" in --version) echo "systemd 258 (258.1)"; echo "+PAM +AUDIT" ;; show) echo "$RUNNING" ;; `
 
 	for _, test := range []struct {
-		systemctl string
-		reexec    bool
-		status    int
+		systemctl, emerge string
+		reexec            bool
+		status            int
 	}{
-		{`echo "systemd 257"`, false, 0},
-		{changing, true, 0},
-		{changing + `; [ "$1" = --version ] || exit 3`, true, 3},
+		{installed + `esac`, "", true, 0},
+		{strings.Replace(installed, `"$RUNNING"`, "258.1", 1) + `esac`, "", false, 0},
+		{strings.Replace(installed, `"$RUNNING"`, `""`, 1) + `esac`, "", false, 0},
+		{installed + `daemon-reexec) exit 3 ;; esac`, "", true, 3},
+		// A run that merged systemd and then failed re-executes it all the same.
+		{installed + `esac`, `case "$*" in *' world '*) [ "$1" = -f ] || exit 1 ;; esac`, true, 1},
 	} {
 		fix := newFixture(t, "")
 		fix.write(t, "no-systemd/.keep", "")
-		fix.behave(t, "systemctl", test.systemctl)
+		fix.behave(t, "systemctl", strings.Replace(test.systemctl, `"$RUNNING"`, "257.9", 1))
 
-		got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+		args := []string{noSync, noSec, colorOff, quietFlag}
+
+		if test.emerge != "" {
+			fix.behave(t, emergeFn, test.emerge)
+
+			args = append(args, worldFlag)
+		}
+
+		got := fix.run(t, args...)
 		assertStatus(t, got, test.status)
 
 		calls := fix.calls(t, "systemctl")
