@@ -24,14 +24,15 @@ const (
 	stepSkipped   = "skipped"
 	stepFailed    = "failed"
 	// Programs that several steps run.
-	emergeProgram   = "emerge"
-	emaintProgram   = "emaint"
-	eselectProgram  = "eselect"
-	findmntProgram  = "findmnt"
-	portageqProgram = "portageq"
-	envProgram      = "env"
-	secondsPerHour  = 3600
-	secondsPerMin   = 60
+	emergeProgram     = "emerge"
+	emaintProgram     = "emaint"
+	eselectProgram    = "eselect"
+	findmntProgram    = "findmnt"
+	mountpointProgram = "mountpoint"
+	portageqProgram   = "portageq"
+	envProgram        = "env"
+	secondsPerHour    = 3600
+	secondsPerMin     = 60
 )
 
 // badInvocation is what emerge writes when retrying cannot help.

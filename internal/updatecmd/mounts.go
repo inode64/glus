@@ -80,7 +80,7 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 	var mounted []string
 
 	for _, target := range targets {
-		if j.on(host, "mountpoint", "-q", "--", target) && (!sermo || j.sermoUsers(host, target) == 0) {
+		if j.on(host, mountpointProgram, "-q", "--", target) && (!sermo || j.sermoUsers(host, target) == 0) {
 			continue
 		}
 
@@ -191,7 +191,7 @@ func (j *job) fsType(path string) string {
 		}
 	}
 
-	if best != "" && !j.run.quietly("mountpoint", "-q", "--", best) {
+	if best != "" && !j.run.quietly(mountpointProgram, "-q", "--", best) {
 		return strings.TrimSpace(j.findmnt(findmntColumn("FSTYPE", "--fstab", "--first-only", "--mountpoint", best)))
 	}
 

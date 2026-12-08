@@ -193,7 +193,7 @@ func unmountedTrees(ctx context.Context, env []string) []string {
 	var unmounted []string
 
 	for _, target := range sharedTrees(list) {
-		if _, mounted := runOutput(ctx, env, "mountpoint", "-q", "--", target); !mounted {
+		if _, mounted := runOutput(ctx, env, mountpointProgram, "-q", "--", target); !mounted {
 			unmounted = append(unmounted, target)
 		}
 	}
