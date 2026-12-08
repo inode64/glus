@@ -28,6 +28,8 @@ const (
 	// maxMountLine bounds a line of the mount table: the options of an overlay name each of its layers, up to
 	// hundreds, and bufio.Scanner stops at 64 KiB by default.
 	maxMountLine = 16 << 20
+	// FstabFile lists the file systems that the system mounts.
+	FstabFile = "/etc/fstab"
 	// fstabMaxSize bounds the read of /etc/fstab: a few lines.
 	fstabMaxSize = 1 << 20
 	// The fields of an fstab line follow fstab(5): the device, the mount point, the type and the options.
@@ -186,31 +188,49 @@ func localFS(fsType string) bool {
 	}
 }
 
-// OnDemand are the mount points of the entries of the fstab of root with the option noauto, which the system mounts
-// only when something asks, as a /usr/portage shared over NFS that glus update mounts while it runs. They are
-// sorted, a parent before the mounts within it; an fstab that cannot be read gives none.
-func OnDemand(root *fsroot.Root) []string {
-	content, err := root.ReadFileLimit("/etc/fstab", fstabMaxSize)
+// FstabEntry is an entry of fstab: where it mounts a file system, and whether only when something asks, with the
+// option noauto.
+type FstabEntry struct {
+	Point    string
+	OnDemand bool
+}
+
+// Fstab are the entries of the fstab of root that mount a file system on a directory, in their order; an fstab
+// that cannot be read gives none.
+func Fstab(root *fsroot.Root) []FstabEntry {
+	content, err := root.ReadFileLimit(FstabFile, fstabMaxSize)
 	if err != nil {
 		return nil
 	}
 
-	var points []string
+	var entries []FstabEntry
 
 	for line := range strings.Lines(string(content)) {
 		fields := strings.Fields(line)
-		if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") {
+		if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") ||
+			!strings.HasPrefix(fields[fstabPointField], "/") {
 			continue
 		}
 
+		entries = append(entries, FstabEntry{
+			Point:    fsroot.Clean(fields[fstabPointField]),
+			OnDemand: slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto"),
+		})
+	}
+
+	return entries
+}
+
+// OnDemand are the mount points of the entries of the fstab of root with the option noauto, which the system mounts
+// only when something asks, as a /usr/portage shared over NFS that glus update mounts while it runs. They are
+// sorted, a parent before the mounts within it; an fstab that cannot be read gives none.
+func OnDemand(root *fsroot.Root) []string {
+	var points []string
+
+	for _, entry := range Fstab(root) {
 		// The root is the system itself, and an escaped mount point, as \040 for a space, names no tree of Portage.
-		point := fields[fstabPointField]
-		if !strings.HasPrefix(point, "/") || point == "/" || strings.Contains(point, `\`) {
-			continue
-		}
-
-		if slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto") {
-			points = append(points, fsroot.Clean(point))
+		if entry.OnDemand && entry.Point != "/" && !strings.Contains(entry.Point, `\`) {
+			points = append(points, entry.Point)
 		}
 	}
 

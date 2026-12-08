@@ -28,12 +28,6 @@ const (
 	releaseFile = "include/config/kernel.release"
 	// releaseLimit bounds what is read of a file that holds a release.
 	releaseLimit = 4096
-	fstabFile    = "/etc/fstab"
-	// fstabLimit bounds what is read of fstab.
-	fstabLimit = 1 << 20
-	// The fields of a line of fstab.
-	fstabPointField   = 1
-	fstabOptionsField = 3
 )
 
 // Kernel is a release of the kernel and the paths of the tree that hold it.
@@ -303,17 +297,9 @@ type Mount struct {
 func BootMount(root *fsroot.Root, mountInfo string) Mount {
 	mount := Mount{Listed: false, OnDemand: false, Mounted: false, Known: false}
 
-	content, err := root.ReadFileLimit(fstabFile, fstabLimit)
-	if err == nil {
-		for line := range strings.Lines(string(content)) {
-			fields := strings.Fields(line)
-			if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") ||
-				fsroot.Clean(fields[fstabPointField]) != BootDir {
-				continue
-			}
-
-			mount.Listed = true
-			mount.OnDemand = slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto")
+	for _, entry := range lostfiles.Fstab(root) {
+		if entry.Point == BootDir {
+			mount.Listed, mount.OnDemand = true, entry.OnDemand
 		}
 	}
 
