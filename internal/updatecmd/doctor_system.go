@@ -144,9 +144,10 @@ func (d *doctor) eapi(ctx context.Context) finding {
 		}
 	}
 
-	result := tally(name, "no package with an EAPI that "+d.main.Name+" bans",
-		"package built with an EAPI that "+d.main.Name+" bans", "packages built with an EAPI that "+d.main.Name+
-			" bans", "emerge --oneshot them again, or update them", items)
+	bannedEAPI := "an EAPI that " + d.main.Name + " bans"
+
+	result := tally(name, "no package with "+bannedEAPI, "package built with "+bannedEAPI,
+		"packages built with "+bannedEAPI, "emerge --oneshot them again, or update them", items)
 	if old > 0 {
 		result.Summary += "; " + strconv.Itoa(old) + " with a deprecated EAPI (" + strings.Join(deprecated, " ") + ")"
 	}
