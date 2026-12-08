@@ -86,6 +86,18 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         it can install. Skip sync, toolchain changes, hooks and general
         maintenance, as --packages-only does.
 
+     --rebuild-compiler <gcc|clang|llvm|gcc,clang>
+        Inventory compiler evidence and rebuild exact installed versions from
+        source. Skip sync, hooks, toolchain changes and general maintenance.
+        Ignore EMERGE_OPTS and EMERGE_DEFAULT_OPTS for this operation.
+        Refuse binary-only policy or an incomplete/blocked selection.
+     --include-unknown
+        Include indeterminate packages; this may also rebuild scripts and data.
+     --rebuild-packages <ATOMS>
+        Limit the compiler inventory and rebuild to these installed packages.
+        --exclude removes packages before the inventory. --plan only shows the
+        commands; --pretend also asks Portage to resolve the proposed rebuild.
+
      -g --[no-]go, ${GLUS_GO}
         Update Go applications and their compiler dependencies with --deep
         and --with-bdeps=y, rebuilding applications when the Go sub-slot changes.

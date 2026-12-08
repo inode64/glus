@@ -1,0 +1,247 @@
+package compilerplan
+
+import (
+	"bytes"
+	"context"
+	"debug/elf"
+	"embed"
+	"encoding/json"
+	"errors"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/revdep/revdeptest"
+)
+
+const (
+	gccPackage  = "app-misc/c-example-1"
+	keywordsVar = "KEYWORDS"
+	stable      = "amd64"
+	mixedAtom   = "=app-misc/mixed-example-1:0::gentoo"
+)
+
+//go:embed testdata/*.bz2
+var environments embed.FS
+
+func compilerTree(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	for name, family := range map[string]string{
+		gccPackage: GCC, "app-misc/llvm-example-1": Clang,
+		"app-misc/mixed-example-1": "mixed", "app-misc/stripped-1": unknown,
+	} {
+		tree.Installed(name, "0", nil)
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+
+		data, err := environments.ReadFile("testdata/" + family + ".bz2")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(data))
+	}
+	// The installed version must remain selected even when a newer major is visible.
+	tree.Ebuild(portagetest.Main, "app-misc/c-example-2", map[string]string{keywordsVar: stable})
+	tree.File("/usr/bin/stripped", string(revdeptest.Bytes(elf.ELFCLASS64, "")))
+	tree.File("/var/db/pkg/app-misc/stripped-1/CONTENTS", "obj /usr/bin/stripped hash 1\n")
+	tree.File("/var/lib/portage/world", "app-misc/c-example\n")
+
+	return tree
+}
+
+func TestCompilerSelectionPreservesVersionsAndUnknowns(t *testing.T) {
+	t.Parallel()
+
+	tree := compilerTree(t)
+	for _, test := range []struct {
+		compiler string
+		want     []string
+		unknown  bool
+	}{
+		{compiler: GCC, unknown: false, want: []string{"=" + gccPackage + ":0::gentoo", mixedAtom}},
+		{compiler: "llvm", unknown: false, want: []string{"=app-misc/llvm-example-1:0::gentoo", mixedAtom}},
+		{compiler: GCC, unknown: true, want: []string{
+			"=" + gccPackage + ":0::gentoo", mixedAtom, "=app-misc/stripped-1:0::gentoo",
+		}},
+	} {
+		plan, err := Build(
+			t.Context(),
+			tree.Root(),
+			Options{Compilers: test.compiler, IncludeUnknown: test.unknown, Packages: nil, Exclude: nil},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		targets, err := plan.Targets()
+		if err != nil || !slices.Equal(targets, test.want) {
+			t.Fatalf("targets %v, %v; want %v", targets, err, test.want)
+		}
+
+		if len(plan.Records) != 4 {
+			t.Fatalf("inventory omitted unselected packages: %+v", plan)
+		}
+	}
+}
+
+func TestCompilerPlanRefusesUnavailableVersionsAndBinaryRecipes(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		prepare func(*portagetest.Tree)
+		name    string
+		cpv     string
+	}{
+		{name: "missing", cpv: gccPackage, prepare: func(tree *portagetest.Tree) {
+			err := os.Remove(path.Join(tree.Dir, portagetest.MainLocation, "app-misc/c-example/c-example-1.ebuild"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "masked", cpv: gccPackage, prepare: func(tree *portagetest.Tree) {
+			tree.File("/etc/portage/package.mask", "="+gccPackage+"\n")
+		}},
+		{name: "binary", cpv: "app-misc/example-bin-1", prepare: func(tree *portagetest.Tree) {
+			tree.Installed("app-misc/example-bin-1", "0", nil)
+			tree.Ebuild(portagetest.Main, "app-misc/example-bin-1", map[string]string{keywordsVar: stable})
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			tree := compilerTree(t)
+			test.prepare(tree)
+
+			plan, err := Build(
+				t.Context(),
+				tree.Root(),
+				Options{Compilers: GCC, IncludeUnknown: true, Packages: []string{"=" + test.cpv}, Exclude: nil},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = plan.Targets()
+			if err == nil || plan.Records[0].Blocked == "" {
+				t.Fatalf("unsafe plan: %+v, %v", plan, err)
+			}
+		})
+	}
+}
+
+func TestCompilerPlanFiltersAndFailures(t *testing.T) {
+	t.Parallel()
+	tree := compilerTree(t)
+
+	plan, err := Build(
+		t.Context(),
+		tree.Root(),
+		Options{
+			Compilers:      GCC,
+			Packages:       []string{"@world"},
+			Exclude:        []string{"app-misc/c-example"},
+			IncludeUnknown: false,
+		},
+	)
+	if err != nil || len(plan.Records) != 0 {
+		t.Fatalf("excluded plan %+v, %v", plan, err)
+	}
+
+	for _, opts := range []Options{
+		{Compilers: "rust", Packages: nil, Exclude: nil, IncludeUnknown: false},
+		{Compilers: GCC, Packages: []string{"absent"}, Exclude: nil, IncludeUnknown: false},
+		{Compilers: GCC, Exclude: []string{"cat/pkg:bad:slot"}, Packages: nil, IncludeUnknown: false},
+	} {
+		_, err = Build(t.Context(), tree.Root(), opts)
+		if err == nil {
+			t.Fatalf("accepted %+v", opts)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = Build(ctx, tree.Root(), Options{Compilers: GCC, Packages: nil, Exclude: nil, IncludeUnknown: false})
+	if !errors.Is(
+		err,
+		context.Canceled,
+	) {
+		t.Fatalf("cancellation: %v", err)
+	}
+
+	tree.File("/var/db/pkg/"+gccPackage+"/environment.bz2", "broken")
+
+	plan, err = Build(
+		t.Context(),
+		tree.Root(),
+		Options{Compilers: GCC, IncludeUnknown: true, Packages: nil, Exclude: nil},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = plan.Targets()
+	if err == nil {
+		t.Fatal("corrupt environment accepted")
+	}
+}
+
+func TestCompilerInventoryOutput(t *testing.T) {
+	t.Parallel()
+
+	plan, err := Build(
+		t.Context(),
+		compilerTree(t).Root(),
+		Options{Compilers: GCC, Packages: nil, Exclude: nil, IncludeUnknown: false},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var output bytes.Buffer
+
+	err = plan.Write(&output, true)
+	if err != nil || !json.Valid(output.Bytes()) {
+		t.Fatalf("JSON: %s, %v", output.String(), err)
+	}
+
+	output.Reset()
+
+	err = plan.Write(&output, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		"compiler=gcc", "compiler=mixed", "compiler=unknown", "4 inspected, 2 selected, 1 indeterminate",
+	} {
+		if !strings.Contains(output.String(), want) {
+			t.Errorf("missing %q in %s", want, output.String())
+		}
+	}
+}
+
+func TestCompilerNamesDoNotInferFromGenericDriversOrLLVMBackend(t *testing.T) {
+	t.Parallel()
+
+	for input, want := range map[string]string{
+		"cc": "", "ccache": "", "gcc-ar": "", "x86_64-linux-gnu-gcc-16": GCC, "clang++-23": Clang,
+	} {
+		if got := commandFamily(input); got != want {
+			t.Errorf("command %q: %q, want %q", input, got, want)
+		}
+	}
+
+	for input, want := range map[string]string{
+		"GNU C17 16.2": GCC, "clang version 23": Clang, "rustc 1.94 (LLVM 23)": "rust",
+		"Go cmd/compile go1.27": "go", "LLVM 23": "",
+	} {
+		if got := producerFamily(input); got != want {
+			t.Errorf("producer %q: %q, want %q", input, got, want)
+		}
+	}
+}

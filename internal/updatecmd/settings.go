@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/internal/compilerplan"
 	"github.com/inode64/glus/internal/healthchecks"
 	"github.com/inode64/glus/portage/atom"
 )
@@ -81,7 +82,8 @@ type settings struct {
 	// healthchecks is the ping URL of the check of the command.
 	healthchecks, webapps string
 	// categories are those whose installed packages --rebuild builds again.
-	categories string
+	categories                                 string
+	compiler, compilerPackages, includeUnknown string
 	// deep and withBdeps are explicit dependency options for this update, not persisted defaults.
 	deep, withBdeps string
 	// clients are the SSH destinations of the clients that install the binary packages of this system.
@@ -125,6 +127,7 @@ func newSettings(vars map[string]string) *settings {
 		notify: get("GLUS_NOTIFY", "failures"), retention: 0, rotations: 0, attempts: 0, delay: 0, grace: 0,
 		minFree: get("GLUS_MIN_FREE_GB", "2"), minFreeGB: 0,
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
+		compiler: "", compilerPackages: "", includeUnknown: no,
 		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
 		deep: no, withBdeps: "",
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
@@ -316,6 +319,9 @@ func (s *settings) options() map[string]option {
 
 	add(true, updateOnly, func(value string) { s.packages, s.packagesOnly = value, true }, "--packages-only")
 	add(true, updateOnly, func(value string) { s.categories, s.rebuild = value, true }, "--rebuild")
+	add(true, updateOnly, func(value string) { s.compiler = cmp.Or(value, " ") }, "--rebuild-compiler")
+	add(true, updateOnly, func(value string) { s.compilerPackages = cmp.Or(value, " ") }, "--rebuild-packages")
+	add(false, updateOnly, func(value string) { s.includeUnknown = value }, "--include-unknown")
 	add(false, runGroup, func(value string) {
 		s.mount = no
 		if value == yes {
@@ -441,6 +447,7 @@ func (s *settings) validate(found func(string) bool) []string {
 	}
 
 	problems = slices.Concat(problems, s.packagesOnlyProblems(), s.rebuildProblems(), s.clientsProblems())
+	problems = append(problems, s.compilerProblems()...)
 	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, "autoonly"))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
@@ -578,7 +585,7 @@ func (s *settings) partial() bool {
 // selective tells a run that builds only the packages that its command line names, and leaves the rest of the
 // maintenance out, or that updates only the clients that it names.
 func (s *settings) selective() bool {
-	return s.packagesOnly || s.rebuild || len(s.selection) > 0
+	return s.packagesOnly || s.rebuild || s.compiler != "" || len(s.selection) > 0
 }
 
 // numbers checks and converts the numeric settings.
@@ -671,4 +678,41 @@ func validHook(name, value string, found func(string) bool) string {
 	default:
 		return invalid(name, "command not found: "+args[0])
 	}
+}
+
+func (s *settings) compilerProblems() []string {
+	if s.compiler == "" {
+		if s.includeUnknown == yes || s.compilerPackages != "" {
+			return []string{"--include-unknown and --rebuild-packages require --rebuild-compiler"}
+		}
+
+		return nil
+	}
+
+	var problems []string
+
+	_, err := compilerplan.Parse(s.compiler)
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+
+	if s.compilerPackages != "" && len(fields(s.compilerPackages)) == 0 {
+		problems = append(problems, "--rebuild-packages requires at least one installed atom or set")
+	}
+
+	if s.rebuild || s.packagesOnly || s.system == yes || s.world == yes || s.full == yes {
+		problems = append(
+			problems,
+			"--rebuild-compiler cannot be combined with --rebuild, --packages-only, --system, --world or --full",
+		)
+	}
+
+	if s.deep == yes || s.withBdeps == "n" {
+		problems = append(
+			problems,
+			"--rebuild-compiler fixes installed versions and includes build dependencies; omit --deep and --with-bdeps=n",
+		)
+	}
+
+	return problems
 }

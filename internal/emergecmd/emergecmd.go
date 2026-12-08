@@ -38,6 +38,8 @@ Options:
   --with-bdeps y|n        include installed build dependencies (default y)
   --ignore-built-slot-operator-deps y|n
                          ignore recorded := bindings instead of reporting rebuilds (default n)
+  --rebuild-compiler LIST inventory gcc, clang (llvm), or gcc,clang; select exact installed versions
+  --include-unknown      also select indeterminate packages (may include scripts and data)
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
   --json                 write JSON Lines: header, one record per slot, summary
   --check                print nothing and answer with the exit status: 0 when there is something to install,
@@ -61,10 +63,12 @@ const (
 var errUsage = errors.New("invalid usage")
 
 type options struct {
+	compiler                    string
 	root                        string
 	withBdeps                   string
 	ignoreBuiltSlotOperatorDeps string
 	targets                     []string
+	includeUnknown              bool
 	deep                        bool
 	verbose                     bool
 	json                        bool
@@ -90,6 +94,10 @@ func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writ
 	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
 	if err != nil {
 		return fail(stderr, err, cli.ExitUsage)
+	}
+
+	if opts.compiler != "" {
+		return checkCompilers(ctx, root, opts, out, stderr)
 	}
 
 	checker, err := update.New(ctx, root)
@@ -171,8 +179,16 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 
 func parse(args []string) (*options, error) {
 	opts := options{
-		root: "/", targets: nil, deep: false, verbose: false, json: false, check: false,
-		withBdeps: "y", ignoreBuiltSlotOperatorDeps: "n",
+		compiler:                    "",
+		includeUnknown:              false,
+		root:                        "/",
+		targets:                     nil,
+		deep:                        false,
+		verbose:                     false,
+		json:                        false,
+		check:                       false,
+		withBdeps:                   "y",
+		ignoreBuiltSlotOperatorDeps: "n",
 	}
 
 	flags := cli.Flags(command)
@@ -180,6 +196,8 @@ func parse(args []string) (*options, error) {
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.json, "json", false, "")
 	flags.BoolVar(&opts.check, "check", false, "")
+	flags.Func("rebuild-compiler", "", opts.setCompiler)
+	flags.BoolVar(&opts.includeUnknown, "include-unknown", false, "")
 	flags.StringVar(&opts.withBdeps, "with-bdeps", "y", "")
 	flags.StringVar(&opts.ignoreBuiltSlotOperatorDeps, "ignore-built-slot-operator-deps", "n", "")
 
@@ -198,6 +216,12 @@ func parse(args []string) (*options, error) {
 	}
 
 	opts.targets = targets
+
+	err = compilerOptions(&opts)
+	if err != nil {
+		return nil, err
+	}
+
 	for name, value := range map[string]string{
 		"with-bdeps": opts.withBdeps, "ignore-built-slot-operator-deps": opts.ignoreBuiltSlotOperatorDeps,
 	} {

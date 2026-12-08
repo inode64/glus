@@ -208,3 +208,46 @@ is a dependency string of an installed package that cannot be parsed.
 The world file is readable by root only on most systems. Run as another user,
 `glus emerge` warns that the `@world` labels are missing, and `@world` and
 `@selected` as targets fail.
+
+## Inventory by compiler
+
+```sh
+glus emerge --rebuild-compiler gcc,clang
+glus emerge --rebuild-compiler llvm app-arch/zstd
+glus emerge --rebuild-compiler gcc,clang --include-unknown --json > compilers.json
+```
+
+This explicit mode inventories installed packages, including libraries and
+native extensions, and selects **exact installed versions, slots and original
+repositories** for rebuilding. It does not update the compiler or run emerge.
+`llvm` is an alias for the Clang/Flang family; Rust and Go remain separate
+families, even when their tools use LLVM or link GCC startup objects.
+
+The evidence comes from saved `CC`, `CXX`, `FC` and `F77` assignments (parsed
+without executing shell code), ELF DWARF producers and Go build-info sections. Go builds using cgo remain
+indeterminate when their C compiler is not recorded.
+Saved assignments describe build configuration, not proof that every object
+used it. ELF `.comment` strings are displayed as hints only: linked startup
+objects can contribute GCC strings to an application built with another
+compiler. Dependencies on GCC, LLVM or libstdc++ do not establish provenance.
+
+Missing evidence is explicit. `--include-unknown` adds indeterminate packages,
+including archives and potentially scripts/data packages. It is intentionally
+conservative. Stripping, compressed or embedded payloads, external debug files,
+large DWARF sections (over 16 MiB) and build systems overriding compiler settings
+limit historical attribution. Files outside Portage's CONTENTS are not covered.
+A package can have both compiler evidence and an indeterminate component.
+
+Every inspected package is shown, with `[R]` for a selected rebuild and `[!]`
+for a blocked selection. Missing or masked installed versions, stale metadata
+and recognized `-bin` recipes block execution; the name check cannot recognize
+every recipe that installs prebuilt software. No replacement source package or
+newer version is chosen automatically. Missing files and unreadable metadata
+make the inventory incomplete.
+
+In this mode `--json` produces **one JSON document**, with `packages`, `problems`
+and `warnings`, rather than the update mode's JSON Lines. Exit codes retain
+their meaning: 0 no selection, 1 rebuilds selected, 2 invalid arguments, 3
+incomplete or blocked; `--check` reverses 0 and 1 and prints no inventory.
+Use [glus update](update.md#rebuild-by-compiler) to ask Portage to resolve or
+execute the selection. This inventory does not solve the full dependency graph.

@@ -137,6 +137,12 @@ func (j *job) buildPlan() {
 		return
 	}
 
+	if set.compiler != "" {
+		j.add("Rebuild compiler: "+set.compiler, j.rebuildCompiler)
+
+		return
+	}
+
 	if set.rebuild {
 		j.add("Rebuild categories: "+strings.Join(fields(set.categories), " "), j.rebuildCategories)
 

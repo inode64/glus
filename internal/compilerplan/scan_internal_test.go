@@ -1,0 +1,113 @@
+package compilerplan
+
+import (
+	"bytes"
+	"embed"
+	"runtime/debug"
+	"slices"
+	"testing"
+)
+
+//go:embed testdata/*.elf
+var objects embed.FS
+
+func TestELFProducerAndCommentHaveDifferentStrength(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name   string
+		family string
+	}{
+		{name: "gcc", family: GCC},
+		{name: "clang", family: Clang},
+		{name: "hint-only", family: ""},
+	} {
+		data, err := objects.ReadFile("testdata/" + test.name + ".elf")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var record Record
+		record.readFile(bytes.NewReader(data), test.name, false)
+
+		if record.NativeFiles != 1 || len(record.Problems) > 0 {
+			t.Fatalf("%s: %+v", test.name, record)
+		}
+
+		if test.family == "" {
+			if len(record.Compilers) != 0 || !record.Unknown || len(record.Hints) == 0 {
+				t.Fatalf("comment promoted to provenance: %+v", record)
+			}
+		} else if !slices.Equal(record.Compilers, []string{test.family}) || record.Unknown {
+			t.Fatalf("%s: %+v", test.name, record)
+		}
+	}
+}
+
+func TestArchivesAndOpaqueCommandsRemainIndeterminate(t *testing.T) {
+	t.Parallel()
+
+	for _, header := range []string{"!<arch>\n", "BC\xc0\xde\x00\x00\x00\x00"} {
+		var record Record
+		record.readFile(bytes.NewReader([]byte(header)), "archive", true)
+
+		if record.NativeFiles != 1 || !record.Unknown {
+			t.Fatalf("%q: %+v", header, record)
+		}
+	}
+
+	for value, want := range map[string]string{
+		"ccache /usr/bin/gcc-16": GCC,
+		"echo gcc":               "", "$(gcc)": "", "cc": "", "distcc clang++": Clang,
+	} {
+		if got := savedCompiler(value); got != want {
+			t.Errorf("%q: %q, want %q", value, got, want)
+		}
+	}
+}
+
+func TestPartialDebugSectionsAreNotCorruptProvenance(t *testing.T) {
+	t.Parallel()
+
+	data, err := objects.ReadFile("testdata/gcc.elf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data = bytes.ReplaceAll(data, []byte(".debug_info\x00"), []byte(".debug_none\x00"))
+
+	var record Record
+	record.readFile(bytes.NewReader(data), "partial-debug", false)
+
+	if len(record.Problems) != 0 || !record.Unknown || len(record.Compilers) != 0 {
+		t.Fatalf("partial debug: %+v", record)
+	}
+}
+
+func TestGoWithUnidentifiedCgoRemainsConservative(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		cgo                 string
+		configured, unknown bool
+	}{
+		{cgo: "0", configured: false, unknown: false},
+		{cgo: "1", configured: false, unknown: true},
+		{cgo: "1", configured: true, unknown: false},
+		{cgo: "", configured: false, unknown: true},
+	} {
+		var info debug.BuildInfo
+
+		info.GoVersion = "go1.27.5"
+		if test.cgo != "" {
+			info.Settings = []debug.BuildSetting{{Key: "CGO_ENABLED", Value: test.cgo}}
+		}
+
+		var record Record
+		record.recordGo(&info, test.configured)
+
+		if record.Unknown != test.unknown || !slices.Equal(record.Compilers, []string{"go"}) {
+			t.Fatalf("%+v: %+v", test, record)
+		}
+	}
+}

@@ -262,3 +262,41 @@ A wrapper must keep that name too, with `exec -a /usr/sbin/glus.sh`.
 `make build` writes a static binary, which also runs on the hosts that receive
 it from another machine. To go back, restore `/root/glus.sh.bash` as
 `/usr/sbin/glus.sh`.
+
+## Rebuild by compiler
+
+```sh
+glus update --rebuild-compiler gcc,clang --plan
+glus update --rebuild-compiler gcc,clang --include-unknown --pretend
+glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch/zstd --pretend
+# After reviewing the inventory and Portage's resolution:
+glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch/zstd
+```
+
+The selection uses the same [compiler inventory](emerge.md#inventory-by-compiler)
+as `glus emerge`. `--rebuild-packages` limits the inventory to installed atoms
+or sets; `--exclude` removes packages before inspection. Configured `packages`
+is not a compiler filter. `--include-unknown` broadens coverage and can select
+packages containing only scripts or data; review its output before a large run.
+
+A blocked or incomplete plan refuses the entire selection before fetching or
+building. Resolve the reported missing ebuilds, masks or read errors, or
+explicitly exclude a package; excluded packages are not rebuilt. Original
+versions, slots and repositories remain pinned. Portage resolves dependencies
+and may need to install or change dependencies; `--pretend` is the authoritative
+preview of that graph. USE flags and compiler choice follow current Portage
+configuration, including package.env; this option does not force CC or restore
+historical flags or compiler versions.
+
+The operation uses explicit atoms without `--update`, with `--oneshot`,
+`--with-bdeps=y` and binary package reuse disabled. It ignores `EMERGE_OPTS`
+and passes `--ignore-default-opts` so inherited update, binary-only or removal
+options cannot change the operation. An explicit/configured binary-only policy
+is refused. `--plan` runs no external commands; `--pretend` calls emerge only
+in pretend mode. Ordinary logging, locking and mount handling remain active
+for real runs. Sync, toolchain switching, hooks and general maintenance are
+omitted, as for category rebuilds. Compiler versions should already be prepared.
+
+A compiler rebuild records the evidence and exact command in its run log.
+It does not install a global provenance hook or automatically resume a failed
+run: inspect the failure and narrow `--rebuild-packages` for the remaining work.
