@@ -36,6 +36,8 @@ const (
 	StatusNew
 	// StatusUnavailable: no visible version could replace or install it.
 	StatusUnavailable
+	// StatusRebuild (R): a recorded slot-operator dependency needs a different sub-slot.
+	StatusRebuild
 )
 
 // Set labels of a result.
@@ -67,7 +69,9 @@ type Result struct {
 	Hidden []Hidden
 	// Labels name the sets, world and system, that hold the package.
 	Labels []string
-	Status Status
+	// RebuildReasons name the recorded dependencies whose sub-slots changed.
+	RebuildReasons []string
+	Status         Status
 	// Deep is set for a package that only the dependencies of the targets reach.
 	Deep bool
 	// NoEbuild is set when no repository has an ebuild of the slot any more.
@@ -169,13 +173,25 @@ func (c *Checker) Config() *config.Config {
 // "@world". Without targets it checks every installed package. With deep it also checks the installed packages
 // that the dependencies of the targets reach, as emerge --deep does.
 func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result, error) {
+	return c.CheckWithOptions(ctx, args, Options{Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false})
+}
+
+// Options controls traversal of installed dependencies and detection of slot-operator rebuilds.
+type Options struct {
+	Deep                        bool
+	WithBdeps                   bool
+	IgnoreBuiltSlotOperatorDeps bool
+}
+
+// CheckWithOptions is Check with explicit emerge dependency options.
+func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Options) ([]Result, error) {
 	targets, err := c.targets(args)
 	if err != nil {
 		return nil, err
 	}
 
-	if deep {
-		targets = c.addDependencies(targets)
+	if opts.Deep {
+		targets = c.addDependencies(targets, opts.WithBdeps)
 	}
 
 	c.readEbuilds(ctx, targets)
@@ -197,6 +213,13 @@ func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result
 
 				results = append(results, c.label(result))
 			}
+		}
+	}
+
+	if !opts.IgnoreBuiltSlotOperatorDeps {
+		err = c.markRebuilds(ctx, results, opts.WithBdeps)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -426,7 +449,8 @@ func (c *Checker) notInstalled(dep atom.Dep) Result {
 
 func newResult(cp, slot string) Result {
 	return Result{
-		Installed: nil, Best: nil, InstalledMasks: nil, Hidden: nil, Labels: nil, CP: cp, Slot: slot,
+		Installed: nil, Best: nil, InstalledMasks: nil, Hidden: nil, Labels: nil, RebuildReasons: nil,
+		CP: cp, Slot: slot,
 		Status: StatusCurrent, Deep: false, NoEbuild: false, Unread: false,
 	}
 }
@@ -636,6 +660,8 @@ func (s Status) String() string {
 		return "N"
 	case StatusUnavailable:
 		return "unavailable"
+	case StatusRebuild:
+		return "R"
 	default:
 		return fmt.Sprintf("status(%d)", s)
 	}
@@ -643,5 +669,5 @@ func (s Status) String() string {
 
 // Pending reports whether emerge would install something for the status.
 func (s Status) Pending() bool {
-	return s == StatusUpdate || s == StatusDowngrade || s == StatusNewSlot || s == StatusNew
+	return s == StatusUpdate || s == StatusDowngrade || s == StatusNewSlot || s == StatusNew || s == StatusRebuild
 }

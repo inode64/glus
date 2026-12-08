@@ -34,12 +34,16 @@ Arguments:
 Options:
   --root DIR             check the system mounted at DIR instead of /
   -D, --deep             also check the installed packages that the dependencies of the targets reach
+  --with-bdeps y|n        include installed build dependencies (default y)
+  --ignore-built-slot-operator-deps y|n
+                         ignore recorded := bindings instead of reporting rebuilds (default n)
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
   --json                 write JSON Lines: header, one record per slot, summary
   --check                print nothing and answer with the exit status: 0 when there is something to install,
                          as in "glus emerge --check @world && emerge --update @world"
 
-Statuses: U update, UD downgrade of a masked version, NS new slot, N not installed, = current (with -v),
+Statuses: U update, R rebuild after a sub-slot change, UD downgrade of a masked version, NS new slot,
+N not installed, = current (with -v),
 ! no visible version.
 
 Exit status: 0 nothing to install, 1 updates found, 2 usage or configuration errors, 3 incomplete check.
@@ -56,12 +60,14 @@ const (
 var errUsage = errors.New("invalid usage")
 
 type options struct {
-	root    string
-	targets []string
-	deep    bool
-	verbose bool
-	json    bool
-	check   bool
+	root                        string
+	withBdeps                   string
+	ignoreBuiltSlotOperatorDeps string
+	targets                     []string
+	deep                        bool
+	verbose                     bool
+	json                        bool
+	check                       bool
 }
 
 // Run runs "glus emerge" with args, the arguments after the command name, and returns the exit status.
@@ -90,7 +96,10 @@ func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writ
 		return fail(stderr, err, failure(err))
 	}
 
-	results, err := checker.Check(ctx, opts.targets, opts.deep)
+	results, err := checker.CheckWithOptions(ctx, opts.targets, update.Options{
+		Deep: opts.deep, WithBdeps: opts.withBdeps == "y",
+		IgnoreBuiltSlotOperatorDeps: opts.ignoreBuiltSlotOperatorDeps == "y",
+	})
 	if err != nil {
 		return fail(stderr, err, failure(err))
 	}
@@ -160,13 +169,18 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 }
 
 func parse(args []string) (*options, error) {
-	opts := options{root: "/", targets: nil, deep: false, verbose: false, json: false, check: false}
+	opts := options{
+		root: "/", targets: nil, deep: false, verbose: false, json: false, check: false,
+		withBdeps: "y", ignoreBuiltSlotOperatorDeps: "n",
+	}
 
 	flags := cli.Flags(command)
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.json, "json", false, "")
 	flags.BoolVar(&opts.check, "check", false, "")
+	flags.StringVar(&opts.withBdeps, "with-bdeps", "y", "")
+	flags.StringVar(&opts.ignoreBuiltSlotOperatorDeps, "ignore-built-slot-operator-deps", "n", "")
 
 	for _, name := range []string{"D", "deep"} {
 		flags.BoolVar(&opts.deep, name, false, "")
@@ -183,6 +197,13 @@ func parse(args []string) (*options, error) {
 	}
 
 	opts.targets = targets
+	for name, value := range map[string]string{
+		"with-bdeps": opts.withBdeps, "ignore-built-slot-operator-deps": opts.ignoreBuiltSlotOperatorDeps,
+	} {
+		if value != "y" && value != "n" {
+			return nil, fmt.Errorf("%w: --%s expects y or n", errUsage, name)
+		}
+	}
 
 	switch {
 	case opts.json && opts.verbose:

@@ -42,6 +42,7 @@ type record struct {
 	AcceptKeywords []string     `json:"accept_keywords,omitempty"`
 	Sets           []string     `json:"sets,omitempty"`
 	InstalledMasks []string     `json:"installed_masks,omitempty"`
+	RebuildReasons []string     `json:"rebuild_reasons,omitempty"`
 	Masked         []maskRecord `json:"masked,omitempty"`
 	Problems       []string     `json:"problems,omitempty"`
 	Warnings       []string     `json:"warnings,omitempty"`
@@ -58,6 +59,7 @@ type maskRecord struct {
 // summary counts the results by status, as emerge's "Total:" line does.
 type summary struct {
 	Updates     int `json:"updates"`
+	Rebuilds    int `json:"rebuilds"`
 	Downgrades  int `json:"downgrades"`
 	NewSlots    int `json:"new_slots"`
 	New         int `json:"new"`
@@ -99,6 +101,10 @@ func (o *output) writeText(result update.Result) error {
 	}
 
 	lines := []string{strings.Join(words, " ")}
+	for _, reason := range result.RebuildReasons {
+		lines = append(lines, detailIndent+"rebuild: "+reason)
+	}
+
 	for _, mask := range result.InstalledMasks {
 		lines = append(lines, detailIndent+"installed version masked: "+mask.String())
 	}
@@ -172,6 +178,7 @@ func resultRecord(result update.Result) record {
 
 	entry.Type, entry.Status, entry.Package, entry.Slot = "package", result.Status.String(), result.CP, result.Slot
 	entry.Sets, entry.Deep, entry.NoEbuild = result.Labels, result.Deep, result.NoEbuild
+	entry.RebuildReasons = result.RebuildReasons
 
 	if result.Installed != nil {
 		entry.Installed, entry.InstalledRepo = result.Installed.CPV.VR(), result.Installed.Repo
@@ -227,6 +234,8 @@ func count(results []update.Result) summary {
 			counts.Current++
 		case update.StatusUnavailable:
 			counts.Unavailable++
+		case update.StatusRebuild:
+			counts.Rebuilds++
 		}
 	}
 
@@ -243,6 +252,7 @@ func (s summary) String() string {
 		count    int
 	}{
 		{singular: "upgrade", plural: "upgrades", count: s.Updates},
+		{singular: "rebuild", plural: "rebuilds", count: s.Rebuilds},
 		{singular: "downgrade", plural: "downgrades", count: s.Downgrades},
 		{singular: "new", plural: "new", count: s.New},
 		{singular: "in new slot", plural: "in new slots", count: s.NewSlots},
@@ -252,7 +262,7 @@ func (s summary) String() string {
 		}
 	}
 
-	total := s.Updates + s.Downgrades + s.New + s.NewSlots
+	total := s.Updates + s.Downgrades + s.New + s.NewSlots + s.Rebuilds
 	line := "Total: " + cli.Plural(total, "package", "packages")
 
 	if len(parts) > 0 {
@@ -281,6 +291,8 @@ func letters(status update.Status) string {
 		return "= "
 	case update.StatusUnavailable:
 		return "! "
+	case update.StatusRebuild:
+		return "R "
 	default:
 		return "? "
 	}

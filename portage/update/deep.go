@@ -12,7 +12,7 @@ import (
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
 // emerge --deep follows them. The dependencies are those each package recorded when it was installed, with its
 // USE flags; of a "|| ( )" group, the first member that installed packages satisfy is followed, as emerge prefers.
-func (c *Checker) addDependencies(targets []target) []target {
+func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	seen := map[string]bool{}
 
 	var queue []vdb.Package
@@ -30,7 +30,7 @@ func (c *Checker) addDependencies(targets []target) []target {
 		pkg := queue[0]
 		queue = queue[1:]
 
-		for _, dep := range c.dependencies(pkg) {
+		for _, dep := range c.dependencies(pkg, withBdeps) {
 			if seen[dep.CPV.String()] {
 				continue
 			}
@@ -82,7 +82,7 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 }
 
 // dependencies are the installed packages that satisfy the recorded dependencies of pkg.
-func (c *Checker) dependencies(pkg vdb.Package) []vdb.Package {
+func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []vdb.Package {
 	var found []vdb.Package
 
 	problem := func(key string, err error) {
@@ -90,11 +90,19 @@ func (c *Checker) dependencies(pkg vdb.Package) []vdb.Package {
 	}
 
 	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
-	for _, tree := range c.db.Dependencies(pkg, problem) {
+	for key, tree := range c.db.Dependencies(pkg, problem) {
+		if !withBdeps && buildDependency(key) {
+			continue
+		}
+
 		found = append(found, c.satisfying(tree)...)
 	}
 
 	return found
+}
+
+func buildDependency(key string) bool {
+	return key == "DEPEND" || key == "BDEPEND"
 }
 
 // satisfying are the installed packages that a dependency group pulls in: every member's of an all-of group,

@@ -11,6 +11,7 @@ changed.
 glus emerge                         # every installed package, every slot
 glus emerge @world                  # the packages of @world
 glus emerge -D @world               # and the installed packages they depend on
+glus emerge -D --with-bdeps=y @world # including build tools and their sub-slot rebuilds (the default)
 glus emerge dev-lang/python         # every installed slot, and a newer one
 glus emerge -v dev-lang/python:3.13 # with the masked newer versions and why
 glus emerge --json > updates.jsonl  # for scripts
@@ -49,6 +50,32 @@ dependency built against a sub-slot that an update left behind, such as
 `dev-libs/icu:0/77=` with icu now in `0/78`, is followed in its slot, as emerge
 rebuilds the package against the version that it chooses there.
 
+`--with-bdeps=n` leaves out `DEPEND` and `BDEPEND` when following installed
+dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`
+and `--with-bdeps y` are accepted.
+
+### Rebuilds after a compiler or library update
+
+An installed package can be current and still need recompiling. For example,
+Go applications record a binding such as `dev-lang/go:0/1.26.1=`. When the
+check selects Go with sub-slot `1.26.2`, those applications are listed as `R`,
+with the dependency that caused the rebuild. The same applies to libraries
+using `:=`, and to a binding left behind by an earlier update.
+
+The provider must either already be installed with the new sub-slot or be
+selected by this check. Use `-D` to include dependency updates when checking
+a particular application or set. Without targets every installed package is
+checked, including its rebuild bindings. The current ebuild must still have
+an active `:=` dependency on that provider. A satisfied alternative in a
+`|| ( )` group does not request a rebuild, nor does a plain version change
+that keeps the sub-slot unchanged.
+
+`--ignore-built-slot-operator-deps=y` disables this detection, as the
+[emerge option](https://dev.gentoo.org/~zmedico/portage/doc/man/emerge.1.html)
+does. Its default is `n`. These options affect the read-only check;
+`glus update` continues to delegate installation and dependency resolution
+to emerge.
+
 ## How a version is chosen
 
 An atom given as an argument matches every installed slot, as the atoms of
@@ -82,6 +109,7 @@ The result of each slot is one of:
 | Status | Meaning |
 | --- | --- |
 | `U` | A newer version of the slot is visible. |
+| `R` | The current version needs rebuilding against a changed dependency sub-slot. |
 | `UD` | The installed version is masked, and an older one is visible. |
 | `NS` | A slot newer than every installed one is visible; an atom without a slot installs it. |
 | `N` | A target that is not installed. |
@@ -96,9 +124,12 @@ mask them, but `package.mask`, licenses and an unsupported EAPI do.
 
 `glus emerge` chooses versions, not a full dependency graph:
 
-* it does not read the dependencies of the new versions, so it neither lists
+* it does not resolve the dependencies of the new versions, so it neither lists
   the new packages they would pull in nor detects blockers, slot conflicts or
   dependencies that forbid an update (`emerge` would skip that update);
+* rebuilds are checked for the selected installed packages, using their
+  recorded USE flags; reverse dependencies outside those targets, USE
+  changes, new main slots and `--rebuild-if-*` modes are not resolved;
 * the USE flags of an ebuild that is not installed are unknown: a license that
   depends on a USE flag counts as not required;
 * binary packages (`--usepkg`, `PKGDIR`) are not considered;
@@ -128,12 +159,13 @@ Every line is an object with a `type`:
 
 * `header`: `version`, `root`, `arch`, `profile` (the profile directories, from
   the most general), `accept_keywords`;
-* `package`: `status` (`U`, `UD`, `NS`, `N`, `current`, `unavailable`),
+* `package`: `status` (`U`, `R`, `UD`, `NS`, `N`, `current`, `unavailable`),
   `package`, `slot`, `installed` and `installed_repo`, `best` and `best_repo`,
   `sets` (`world`, `system`), `installed_masks`, `masked` (newer masked
   versions: `version`, `repo`, `masks`), `deep` (reached only through
-  dependencies), `no_ebuild` (no repository has an ebuild of the slot);
-* `summary`: `summary` (`updates`, `downgrades`, `new_slots`, `new`, `current`,
+  dependencies), `no_ebuild` (no repository has an ebuild of the slot),
+  `rebuild_reasons` (recorded bindings and their replacement providers);
+* `summary`: `summary` (`updates`, `rebuilds`, `downgrades`, `new_slots`, `new`, `current`,
   `unavailable`), `problems`, `warnings`.
 
 Every checked slot has a `package` line, current ones too.
@@ -150,12 +182,12 @@ checked.
 | Status | Meaning |
 | --- | --- |
 | 0 | Nothing to install. |
-| 1 | Updates, downgrades, new slots or new packages found. |
+| 1 | Updates, rebuilds, downgrades, new slots or new packages found. |
 | 2 | Usage or configuration errors: an unknown target or set, an unreadable profile, a tree not mounted. |
 | 3 | Incomplete check: ebuilds without current metadata, a broken dependency, an interruption. |
 
 With `--check`, 0 and 1 swap places, so that success means there is
-something to install: 0 updates, downgrades, new slots or new packages found,
+something to install: 0 updates, rebuilds, downgrades, new slots or new packages found,
 1 nothing to install; 2 and 3 are as above. Any status but 0 is false for the
 shell, an error included.
 

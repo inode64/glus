@@ -326,7 +326,7 @@ func TestCheckDeepGoesPastASubSlotThatAnUpdateLeftBehind(t *testing.T) {
 
 	_, results := check(t, tree, true, top)
 
-	want := []string{topCurrent, "U dev-libs/icu:0 78 -> 79::gentoo"}
+	want := []string{"R app-misc/top:0 1 -> 1::gentoo", "U dev-libs/icu:0 78 -> 79::gentoo"}
 	if got := describeAll(results); !slices.Equal(got, want) {
 		t.Errorf("deep results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -500,6 +500,7 @@ func TestStatus(t *testing.T) {
 	for status, pending := range map[update.Status]bool{
 		update.StatusCurrent: false, update.StatusUpdate: true, update.StatusDowngrade: true,
 		update.StatusNewSlot: true, update.StatusNew: true, update.StatusUnavailable: false,
+		update.StatusRebuild: true,
 	} {
 		if status.Pending() != pending {
 			t.Errorf("%v.Pending() = %v", status, !pending)

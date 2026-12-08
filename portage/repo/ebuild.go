@@ -22,11 +22,13 @@ var ErrNoMetadata = errors.New("no metadata cache entry; run egencache or emerge
 
 // Ebuild is a package version in a repository, with the metadata that decides whether it can be installed.
 type Ebuild struct {
-	CPV     atom.CPV
-	Slot    atom.Slot
-	EAPI    string
-	License string
-	Repo    *Repo
+	// Dependencies are the dependency metadata, before USE conditionals are evaluated.
+	Dependencies map[string]string
+	CPV          atom.CPV
+	Slot         atom.Slot
+	EAPI         string
+	License      string
+	Repo         *Repo
 	// SrcURI is SRC_URI as the cache holds it, with its USE conditionals: what the ebuild may fetch.
 	SrcURI string
 	// Keywords are the entries of KEYWORDS, such as "amd64" and "~arm64".
@@ -154,5 +156,9 @@ func newEbuild(repo *Repo, cpv atom.CPV, values map[string]string, stale bool) (
 	return Ebuild{
 		Repo: repo, Keywords: strings.Fields(values["KEYWORDS"]), EAPI: eapi, License: values["LICENSE"],
 		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"], IUSE: iuse,
+		Dependencies: map[string]string{
+			"DEPEND": values["DEPEND"], "RDEPEND": values["RDEPEND"], "PDEPEND": values["PDEPEND"],
+			"BDEPEND": values["BDEPEND"], "IDEPEND": values["IDEPEND"],
+		},
 	}, nil
 }
