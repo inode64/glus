@@ -124,6 +124,12 @@ type places struct {
 	lock, logs string
 }
 
+// The commands that read the runs.
+const (
+	statusCommand = "glus status"
+	logsCommand   = "glus logs"
+)
+
 // Status runs "glus status" with args, the arguments after the command name, and returns the exit status.
 func Status(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return showStatus(args, os.Environ(), stdout, stderr, defaultSystem())
@@ -135,23 +141,23 @@ func Logs(_ context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
-	where, rest, status := locate("status", statusUsage, args, env, stdout, stderr, sys)
+	where, rest, status := locate(statusCommand, statusUsage, args, env, stdout, stderr, sys)
 	if where == nil {
 		return status
 	}
 
 	if len(rest) > 0 {
-		return cli.Usage(stdout, stderr, "glus status", statusUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[0]))
+		return cli.Usage(stdout, stderr, statusCommand, statusUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[0]))
 	}
 
 	holder, err := lockHolder(procLocks, where.lock)
 	if err != nil {
-		return cli.Fail(stderr, "glus status", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, statusCommand, err, cli.ExitIncomplete)
 	}
 
 	runs, err := readRuns(where.logs, holder != 0)
 	if err != nil {
-		return cli.Fail(stderr, "glus status", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, statusCommand, err, cli.ExitIncomplete)
 	}
 
 	if holder == 0 {
@@ -162,7 +168,7 @@ func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 }
 
 func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
-	where, rest, status := locate("logs", logsUsage, args, env, stdout, stderr, sys)
+	where, rest, status := locate(logsCommand, logsUsage, args, env, stdout, stderr, sys)
 	if where == nil {
 		return status
 	}
@@ -171,7 +177,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	const words = 2
 
 	if len(rest) > words {
-		return cli.Usage(stdout, stderr, "glus logs", logsUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[words]))
+		return cli.Usage(stdout, stderr, logsCommand, logsUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[words]))
 	}
 
 	holder, err := lockHolder(procLocks, where.lock)
@@ -181,7 +187,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	runs, err := readRuns(where.logs, holder != 0)
 	if err != nil {
-		return cli.Fail(stderr, "glus logs", err, cli.ExitIncomplete)
+		return cli.Fail(stderr, logsCommand, err, cli.ExitIncomplete)
 	}
 
 	if len(rest) == 0 {
@@ -190,7 +196,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	run, err := findRun(runs, rest[0])
 	if err != nil {
-		return cli.Fail(stderr, "glus logs", err, cli.ExitUsage)
+		return cli.Fail(stderr, logsCommand, err, cli.ExitUsage)
 	}
 
 	logs := readCommandLogs(run.dir)
@@ -200,35 +206,35 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	text, err := showStep(logs, rest[1])
 	if errors.Is(err, errNoStep) {
-		return cli.Fail(stderr, "glus logs", err, cli.ExitUsage)
+		return cli.Fail(stderr, logsCommand, err, cli.ExitUsage)
 	}
 
 	if err != nil {
-		status = cli.Fail(stderr, "glus logs", err, cli.ExitIncomplete)
+		status = cli.Fail(stderr, logsCommand, err, cli.ExitIncomplete)
 	}
 
 	return cli.Write(stdout, text, status)
 }
 
-// locate reads the options of a command that reads the runs, and glus.yml, into where the runs keep their lock
+// locate reads the options of command, which reads the runs, and glus.yml, into where the runs keep their lock
 // and logs, and returns them with the arguments. Without them, the command is over with the status returned.
 func locate(command, usage string, args, env []string, stdout, stderr io.Writer, sys *system,
 ) (*places, []string, int) {
-	flags := cli.Flags("glus " + command)
+	flags := cli.Flags(command)
 	logDir := flags.String("log-dir", "", "")
 
 	err := flags.Parse(args)
 	if err != nil {
-		return nil, nil, cli.Usage(stdout, stderr, "glus "+command, usage, err)
+		return nil, nil, cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	vars := variables(env)
 
 	conf, _, err := loadConf(etcDir(vars), vars, func(text string) {
-		say(stderr, "glus "+command+": "+text+"\n")
+		say(stderr, command+": "+text+"\n")
 	})
 	if err != nil {
-		return nil, nil, cli.Fail(stderr, "glus "+command, err, cli.ExitUsage)
+		return nil, nil, cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	maps.Copy(vars, conf)
