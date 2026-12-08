@@ -143,8 +143,8 @@ func (s *System) binaryFiles(ctx context.Context, pkgdir string) ([]binaryFile, 
 // describedBy tells whether entry of the index was written for the file: of its size and time, which Portage
 // compares as numbers.
 func (f binaryFile) describedBy(entry map[string]string) bool {
-	mtime, mtimeErr := strconv.ParseInt(entry["MTIME"], 10, 64)
-	size, sizeErr := strconv.ParseInt(entry["SIZE"], 10, 64)
+	mtime, mtimeErr := strconv.ParseInt(entry[mtimeKey], 10, 64)
+	size, sizeErr := strconv.ParseInt(entry[sizeKey], 10, 64)
 
 	return mtimeErr == nil && sizeErr == nil && mtime == f.mtime && size == f.size
 }
@@ -183,7 +183,7 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 			continue
 		}
 
-		cpv, err := atom.ParseCPV(entry["CPV"])
+		cpv, err := atom.ParseCPV(entry[cpvKey])
 		if err == nil {
 			return builtAs(cpv, entry), nil
 		}
@@ -212,7 +212,7 @@ func (s *System) describe(pkgdir string, file binaryFile, index map[string][]map
 
 // builtAs is the binary package of cpv, built as fields tell: those of its entry in the index, or its own metadata.
 func builtAs(cpv atom.CPV, fields map[string]string) binpkg {
-	return binpkg{cpv: cpv, buildTime: fields["BUILD_TIME"], buildID: fields["BUILD_ID"]}
+	return binpkg{cpv: cpv, buildTime: fields[buildTimeKey], buildID: fields[buildIDKey]}
 }
 
 // placed tells whether Portage looks for the binary package of cpv at name, below PKGDIR, when the index does not

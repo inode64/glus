@@ -14,6 +14,14 @@ import (
 const (
 	// indexFile is the index of the binary packages of a directory, which Portage keeps up to date.
 	indexFile = "Packages"
+	// The keys of an entry of the index: the package, its file below PKGDIR when it is not CPV.tbz2, the size and
+	// time of the file, and its build.
+	cpvKey       = "CPV"
+	pathKey      = "PATH"
+	sizeKey      = "SIZE"
+	mtimeKey     = "MTIME"
+	buildTimeKey = "BUILD_TIME"
+	buildIDKey   = "BUILD_ID"
 	// xpakTrailer is the length of what ends a binary package of the xpak format: the length of its metadata, and
 	// "STOP".
 	xpakTrailer = 8
@@ -56,13 +64,13 @@ func (s *System) readIndex(pkgdir string) (map[string][]map[string]string, error
 			}
 		}
 
-		if entry["CPV"] == "" {
+		if entry[cpvKey] == "" {
 			continue
 		}
 
-		name := entry["PATH"]
+		name := entry[pathKey]
 		if name == "" {
-			name = entry["CPV"] + tbz2Suffix
+			name = entry[cpvKey] + tbz2Suffix
 		}
 
 		entries[name] = append(entries[name], entry)
