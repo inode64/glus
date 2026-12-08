@@ -21,8 +21,10 @@ const doctorUsage = `usage: glus doctor [--json] [--log-dir DIR]
 
 Tells what the system needs, without changing anything: a deprecated profile, a repository or an update that is
 too old, unread news, configuration updates and preserved libraries that wait, installed packages that no
-repository has any more or that have no binary package to install on the clients, services that run replaced
-files, a newer kernel to boot, and too little free space for the builds.
+repository has any more, that were built with an EAPI that the tree bans or that have no binary package to install
+on the clients, older slots of gcc, Python and LLVM that nothing needs, services that run replaced files, a newer
+kernel to boot, a /boot that is not mounted or has no room for another kernel, and too little free space for the
+builds.
 
 Options:
   --json          write one JSON object: the host, how many checks need attention, and each check
@@ -266,7 +268,8 @@ func runOutput(ctx context.Context, env []string, program string, args ...string
 func (d *doctor) checks(ctx context.Context) []finding {
 	return []finding{
 		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
-		d.noEbuild(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.freeSpace(),
+		d.noEbuild(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.boot(),
+		d.freeSpace(),
 	}
 }
 

@@ -23,8 +23,10 @@ that other projects can use to read a Gentoo system:
 * `glus doctor`, which tells what the system needs without changing anything:
   a deprecated profile, a tree or an update that is too old, unread news,
   pending configuration updates and preserved libraries, packages without
-  ebuild or without binary package, services to restart, a pending reboot and
-  too little free space, as text or JSON. See [docs/doctor.md](docs/doctor.md);
+  ebuild, of a banned EAPI or without binary package, older slots of gcc,
+  Python and LLVM that nothing needs, services to restart, a pending reboot, a
+  `/boot` that is not mounted or is full, and too little free space, as text or
+  JSON. See [docs/doctor.md](docs/doctor.md);
 * `glus audit`, which checks the security of the system without changing
   anything: the owners and modes of the base directories and of the files that
   decide who logs in and what root runs; the accounts, with their homes,

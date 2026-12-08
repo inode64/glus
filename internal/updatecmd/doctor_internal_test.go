@@ -73,9 +73,12 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         preserved-libs: none\n",
 		"\n  ok         merges: none interrupted\n",
 		"\n  ok         no-ebuild: every installed package has its ebuild\n",
+		"\n  skipped    eapi: the layout.conf of gentoo bans and deprecates no EAPI\n",
+		"\n  ok         old-slots: one slot each of gcc, Python and LLVM\n",
 		"\n  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients\n",
 		"\n  ok         restart: no process runs replaced files\n",
 		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
+		"\n  ok         boot: 1.0T free\n",
 		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
 }
 
@@ -205,11 +208,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	}
 
 	want := []string{
-		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "binpkgs",
-		"restart", "kernel", "free-space",
+		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "eapi",
+		"old-slots", "binpkgs", "restart", "kernel", "boot", "free-space",
 	}
 	if report.Attention != 12 || report.Host == "" || !slices.Equal(names, want) ||
-		!slices.Equal(report.Checks[8].Items, []string{"=app-misc/gone-1"}) {
+		!slices.Equal(report.Checks[10].Items, []string{"=app-misc/gone-1"}) {
 		t.Errorf("report %+v", report)
 	}
 }
@@ -363,6 +366,73 @@ func TestBuildExclusionsReadTheOptionsAsEmergeDoes(t *testing.T) {
 			t.Errorf("buildExclusions(%q) excludes the kernel sources: %t", options, excluded)
 		}
 	}
+}
+
+func TestDoctorTellsBannedEAPIsAndOlderSlots(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "layout.conf"),
+		"masters =\neapis-banned = 5 6\neapis-deprecated = 7\n")
+	tree.Installed("app-misc/old-1", "0", map[string]string{"EAPI": "6", "RDEPEND": "dev-lang/python:3.12"})
+	tree.Installed("app-misc/older-1", "0", map[string]string{"EAPI": "7"})
+
+	// gcc 13 is left, and selected; python 3.12 is needed by old-1; 3.11 only by an atom that 3.13 satisfies too,
+	// or within || ( ), and the world file asks for llvm 18.
+	for cpv, slot := range map[string]string{
+		"sys-devel/gcc-13.2.0": "13", "sys-devel/gcc-14.2.1_p20250101": "14", "dev-lang/python-3.11.9": "3.11",
+		"dev-lang/python-3.12.8": "3.12", "dev-lang/python-3.13.1": "3.13", "llvm-core/llvm-18.1.8": "18/18.1",
+		"llvm-core/llvm-19.1.7": "19/19.1",
+	} {
+		tree.Installed(cpv, slot, nil)
+	}
+
+	tree.Installed("app-misc/any-1", "0", map[string]string{
+		"RDEPEND": ">=dev-lang/python-3.11 || ( dev-lang/python:3.11 dev-lang/python:3.13 )",
+	})
+	tree.File("/etc/env.d/gcc/config-x86_64-pc-linux-gnu", "CURRENT=x86_64-pc-linux-gnu-13\n")
+	tree.File("/var/lib/portage/world", "app-misc/old\nllvm-core/llvm:18\n")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  eapi: 1 package built with an EAPI that gentoo bans; 1 with a deprecated EAPI (7); "+
+			"emerge --oneshot them again, or update them\n               =app-misc/old-1 (EAPI 6)\n",
+		"\n  attention  old-slots: 2 older slots that nothing needs; gcc-config selects gcc 13, not the newest, 14; "+
+			"emerge --depclean removes them; gcc-config 14\n"+
+			"               sys-devel/gcc:13 (13.2.0): nothing installed needs it\n"+
+			"               dev-lang/python:3.11 (3.11.9): nothing installed needs it\n"+
+			"               dev-lang/python:3.12 (3.12.8): needed by app-misc/old-1\n"+
+			"               llvm-core/llvm:18 (18.1.8): the world file asks for it\n")
+}
+
+func TestDoctorTellsABootWithoutRoomOrNotMounted(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/boot/vmlinuz-"+healthyKernel, strings.Repeat("k", 3000))
+	tree.File("/boot/initramfs-"+healthyKernel+".img", strings.Repeat("i", 2000))
+	tree.File("/boot/vmlinuz-6.6.1-gentoo", strings.Repeat("k", 1000))
+
+	fix.sys.freeSpace = func(string) (float64, error) { return 4096, nil }
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  boot: 4.0K free, and a kernel takes 4.9K; glus kernel clean\n")
+
+	// fstab mounts /boot when the system starts, and it is not mounted.
+	tree.File("/etc/fstab", "/dev/sda1 / ext4 defaults 0 1\n/dev/sda2 /boot ext2 defaults 0 2\n")
+	fix.write(t, "mountinfo", "22 1 8:1 / "+tree.Dir+" rw - ext4 /dev/sda1 rw\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  boot: /boot is not mounted, though fstab mounts it when the system "+
+		"starts: a kernel installed now goes to the root file system; mount /boot\n")
+
+	// With noauto, the system mounts it only when asked.
+	tree.File("/etc/fstab", "/dev/sda2 /boot ext2 noauto 0 2\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  ok         boot: /boot is not mounted: fstab mounts it only when asked (noauto)\n")
 }
 
 func TestDoctorRejectsWrongUsage(t *testing.T) {

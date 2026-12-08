@@ -11,7 +11,7 @@ glus doctor --log-dir /srv/log # the runs of glus update kept elsewhere
 ```
 
 ```text
-GLUS doctor on host: 3 checks need attention
+GLUS doctor on host: 4 checks need attention
   ok         profile: default/linux/amd64/23.0
   ok         tree: gentoo synced 2026-12-05 09:31, 4 hours ago
   attention  update: the last one, started 2026-12-04 03:10:00 CET, ended failed (exit 1); glus logs update
@@ -20,10 +20,15 @@ GLUS doctor on host: 3 checks need attention
   ok         preserved-libs: none
   ok         merges: none interrupted
   ok         no-ebuild: every installed package has its ebuild
+  ok         eapi: no package with an EAPI that gentoo bans; 106 with a deprecated EAPI (7)
+  attention  old-slots: 1 older slot that nothing needs; emerge --depclean removes them
+               sys-devel/gcc:14 (14.3.1_p20251017): nothing installed needs it
+               llvm-core/llvm:22 (22.1.8): needed by dev-lang/rust-1.91.0 and media-libs/mesa-25.3.1
   skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
   ok         kernel: 6.12.58-gentoo runs, the newest installed
+  ok         boot: 412.0M free, and a kernel takes 107.9M
   ok         free-space: /var/tmp/portage (PORTAGE_TMPDIR): 18.4 GiB, /var/cache/distfiles (DISTDIR): 71.1 GiB
 ```
 
@@ -52,9 +57,12 @@ restricted helper while the MCP server remains unprivileged.
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
 | `merges` | a merge stopped and left its directory in `/var/db/pkg`, as [glus lostfiles](lostfiles.md#merges-in-progress) tells |
 | `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
+| `eapi` | installed packages were built with an EAPI that the main repository bans in its `metadata/layout.conf` |
+| `old-slots` | an older slot of gcc, Python or LLVM that nothing needs, or `gcc-config` selects an older gcc |
 | `binpkgs` | installed packages have no binary package in `PKGDIR` |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
+| `boot` | fstab mounts `/boot` at boot and it is not mounted, or it lacks the room of another kernel |
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 
 `update` leaves out the runs that do not bring the whole system up to date:
@@ -62,14 +70,34 @@ those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory, `tree` without `metadata/timestamp.chk`,
-`binpkgs` on a system that makes no binary packages, without `buildpkg` or
+`eapi` when the main repository bans and deprecates no EAPI, `boot` without
+`/boot`, `binpkgs` on a system that makes no binary packages, without `buildpkg` or
 `buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, and
 `free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
 such as without a profile.
 
+`eapi` counts the packages of an EAPI that `layout.conf` deprecates, which the
+tree still uses, without asking for attention: building them again changes
+nothing until their ebuilds move on. A package of a banned EAPI keeps it until
+it is built again; `emerge --oneshot` of its version, or its update, gives it the
+EAPI of the ebuild of today.
+
+`old-slots` lists every older slot of `sys-devel/gcc`, `dev-lang/python` and
+`llvm-core/llvm` with what keeps it: the world file, or the installed packages
+whose recorded dependencies only it satisfies among the installed slots, those
+of other categories first. An atom within `|| ( )` does not count, nor one that
+a newer slot satisfies as well. Only a slot that nothing keeps asks for
+attention: `emerge --depclean` removes it.
+
+`boot` reads fstab and the mount table: `/boot` with `noauto`, which the system
+mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or
+that is a directory of the root file system, a kernel takes as much as the files
+of its release there, its image, `System.map`, `config` and initramfs, with
+their `.old` copies; [glus kernel clean](kernel.md) removes the old ones.
+
 On a system whose tree another host shares, listed in fstab for glus update to
 mount while it runs (`mount: auto`), the checks that read the tree, `profile`,
-`tree`, `etc-update`, `no-ebuild` and `binpkgs`, are `skipped` while it is not
+`tree`, `etc-update`, `no-ebuild`, `eapi` and `binpkgs`, are `skipped` while it is not
 mounted: below the mount point is no tree, or an old one. So is `binpkgs` while
 a shared tree that holds `PKGDIR` is not mounted. `free-space` leaves
 out the directories below it, and a shared tree that is too old asks for the
