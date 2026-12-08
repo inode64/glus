@@ -4,9 +4,7 @@ package inventorycmd
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -36,14 +34,8 @@ Exit status: 0 done; 2 usage errors; 3 incomplete: the database of installed pac
 be read.
 `
 
-const (
-	worldFile = "/var/lib/portage/world"
-	setsFile  = "/var/lib/portage/world_sets"
-	// fileLimit bounds what is read of a file of the system.
-	fileLimit = 16 << 20
-	// inventoryFields are the lines of text that tell the system.
-	inventoryFields = 11
-)
+// inventoryFields are the lines of text that tell the system.
+const inventoryFields = 11
 
 // profileLinks point to the profile: make.profile and, as Portage still accepts it, the old /etc/make.profile.
 func profileLinks() []string {
@@ -135,8 +127,8 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 
 	vars, arch, keywords := configuration(root)
 
-	world, worldErr := lines(root, worldFile)
-	sets, setsErr := lines(root, setsFile)
+	world, worldErr := config.Selected(root, config.WorldFile)
+	sets, setsErr := config.Selected(root, config.WorldSetsFile)
 
 	found := &inventory{
 		Host: host, Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars["CHOST"],
@@ -214,29 +206,6 @@ func enabledFlags(database *vdb.DB, pkg vdb.Package) []string {
 	slices.Sort(flags)
 
 	return slices.Compact(flags)
-}
-
-// lines are the lines of the file name that are not empty or comments; none when it does not exist.
-func lines(root *fsroot.Root, name string) ([]string, error) {
-	content, err := root.ReadFileLimit(name, fileLimit)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []string{}, nil
-	}
-
-	if err != nil {
-		return []string{}, err
-	}
-
-	found := []string{}
-
-	for line := range strings.Lines(string(content)) {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") {
-			found = append(found, line)
-		}
-	}
-
-	return found, nil
 }
 
 // text words the inventory as lines: the system, then a package per line.

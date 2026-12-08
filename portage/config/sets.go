@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 )
 
 const (
-	worldFile     = "/var/lib/portage/world"
-	worldSetsFile = "/var/lib/portage/world_sets"
+	// WorldFile lists the packages that the administrator selected, which emerge --depclean keeps.
+	WorldFile = "/var/lib/portage/world"
+	// WorldSetsFile lists the sets that the administrator selected.
+	WorldSetsFile = "/var/lib/portage/world_sets"
 	userSetsDir   = "/etc/portage/sets"
 	setPrefix     = "@"
 	// profileSetFormat is the profile format whose packages file also defines @profile.
@@ -113,18 +116,18 @@ func (c *Config) setMembers(name string) ([]line, error) {
 			{text: setPrefix + SetSystem, source: "", number: 0},
 		}, nil
 	case SetSelected:
-		packages, err := c.readSetFile(worldFile)
+		packages, err := readSetFile(c.root, WorldFile)
 		if err != nil {
 			return nil, err
 		}
 
-		sets, err := c.readSetFile(worldSetsFile)
+		sets, err := readSetFile(c.root, WorldSetsFile)
 
 		return append(packages, sets...), err
 	case SetSelectedPackages:
-		return c.readSetFile(worldFile)
+		return readSetFile(c.root, WorldFile)
 	case SetSelectedSets:
-		return c.readSetFile(worldSetsFile)
+		return readSetFile(c.root, WorldSetsFile)
 	case SetSystem:
 		return c.systemSet, nil
 	case SetProfile:
@@ -138,21 +141,34 @@ func (c *Config) setMembers(name string) ([]line, error) {
 		return nil, fmt.Errorf("%w: @%s", ErrUnknownSet, name)
 	}
 
-	return c.readSetFile(file)
+	return readSetFile(c.root, file)
 }
 
 // readSetFile reads a file of atoms and set names; a missing world file is an empty world, but one that cannot
 // be read, as by a user other than root, is an error.
-func (c *Config) readSetFile(name string) ([]line, error) {
-	_, err := c.root.Lstat(name)
+func readSetFile(root *fsroot.Root, name string) ([]line, error) {
+	_, err := root.Lstat(name)
 	if err != nil {
 		return nil, nil //nolint:nilerr // A missing file is an empty set.
 	}
 
-	_, err = c.root.ReadFile(name)
+	_, err = root.ReadFile(name)
 	if err != nil {
 		return nil, fmt.Errorf("read package set: %w", err)
 	}
 
-	return readLines(c.root, name), nil
+	return readLines(root, name), nil
+}
+
+// Selected are the atoms and set names that the file name of root lists, as WorldFile and WorldSetsFile do, read
+// as Set reads them.
+func Selected(root *fsroot.Root, name string) ([]string, error) {
+	lines, err := readSetFile(root, name)
+
+	selected := make([]string, 0, len(lines))
+	for _, item := range lines {
+		selected = append(selected, item.text)
+	}
+
+	return selected, err
 }

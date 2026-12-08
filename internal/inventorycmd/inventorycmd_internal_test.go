@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -26,8 +27,8 @@ func newSystem(t *testing.T) *portagetest.Tree {
 
 	tree := portagetest.New(t)
 	tree.File(makeConf, "CFLAGS=\"-O2 -pipe\"\nCXXFLAGS=\"${CFLAGS}\"\nLDFLAGS=\"-Wl,-O1\"\n")
-	tree.File(worldFile, "# kept by hand\napp-editors/vim\n\nnet-misc/openssh\n")
-	tree.File(setsFile, "@kernels\n")
+	tree.File(config.WorldFile, "# kept by hand\napp-editors/vim\n\nnet-misc/openssh\n")
+	tree.File(config.WorldSetsFile, "@kernels\n")
 	tree.File(kernels.RunningFile, "6.12.58-gentoo\n")
 	tree.Installed(openssl, "0/3", map[string]string{
 		"IUSE": "+asm -fips test ktls", "USE": "abi_x86_64 amd64 asm ktls", "BUILD_TIME": "1765000000",
@@ -104,7 +105,7 @@ func TestInventoryWithoutTheRepositories(t *testing.T) {
 		t.Errorf("inventory = %d, stderr %q, stdout:\n%s", status, stderr, stdout)
 	}
 
-	err = os.Chmod(filepath.Join(tree.Dir, worldFile), 0)
+	err = os.Chmod(filepath.Join(tree.Dir, config.WorldFile), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

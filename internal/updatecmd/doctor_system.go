@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/atom"
+	portageconfig "github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -22,11 +23,9 @@ const (
 	// gccConfigDir holds the compiler that gcc-config selects for each CHOST, in the CURRENT of config-CHOST.
 	gccConfigDir = "/etc/env.d/gcc"
 	gccPackage   = "sys-devel/gcc"
-	// worldFile lists the packages that the administrator asked for, which emerge --depclean keeps.
-	worldFile = "/var/lib/portage/world"
 	// shownNeeders are the packages that a line of old-slots names as needing a slot.
 	shownNeeders = 3
-	// configLimit bounds what is read of a file of configuration, such as layout.conf or the world file.
+	// configLimit bounds what is read of a file of configuration, such as layout.conf.
 	configLimit = 1 << 20
 )
 
@@ -369,15 +368,15 @@ func eachStrictAtom(node atom.Node, visit func(text string)) {
 
 // worldAtoms are the packages of the world file of root, without the sets of world_sets.
 func worldAtoms(root *fsroot.Root) []atom.Dep {
-	content, err := root.ReadFileLimit(worldFile, configLimit)
+	selected, err := portageconfig.Selected(root, portageconfig.WorldFile)
 	if err != nil {
 		return nil
 	}
 
 	var deps []atom.Dep
 
-	for line := range strings.Lines(string(content)) {
-		dep, err := atom.ParseDep(strings.TrimSpace(line), atom.DepOptions{Wildcards: false, Blockers: false})
+	for _, line := range selected {
+		dep, err := atom.ParseDep(line, atom.DepOptions{Wildcards: false, Blockers: false})
 		if err == nil {
 			deps = append(deps, dep)
 		}
