@@ -75,7 +75,7 @@ type privilegedFile struct {
 // FUSE, which root may not read, and those of the network, which belong to other systems.
 func skippedFS(fsType string) bool {
 	return networkFS(fsType) || strings.HasPrefix(fsType, "fuse.") || slices.Contains([]string{
-		"proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs", "pstore",
+		procFS, "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "securityfs", "debugfs", "tracefs", "pstore",
 		"bpf", "configfs", "fusectl", "fuse", "mqueue", "hugetlbfs", "efivarfs", "binfmt_misc", "autofs", "nsfs",
 		"rpc_pipefs", "nfsd", "selinuxfs", "overlay",
 	}, fsType)
@@ -202,7 +202,7 @@ func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 
 	later := a.later(points, shown, leave)
 
-	leave["/proc"] = "proc"
+	leave["/proc"] = procFS
 	leave["/sys"] = "sysfs"
 
 	for _, dir := range a.exclude {

@@ -3,7 +3,6 @@ package updatecmd
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,7 +12,7 @@ import (
 // oomKills is the count of the processes that the OOM killer killed since the system started, from /proc/vmstat,
 // or -1 when the kernel does not tell it.
 func (j *job) oomKills() int {
-	content, err := os.ReadFile(filepath.Join(j.sys.root, "proc", "vmstat"))
+	content, err := os.ReadFile(j.sys.proc("vmstat"))
 	if err != nil {
 		return -1
 	}

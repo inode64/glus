@@ -30,6 +30,10 @@ const (
 	capRevision3Size = 24
 	// capAttributeSize is room for the attribute of any revision.
 	capAttributeSize = 64
+	// capPrefix starts the name of a capability, as getcap and setcap write it.
+	capPrefix = "cap_"
+	// malformedCapability words an attribute that holds no capabilities that glus can read.
+	malformedCapability = "malformed capabilities"
 )
 
 // capabilityNames are the names of the capabilities by number, as linux/capability.h defines them.
@@ -65,21 +69,22 @@ func fileCapability(path string) ([]byte, error) {
 // inheritable and p when permitted. A value that is no capability attribute is said to be one.
 func capabilityWords(value []byte) string {
 	if len(value) < capWordSize {
-		return "malformed capabilities"
+		return malformedCapability
 	}
 
 	magic := binary.LittleEndian.Uint32(value)
+	revision := magic & capRevisionMask
 
 	var words int
 
 	switch {
-	case magic&capRevisionMask == capRevision1 && len(value) >= capRevision1Size:
+	case revision == capRevision1 && len(value) >= capRevision1Size:
 		words = 1
-	case magic&capRevisionMask == capRevision2 && len(value) >= capRevision2Size,
-		magic&capRevisionMask == capRevision3 && len(value) >= capRevision3Size:
+	case revision == capRevision2 && len(value) >= capRevision2Size,
+		revision == capRevision3 && len(value) >= capRevision3Size:
 		words = 2
 	default:
-		return "malformed capabilities"
+		return malformedCapability
 	}
 
 	var permitted, inheritable uint64
@@ -92,7 +97,7 @@ func capabilityWords(value []byte) string {
 
 	text := groupCapabilities(permitted, inheritable, magic&capEffective != 0)
 
-	if magic&capRevisionMask == capRevision3 {
+	if revision == capRevision3 {
 		// The capabilities apply only in the user namespace whose root is that user.
 		text += " [rootid=" + strconv.FormatUint(uint64(binary.LittleEndian.Uint32(value[capRevision2Size:])), 10) + "]"
 	}
@@ -147,10 +152,10 @@ func groupCapabilities(permitted, inheritable uint64, effective bool) string {
 // capabilityName is the name of the capability number, as cap_net_raw, or its number when it has none yet.
 func capabilityName(number int) string {
 	if names := capabilityNames(); number < len(names) {
-		return "cap_" + names[number]
+		return capPrefix + names[number]
 	}
 
-	return "cap_" + strconv.Itoa(number)
+	return capPrefix + strconv.Itoa(number)
 }
 
 // capabilities tells the files with capabilities, which run with some of root's rights, that no package installed

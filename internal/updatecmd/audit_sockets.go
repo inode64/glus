@@ -36,6 +36,15 @@ const (
 	commLimit   = 4096
 	protocolTCP = "tcp"
 	protocolUDP = "udp"
+	// kernelInode is the inode of a socket that the kernel holds, which no open file holds.
+	kernelInode = "0"
+	// An address of /proc/net is in hexadecimal, in words of 32 bits, and its port has 16 bits.
+	hexBase     = 16
+	addressWord = 4
+	portBits    = 16
+	// The sizes of IPv4 and IPv6 addresses.
+	net4Size = 4
+	net6Size = 16
 )
 
 // socketTable is a table of /proc/net and the state of the sockets of it that wait.
@@ -93,7 +102,7 @@ func (a *audit) listening(ctx context.Context) finding {
 		item.programs, item.alien = holders.of(item.inode)
 
 		switch {
-		case item.inode == "0":
+		case item.inode == kernelInode:
 			item.programs = []string{"the kernel"}
 		case len(item.programs) == 0:
 			unknownHolders++
@@ -119,8 +128,8 @@ func (a *audit) listening(ctx context.Context) finding {
 
 	switch {
 	case aliens > 0:
-		return found(name, stateAttention, summary+"; "+cli.Plural(aliens, "held", "held")+" by a program that no "+
-			"package installed", "find what started them", items)
+		return found(name, stateAttention, summary+"; "+strconv.Itoa(aliens)+" held by a program that no package "+
+			"installed", "find what started them", items)
 	case unknownHolders > 0 && unread > 0:
 		return found(name, stateUnknown, summary+"; "+cli.Plural(unknownHolders, "has", "have")+
 			" no process that could be read", asRoot, items)
@@ -140,7 +149,7 @@ func (a *audit) readSockets() ([]socket, error) {
 	var sockets []socket
 
 	for _, table := range socketTables() {
-		content, err := os.ReadFile(filepath.Join(a.sys.root, "proc", "net", table.name))
+		content, err := os.ReadFile(a.sys.proc("net", table.name))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -186,13 +195,13 @@ func socketAddress(field string) (netip.AddrPort, bool) {
 		return netip.AddrPort{}, false
 	}
 
-	port, err := strconv.ParseUint(portText, 16, 16)
+	port, err := strconv.ParseUint(portText, hexBase, portBits)
 	if err != nil {
 		return netip.AddrPort{}, false
 	}
 
 	// Each word as the host stores it, to the order of the network.
-	for offset := 0; offset < len(raw); offset += capWordSize {
+	for offset := 0; offset < len(raw); offset += addressWord {
 		binary.BigEndian.PutUint32(raw[offset:], binary.NativeEndian.Uint32(raw[offset:]))
 	}
 
@@ -200,12 +209,6 @@ func socketAddress(field string) (netip.AddrPort, bool) {
 
 	return netip.AddrPortFrom(address.Unmap(), uint16(port)), true
 }
-
-// The sizes of IPv4 and IPv6 addresses.
-const (
-	net4Size = 4
-	net6Size = 16
-)
 
 // socketOwners are the processes that hold each socket, by its inode.
 type socketOwners map[string][]process
@@ -237,7 +240,7 @@ func (a *audit) socketHolders(ctx context.Context, sockets []socket) (socketOwne
 		wanted[item.inode] = true
 	}
 
-	proc := filepath.Join(a.sys.root, "proc")
+	proc := a.sys.proc()
 	owners := socketOwners{}
 	unread := 0
 

@@ -63,6 +63,14 @@ type system struct {
 	mountInfo string
 }
 
+// procFS is the file system through which the kernel tells itself and its processes, which it mounts on /proc.
+const procFS = "proc"
+
+// proc is the path of names within the /proc of root.
+func (s *system) proc(names ...string) string {
+	return filepath.Join(append([]string{s.root, procFS}, names...)...)
+}
+
 func defaultSystem() *system {
 	dialer := new(net.Dialer)
 	dialer.Timeout = slackConnect
