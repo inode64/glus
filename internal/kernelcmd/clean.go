@@ -216,10 +216,12 @@ type cleaning struct {
 	out, errOut   io.Writer
 	verb          string
 	removed, left int
-	freed         int64
-	status        int
-	pretend       bool
-	bootChanged   bool
+	// failed counts the kernels with a path that could not be removed, which do not count as removed.
+	failed      int
+	freed       int64
+	status      int
+	pretend     bool
+	bootChanged bool
 }
 
 func (c *cleaning) say(text string) {
@@ -229,7 +231,7 @@ func (c *cleaning) say(text string) {
 // clean removes the kernels that are not kept, or tells what it would remove.
 func (s *system) clean(opts *options, stdout, stderr io.Writer) int {
 	run := &cleaning{
-		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, freed: 0, status: cli.ExitOK,
+		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, failed: 0, freed: 0, status: cli.ExitOK,
 		pretend: opts.pretend, bootChanged: false,
 	}
 	if opts.pretend {
@@ -264,6 +266,8 @@ func (s *system) clean(opts *options, stdout, stderr io.Writer) int {
 func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
 	run.say(run.verb + plan.release + ":\n")
 
+	whole := true
+
 	for _, item := range plan.paths {
 		if !item.remove {
 			run.left += boolCount(item.owner != "")
@@ -276,6 +280,7 @@ func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
 			err := s.removePath(item.name)
 			if err != nil {
 				run.status = max(run.status, fail(run.errOut, err, exitFailed))
+				whole = false
 
 				continue
 			}
@@ -286,7 +291,11 @@ func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
 		run.say(pathLine(item))
 	}
 
-	run.removed++
+	if whole {
+		run.removed++
+	} else {
+		run.failed++
+	}
 }
 
 // kernelCount words a count of kernels.
@@ -294,12 +303,17 @@ func kernelCount(count int) string {
 	return cli.Plural(count, "kernel", "kernels")
 }
 
-// cleanSummary tells what clean removed, what it left to the packages, and that the boot loader needs its menu
-// updated when it removed files of /boot.
+// cleanSummary tells what clean removed, the kernels that it could not remove whole, what it left to the packages,
+// and that the boot loader needs its menu updated when it removed files of /boot.
 func (s *system) cleanSummary(run *cleaning) int {
 	text := "No kernel to remove\n"
-	if run.removed > 0 {
-		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed) + "\n"
+	if run.removed+run.failed > 0 {
+		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed)
+		if run.failed > 0 {
+			text += "; " + kernelCount(run.failed) + " not removed whole"
+		}
+
+		text += "\n"
 	}
 
 	if run.left > 0 {

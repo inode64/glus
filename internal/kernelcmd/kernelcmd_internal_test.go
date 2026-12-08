@@ -2,6 +2,7 @@ package kernelcmd
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,12 +77,19 @@ func newSystem(t *testing.T) string {
 func runKernel(t *testing.T, dir string, args ...string) result {
 	t.Helper()
 
+	return runRemoving(t, dir, os.RemoveAll, args...)
+}
+
+// runRemoving runs glus kernel on the system at dir, with remove in place of os.RemoveAll.
+func runRemoving(t *testing.T, dir string, remove func(string) error, args ...string) result {
+	t.Helper()
+
 	opts, err := parse(args)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	opts.root, opts.mountInfo = dir, filepath.Join(dir, mountInfo)
+	opts.root, opts.mountInfo, opts.remove = dir, filepath.Join(dir, mountInfo), remove
 
 	var stdout, stderr bytes.Buffer
 
@@ -186,6 +194,24 @@ func TestCleanRemovesTheKernelsThatNothingKeeps(t *testing.T) {
 	again := runKernel(t, dir, "clean", "--keep", "3")
 	if !strings.Contains(again.stdout, "\nNo kernel to remove\n") || strings.Contains(again.stdout, "grub-mkconfig") {
 		t.Errorf("again:\n%s", again.stdout)
+	}
+}
+
+// A kernel with a path that clean could not remove does not count as removed.
+func TestCleanTellsTheKernelsThatItCouldNotRemove(t *testing.T) {
+	t.Parallel()
+
+	got := runRemoving(t, newSystem(t), func(name string) error {
+		if strings.HasSuffix(name, "/usr/src/linux-6.6.1-gentoo") {
+			return fs.ErrPermission
+		}
+
+		return os.RemoveAll(name)
+	}, "clean")
+
+	if got.status != exitFailed || got.stderr != "glus kernel: remove the kernel: permission denied\n" ||
+		!strings.Contains(got.stdout, "\nRemoved 2 kernels, 42; 1 kernel not removed whole\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
 	}
 }
 

@@ -73,7 +73,9 @@ func entryDirs() []string {
 }
 
 type options struct {
-	root string
+	// remove removes a path of the host, a file or a tree: tests make it fail.
+	remove func(string) error
+	root   string
 	// mountInfo is the mount table of the running system.
 	mountInfo string
 	action    string
@@ -92,7 +94,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func parse(args []string) (*options, error) {
-	opts := &options{root: "/", mountInfo: fstab.MountInfo, action: "", keep: defaultKeep, pretend: false}
+	opts := &options{
+		root: "/", mountInfo: fstab.MountInfo, action: "", remove: os.RemoveAll, keep: defaultKeep, pretend: false,
+	}
 	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
@@ -126,6 +130,7 @@ type system struct {
 	running string
 	// entries is a directory of entries of the boot loader that holds some, or empty.
 	entries string
+	remove  func(string) error
 	kernels []kernels.Kernel
 	mount   kernels.Mount
 }
@@ -153,7 +158,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	sys := &system{
 		root: root, index: index, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
-		mount: kernels.BootMount(root, opts.mountInfo),
+		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
 	}
 
 	if opts.action == listAction {
@@ -250,7 +255,7 @@ func fail(stderr io.Writer, err error, status int) int {
 
 // removePath removes the path, a file or a tree, from the system.
 func (s *system) removePath(name string) error {
-	err := os.RemoveAll(s.root.Host(name))
+	err := s.remove(s.root.Host(name))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove the kernel: %w", err)
 	}
