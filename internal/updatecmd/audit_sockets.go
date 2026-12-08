@@ -118,12 +118,8 @@ func (a *audit) listening(ctx context.Context) finding {
 		return cmp.Compare(boolRank(!one.alien), boolRank(!other.alien))
 	})
 
-	items := make([]string, 0, len(sockets))
-	for index := range sockets {
-		items = append(items, sockets[index].words())
-	}
-
 	summary := cli.Plural(len(sockets), "socket waits", "sockets wait")
+	items := socketLines(sockets)
 
 	switch {
 	case aliens > 0:
@@ -136,6 +132,31 @@ func (a *audit) listening(ctx context.Context) finding {
 	default:
 		return found(name, stateOK, summary+", each held by a program of a package or by the kernel", "", items)
 	}
+}
+
+// socketLines are the lines of the sockets, in order. The sockets of the same address and programs, as each thread
+// of a server that uses SO_REUSEPORT opens, are one line, with their number.
+func socketLines(sockets []socket) []string {
+	var lines []string
+
+	counts := map[string]int{}
+
+	for index := range sockets {
+		words := sockets[index].words()
+		if counts[words] == 0 {
+			lines = append(lines, words)
+		}
+
+		counts[words]++
+	}
+
+	for index, words := range lines {
+		if counts[words] > 1 {
+			lines[index] = words + " (" + strconv.Itoa(counts[words]) + " sockets)"
+		}
+	}
+
+	return lines
 }
 
 // words tell the socket and what holds it.

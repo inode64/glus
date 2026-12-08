@@ -64,17 +64,18 @@ func TestAuditTellsTheKernelTheSocketsAndTheCapabilities(t *testing.T) {
 	tree.file("/proc/sys/fs/suid_dumpable", "1\n", 0o644)
 	tree.file("/proc/sys/fs/protected_symlinks", "1\n", 0o644)
 
-	// sshd of its package waits on 22, a program of no package on 127.0.0.1:8080, a container on [::]:8080 and the
-	// kernel on UDP 53; a connected socket does not wait.
+	// sshd of its package waits on 22, twice, a program of no package on 127.0.0.1:8080, a container on [::]:8080
+	// and the kernel on UDP 53; a connected socket does not wait.
 	tree.file("/proc/net/tcp", socketHeader+socketLine("00000000:0016", tcpListen, "1001")+
+		socketLine("00000000:0016", tcpListen, "1006")+
 		socketLine("0100007F:1F90", tcpListen, "1002")+socketLine("0100007F:0050", "01", "1003"), 0o644)
 	tree.file("/proc/net/tcp6", socketHeader+socketLine("00000000000000000000000000000000:1F90", tcpListen, "1004"),
 		0o644)
 	tree.file("/proc/net/udp6", socketHeader+socketLine("00000000000000000000000001000000:0035", udpUnconnected,
 		"0"), 0o644)
 	vdbtest.Install(t, tree.dir, "net-misc/openssh-10.0", "0", "dir /usr/sbin", "obj /usr/sbin/sshd 0 1")
-	tree.process("100", "sshd", "/usr/sbin/sshd", tree.dir, "1001")
-	tree.process("101", "sshd", "/usr/sbin/sshd (deleted)", tree.dir, "1001")
+	tree.process("100", "sshd", "/usr/sbin/sshd", tree.dir, "1001", "1006")
+	tree.process("101", "sshd", "/usr/sbin/sshd (deleted)", tree.dir, "1001", "1006")
 	tree.process("200", "listener", "/opt/rogue/listener", tree.dir, "1002", "1003")
 	tree.mkdir("/var/lib/container", 0o755)
 	tree.process("300", "app", "/usr/bin/app", filepath.Join(tree.dir, "var", "lib", "container"), "1004")
@@ -101,10 +102,10 @@ func TestAuditTellsTheKernelTheSocketsAndTheCapabilities(t *testing.T) {
 		"\n  attention  sysctl: 2 kernel settings to harden; set them in /etc/sysctl.d, "+
 			"and run sysctl --system\n               kernel.dmesg_restrict = 0, 1 wanted\n"+
 			"               fs.suid_dumpable = 1, 0 or 2 wanted\n",
-		"\n  attention  listening: 4 sockets wait; 1 held by a program that no package installed; find what started "+
+		"\n  attention  listening: 5 sockets wait; 1 held by a program that no package installed; find what started "+
 			"them\n               tcp 127.0.0.1:8080: listener: /opt/rogue/listener, of no package\n"+
 			"               tcp 0.0.0.0:22: sshd: /usr/sbin/sshd of net-misc/openssh-10.0; sshd: /usr/sbin/sshd, "+
-			"replaced since it started\n"+
+			"replaced since it started (2 sockets)\n"+
 			"               tcp [::]:8080: app: /usr/bin/app in a container\n"+
 			"               udp [::1]:53: the kernel\n",
 		"\n  attention  capabilities: 1 file; reinstall the package of a changed file; setcap -r a file that nothing "+
