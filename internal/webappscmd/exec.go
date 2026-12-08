@@ -65,17 +65,26 @@ func (c *command) describe() string {
 	return "$ " + c.String()
 }
 
-// serviceCommand runs action (status, stop or start) on service with the init system.
+// The actions on a service, and the programs of OpenRC and systemd that run them.
+const (
+	statusAction = "status"
+	stopAction   = "stop"
+	startAction  = "start"
+	rcService    = "rc-service"
+	systemctl    = "systemctl"
+)
+
+// serviceCommand runs action (statusAction, stopAction or startAction) on service with the init system.
 func serviceCommand(init, service, action string) command {
-	args := []string{"rc-service", service, action}
+	args := []string{rcService, service, action}
 
 	switch {
-	case init == webapps.Systemd && action == "status":
-		args = []string{"systemctl", "--quiet", "is-active", service}
+	case init == webapps.Systemd && action == statusAction:
+		args = []string{systemctl, "--quiet", "is-active", service}
 	case init == webapps.Systemd:
-		args = []string{"systemctl", action, service}
-	case action == "status":
-		args = []string{"rc-service", "--quiet", service, action}
+		args = []string{systemctl, action, service}
+	case action == statusAction:
+		args = []string{rcService, "--quiet", service, action}
 	}
 
 	return command{as: nil, dir: "/", args: args, env: os.Environ()}

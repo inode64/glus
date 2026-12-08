@@ -345,12 +345,12 @@ func (s *session) stopServices(ctx context.Context, subject string, services []s
 	var stopped []string
 
 	for _, service := range services {
-		status := serviceCommand(s.init, service, "status")
+		status := serviceCommand(s.init, service, statusAction)
 		if !s.exec.succeeds(&status) {
 			continue
 		}
 
-		if !s.runAll(ctx, subject, []command{serviceCommand(s.init, service, "stop")}) {
+		if !s.runAll(ctx, subject, []command{serviceCommand(s.init, service, stopAction)}) {
 			return stopped, false
 		}
 
@@ -364,7 +364,7 @@ func (s *session) stopServices(ctx context.Context, subject string, services []s
 // included: they ran before.
 func (s *session) startServices(ctx context.Context, subject string, stopped []string) {
 	for _, service := range slices.Backward(stopped) {
-		s.runAll(context.WithoutCancel(ctx), subject, []command{serviceCommand(s.init, service, "start")})
+		s.runAll(context.WithoutCancel(ctx), subject, []command{serviceCommand(s.init, service, startAction)})
 	}
 }
 
