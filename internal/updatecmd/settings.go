@@ -82,6 +82,8 @@ type settings struct {
 	healthchecks, webapps string
 	// categories are those whose installed packages --rebuild builds again.
 	categories string
+	// deep and withBdeps are explicit dependency options for this update, not persisted defaults.
+	deep, withBdeps string
 	// clients are the SSH destinations of the clients that install the binary packages of this system.
 	clients, clientsClean, clientsEtc, clientsEtcExclude string
 	// selection names the clients that glus clients updates; chosen are those it chooses, every one without it.
@@ -124,6 +126,7 @@ func newSettings(vars map[string]string) *settings {
 		minFree: get("GLUS_MIN_FREE_GB", "2"), minFreeGB: 0,
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
 		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
+		deep: no, withBdeps: "",
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
 		clientsEtc: get("GLUS_CLIENTS_ETC", yes), clientsEtcExclude: get("GLUS_CLIENTS_ETC_EXCLUDE", ""),
 		selection: nil, chosen: nil,
@@ -351,6 +354,7 @@ func (s *settings) switches() []namedSetting {
 		{&s.system, []string{"--system", "--no-system"}, updateOnly},
 		{&s.world, []string{"--world"}, updateOnly},
 		{&s.full, []string{"--full"}, updateOnly},
+		{&s.deep, []string{"-D", "--deep", "--no-deep"}, updateOnly},
 		{&s.fetch, []string{"-f", "--fetch", "--no-fetch"}, updateOnly},
 		{&s.debug, []string{"--debug", "--no-debug"}, runGroup},
 		{&s.quiet, []string{"-q", "--quiet", "--no-quiet"}, runGroup},
@@ -362,6 +366,7 @@ func (s *settings) words() []namedSetting {
 	return []namedSetting{
 		{&s.exclude, []string{"-e", "--exclude"}, emergeGroup},
 		{&s.packages, []string{"-p", "--packages"}, updateOnly},
+		{&s.withBdeps, []string{"--with-bdeps"}, updateOnly},
 		{&s.binary, []string{"-b", "--binary"}, emergeGroup},
 		{&s.color, []string{"--color"}, runGroup},
 		{&s.email, []string{"--email", "-email"}, runGroup},
@@ -412,6 +417,7 @@ func (s *settings) validate(found func(string) bool) []string {
 
 	check(choice("GLUS_SYNC", s.sync, yes, no, auto))
 	check(choice("GLUS_MOUNT", s.mount, auto, no))
+	check(choice("--with-bdeps", s.withBdeps, "", "y", "n"))
 
 	for _, value := range []struct{ name, value string }{
 		{"GLUS_FETCH", s.fetch},
@@ -429,13 +435,12 @@ func (s *settings) validate(found func(string) bool) []string {
 		{"system", s.system},
 		{"world", s.world},
 		{"full", s.full},
+		{"--deep", s.deep},
 	} {
 		check(boolean(value.name, value.value))
 	}
 
-	problems = append(problems, s.packagesOnlyProblems()...)
-	problems = append(problems, s.rebuildProblems()...)
-	problems = append(problems, s.clientsProblems()...)
+	problems = slices.Concat(problems, s.packagesOnlyProblems(), s.rebuildProblems(), s.clientsProblems())
 	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, "autoonly"))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 

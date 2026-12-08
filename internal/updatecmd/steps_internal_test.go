@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	fullFlag    = "--full"
 	planStep    = "[INFO] Plan step: "
 	planCommand = "[INFO] Plan command: "
 	rustBin     = "dev-lang/rust-bin"
@@ -83,13 +84,17 @@ func TestSetsAreUpdatedWhenChosen(t *testing.T) {
 		args       []string
 	}{
 		{"-u @security ", "@live-rebuild", nil},
-		{"-u @golang-rebuild ", securitySet, []string{noSec, "--go"}},
+		{"-u --deep --with-bdeps=y @golang-rebuild ", securitySet, []string{noSec, "--go"}},
 		{"-u @modules-rebuild ", securitySet, []string{noSec, "--modules"}},
-		{"-u app-test/pkg @security @golang-rebuild @modules-rebuild ", "@live", []string{"-p", "app-test/pkg", "-gm"}},
+		{
+			"-u --deep --with-bdeps=y app-test/pkg @security @golang-rebuild @modules-rebuild ",
+			"@live",
+			[]string{"-p", "app-test/pkg", "-gm"},
+		},
 		{"@live-rebuild ", "Update sets", []string{noSec, "--live"}},
 		{"-u portage ", "Update sets", []string{noSec}},
 		{"-uDN world --complete-graph=y --with-bdeps=y ", securitySet, []string{worldFlag}},
-		{"-ueDN world --complete-graph=y --with-bdeps=y ", "@live-rebuild", []string{"--full", "-l"}},
+		{"-ueDN world --complete-graph=y --with-bdeps=y ", "@live-rebuild", []string{fullFlag, "-l"}},
 	} {
 		fix := newFixture(t, "")
 		got := fix.run(t, append([]string{planFlag, colorOff}, test.args...)...)
@@ -97,6 +102,52 @@ func TestSetsAreUpdatedWhenChosen(t *testing.T) {
 		assertStatus(t, got, 0)
 		assertContains(t, got.stdout, test.want, "@preserved-rebuild")
 		assertLacks(t, got.stdout, test.lack)
+	}
+}
+
+func TestSelectedUpdatePassesDependencyOptionsToFetchAndBuild(t *testing.T) {
+	t.Parallel()
+
+	for _, deep := range []string{"--deep", "-D"} {
+		fix := newFixture(t, "")
+		fix.setenv("EMERGE_OPTS", "--with-bdeps=n")
+		got := fix.run(t, packagesOnlyFlag, rustBin, deep, "--with-bdeps=y", colorOff, quietFlag)
+
+		assertStatus(t, got, 0)
+
+		calls := fix.calls(t, emergeFn)
+		if len(calls) != 2 {
+			t.Fatalf("emerge calls %v; want fetch and build", calls)
+		}
+
+		for _, call := range calls {
+			assertContains(t, call, "--with-bdeps=n --deep --with-bdeps=y", "-u -- "+rustBin)
+		}
+	}
+}
+
+func TestBuildDependencyChoiceOverridesSetDefaults(t *testing.T) {
+	t.Parallel()
+
+	for _, target := range []string{"--go", worldFlag, fullFlag} {
+		fix := newFixture(t, "")
+		got := fix.run(t, planFlag, target, "--with-bdeps", "n", noSec, colorOff)
+
+		assertStatus(t, got, 0)
+		assertContains(t, got.stdout, "--with-bdeps=n")
+		assertLacks(t, got.stdout, "--with-bdeps=y")
+	}
+}
+
+func TestDependencyOptionsRejectInvalidValues(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	got := fix.run(t, packagesOnlyFlag, rustBin, "--with-bdeps=invalid", colorOff)
+	assertStatus(t, got, 2)
+
+	if calls := fix.calls(t, emergeFn); len(calls) != 0 {
+		t.Errorf("invalid options ran emerge: %v", calls)
 	}
 }
 

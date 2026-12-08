@@ -18,12 +18,26 @@ glus update --plan                           # the steps and commands, run nothi
 glus update --pretend --world                # Portage in pretend mode
 glus update --world --binary only --notify always
 glus update --packages-only dev-lang/rust-bin
+glus update --packages-only app-backup/restic --deep --with-bdeps=y
 glus update --rebuild "dev-ruby dev-python"   # rebuild every package of these categories
 glus update --help
 ```
 
 For the same options, `glus update --plan` writes the same plan as
 `glus.sh --plan` did, command for command.
+
+Use `--deep` (`-D`) with selected packages to update their installed
+dependencies too. `--with-bdeps=y` includes build dependencies, so an update
+of Go can rebuild an otherwise current application. These options reach both
+the fetch and build commands. Without them, `--packages-only` keeps its
+limited update behavior; Portage decides whether to include build
+dependencies, including its binary-package policy.
+
+`--go` includes `@golang-rebuild` with `--deep --with-bdeps=y`. Updating that
+set without `--deep` can leave Go and the applications unchanged, even when
+the compiler has a new sub-slot. `--world` and `--full` already include deep
+build dependencies. An explicit `--with-bdeps=n` overrides the build
+dependency default of these three modes.
 
 ## Configuration
 

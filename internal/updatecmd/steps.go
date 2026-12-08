@@ -197,10 +197,12 @@ func (j *job) planSets() {
 
 	switch {
 	case set.world == yes:
-		j.add("Update world", func() int { return j.compile("-uDN", "world", "--complete-graph=y", "--with-bdeps=y") })
+		j.add("Update world", func() int {
+			return j.compile("-uDN", "world", "--complete-graph=y", "--with-bdeps="+cmp.Or(set.withBdeps, "y"))
+		})
 	case set.full == yes:
 		j.add("Rebuild world", func() int {
-			return j.compile("-ueDN", "world", "--complete-graph=y", "--with-bdeps=y")
+			return j.compile("-ueDN", "world", "--complete-graph=y", "--with-bdeps="+cmp.Or(set.withBdeps, "y"))
 		})
 	default:
 		if set.live == yes {
@@ -208,12 +210,16 @@ func (j *job) planSets() {
 		}
 
 		sets := slices.Clone(j.packageArgs)
+		args := []string{"-u"}
+
 		if set.security == yes {
 			sets = append(sets, "@security")
 		}
 
 		if set.golang == yes {
 			sets = append(sets, "@golang-rebuild")
+			// With --update alone Portage keeps current Go applications without examining their compiler.
+			args = append(args, "--deep", "--with-bdeps="+cmp.Or(set.withBdeps, "y"))
 		}
 
 		if set.modules == yes {
@@ -221,7 +227,7 @@ func (j *job) planSets() {
 		}
 
 		if len(sets) > 0 {
-			j.add("Update sets", func() int { return j.compile(append([]string{"-u"}, sets...)...) })
+			j.add("Update sets", func() int { return j.compile(concat(args, sets)...) })
 		} else {
 			j.add("Optional package sets", func() int { return j.skip("No package sets selected") })
 		}

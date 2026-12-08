@@ -68,6 +68,14 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         Add this packages for update.
         (default: "{packages}")
 
+     -D, --[no-]deep
+        Pass --deep to emerge, including updates of installed dependencies.
+        Useful with --packages-only; --world and --full already use it.
+
+     --with-bdeps <y|n>
+        Include or omit installed build dependencies in emerge's calculation.
+        By default emerge decides, except --world, --full and --go use y.
+
      --packages-only <PACKAGES>
         Update only these packages and their required dependencies.
         Skip sync, toolchain changes, hooks and general maintenance.
@@ -79,7 +87,8 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         maintenance, as --packages-only does.
 
      -g --[no-]go, ${GLUS_GO}
-        Add go lang packages for update.
+        Update Go applications and their compiler dependencies with --deep
+        and --with-bdeps=y, rebuilding applications when the Go sub-slot changes.
         (default: {go})
 
      -m --[no-]modules, ${GLUS_MODULES}

@@ -168,6 +168,14 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	}
 
 	job.emergeOpts = fields(set.vars["EMERGE_OPTS"])
+	if set.deep == yes {
+		job.emergeOpts = append(job.emergeOpts, "--deep")
+	}
+
+	if set.withBdeps != "" {
+		job.emergeOpts = append(job.emergeOpts, "--with-bdeps="+set.withBdeps)
+	}
+
 	job.findMounts()
 
 	return job

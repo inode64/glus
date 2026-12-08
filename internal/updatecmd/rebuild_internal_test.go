@@ -114,7 +114,7 @@ func TestRebuildProblems(t *testing.T) {
 		{[]string{rebuildFlag, rubyCategory, packagesOnlyFlag, rustBin}, []string{
 			"--rebuild cannot be combined with --packages-only, --system, --world or --full",
 		}},
-		{[]string{rebuildFlag, rubyCategory, "--full"}, []string{
+		{[]string{rebuildFlag, rubyCategory, fullFlag}, []string{
 			"--rebuild cannot be combined with --packages-only, --system, --world or --full",
 		}},
 	} {
