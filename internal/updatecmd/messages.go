@@ -29,6 +29,15 @@ var (
 	messageKind = regexp.MustCompile(`^(INFO|LOG|WARN|ERROR|QA): ([a-z_]+)$`)
 )
 
+// The variables of Portage's configuration that update and doctor read.
+const (
+	featuresVar   = "FEATURES"
+	pkgdirVar     = "PKGDIR"
+	distdirVar    = "DISTDIR"
+	tmpdirVar     = "PORTAGE_TMPDIR"
+	emergeOptsVar = "EMERGE_DEFAULT_OPTS"
+)
+
 // portageVar is the value of a variable of Portage's configuration, from portageq, which exits with 1 and writes
 // nothing for a variable that is not set.
 func (j *job) portageVar(name string, stderr io.Writer) (string, int) {

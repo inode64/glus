@@ -21,9 +21,9 @@ type buildDir struct {
 // buildDirs are the builds in PORTAGE_TMPDIR/portage, the sources in DISTDIR, and the binary packages in PKGDIR.
 func buildDirs() []buildDir {
 	return []buildDir{
-		{name: "PORTAGE_TMPDIR", fallback: "/var/tmp", below: "portage", packages: false},
-		{name: "DISTDIR", fallback: "/var/cache/distfiles", below: "", packages: false},
-		{name: "PKGDIR", fallback: "/var/cache/binpkgs", below: "", packages: true},
+		{name: tmpdirVar, fallback: "/var/tmp", below: "portage", packages: false},
+		{name: distdirVar, fallback: "/var/cache/distfiles", below: "", packages: false},
+		{name: pkgdirVar, fallback: "/var/cache/binpkgs", below: "", packages: true},
 	}
 }
 
@@ -37,7 +37,7 @@ func (j *job) addSpaceCheck() {
 // checkSpace stops the run before the builds when a filesystem that they write to has less free space than
 // min_free_gb: a build that fills it fails midway, maybe after hours, and leaves the rest of the run undone.
 func (j *job) checkSpace() int {
-	features, _ := j.portageVar("FEATURES", io.Discard)
+	features, _ := j.portageVar(featuresVar, io.Discard)
 	values := map[string]string{}
 
 	for _, dir := range buildDirs() {

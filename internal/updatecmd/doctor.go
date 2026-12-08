@@ -167,7 +167,7 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
-		portage: portageVars(ctx, env, "FEATURES", "PKGDIR", "DISTDIR", "PORTAGE_TMPDIR", "EMERGE_DEFAULT_OPTS"),
+		portage: portageVars(ctx, env, featuresVar, pkgdirVar, distdirVar, tmpdirVar, emergeOptsVar),
 		env:     env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
 	}
 

@@ -233,7 +233,7 @@ func (j *job) resolveBinary() {
 }
 
 func (j *job) ifPackages(option string) []string {
-	pkgdir, status := j.portageVar("PKGDIR", io.Discard)
+	pkgdir, status := j.portageVar(pkgdirVar, io.Discard)
 	if status != 0 || pkgdir == "" {
 		return nil
 	}

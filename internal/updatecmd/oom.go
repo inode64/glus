@@ -42,7 +42,7 @@ func (j *job) buildAfterOOM(status, before int, options []string, build func(ext
 	j.oomKilled += after - before
 	text := "The OOM killer killed " + cli.Plural(after-before, "process", "processes") + " during the build"
 
-	defaults, _ := j.portageVar("EMERGE_DEFAULT_OPTS", io.Discard)
+	defaults, _ := j.portageVar(emergeOptsVar, io.Discard)
 	if !parallelBuilds(concat(strings.Fields(defaults), options)) {
 		j.run.error(text + ": lower MAKEOPTS for the package that failed in /etc/portage/package.env")
 

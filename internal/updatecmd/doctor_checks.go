@@ -328,7 +328,7 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 func (d *doctor) binaryPackages() finding {
 	const name = "binpkgs"
 
-	if !buildsPackages(d.portage["FEATURES"]) && d.set.clients == "" {
+	if !buildsPackages(d.portage[featuresVar]) && d.set.clients == "" {
 		return found(name, stateSkipped, "no binary packages made: no buildpkg in FEATURES, and no clients", "", nil)
 	}
 
@@ -336,7 +336,7 @@ func (d *doctor) binaryPackages() finding {
 		return result
 	}
 
-	pkgdir := d.portage["PKGDIR"]
+	pkgdir := d.portage[pkgdirVar]
 	if pkgdir == "" {
 		pkgdir = filepath.Join(d.sys.root, defaultPkgdir)
 	}
@@ -351,7 +351,7 @@ func (d *doctor) binaryPackages() finding {
 		return unknown(name, err)
 	}
 
-	excluded := buildExclusions(d.portage["EMERGE_DEFAULT_OPTS"])
+	excluded := buildExclusions(d.portage[emergeOptsVar])
 
 	var items []string
 
@@ -488,7 +488,7 @@ func (d *doctor) freeSpace() finding {
 		return found(name, stateSkipped, "min_free_gb is 0", "", nil)
 	}
 
-	free, low, problems := spaceOf(d.sys, d.portage, buildsPackages(d.portage["FEATURES"]), d.set.minFreeGB,
+	free, low, problems := spaceOf(d.sys, d.portage, buildsPackages(d.portage[featuresVar]), d.set.minFreeGB,
 		d.unmounted)
 
 	switch {
