@@ -25,6 +25,12 @@ func (j *job) rebuildCompiler() int {
 	if len(targets) == 0 {
 		return j.skip("No packages selected by compiler evidence; inspect the indeterminate packages")
 	}
+
+	return j.buildFromSource(targets)
+}
+
+// buildFromSource builds the packages again from source, whatever the binary policy.
+func (j *job) buildFromSource(targets []string) int {
 	// An inherited -u/-K or action such as --depclean must not change a forced source rebuild.
 	previousOptions, previousBinary := j.emergeOpts, j.binaryArgs
 

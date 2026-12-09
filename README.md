@@ -701,7 +701,8 @@ The regular installation does not grant sudo access or start an MCP service.
         (default: false)
 
      -m --[no-]modules, ${GLUS_MODULES}
-        Add kernel modules for update.
+        Build again from source the packages without the kernel modules of
+        the newest kernel, when /usr/src/linux selects its sources.
         (default: false)
 
      -l --[no-]live, ${GLUS_LIVE}
@@ -820,7 +821,8 @@ By default, Glus sync the portage and update the security packages with:
 glus update
 ```
 
-* Update security, kernel modules and live packages
+* Update security and live packages, and build the kernel modules that the
+  newest kernel lacks
 
 ```sh
 glus update --security --modules --live

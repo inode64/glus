@@ -236,14 +236,15 @@ func (j *job) planSets() {
 			args = append(args, deepOption, set.bdepsOption())
 		}
 
-		if set.modules == yes {
-			sets = append(sets, "@modules-rebuild")
+		switch {
+		case len(sets) > 0:
+			j.add("Update sets", func() int { return j.compile(concat(args, sets)...) })
+		case set.modules != yes:
+			j.add("Optional package sets", func() int { return j.skip("No package sets selected") })
 		}
 
-		if len(sets) > 0 {
-			j.add("Update sets", func() int { return j.compile(concat(args, sets)...) })
-		} else {
-			j.add("Optional package sets", func() int { return j.skip("No package sets selected") })
+		if set.modules == yes {
+			j.add("Rebuild kernel modules", j.rebuildModules)
 		}
 	}
 }

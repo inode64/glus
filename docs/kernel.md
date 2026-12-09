@@ -99,7 +99,9 @@ newest of `/lib/modules` when `/boot` holds none. A package without the
 modules of the running kernel, when a newer one is installed, is told as well:
 the running kernel cannot load them, until the reboot. A package built without
 modules, as `nvidia-drivers` with `USE=-modules`, does not count. The exit
-status is 1 when a package has no modules for the newest kernel. `modules` is
+status is 1 when a package has no modules for the newest kernel.
+[`glus update --modules`](update.md) builds those packages again from source,
+when `/usr/src/linux` selects the sources of the newest kernel. `modules` is
 only for Gentoo: on Debian and Ubuntu, DKMS builds the modules of each kernel
 that apt installs.
 

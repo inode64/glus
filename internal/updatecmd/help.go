@@ -106,7 +106,8 @@ const (
         (default: {go})
 
      -m --[no-]modules, ${GLUS_MODULES}
-        Add kernel modules for update.
+        Build again from source the packages without the kernel modules of
+        the newest kernel, when /usr/src/linux selects its sources.
         (default: {modules})
 
      -l --[no-]live, ${GLUS_LIVE}

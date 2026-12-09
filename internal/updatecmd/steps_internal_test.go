@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -85,9 +88,9 @@ func TestSetsAreUpdatedWhenChosen(t *testing.T) {
 	}{
 		{"-u @security ", "@live-rebuild", nil},
 		{"-u --deep --with-bdeps=y @golang-rebuild ", securitySet, []string{noSec, "--go"}},
-		{"-u @modules-rebuild ", securitySet, []string{noSec, "--modules"}},
+		{"Skipped: No package builds kernel modules", securitySet, []string{noSec, "--modules"}},
 		{
-			"-u --deep --with-bdeps=y app-test/pkg @security @golang-rebuild @modules-rebuild ",
+			"-u --deep --with-bdeps=y app-test/pkg @security @golang-rebuild \n",
 			"@live",
 			[]string{"-p", "app-test/pkg", "-gm"},
 		},
@@ -97,6 +100,7 @@ func TestSetsAreUpdatedWhenChosen(t *testing.T) {
 		{"-ueDN world --complete-graph=y --with-bdeps=y ", "@live-rebuild", []string{fullFlag, "-l"}},
 	} {
 		fix := newFixture(t, "")
+		vdbtest.Dir(t, fix.sys.root, vdb.DatabaseDir)
 		got := fix.run(t, append([]string{planFlag, colorOff}, test.args...)...)
 
 		assertStatus(t, got, 0)
