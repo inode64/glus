@@ -87,6 +87,7 @@ const debianUsage = usageHead +
 	`  clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
   doctor        tell what the system needs, without changing anything
   etc-update    review and merge the configuration updates that dpkg and ucf set aside
+  history       tell what dpkg installed, upgraded and removed, from dpkg.log
   kernel        list the kernels, or remove those of /boot and /lib/modules that no package installed
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles     list the files that no installed package records

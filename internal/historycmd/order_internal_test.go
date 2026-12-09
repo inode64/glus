@@ -35,7 +35,7 @@ func TestHistoryLimitAndReverse(t *testing.T) {
 		{args: []string{limitFlag, "1", reverseFlag, fooName, "bar"}, want: fooLast},
 		{args: []string{limitFlag, "1", reverseFlag, untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{limitFlag, "1", reverseFlag, dateFlag, todayDate}, want: ""},
-		{args: []string{limitFlag, "20", reverseFlag, "--last"}, want: fooLast},
+		{args: []string{limitFlag, "20", reverseFlag, lastFlag}, want: fooLast},
 	} {
 		status, stdout, stderr := runAt(t, append([]string{rootFlag, dir}, test.args...)...)
 		if status != cli.ExitOK || stdout != test.want || stderr != "" {

@@ -17,6 +17,7 @@ const (
 	jsonFlag  = "--json"
 	sinceFlag = "--since"
 	untilFlag = "--until"
+	lastFlag  = "--last"
 	logFile   = "/var/log/emerge.log"
 	// The actions of the log, as the text tells them.
 	fooFirst = "Tue Nov 14 22:15:10 2023 (1/2) 45 app-misc/foo 1 -> 2\n"
@@ -73,7 +74,7 @@ func runOn(t *testing.T, sys host, args ...string) (int, string, string) {
 
 	var stdout, stderr bytes.Buffer
 
-	status := run(args, sys, &stdout, &stderr)
+	status := run(t.Context(), args, sys, &stdout, &stderr)
 
 	return status, stdout.String(), stderr.String()
 }
@@ -100,7 +101,7 @@ func TestHistory(t *testing.T) {
 		},
 		{args: []string{sinceFlag, "2023-11-15", untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{sinceFlag, "1d"}, want: fooLast},
-		{args: []string{"--last"}, want: fooLast},
+		{args: []string{lastFlag}, want: fooLast},
 		{args: []string{"bar", "app-misc/qux"}, want: bar + qux},
 		{args: []string{averageFlag}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
 			"app-misc/foo: 2 merges, 37s on average, 30s the last time\n"},

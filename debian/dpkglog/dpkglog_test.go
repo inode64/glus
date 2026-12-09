@@ -101,17 +101,15 @@ not a line of dpkg
 	}
 }
 
-func TestReadAllFollowsTheRotations(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
+// gzipped is content compressed as logrotate compresses the older logs.
+func gzipped(t *testing.T, content string) string {
+	t.Helper()
 
 	var compressed bytes.Buffer
 
 	writer := gzip.NewWriter(&compressed)
 
-	_, err := writer.Write([]byte("2026-01-01 00:00:00 install old:all <none> 1\n" +
-		"2026-01-01 00:00:00 status installed old:all 1\n"))
+	_, err := writer.Write([]byte(content))
 	if err == nil {
 		err = writer.Close()
 	}
@@ -120,7 +118,16 @@ func TestReadAllFollowsTheRotations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	vdbtest.File(t, dir, "/var/log/dpkg.log.2.gz", compressed.String())
+	return compressed.String()
+}
+
+func TestReadAllFollowsTheRotations(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	vdbtest.File(t, dir, "/var/log/dpkg.log.2.gz", gzipped(t, "2026-01-01 00:00:00 install old:all <none> 1\n"+
+		"2026-01-01 00:00:00 status installed old:all 1\n"))
 	vdbtest.File(t, dir, "/var/log/dpkg.log.1", "2026-02-01 00:00:00 upgrade old:all 1 2\n")
 	vdbtest.File(t, dir, "/var/log/dpkg.log", "2026-03-01 00:00:00 status installed old:all 2\n")
 	vdbtest.File(t, dir, "/var/log/dpkg.log.old", "2026-04-01 00:00:00 install other:all <none> 1\n")
@@ -133,6 +140,48 @@ func TestReadAllFollowsTheRotations(t *testing.T) {
 	want := []string{"00:00:00 install old:all  1", "00:00:00 upgrade old:all 1 2"}
 	if got := describe(log.Actions); !slices.Equal(got, want) || len(log.Unfinished) != 0 {
 		t.Fatalf("ReadAll() = %q, unfinished %q; want %q", got, describe(log.Unfinished), want)
+	}
+}
+
+func TestReadTellsTheRuns(t *testing.T) {
+	t.Parallel()
+
+	// apt unpacks and configures in turns; the run of a timer comes hours later.
+	log, err := dpkglog.Read(strings.NewReader(`2026-01-02 03:00:00 startup archives unpack
+2026-01-02 03:00:01 upgrade libc6:amd64 2.41-12 2.41-13
+2026-01-02 03:00:02 startup packages configure
+2026-01-02 03:00:04 status installed libc6:amd64 2.41-13
+2026-01-02 03:04:00 startup archives unpack
+2026-01-02 03:04:01 install nano:amd64 <none> 8.4-1
+2026-01-02 03:04:02 status installed nano:amd64 8.4-1
+2026-01-02 09:00:00 startup packages remove
+2026-01-02 09:00:01 remove nano:amd64 8.4-1 <none>
+2026-01-02 09:00:02 status config-files nano:amd64 8.4-1
+`), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runs := make([]string, 0, len(log.Actions))
+	for _, action := range log.Actions {
+		runs = append(runs, action.Name+" "+action.Run.Format(time.TimeOnly))
+	}
+
+	if want := []string{"libc6 03:00:00", "nano 03:00:00", "nano 09:00:00"}; !slices.Equal(runs, want) {
+		t.Errorf("runs = %q; want %q", runs, want)
+	}
+}
+
+func TestReadFileReadsACompressedLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/var/log/dpkg.log.3.gz", gzipped(t, "2026-01-01 00:00:00 install old:all <none> 1\n"+
+		"2026-01-01 00:00:00 status installed old:all 1\n"))
+
+	log, err := dpkglog.ReadFile(vdbtest.Root(t, dir), "/var/log/dpkg.log.3.gz", time.UTC)
+	if want := []string{"00:00:00 install old:all  1"}; err != nil || !slices.Equal(describe(log.Actions), want) {
+		t.Errorf("ReadFile() = %q, %v; want %q", describe(log.Actions), err, want)
 	}
 }
 

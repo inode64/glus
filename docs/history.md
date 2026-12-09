@@ -182,6 +182,35 @@ Otherwise:
   `glus history --running`, which also leaves out what began before the system
   booted.
 
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus history` tells what dpkg installed, upgraded,
+removed and purged, from `/var/log/dpkg.log` and the older logs that logrotate
+keeps beside it, `dpkg.log.1` and `dpkg.log.2.gz` on, or from `--log` alone,
+one line per package in the order dpkg began them:
+
+```text
+Tue Nov 14 22:15:01 2023 libc6 2.41-12 -> 2.41-13
+Tue Nov 14 22:15:02 2023 libc6:i386 2.41-12 -> 2.41-13
+Tue Nov 14 22:16:01 2023 nano - -> 8.4-1
+Thu Nov 16 22:13:21 2023 nano 8.4-1 -> remove
+```
+
+* An action counts once its package reached the state that it was taking it
+  to; one that failed, or that `dpkg --configure -a` has still to end, is left
+  out, as `glus doctor` tells those packages.
+* A package of another architecture than that of the system, and than `all`,
+  is named with it, as `libc6:i386`. `PACKAGE` holds the wildcards of the
+  shell and may end in `:ARCH`, as `dpkg-query` takes it: `'linux-image-*'`,
+  `libc6:i386`.
+* `--last` takes the last run. apt runs dpkg several times in a row for one
+  upgrade, to unpack and configure the packages in turns: a pause of more than
+  five minutes in the log begins a run, so those runs make one.
+* dpkg logs no durations nor batches, and replaces a version in one action:
+  `--average`, `--running`, `--predict` and `--autoclean` are only for Gentoo.
+  `--json` gives `action` (`install`, `upgrade`, `remove` or `purge`),
+  `package`, `architecture`, `previous`, `version` and `started`.
+
 ## Exit status
 
 | Status | Meaning |

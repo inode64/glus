@@ -45,12 +45,19 @@ const (
 	// actionFields are those of an action after its time: "upgrade libc6:amd64 2.41-12 2.41-13", and of a state:
 	// "status installed libc6:amd64 2.41-13".
 	actionFields = 4
+	// runGap is the longest pause between two lines of one run: apt runs dpkg several times in a row for one
+	// upgrade, to unpack and configure the packages in turns, while the runs that an administrator or a timer
+	// start come apart.
+	runGap = 5 * time.Minute
 )
 
 // Action is a package that dpkg installed, upgraded, removed or purged.
 type Action struct {
 	// When is when it began.
 	When time.Time
+	// Run is when the run that began it began: a line of the log more than five minutes after the one before it
+	// begins a run, and the runs of dpkg that apt starts for one upgrade make one.
+	Run  time.Time
 	Kind Kind
 	// Name is the package, and Architecture its architecture, "all" for one that has none.
 	Name         string
@@ -74,6 +81,8 @@ type Log struct {
 // reader pairs the actions with the states that end them.
 type reader struct {
 	location *time.Location
+	// run is when the run of the last line began, and seen when that line was written.
+	run, seen time.Time
 	// pending is the last action begun on each package, as "name:arch", while it has not finished.
 	pending  map[string]int
 	actions  []Action
@@ -86,6 +95,19 @@ func Read(log io.Reader, location *time.Location) (Log, error) {
 	state := newReader(location)
 
 	err := state.read(LogFile, log)
+	if err != nil {
+		return Log{Actions: nil, Unfinished: nil}, err
+	}
+
+	return state.log(), nil
+}
+
+// ReadFile reads the log name of root, compressed with gzip when its name ends in ".gz", whose times are in
+// location.
+func ReadFile(root *fsroot.Root, name string, location *time.Location) (Log, error) {
+	state := newReader(location)
+
+	err := state.readFile(root, name)
 	if err != nil {
 		return Log{Actions: nil, Unfinished: nil}, err
 	}
@@ -154,7 +176,10 @@ func logs(root *fsroot.Root) ([]string, error) {
 }
 
 func newReader(location *time.Location) *reader {
-	return &reader{location: location, pending: map[string]int{}, actions: nil, finished: nil}
+	return &reader{
+		location: location, run: time.Time{}, seen: time.Time{}, pending: map[string]int{}, actions: nil,
+		finished: nil,
+	}
 }
 
 // readFile reads the log name of root, which gzip compressed when its name ends in ".gz".
@@ -196,13 +221,19 @@ func (r *reader) read(name string, log io.Reader) error {
 }
 
 func (r *reader) line(line string) {
-	stamp, rest, found := strings.Cut(line, " ")
-	if !found {
+	date, rest, _ := strings.Cut(line, " ")
+	clock, rest, _ := strings.Cut(rest, " ")
+
+	when, err := time.ParseInLocation(timeLayout, date+" "+clock, r.location)
+	if err != nil {
 		return
 	}
 
-	clock, rest, _ := strings.Cut(rest, " ")
-	stamp += " " + clock
+	if r.seen.IsZero() || when.Sub(r.seen) > runGap {
+		r.run = when
+	}
+
+	r.seen = when
 
 	fields := strings.Fields(rest)
 	if len(fields) != actionFields {
@@ -211,8 +242,7 @@ func (r *reader) line(line string) {
 
 	switch kind := Kind(fields[0]); kind {
 	case Install, Upgrade, Remove, Purge:
-		when, err := time.ParseInLocation(timeLayout, stamp, r.location)
-		if err == nil && !strings.HasPrefix(fields[1], ":") {
+		if !strings.HasPrefix(fields[1], ":") {
 			r.begin(when, kind, fields[1], fields[2], fields[3])
 		}
 	default:
@@ -226,7 +256,7 @@ func (r *reader) line(line string) {
 func (r *reader) begin(when time.Time, kind Kind, pkg, previous, version string) {
 	name, architecture, _ := strings.Cut(pkg, ":")
 	r.actions = append(r.actions, Action{
-		When: when, Kind: kind, Name: name, Architecture: architecture,
+		When: when, Run: r.run, Kind: kind, Name: name, Architecture: architecture,
 		Previous: strings.TrimPrefix(previous, none), Version: strings.TrimPrefix(version, none),
 	})
 	r.finished = append(r.finished, false)

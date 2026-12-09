@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/atom"
@@ -63,6 +64,14 @@ Options:
 Dates use local time. A previous version of "-" means no replacement was recorded or it was ambiguous;
 "(-/-)" means the log gives no batch position, as for unmerges. --date cannot be mixed with --since or --until.
 --limit and --reverse are for completed actions, not --average, --running or --predict.
+
+On Debian and Ubuntu, it tells what dpkg installed, upgraded, removed and purged, from dpkg.log and the older logs
+that logrotate keeps beside it, or from --log alone, one line per package in the order dpkg began them:
+date package previous-version -> version
+Removals end in "version -> remove" or "version -> purge". PACKAGE holds the wildcards of the shell and may end in
+:ARCH, as dpkg-query takes it. dpkg.log tells no durations, so --average, --running, --predict and --autoclean are
+only for Gentoo. --last takes the last run, and the runs of dpkg less than five minutes apart, as apt starts them
+for one upgrade, make one.
 
 Exit status: 0 success, 1 a PACKAGE that nothing merged or unmerged matches, that is not merging with --running,
 or with no merge to go by with --predict, 2 usage errors or a log that cannot be read, 3 incomplete: the output
@@ -131,20 +140,39 @@ type averageReport struct {
 }
 
 // Run runs "glus history" with args, the arguments after the command name, and returns the exit status.
-func Run(_ context.Context, args []string, stdout, stderr io.Writer) int {
-	return run(args, host{now: time.Now(), stdin: os.Stdin, proc: "/proc", privileged: os.Geteuid() == 0}, stdout,
-		stderr)
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return run(ctx, args, host{now: time.Now(), stdin: os.Stdin, proc: "/proc", privileged: os.Geteuid() == 0},
+		stdout, stderr)
 }
 
 // Validate checks arguments without opening files or reading standard input. MCP uses the same parser as the CLI.
 func Validate(args []string) error {
-	_, err := parse(args, time.Now())
+	opts, err := parse(args, time.Now())
+	if err != nil {
+		return err
+	}
+
+	_, err = gentooPackages(opts.names)
 
 	return err
 }
 
-func run(args []string, sys host, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, sys host, stdout, stderr io.Writer) int {
 	opts, err := parse(args, sys.now)
+	if err != nil {
+		return cli.Usage(stdout, stderr, command, usage, err)
+	}
+
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
+	}
+
+	if distro.Detect(root).Family == distro.Debian {
+		return runDpkg(ctx, root, opts, sys.now.Location(), stdout, stderr)
+	}
+
+	opts.packages, err = gentooPackages(opts.names)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
@@ -158,7 +186,7 @@ func run(args []string, sys host, stdout, stderr io.Writer) int {
 		}
 	}
 
-	log, err := read(opts, booted(sys.proc))
+	log, err := read(root, opts.log, booted(sys.proc))
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
@@ -176,22 +204,8 @@ func run(args []string, sys host, stdout, stderr io.Writer) int {
 // showHistory writes the actions that the options ask for.
 func showHistory(all []emergelog.Action, opts options, location *time.Location, stdout, stderr io.Writer) int {
 	actions, unmatched := choose(all, opts)
-	if opts.reverse {
-		slices.Reverse(actions)
-	}
-
-	if opts.limit > 0 {
-		actions = actions[:min(opts.limit, len(actions))]
-	}
-
-	status := cli.ExitOK
-	messages := make([]string, 0, len(unmatched))
-
-	for _, index := range unmatched {
-		status = cli.ExitFound
-
-		messages = append(messages, command+": nothing merged or unmerged matches "+opts.names[index]+"\n")
-	}
+	actions = arrange(actions, opts)
+	messages, status := unmatchedNotes(opts.names, unmatched, "nothing merged or unmerged matches ")
 
 	var written int
 
@@ -208,7 +222,34 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 		written = cli.Write(stdout, describe(actions, location), status)
 	}
 
-	return max(written, cli.Write(stderr, strings.Join(messages, ""), status))
+	return max(written, cli.Write(stderr, messages, status))
+}
+
+// arrange orders the actions as the options ask: the newest first with --reverse, and at most --limit of them.
+func arrange[A any](actions []A, opts options) []A {
+	if opts.reverse {
+		slices.Reverse(actions)
+	}
+
+	if opts.limit > 0 {
+		actions = actions[:min(opts.limit, len(actions))]
+	}
+
+	return actions
+}
+
+// unmatchedNotes tells, after what, each of names that unmatched indexes, and the exit status that they make.
+func unmatchedNotes(names []string, unmatched []int, what string) (string, int) {
+	if len(unmatched) == 0 {
+		return "", cli.ExitOK
+	}
+
+	notes := make([]string, 0, len(unmatched))
+	for _, index := range unmatched {
+		notes = append(notes, command+": "+what+names[index]+"\n")
+	}
+
+	return strings.Join(notes, ""), cli.ExitFound
 }
 
 func parse(args []string, now time.Time) (options, error) {
@@ -260,18 +301,23 @@ func parse(args []string, now time.Time) (options, error) {
 		return options{}, err
 	}
 
-	opts.packages, err = cli.ParseAtoms(opts.names)
+	return opts, nil
+}
+
+// gentooPackages reads names as the atoms that emerge.log can match.
+func gentooPackages(names []string) ([]atom.Dep, error) {
+	packages, err := cli.ParseAtoms(names)
 	if err != nil {
-		return options{}, fmt.Errorf("parse arguments: %w", err)
+		return nil, fmt.Errorf("parse arguments: %w", err)
 	}
 
-	for index, dep := range opts.packages {
+	for index, dep := range packages {
 		if dep.Slot != "" || dep.Repo != "" {
-			return options{}, fmt.Errorf("%s: %w", opts.names[index], errSlot)
+			return nil, fmt.Errorf("%s: %w", names[index], errSlot)
 		}
 	}
 
-	return opts, nil
+	return packages, nil
 }
 
 // checkOptions keeps output controls from changing prediction samples, and takes "-" out of the packages to predict.
@@ -312,16 +358,11 @@ func checkOptions(opts *options) error {
 	return nil
 }
 
-// read reads the log of a system that booted at booted.
-func read(opts options, booted time.Time) (emergelog.Log, error) {
+// read reads the log of root, name or the emerge.log of EMERGE_LOG_DIR, of a system that booted at booted.
+func read(root *fsroot.Root, name string, booted time.Time) (emergelog.Log, error) {
 	var none emergelog.Log
 
-	root, err := fsroot.New(opts.root)
-	if err != nil {
-		return none, err
-	}
-
-	name, err := logName(root, opts.log)
+	name, err := logName(root, name)
 	if err != nil {
 		return none, err
 	}
@@ -371,18 +412,28 @@ func choose(actions []emergelog.Action, opts options) ([]emergelog.Action, []int
 
 // window keeps the actions that began in the time that the options ask for.
 func window(actions []emergelog.Action, opts options) []emergelog.Action {
+	return within(actions, opts, func(action emergelog.Action) (time.Time, time.Time) {
+		return action.Run, action.Started
+	})
+}
+
+// within keeps the actions that began in the time that the options ask for, where times tells when the run of an
+// action began, and when the action did.
+func within[A any](actions []A, opts options, times func(A) (time.Time, time.Time)) []A {
 	since := opts.since
 
 	if opts.last {
 		for _, action := range actions {
-			if action.Run.After(since) {
-				since = action.Run
+			if run, _ := times(action); run.After(since) {
+				since = run
 			}
 		}
 	}
 
-	return slices.DeleteFunc(slices.Clone(actions), func(action emergelog.Action) bool {
-		return action.Started.Before(since) || !opts.until.IsZero() && !action.Started.Before(opts.until)
+	return slices.DeleteFunc(slices.Clone(actions), func(action A) bool {
+		_, started := times(action)
+
+		return started.Before(since) || !opts.until.IsZero() && !started.Before(opts.until)
 	})
 }
 

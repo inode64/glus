@@ -437,3 +437,21 @@ func TestSelectChoosesByNameAndArchitecture(t *testing.T) {
 		t.Error("Select() of a malformed pattern succeeded")
 	}
 }
+
+func TestNativeArchitectureIsThatOfDpkg(t *testing.T) {
+	t.Parallel()
+
+	packages, err := dpkg.ReadStatus(strings.NewReader("Package: libc6\nStatus: install ok installed\n" +
+		"Architecture: i386\n\nPackage: dpkg\nStatus: install ok installed\nArchitecture: arm64\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if native := dpkg.NativeArchitecture(packages); native != "arm64" {
+		t.Errorf("NativeArchitecture() = %q; want that of dpkg", native)
+	}
+
+	if native := dpkg.NativeArchitecture(packages[:1]); native != "" {
+		t.Errorf("NativeArchitecture() without dpkg = %q", native)
+	}
+}

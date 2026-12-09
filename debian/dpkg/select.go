@@ -38,19 +38,42 @@ func Select(packages []Package, names []string) ([]Package, []int, error) {
 
 // pick marks in picked the packages present that name chooses, and tells whether it chooses any.
 func pick(packages []Package, name string, picked []bool) (bool, error) {
-	pattern, architecture, _ := strings.Cut(name, ":")
 	matched := false
 
 	for index, pkg := range packages {
-		found, err := path.Match(pattern, pkg.Name)
+		found, err := Chooses(name, pkg.Name, pkg.Architecture)
 		if err != nil {
-			return false, fmt.Errorf("%s: %w", name, err)
+			return false, err
 		}
 
-		if found && pkg.Present() && (architecture == "" || architecture == pkg.Architecture) {
+		if found && pkg.Present() {
 			picked[index], matched = true, true
 		}
 	}
 
 	return matched, nil
+}
+
+// Chooses tells whether name, as Select takes it, chooses the package called pkg of architecture.
+func Chooses(name, pkg, architecture string) (bool, error) {
+	pattern, wanted, _ := strings.Cut(name, ":")
+
+	found, err := path.Match(pattern, pkg)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", name, err)
+	}
+
+	return found && (wanted == "" || wanted == architecture), nil
+}
+
+// NativeArchitecture is the architecture of the system among its packages: that of dpkg, which runs on it, or ""
+// when dpkg is not among them.
+func NativeArchitecture(packages []Package) string {
+	for _, pkg := range packages {
+		if pkg.Name == "dpkg" && pkg.Present() {
+			return pkg.Architecture
+		}
+	}
+
+	return ""
 }
