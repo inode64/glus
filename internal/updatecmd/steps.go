@@ -522,34 +522,20 @@ func (j *job) compile(args ...string) int {
 
 // fetch downloads what the build needs, trying again after a failure that may pass.
 func (j *job) fetch(emerge string, options, args []string) int {
-	set := j.set
+	status := j.retried(commandFlags{}, "Fetch", j.retryable, concat([]string{emerge, "-f", "-1"}, options))
 
-	for attempt := 1; ; attempt++ {
-		status := j.run.command(commandFlags{}, concat([]string{emerge, "-f", "-1"}, options), nil)
-		if status == 0 {
-			return 0
-		}
-
-		if attempt >= set.attempts || !j.retryable(status) {
-			j.run.error("Failed to fetch packages: " + formatCommand(args))
-
-			return status
-		}
-
-		j.run.warn("Fetch attempt " + strconv.Itoa(attempt) + "/" + strconv.Itoa(set.attempts) +
-			" failed; retrying in " + strconv.Itoa(set.delay) + "s")
-		j.logRetry("Fetch retry after exit " + strconv.Itoa(status) + "; delay " + strconv.Itoa(set.delay) + "s\n")
-
-		if !j.run.sleep(time.Duration(set.delay) * time.Second) {
-			return refused
-		}
+	// A run stopped while it waits to try again tells so itself.
+	if status != 0 && !j.run.isStopped() {
+		j.run.error("Failed to fetch packages: " + formatCommand(args))
 	}
+
+	return status
 }
 
 // retryable tells whether a failed download may pass another time: Portage exits with 1 for transient download
 // errors and for several other causes, but never for wrong arguments or signals.
 func (j *job) retryable(status int) bool {
-	if status == badArguments || status == notExecutable || status == notFound || status >= signalBase {
+	if status == badArguments || !transient(status) {
 		return false
 	}
 
@@ -575,7 +561,7 @@ func (j *job) syncPortage() int {
 		return status
 	}
 
-	if status != badArguments && status != notExecutable && status != notFound && status < signalBase {
+	if status != badArguments && transient(status) {
 		j.run.warn("Sync failed; retrying once")
 		j.logRetry("Sync retry after exit " + strconv.Itoa(status) + "\n")
 

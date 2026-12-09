@@ -2,7 +2,6 @@ package updatecmd
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -173,20 +172,19 @@ func (j *job) configurePending() int {
 		return j.run.pretendCommand(concat([]string{j.sys.dpkg, "--no-act"}, configure))
 	}
 
-	return j.retried(commandFlags{}, j.lockBusy, concat([]string{j.sys.dpkg}, configure))
+	return j.retried(commandFlags{}, baseName(j.sys.dpkg), j.lockBusy, concat([]string{j.sys.dpkg}, configure))
 }
 
 // aptGet runs apt-get with args, quietly for the logs and waiting for the lock of dpkg, as retried runs it.
 func (j *job) aptGet(flags commandFlags, retry func(status int) bool, args ...string) int {
-	return j.retried(flags, retry,
+	return j.retried(flags, baseName(j.sys.aptGet), retry,
 		concat([]string{j.sys.aptGet, "-q", "-o", "DPkg::Lock::Timeout=" + strconv.Itoa(aptLockWait)}, args))
 }
 
-// retried runs command. A failure that retry takes for one that may pass runs it again, up to the fetch attempts
-// and after their delay.
-func (j *job) retried(flags commandFlags, retry func(status int) bool, command []string) int {
+// retried runs command, which the warnings and retries.log call name. A failure that retry takes for one that may
+// pass runs it again, up to the fetch attempts and after their delay.
+func (j *job) retried(flags commandFlags, name string, retry func(status int) bool, command []string) int {
 	set := j.set
-	name := filepath.Base(command[0])
 
 	for attempt := 1; ; attempt++ {
 		status := j.run.command(flags, command, nil)
@@ -215,7 +213,7 @@ func (j *job) lockBusy(status int) bool {
 	return err == nil && (apt.LockBusy(string(content)) || dpkg.LockBusy(string(content)))
 }
 
-// transient tells whether apt-get failed for a cause that may pass, as a mirror that does not answer: any but a
+// transient tells whether a command failed for a cause that may pass, as a mirror that does not answer: any but a
 // program that could not run, or a signal.
 func transient(status int) bool {
 	return status != notExecutable && status != notFound && status < signalBase
