@@ -62,14 +62,11 @@ func TestTheRunKeepsTheMessagesOfItsPackages(t *testing.T) {
 	for _, logDir := range []string{"", "custom"} {
 		fix := newFixture(t, "")
 		fix.sys.root = filepath.Join(fix.dir, "root")
+		fix.write(t, "root/etc/portage/make.conf", "")
 
 		elog := filepath.Join(fix.sys.root, "var", "log", "portage", "elog", "summary.log")
 		if logDir != "" {
-			fix.behave(t, "portageq", `case "$1 $2" in
-get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
-'envvar PORTAGE_LOGDIR') printf '%s\n' "$FAKES/custom" ;;
-*) exit 1 ;;
-esac`)
+			fix.setenv("PORTAGE_LOGDIR", filepath.Join(fix.dir, "custom"))
 			elog = filepath.Join(fix.dir, "custom", "elog", "summary.log")
 		}
 

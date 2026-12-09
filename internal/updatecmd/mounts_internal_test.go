@@ -34,8 +34,7 @@ func sharedTree(t *testing.T, conf string, share tree) *fixture {
 *'--output TARGET'*) printf '%%s\n' %s /home %s %s ;;
 *--mountpoint* | *--target*) printf '%%s\n' %s ;;
 esac`, packages, portageTree, packages, share.fsType))
-	fix.write(t, "repo-config/etc/portage/repos.conf", "[gentoo]\nlocation = /usr/portage\n")
-	fix.setenv("PORTAGE_CONFIGROOT", fix.dir+"/repo-config")
+	fix.write(t, "no-root/etc/portage/repos.conf", "[gentoo]\nlocation = /usr/portage\n")
 	fix.behave(t, mountFn, fmt.Sprintf(`printf '%%s\n' "$1" >>"$FAKES/mounted"; exit %d`, share.mountExit))
 	fix.behave(t, umountFn, fmt.Sprintf("exit %d", share.umountExit))
 

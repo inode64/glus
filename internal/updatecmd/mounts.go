@@ -1,7 +1,6 @@
 package updatecmd
 
 import (
-	"cmp"
 	"io"
 	"os"
 	"path/filepath"
@@ -182,20 +181,14 @@ func (j *job) resolveSync() {
 }
 
 func (j *job) gentooLocation() string {
-	root, err := fsroot.New(cmp.Or(j.set.vars["PORTAGE_CONFIGROOT"], j.sys.root))
+	root, err := fsroot.New(j.sys.root)
 	if err != nil {
 		return ""
 	}
 
-	vars, err := portageconfig.Vars(root)
+	vars, err := portageconfig.Environment(root, variables(j.run.env))
 	if err != nil {
 		return ""
-	}
-
-	for _, name := range []string{"PORTDIR", "PORTDIR_OVERLAY"} {
-		if value, found := j.set.vars[name]; found {
-			vars[name] = value
-		}
 	}
 
 	location, err := repo.Location(root, vars, "gentoo")

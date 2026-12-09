@@ -24,7 +24,7 @@ const (
 
 // doctorFixture is a healthy system: a profile, a repository synced two hours ago, a package with its ebuild,
 // its kernel the newest one, and room for the builds. glus doctor reads FEATURES, PKGDIR, DISTDIR,
-// PORTAGE_TMPDIR and EMERGE_DEFAULT_OPTS from portage-vars, one line each.
+// PORTAGE_TMPDIR and EMERGE_DEFAULT_OPTS from its environment, one line each.
 func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 	t.Helper()
 
@@ -38,14 +38,22 @@ func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 
 	fix := newFixture(t, conf)
 	fix.sys.root = tree.Dir
-	fix.write(t, "portage-vars", "sandbox\n\n\n\n\n")
-	fix.behave(t, "portageq", `[ "$1" = envvar ] && cat "$FAKES/portage-vars"`)
+	fix.portageSettings(t, "sandbox\n\n\n\n\n")
 
 	return fix, tree
 }
 
 // keywordsStable are the metadata of an ebuild that the profile of portagetest accepts.
 var keywordsStable = map[string]string{keywordsVar: "amd64"} //nolint:gochecknoglobals // Read only.
+
+func (f *fixture) portageSettings(t *testing.T, text string) {
+	t.Helper()
+
+	lines := strings.Split(text, "\n")
+	for index, name := range []string{featuresVar, pkgdirVar, distdirVar, tmpdirVar, emergeOptsVar} {
+		f.setenv(name, lines[index])
+	}
+}
 
 func (f *fixture) doctor(t *testing.T, args ...string) outcome {
 	t.Helper()
@@ -91,14 +99,12 @@ func TestDoctorUsesTheConfiguredPortageEnvironment(t *testing.T) {
 	fix.setenv("PKGDIR", filepath.Join(fix.dir, "other-packages"))
 	fix.setenv("GLUS_HEALTHCHECKS_SYNC", pingURL)
 	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
-	fix.behave(t, "portageq", `env >"$FAKES/portage-environment"
-printf '%s\n' "$FEATURES" "$PKGDIR" '' '' ''`)
 
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitOK)
 	assertContains(t, got.stdout, "\n  ok         binpkgs: every installed package has its binary package in "+
 		filepath.Join(fix.dir, "packages")+"\n")
-	assertLacks(t, fix.read(t, "portage-environment"), secret)
+	assertLacks(t, got.stdout+got.stderr, secret)
 }
 
 // sick breaks every check of the system of fix.
@@ -147,7 +153,7 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
 	fix.write(t, "packages/app-misc/other/other-2-1.gpkg.tar", "")
 	fix.write(t, "packages/Packages", "")
-	fix.write(t, "portage-vars", "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
+	fix.portageSettings(t, "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
 		filepath.Join(
 			fix.dir,
 			"distfiles",
@@ -261,7 +267,7 @@ func TestDoctorLeavesATreeThatIsNotMountedAlone(t *testing.T) {
 	fix, tree := doctorFixture(t, "")
 	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
 		time.Now().Add(-10*24*time.Hour).Format(time.RFC1123Z)+"\n")
-	fix.write(t, "portage-vars", "sandbox\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
+	fix.portageSettings(t, "sandbox\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
 	fix.behave(t, "findmnt", `case "$*" in
 *'--output TARGET'*) printf '%s\n' /home `+portagetest.MainLocation+` ;;
 *'--output FSTYPE'*) printf 'nfs\n' ;;
@@ -295,7 +301,7 @@ func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
 	const packages = "/var/cache/binpkgs"
 
 	fix, _ := doctorFixture(t, "")
-	fix.write(t, "portage-vars", "sandbox buildpkg\n"+packages+"\n\n\n\n")
+	fix.portageSettings(t, "sandbox buildpkg\n"+packages+"\n\n\n\n")
 	fix.behave(t, "findmnt", `case "$*" in
 *'--output TARGET'*) printf '%s\n' /home `+packages+` ;;
 *'--output FSTYPE'*) printf 'nfs\n' ;;
@@ -332,7 +338,7 @@ func TestDoctorFindsTheBinaryPackagesThroughALinkedPkgdir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fix.write(t, "portage-vars", "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n\n\n\n")
+	fix.portageSettings(t, "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n\n\n\n")
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  ok         binpkgs: every installed package has its binary package in ")

@@ -188,11 +188,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 
 	fix.behave(t, emergeFn, `printf 'Fake emerge: %s\n' "$*"; exit "${MOCK_EXIT:-0}"`)
 	fix.behave(t, "emaint", `printf 'Fake emaint: %s\n' "$*"`)
-	fix.behave(t, "portageq", `case "$1 $2" in
-get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
-'envvar EMERGE_DEFAULT_OPTS') printf -- '--defaults\n' ;;
-*) exit 1 ;;
-esac`)
+	fix.write(t, "no-root/etc/portage/make.conf", "EMERGE_DEFAULT_OPTS=\"--defaults\"\n")
 	fix.behave(t, "mountpoint", `while read -r target; do [ "$target" != "$3" ] || exit 0; done <"$FAKES/mounted"
 exit 1`)
 	fix.behave(t, mountFn, `printf '%s\n' "$1" >>"$FAKES/mounted"`)

@@ -170,6 +170,9 @@ glus maintain --plan
   it when the gentoo repository is on a network file system; `-S` syncs anyway.
   The location comes directly from `repos.conf` and legacy `PORTDIR` settings,
   including trees awaiting a mount, without calling `portageq get_repo_path`.
+  Build settings are also read in Go: `profile.env`, `make.globals`, profile
+  defaults, `make.conf`, then the environment. `FEATURES` keeps its incremental
+  additions and removals. `PORTAGE_CONFIGROOT` selects the configuration files.
 * `glus clean` runs `emerge --depclean`, unless it would remove a package in
   use (see [docs/clients.md](clients.md#removing-unused-packages)), then
   `glus eclean packages` when the host uses binary packages (`--binary`) or

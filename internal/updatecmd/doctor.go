@@ -76,7 +76,7 @@ type doctor struct {
 	checker *update.Checker
 	// checkErr tells why there is no checker.
 	checkErr error
-	// portage are the variables of Portage's configuration that portageq tells, or nil.
+	// portage are the effective build settings, or nil when configuration cannot be read.
 	portage map[string]string
 	// main is the main repository, or nil, and mainProblem why there is none.
 	main        *repo.Repo
@@ -167,7 +167,7 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
-		portage: portageVars(ctx, env, featuresVar, pkgdirVar, distdirVar, tmpdirVar, emergeOptsVar),
+		portage: portageVars(sys.root, env),
 		env:     env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
 	}
 
@@ -228,24 +228,6 @@ func (d *doctor) awayTree() string {
 // notMounted is the finding of a check that reads tree, which is not mounted.
 func notMounted(name, tree string) finding {
 	return found(name, stateSkipped, tree+" is not mounted; glus update mounts it", "", nil)
-}
-
-// portageVars are the variables of Portage's configuration names, as portageq tells them, or nil when it cannot.
-func portageVars(ctx context.Context, env []string, names ...string) map[string]string {
-	// portageq exits with 1 when a variable is not set, and writes an empty line for it.
-	output, _ := runOutput(ctx, env, portageqProgram, append([]string{"envvar"}, names...)...)
-
-	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-	if len(lines) != len(names) {
-		return nil
-	}
-
-	values := make(map[string]string, len(names))
-	for index, name := range names {
-		values[name] = lines[index]
-	}
-
-	return values
 }
 
 // runOutput runs program, found in the PATH of env, with args, and returns what it writes and whether it

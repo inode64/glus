@@ -38,7 +38,11 @@ type profileNode struct {
 
 // loadProfile lists the profile directories from the most general to make.profile, then /etc/portage/profile.
 func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
-	dir, err := ProfileDir(root)
+	return loadProfileAt(root, repos, "")
+}
+
+func loadProfileAt(root *fsroot.Root, repos *repo.Set, prefix string) ([]profileNode, error) {
+	dir, err := profileDirAt(root, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,7 @@ func loadProfile(root *fsroot.Root, repos *repo.Set) ([]profileNode, error) {
 		return nil, err
 	}
 
-	user, err := root.Realpath(userProfile)
+	user, err := root.Realpath(path.Join(prefix, userProfile))
 	if err == nil {
 		// Portage gives the profile of the user the profile-set format: its packages file adds to @profile.
 		loader.nodes = append(loader.nodes, profileNode{dir: user, eapi: "0", formats: []string{profileSetFormat}})
@@ -78,9 +82,15 @@ func ProfileName(dir string) string {
 // ProfileDir is the directory of the profile, which /etc/portage/make.profile points to or, as Portage still
 // accepts when that is no directory, /etc/make.profile.
 func ProfileDir(root *fsroot.Root) (string, error) {
+	return profileDirAt(root, "")
+}
+
+func profileDirAt(root *fsroot.Root, prefix string) (string, error) {
 	var problem error
 
 	for _, link := range ProfileLinks() {
+		link = path.Join(prefix, link)
+
 		dir, err := root.Realpath(link)
 		if err == nil {
 			var info fs.FileInfo

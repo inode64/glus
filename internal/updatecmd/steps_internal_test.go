@@ -215,12 +215,7 @@ func withPackages(t *testing.T, fix *fixture, index bool) {
 		fix.write(t, "packages/Packages", "PACKAGES: 1\n")
 	}
 
-	fix.behave(t, "portageq", `case "$1 $2" in
-get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
-'envvar PKGDIR') printf '%s\n' "$FAKES/packages" ;;
-'envvar EMERGE_DEFAULT_OPTS') printf -- '--defaults\n' ;;
-*) exit 1 ;;
-esac`)
+	fix.setenv(pkgdirVar, filepath.Join(fix.dir, "packages"))
 }
 
 func TestRebuildersShareTheOptionsOfTheRun(t *testing.T) {

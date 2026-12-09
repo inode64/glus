@@ -94,7 +94,7 @@ source extra.conf
 
 	vars := load(t, tree).Vars
 	want := map[string]string{
-		"FEATURES": "a b", "QUOTED": "single $ARCH", "EXPANDED": `arch=amd64 a b "q" $x`,
+		featuresKey: "a b", "QUOTED": "single $ARCH", "EXPANDED": `arch=amd64 a b "q" $x`,
 		"JOINED": "onetwothree", "CONTINUED": "line next", "SOURCED": "yes", "ARCH": "amd64",
 		"ESCAPED": `a b$c\`, "HASH": "a#b", "SPACED": "x y", "TABBED": "z",
 	}
@@ -184,8 +184,8 @@ func TestVarsNeedNoProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if vars["DISTDIR"] != "/usr/portage/distfiles" || vars["PKGDIR"] != "/var/cache/binpkgs" {
-		t.Errorf("DISTDIR %q, PKGDIR %q; want make.conf over make.globals", vars["DISTDIR"], vars["PKGDIR"])
+	if vars["DISTDIR"] != "/usr/portage/distfiles" || vars[pkgdirKey] != "/var/cache/binpkgs" {
+		t.Errorf("DISTDIR %q, PKGDIR %q; want make.conf over make.globals", vars["DISTDIR"], vars[pkgdirKey])
 	}
 }
 

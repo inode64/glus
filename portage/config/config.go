@@ -178,12 +178,16 @@ func (c *Config) ProfileDirs() []string {
 }
 
 func readConf(root *fsroot.Root, expand map[string]string) (map[string]string, error) {
-	legacy, err := readVars(root, legacyConf, expand)
+	return readConfAt(root, expand, "")
+}
+
+func readConfAt(root *fsroot.Root, expand map[string]string, prefix string) (map[string]string, error) {
+	legacy, err := readVars(root, path.Join(prefix, legacyConf), expand)
 	if err != nil {
 		return nil, err
 	}
 
-	conf, err := readVars(root, makeConf, merge(expand, legacy))
+	conf, err := readVars(root, path.Join(prefix, makeConf), merge(expand, legacy))
 	if err != nil {
 		return nil, err
 	}

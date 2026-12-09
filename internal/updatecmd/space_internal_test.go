@@ -20,14 +20,10 @@ func spaceFixture(t *testing.T, command, conf, features string) (*fixture, *[]st
 	fix.write(t, "tmp/portage/.keep", "")
 	fix.write(t, "distfiles/.keep", "")
 	fix.write(t, "packages/.keep", "")
-	fix.behave(t, "portageq", `case "$1 $2" in
-get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
-'envvar FEATURES') printf '%s\n' '`+features+`' ;;
-'envvar PORTAGE_TMPDIR') printf '%s\n' "$FAKES/tmp" ;;
-'envvar DISTDIR') printf '%s\n' "$FAKES/distfiles" ;;
-'envvar PKGDIR') printf '%s\n' "$FAKES/packages/all" ;;
-*) exit 1 ;;
-esac`)
+	fix.setenv(featuresVar, features)
+	fix.setenv(tmpdirVar, filepath.Join(fix.dir, "tmp"))
+	fix.setenv(distdirVar, filepath.Join(fix.dir, "distfiles"))
+	fix.setenv(pkgdirVar, filepath.Join(fix.dir, "packages", "all"))
 
 	var read []string
 

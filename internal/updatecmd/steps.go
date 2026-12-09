@@ -29,7 +29,6 @@ const (
 	eselectProgram    = "eselect"
 	findmntProgram    = "findmnt"
 	mountpointProgram = "mountpoint"
-	portageqProgram   = "portageq"
 	systemctlProgram  = "systemctl"
 	envProgram        = "env"
 	secondsPerHour    = 3600

@@ -74,7 +74,7 @@ type reposConf struct {
 func readSections(root *fsroot.Root, vars map[string]string) (reposConf, error) {
 	read := reposConf{sections: map[string]*section{}, mainSection: "", order: nil}
 
-	for _, name := range []string{defaultConfig, userConfig} {
+	for _, name := range []string{defaultConfig, path.Join(vars["PORTAGE_CONFIGROOT"], userConfig)} {
 		err := readConfig(root, name, read.sections, &read.order)
 		if err != nil {
 			return reposConf{}, err

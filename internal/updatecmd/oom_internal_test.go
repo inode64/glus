@@ -35,11 +35,7 @@ if [ "$1 $2" = "-v -1" ] && [ ! -e "$FAKES/built" ]; then
 	`+kill+`
 	exit 1
 fi`)
-	fix.behave(t, "portageq", `case "$1 $2" in
-get_repo_path*) printf '/var/db/repos/gentoo\n' ;;
-'envvar EMERGE_DEFAULT_OPTS') printf -- '%s\n' '`+defaults+`' ;;
-*) exit 1 ;;
-esac`)
+	fix.write(t, "root/etc/portage/make.conf", "EMERGE_DEFAULT_OPTS=\""+defaults+"\"\n")
 
 	return fix
 }

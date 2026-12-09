@@ -38,12 +38,6 @@ const (
 	emergeOptsVar = "EMERGE_DEFAULT_OPTS"
 )
 
-// portageVar is the value of a variable of Portage's configuration, from portageq, which exits with 1 and writes
-// nothing for a variable that is not set.
-func (j *job) portageVar(name string, stderr io.Writer) (string, int) {
-	return j.run.output([]string{portageqProgram, "envvar", name}, stderr)
-}
-
 // elogSummary is the summary.log of Portage, where each merge and removal appends what its package told: the
 // warnings and errors that an unattended run would lose. PORTAGE_LOGDIR moves it.
 func (j *job) elogSummary() string {
