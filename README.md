@@ -111,6 +111,7 @@ that other projects can use to read a Gentoo system:
 | Package | What it reads |
 | --- | --- |
 | `github.com/inode64/glus/fsroot` | A system tree as Portage's `ROOT` sees it, with links resolved inside it |
+| `github.com/inode64/glus/distro` | The distribution of a tree, by its `os-release`, and where glus reads settings |
 | `github.com/inode64/glus/portage/atom` | Package names, versions, slots and dependency atoms |
 | `github.com/inode64/glus/pkgdb` | The paths of installed packages, the package of a path and whether it changed |
 | `github.com/inode64/glus/portage/vdb` | Portage's installed-package database, a source of `pkgdb`, and its metadata |

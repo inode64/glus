@@ -1,0 +1,143 @@
+package distro_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	portageConfig = "/etc/portage"
+	glusConfig    = "/etc/glus"
+	debian        = `PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+VERSION_ID="13"
+VERSION="13 (trixie)"
+VERSION_CODENAME=trixie
+DEBIAN_VERSION_FULL=13.2
+ID=debian
+`
+	ubuntu = `PRETTY_NAME="Ubuntu 24.04.3 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.3 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=noble
+`
+	gentoo = `NAME=Gentoo
+ID=gentoo
+PRETTY_NAME="Gentoo Linux"
+VERSION_ID="2.18"
+`
+	mint = `NAME="Linux Mint"
+ID=linuxmint
+ID_LIKE="ubuntu debian"
+VERSION_ID="22.2"
+`
+)
+
+func TestParseTellsTheFamily(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		content string
+		id      string
+		version string
+		family  distro.Family
+	}{
+		{content: debian, id: "debian", version: "13", family: distro.Debian},
+		{content: ubuntu, id: "ubuntu", version: "24.04", family: distro.Debian},
+		{content: gentoo, id: "gentoo", version: "2.18", family: distro.Gentoo},
+		{content: mint, id: "linuxmint", version: "22.2", family: distro.Debian},
+		{content: "ID=arch\n", id: "arch", version: "", family: distro.Unknown},
+	}
+
+	for _, test := range tests {
+		release := distro.Parse(test.content)
+		if release.ID != test.id || release.VersionID != test.version || release.Family != test.family {
+			t.Errorf("Parse(%q) = %+v; want %s %s of family %s", test.content, release, test.id, test.version,
+				test.family)
+		}
+	}
+}
+
+func TestParseReadsTheValuesAsAShellDoes(t *testing.T) {
+	t.Parallel()
+
+	release := distro.Parse("# comment\nPRETTY_NAME='It\\'s'\n" +
+		"VERSION_CODENAME=\"a \\\"b\\\" \\\\c\"\nID_LIKE=\"ubuntu debian\"\n")
+
+	if release.PrettyName != `It\'s` || release.Codename != `a "b" \c` ||
+		!slices.Equal(release.Like, []string{"ubuntu", "debian"}) {
+		t.Fatalf("Parse() = %+v", release)
+	}
+
+	if !release.Is("debian") || release.Is("gentoo") {
+		t.Fatalf("Is() of %+v is wrong", release)
+	}
+}
+
+func TestDetectReadsTheTree(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/usr/lib/os-release", ubuntu)
+
+	release := distro.Detect(vdbtest.Root(t, dir))
+	if release.Codename != "noble" || release.Family != distro.Debian || release.ConfigDir() != glusConfig {
+		t.Fatalf("Detect() = %+v, config in %s", release, release.ConfigDir())
+	}
+
+	// /etc/os-release comes first.
+	vdbtest.File(t, dir, "/etc/os-release", gentoo)
+
+	release = distro.Detect(vdbtest.Root(t, dir))
+	if release.Family != distro.Gentoo || release.ConfigDir() != portageConfig {
+		t.Fatalf("Detect() = %+v, config in %s", release, release.ConfigDir())
+	}
+}
+
+func TestDetectFallsBackOnThePackageDatabase(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		config string
+		family distro.Family
+	}{
+		{name: "/var/db/pkg/app-misc/foo-1/CONTENTS", config: portageConfig, family: distro.Gentoo},
+		{name: "/var/lib/dpkg/status", config: glusConfig, family: distro.Debian},
+		{name: "/etc/hostname", config: portageConfig, family: distro.Unknown},
+	}
+
+	for _, test := range tests {
+		dir := t.TempDir()
+		vdbtest.File(t, dir, test.name, "")
+
+		release := distro.Detect(vdbtest.Root(t, dir))
+		if release.Family != test.family || release.ConfigDir() != test.config {
+			t.Errorf("Detect() of a tree with %s = %+v; want family %s", test.name, release, test.family)
+		}
+	}
+}
+
+func TestContainer(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	if distro.Container(vdbtest.Root(t, dir)) {
+		t.Fatal("Container() of an empty tree = true")
+	}
+
+	// A root caches the directories it resolved: a new one sees the mark.
+	vdbtest.File(t, dir, "/run/systemd/container", "lxc\n")
+
+	if !distro.Container(vdbtest.Root(t, dir)) {
+		t.Fatal("Container() of a tree marked by systemd = false")
+	}
+}
