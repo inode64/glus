@@ -33,7 +33,7 @@ level of its client reaches.
 | `security` | `read` | `glus security --json`; applicable Gentoo advisories |
 | `status` | `read` | `glus status`; active or last maintenance run |
 | `query` | `read` | Required: `question` (`belongs`, `depends`, `files` or `uses`) and `target` (a path or an atom) |
-| `history` | `read` | `since`: `1d`, `7d` (default) or `30d`; package merges and removals |
+| `history` | `read` | CLI package/date filters, limits, ordering and modes; see [History](#history) |
 | `audit` | `backup` | `glus audit --json`; accounts, logins and permissions |
 | `logs` | `backup` | `run`: `last` (default) or a run reference; optional `step`: a number or `standalone` |
 | `plan` | `backup` | `scope`: `security` (default), `system` or `world`; `glus update --plan` |
@@ -48,6 +48,51 @@ atom. After connecting, an MCP client can use these `tools/call` parameters:
   "arguments": {"question": "uses", "target": "sys-apps/portage"}
 }
 ```
+
+### History
+
+History options use the same validation, defaults and execution as the CLI.
+All argument values remain strings, including boolean flags (`"true"` or
+`"false"`) and `limit`. Omitted dates now mean the whole history, as in the
+CLI; earlier MCP versions implicitly limited it to seven days. The policy's
+time and output limits still apply.
+
+| MCP argument | CLI equivalent |
+| --- | --- |
+| `packages` | Space-separated package filters, including names, `category/name`, versions and globs. |
+| `since`, `until` | `--since`, `--until`: inclusive start and exclusive end. |
+| `date`, `date_end` | First and second `--date`; `date_end` requires `date`. The end defaults to now. |
+| `limit`, `reverse` | `--limit`, `--reverse`; filter first, order next, then limit. |
+| `last`, `autoclean`, `average` | The corresponding CLI flags. |
+| `running`, `c`, `ct`, `tc` | `--running`, `-c`, `-ct`, `-tc`; aliases must agree when supplied together. |
+| `t` | `-t`; elapsed seconds are already included by default. |
+| `predict` | `--predict`; requires `packages`. |
+
+Dates accept all [CLI formats](history.md#options), including `today`,
+`yesterday`, ISO timestamps and `3 days ago`. The CLI's incompatible option
+combinations are rejected before invoking the helper: for example, `date`
+with `since` or `until`, or `limit`/`reverse` with `running` or `average`.
+
+The 20 most recent operations for two packages:
+
+```json
+{
+  "name": "history",
+  "arguments": {
+    "packages": "dev-util/electron-bin dev-lang/rust",
+    "limit": "20",
+    "reverse": "true"
+  }
+}
+```
+
+For a date range, pass `"date":"2026-12-01","date_end":"2026-12-09"`.
+For current builds, pass `"c":"true","t":"true"`. MCP always returns the
+CLI's JSON output. Filesystem overrides (`--root`, `--log`) and prediction
+from standard input (`--predict -`) remain local CLI operations; they are
+not accepted by the remote helper.
+
+### Logs and plans
 
 For `logs`, omitting `step` returns the run summary and command list. Supplying
 a step reads the output of its commands, for example with the level `backup`:

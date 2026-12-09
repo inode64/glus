@@ -21,6 +21,10 @@ glus history --predict gcc =dev-lang/rust-1.99.1
 emerge --pretend --update --deep @world | glus history --predict -
 ```
 
+The same history filters and modes are available through the
+[MCP history tool](mcp.md#history), with shared CLI validation. MCP uses
+`packages` for space-separated atoms and `date_end` for the second `--date`.
+
 ```text
 Wed Dec  9 09:43:04 2026 (2/10) 356 dev-util/electron-bin 45.6.1 -> 45.6.1
 Wed Dec  9 09:49:00 2026 (3/10) 4 dev-python/scikit-build-core 1.1.1 -> 1.1.2

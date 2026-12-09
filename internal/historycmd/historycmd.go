@@ -136,6 +136,13 @@ func Run(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		stderr)
 }
 
+// Validate checks arguments without opening files or reading standard input. MCP uses the same parser as the CLI.
+func Validate(args []string) error {
+	_, err := parse(args, time.Now())
+
+	return err
+}
+
 func run(args []string, sys host, stdout, stderr io.Writer) int {
 	opts, err := parse(args, sys.now)
 	if err != nil {

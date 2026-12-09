@@ -61,7 +61,7 @@ func TestRequestsHaveFixedCommands(t *testing.T) {
 			queryTool, `{"question":"belongs","target":"/usr/bin/file with spaces"}`,
 			[]string{queryTool, jsonFlag, "belongs", "/usr/bin/file with spaces"},
 		},
-		{historyTool, `{}`, []string{historyTool, jsonFlag, "--since", "7d"}},
+		{historyTool, `{}`, []string{historyTool, jsonFlag}},
 		{
 			logsTool, `{"run":"run-20261207T010203Z-42","step":"standalone"}`,
 			[]string{logsTool, "run-20261207T010203Z-42", "standalone"},
@@ -99,7 +99,7 @@ func TestRequestsRejectExpandedAuthority(t *testing.T) {
 		{logsTool, `{"step":"-1"}`},
 		{logsTool, `{"step":"1\n2"}`},
 		{planTool, `{"scope":"world","pretend":"false"}`},
-		{historyTool, `{"since":"10000d"}`},
+		{historyTool, `{"since":"999999999999999999999d"}`},
 		{doctorTool, strings.Repeat(" ", MaxRequest+1)},
 		{historyTool, `{"since":"7d"} {}`},
 		{historyTool, `["7d"]`},
@@ -354,6 +354,8 @@ func FuzzRequestCommand(f *testing.F) {
 	f.Add(queryTool, `{"question":"uses","target":"sys-apps/portage"}`)
 	f.Add(planTool, `{"scope":"world"}`)
 	f.Add(logsTool, `{"run":"../../etc/shadow"}`)
+	f.Add(historyTool, `{"date":"yesterday","limit":"20","reverse":"true","packages":"electron-bin"}`)
+	f.Add(historyTool, `{"date_end":"now","c":"true","packages":"--root=/tmp"}`)
 	f.Fuzz(func(t *testing.T, tool, args string) {
 		request, err := ParseArguments(tool, json.RawMessage(args))
 		if err != nil {

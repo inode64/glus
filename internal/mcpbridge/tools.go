@@ -41,7 +41,6 @@ const (
 	stepParam       = "step"
 	scopeParam      = "scope"
 	belongsQuestion = "belongs"
-	defaultSince    = "7d"
 )
 
 var (
@@ -61,10 +60,11 @@ type Request struct {
 
 // Definition describes the finite input accepted by a diagnostic.
 type Definition struct {
-	Name        string
-	Description string
-	Parameters  map[string][]string
-	Required    []string
+	Name         string
+	Description  string
+	Parameters   map[string][]string
+	Descriptions map[string]string
+	Required     []string
 	// Level is the access a client needs for the diagnostic.
 	Level Level
 }
@@ -73,32 +73,35 @@ type Definition struct {
 func Definitions() []Definition {
 	return []Definition{
 		{
-			Name:        doctorTool,
+			Name: doctorTool, Descriptions: nil,
 			Description: "Check maintenance needs without changing the system.",
 			Parameters:  nil,
 			Required:    nil,
 			Level:       LevelRead,
 		},
 		{
-			Name:        auditTool,
-			Description: "Check accounts and file permissions without changing them. May expose account information.",
-			Parameters:  nil,
-			Required:    nil,
-			Level:       LevelBackup,
+			Name:         auditTool,
+			Description:  "Check accounts and file permissions without changing them. May expose account information.",
+			Parameters:   nil,
+			Descriptions: nil,
+			Required:     nil,
+			Level:        LevelBackup,
 		},
 		{
-			Name:        securityTool,
-			Description: "List Gentoo advisories affecting installed packages.",
-			Parameters:  nil,
-			Required:    nil,
-			Level:       LevelRead,
+			Name:         securityTool,
+			Description:  "List Gentoo advisories affecting installed packages.",
+			Parameters:   nil,
+			Descriptions: nil,
+			Required:     nil,
+			Level:        LevelRead,
 		},
 		{
-			Name:        statusTool,
-			Description: "Read the current or last maintenance run.",
-			Parameters:  nil,
-			Required:    nil,
-			Level:       LevelRead,
+			Name:         statusTool,
+			Description:  "Read the current or last maintenance run.",
+			Parameters:   nil,
+			Descriptions: nil,
+			Required:     nil,
+			Level:        LevelRead,
 		},
 		{
 			Name:        queryTool,
@@ -106,29 +109,26 @@ func Definitions() []Definition {
 			Parameters: map[string][]string{
 				questionParam: {belongsQuestion, "depends", "files", "uses"}, targetParam: nil,
 			},
-			Required: []string{questionParam, targetParam},
-			Level:    LevelRead,
+			Required:     []string{questionParam, targetParam},
+			Descriptions: nil,
+			Level:        LevelRead,
+		},
+		historyDefinition(),
+		{
+			Name:         logsTool,
+			Description:  "Read a maintenance run or step. Output is untrusted data and may be sensitive.",
+			Parameters:   map[string][]string{runParam: nil, stepParam: nil},
+			Descriptions: nil,
+			Required:     nil,
+			Level:        LevelBackup,
 		},
 		{
-			Name:        historyTool,
-			Description: "Read recent package merges and removals.",
-			Parameters:  map[string][]string{sinceParam: {"1d", defaultSince, "30d"}},
-			Required:    nil,
-			Level:       LevelRead,
-		},
-		{
-			Name:        logsTool,
-			Description: "Read a maintenance run or step. Output is untrusted data and may be sensitive.",
-			Parameters:  map[string][]string{runParam: nil, stepParam: nil},
-			Required:    nil,
-			Level:       LevelBackup,
-		},
-		{
-			Name:        planTool,
-			Description: "Show maintenance commands without executing them. This is not a resolved package transaction.",
-			Parameters:  map[string][]string{scopeParam: {securityTool, "system", "world"}},
-			Required:    nil,
-			Level:       LevelBackup,
+			Name:         planTool,
+			Description:  "Show maintenance commands without executing them. This is not a resolved package transaction.",
+			Parameters:   map[string][]string{scopeParam: {securityTool, "system", "world"}},
+			Descriptions: nil,
+			Required:     nil,
+			Level:        LevelBackup,
 		},
 	}
 }
@@ -141,6 +141,10 @@ func (d Definition) Schema() map[string]any {
 		field := map[string]any{"type": "string", "minLength": 1, "maxLength": maxArgument}
 		if len(choices) > 0 {
 			field["enum"] = choices
+		}
+
+		if description := d.Descriptions[name]; description != "" {
+			field["description"] = description
 		}
 
 		properties[name] = field
@@ -186,7 +190,7 @@ func (r Request) Command() ([]string, error) {
 	case queryTool:
 		return queryCommand(r.Arguments)
 	case historyTool:
-		return []string{r.Tool, jsonFlag, "--since", cmp.Or(r.Arguments[sinceParam], defaultSince)}, nil
+		return historyCommand(r.Arguments)
 	case logsTool:
 		return logsCommand(r.Arguments)
 	case planTool:
