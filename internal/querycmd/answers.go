@@ -90,7 +90,7 @@ func (o *output) list(packages []vdb.Package, asJSON bool) {
 }
 
 // belongs tells the packages that record each path. It reads every CONTENTS once for all the paths.
-func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.DB, opts *options) {
+func (o *output) belongs(ctx context.Context, root *fsroot.Root, source pkgdb.Source, opts *options) {
 	names := make([]string, len(opts.args))
 	targets := make([]string, len(opts.args))
 
@@ -99,7 +99,7 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 		targets[index] = pkgdb.Canonical(root, name)
 	}
 
-	owners, unread, err := pkgdb.FindOwnersOf(ctx, database.Source(), targets)
+	owners, unread, err := pkgdb.FindOwnersOf(ctx, source, targets)
 	if err != nil {
 		o.problem(err.Error(), cli.ExitIncomplete)
 
@@ -161,7 +161,7 @@ func reportPath(name string, owners []pkgdb.Ownership) pathReport {
 }
 
 // files tells the paths that each package recorded, of the kinds asked for, sorted as equery files sorts them.
-func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Package, opts *options) {
+func (o *output) files(ctx context.Context, source pkgdb.Source, packages []pkgdb.Package, opts *options) {
 	report := filesReport{Packages: make([]packageFiles, 0, len(packages))}
 	several := len(packages) > 1
 
@@ -173,14 +173,14 @@ func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Pac
 			break
 		}
 
-		entries, ok := o.entries(database, pkg, opts.kinds)
+		entries, ok := o.entries(source, pkg, opts.kinds)
 		if !ok {
 			continue
 		}
 
 		if opts.asJSON {
 			files := packageFiles{
-				packageReport: reportPackage(pkg.Neutral()),
+				packageReport: reportPackage(pkg),
 				Files:         make([]entryReport, 0, len(entries)),
 			}
 			for _, entry := range entries {
@@ -193,7 +193,7 @@ func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Pac
 		}
 
 		for _, entry := range entries {
-			o.line(prefix(pkg, several) + describeEntry(entry))
+			o.line(prefix(pkg.ID, several) + describeEntry(entry))
 		}
 	}
 
@@ -204,10 +204,12 @@ func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Pac
 
 // entries are the CONTENTS entries of pkg of the kinds asked for, sorted by path; not ok when CONTENTS could not
 // be read. The malformed lines are told and skipped.
-func (o *output) entries(database *vdb.DB, pkg vdb.Package, kinds map[pkgdb.EntryType]bool) ([]pkgdb.Entry, bool) {
+func (o *output) entries(source pkgdb.Source, pkg pkgdb.Package, kinds map[pkgdb.EntryType]bool) ([]pkgdb.Entry,
+	bool,
+) {
 	entries := make([]pkgdb.Entry, 0)
 
-	skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
+	skipped, err := source.Contents(pkg, func(entry pkgdb.Entry) error {
 		if kinds == nil || kinds[entry.Type] {
 			entries = append(entries, entry)
 		}
@@ -221,7 +223,7 @@ func (o *output) entries(database *vdb.DB, pkg vdb.Package, kinds map[pkgdb.Entr
 	}
 
 	if skipped > 0 {
-		o.problem(pkg.CPV.String()+": "+cli.Plural(skipped, "line", "lines")+" of CONTENTS could not be read",
+		o.problem(pkg.ID+": "+cli.Plural(skipped, "line", "lines")+" of CONTENTS could not be read",
 			cli.ExitIncomplete)
 	}
 
@@ -263,7 +265,7 @@ func (o *output) uses(database *vdb.DB, packages []vdb.Package, asJSON bool) {
 				sign = "+"
 			}
 
-			o.line(prefix(pkg, several) + sign + flag.Name)
+			o.line(prefix(pkg.CPV.String(), several) + sign + flag.Name)
 		}
 	}
 

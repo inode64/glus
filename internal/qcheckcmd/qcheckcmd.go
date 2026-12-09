@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"runtime"
-	"strings"
 
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/distro"
@@ -294,50 +292,24 @@ func choose(installed []vdb.Package, args []string) ([]vdb.Package, error) {
 	return chosen, nil
 }
 
-// chooseDpkg returns the installed packages of dpkg that the names match, every one without names. A name may hold
-// the wildcards of the shell, and end in ":" and the architecture of the packages it chooses.
+// chooseDpkg returns the installed packages of dpkg that the names choose, every one without names, as dpkg.Select
+// takes them.
 func chooseDpkg(records []dpkg.Package, args []string) ([]pkgdb.Package, error) {
-	picked := make([]bool, len(records))
-
-	for _, arg := range args {
-		err := pick(records, arg, picked)
-		if err != nil {
-			return nil, err
-		}
+	chosen, unmatched, err := dpkg.Select(records, args)
+	if err != nil {
+		return nil, err
 	}
 
-	var chosen []pkgdb.Package
-
-	for index, record := range records {
-		if picked[index] || len(args) == 0 && record.Present() {
-			chosen = append(chosen, record.Neutral())
-		}
+	if len(unmatched) > 0 {
+		return nil, fmt.Errorf("%w %s", errNoMatch, args[unmatched[0]])
 	}
 
-	return chosen, nil
-}
-
-// pick marks in picked the installed packages of dpkg that the name arg matches.
-func pick(records []dpkg.Package, arg string, picked []bool) error {
-	pattern, architecture, _ := strings.Cut(arg, ":")
-	matched := false
-
-	for index, record := range records {
-		found, err := path.Match(pattern, record.Name)
-		if err != nil {
-			return fmt.Errorf("%s: %w", arg, err)
-		}
-
-		if found && record.Present() && (architecture == "" || architecture == record.Architecture) {
-			picked[index], matched = true, true
-		}
+	neutral := make([]pkgdb.Package, 0, len(chosen))
+	for _, record := range chosen {
+		neutral = append(neutral, record.Neutral())
 	}
 
-	if !matched {
-		return fmt.Errorf("%w %s", errNoMatch, arg)
-	}
-
-	return nil
+	return neutral, nil
 }
 
 type result struct {

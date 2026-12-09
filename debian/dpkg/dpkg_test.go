@@ -380,3 +380,60 @@ func TestLockBusy(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectChoosesByNameAndArchitecture(t *testing.T) {
+	t.Parallel()
+
+	const amd64 = "amd64"
+
+	record := func(name, architecture, state string) dpkg.Package {
+		return dpkg.Package{
+			Name: name, Version: "1", Architecture: architecture, MultiArch: "", Want: "install", Flag: "ok",
+			State: state, Depends: "", PreDepends: "", Conffiles: nil, InstalledSize: 0,
+		}
+	}
+
+	packages := []dpkg.Package{
+		record("libc6", amd64, dpkg.Installed),
+		record("libc6", "i386", dpkg.Installed),
+		record("linux-image-6.12.9-amd64", amd64, dpkg.Installed),
+		record("linux-image-6.12.8-amd64", amd64, dpkg.ConfigFiles),
+		record("gone", amd64, dpkg.NotInstalled),
+	}
+
+	ids := func(chosen []dpkg.Package) string {
+		words := make([]string, 0, len(chosen))
+		for _, pkg := range chosen {
+			words = append(words, pkg.Name+":"+pkg.Architecture)
+		}
+
+		return strings.Join(words, " ")
+	}
+
+	tests := []struct {
+		names     []string
+		want      string
+		unmatched []int
+	}{
+		{
+			names: nil, unmatched: nil,
+			want: "libc6:amd64 libc6:i386 linux-image-6.12.9-amd64:amd64 linux-image-6.12.8-amd64:amd64",
+		},
+		{names: []string{"libc6:i386"}, want: "libc6:i386", unmatched: nil},
+		{names: []string{"linux-image-*", "gone", "libc6:arm64"}, want: "linux-image-6.12.9-amd64:amd64 " +
+			"linux-image-6.12.8-amd64:amd64", unmatched: []int{1, 2}},
+	}
+
+	for _, test := range tests {
+		chosen, unmatched, err := dpkg.Select(packages, test.names)
+		if err != nil || ids(chosen) != test.want || !slices.Equal(unmatched, test.unmatched) {
+			t.Errorf("Select(%q) = %q, %v, %v; want %q, %v", test.names, ids(chosen), unmatched, err, test.want,
+				test.unmatched)
+		}
+	}
+
+	_, _, err := dpkg.Select(packages, []string{"libc6["})
+	if err == nil {
+		t.Error("Select() of a malformed pattern succeeded")
+	}
+}

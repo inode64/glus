@@ -89,6 +89,7 @@ const debianUsage = usageHead +
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   maintain      configure what dpkg left unfinished and check the system, without upgrading packages
   qcheck        check that the files of the installed packages are as dpkg recorded them
+  query         list installed packages and query ownership, dependencies, paths and sizes
   security      tell the installed packages that a security archive offers upgrades of, and the upgrades
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update apt's package lists as the maintenance run does, with its hooks, lock and logs

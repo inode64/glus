@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/pkgdb"
@@ -63,6 +64,14 @@ writes a line for each package: the size of the files it installed, which Portag
 package and how many files it installed, then the count and the size of them all. list writes one line per
 installed version, as category/package-version:slot::repository, omitting unknown slots and repositories.
 
+On Debian and Ubuntu, it reads the database of dpkg, /var/lib/dpkg, as dpkg-query and dpkg -S do. PACKAGE is the
+name of a package, with the wildcards of the shell, such as 'linux-image-*', and :ARCH after it, as libc6:i386, and
+a package is written as apt names it, name=version. belongs follows the diversions of dpkg-divert; list adds the
+state of a package that dpkg left unfinished or removed but for its configuration files; size tells the
+Installed-Size that a package records, or the size of the configuration files that a removed one left; depends
+reads the names of Depends and Pre-Depends, marking those "among alternatives", and not the virtual packages that
+another provides. uses is only for Gentoo.
+
 Exit status: 0 each PATH or PACKAGE was found, 1 some PATH is recorded by no package, some PACKAGE matches no
 installed package or, for depends, no installed package depends on it, 2 usage or configuration errors,
 3 incomplete: the database could not be read whole.
@@ -77,6 +86,7 @@ var (
 	errUnknownKind      = errors.New("unknown kind of path")
 	errKindsWithoutFile = errors.New("--type is for files alone")
 	errNoMatch          = errors.New("no installed package matches")
+	errUsesOnDebian     = errors.New("uses is only for Gentoo: dpkg records no USE flags")
 )
 
 type options struct {
@@ -85,9 +95,10 @@ type options struct {
 	root     string
 	question string
 	args     []string
-	// deps are the atoms of args, but for belongs.
+	// deps are the atoms of args, but for belongs, on Gentoo; on Debian and Ubuntu, args are names of packages.
 	deps   []atom.Dep
 	asJSON bool
+	debian bool
 }
 
 // Run runs "glus query" with args, the arguments after the command name, and returns the exit status.
@@ -113,7 +124,7 @@ func Validate(args []string) error {
 }
 
 func parse(args []string) (*options, error) {
-	opts := options{kinds: nil, root: "/", question: "", args: nil, deps: nil, asJSON: false}
+	opts := options{kinds: nil, root: "/", question: "", args: nil, deps: nil, asJSON: false, debian: false}
 	kinds := ""
 
 	flags := cli.Flags(command)
@@ -132,6 +143,12 @@ func parse(args []string) (*options, error) {
 	}
 
 	opts.question, opts.args = words[0], words[1:]
+
+	// A root that cannot be read is told when the query runs.
+	tree, err := fsroot.New(opts.root)
+	if err == nil {
+		opts.debian = distro.Detect(tree).Family == distro.Debian
+	}
 
 	err = opts.check(kinds)
 	if err != nil {
@@ -161,23 +178,35 @@ func (o *options) check(kinds string) error {
 
 		return nil
 	case dependsQuestion, filesQuestion, listQuestion, sizeQuestion, usesQuestion:
-		if len(o.args) == 0 && o.question != sizeQuestion && o.question != listQuestion {
-			return fmt.Errorf("%s %w", o.question, errNoPackage)
-		}
+		return o.checkPackages(kinds)
+	default:
+		return fmt.Errorf("%w %s: %w", errUnknownQuestion, cli.Quote(o.question), errNoQuestion)
+	}
+}
 
-		var err error
+// checkPackages validates the arguments of a question about packages: atoms on Gentoo, names on Debian and
+// Ubuntu, which dpkg.Select reads.
+func (o *options) checkPackages(kinds string) error {
+	if len(o.args) == 0 && o.question != sizeQuestion && o.question != listQuestion {
+		return fmt.Errorf("%s %w", o.question, errNoPackage)
+	}
 
+	if o.debian && o.question == usesQuestion {
+		return errUsesOnDebian
+	}
+
+	var err error
+
+	if !o.debian {
 		o.deps, err = cli.ParseAtoms(o.args)
 		if err != nil {
 			return err
 		}
-
-		o.kinds, err = parseKinds(kinds)
-
-		return err
-	default:
-		return fmt.Errorf("%w %s: %w", errUnknownQuestion, cli.Quote(o.question), errNoQuestion)
 	}
+
+	o.kinds, err = parseKinds(kinds)
+
+	return err
 }
 
 // parseKinds reads a list of the keywords of CONTENTS entries, such as "obj,sym"; an empty list is every kind.
@@ -221,6 +250,12 @@ func (o *output) run(ctx context.Context, opts *options) {
 		return
 	}
 
+	if opts.debian {
+		o.runDpkg(ctx, root, opts)
+
+		return
+	}
+
 	database, err := vdb.Open(root)
 	if err != nil {
 		o.problem(err.Error(), cli.ExitUsage)
@@ -229,7 +264,7 @@ func (o *output) run(ctx context.Context, opts *options) {
 	}
 
 	if opts.question == belongsQuestion {
-		o.belongs(ctx, root, database, opts)
+		o.belongs(ctx, root, database.Source(), opts)
 
 		return
 	}
@@ -260,8 +295,18 @@ func (o *output) run(ctx context.Context, opts *options) {
 	case usesQuestion:
 		o.uses(database, chosen, opts.asJSON)
 	default:
-		o.files(ctx, database, chosen, opts)
+		o.files(ctx, database.Source(), neutral(chosen), opts)
 	}
+}
+
+// neutral are the packages of Portage as pkgdb names them.
+func neutral(packages []vdb.Package) []pkgdb.Package {
+	names := make([]pkgdb.Package, 0, len(packages))
+	for _, pkg := range packages {
+		names = append(names, pkg.Neutral())
+	}
+
+	return names
 }
 
 func (o *output) line(text string) {
@@ -290,9 +335,9 @@ func (o *output) raise(status int) {
 }
 
 // prefix starts each line of files and uses with the package when several packages match.
-func prefix(pkg vdb.Package, several bool) string {
+func prefix(id string, several bool) string {
 	if several {
-		return pkg.CPV.String() + ": "
+		return id + ": "
 	}
 
 	return ""

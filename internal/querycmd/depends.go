@@ -65,7 +65,7 @@ func (o *output) depends(
 			continue
 		}
 
-		for _, line := range describeDependencies(found) {
+		for _, line := range describeDependencies(found, " in || ( )") {
 			o.line(pkg.CPV.String() + ": " + line)
 		}
 	}
@@ -158,8 +158,8 @@ func markNeeded(needed []bool, deps []atom.Dep, targets []vdb.Package, found []d
 }
 
 // describeDependencies are the lines of the dependencies of a package: each atom once, with the variables that
-// hold it, marked when a "|| ( )" group does.
-func describeDependencies(found []dependencyReport) []string {
+// hold it, marked with anyOf when it has alternatives, as in a "|| ( )" group.
+func describeDependencies(found []dependencyReport, anyOf string) []string {
 	var (
 		atoms     []string
 		variables = map[string][]string{}
@@ -172,7 +172,7 @@ func describeDependencies(found []dependencyReport) []string {
 
 		variable := dependency.Variable
 		if dependency.AnyOf {
-			variable += " in || ( )"
+			variable += anyOf
 		}
 
 		if !slices.Contains(variables[dependency.Atom], variable) {

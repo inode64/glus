@@ -8,7 +8,8 @@ their arguments with the CLI parser. Use `target` for one package or path,
 records, as `equery` and the applets of portage-utils do, without running
 Portage: installed versions, slots and repositories, which package records a
 path, which packages depend on a package, which paths a package recorded, how
-much the packages take, and which USE flags a package was built with.
+much the packages take, and which USE flags a package was built with. On
+Debian and Ubuntu, it reads [the database of dpkg](#debian-and-ubuntu).
 
 ```sh
 glus query belongs /usr/bin/emerge /bin/sh # the packages that record each path
@@ -251,3 +252,37 @@ JSON holds text alone: a byte of a path that is not UTF-8 becomes U+FFFD.
 | 1 | Some path is recorded by no package, some atom matches nothing installed, or for `depends`, nothing needs it. |
 | 2 | Usage or configuration errors, such as a relative path or a malformed atom. |
 | 3 | Incomplete: the database could not be read whole, or the query was interrupted; standard error tells which. |
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus query` reads the database of dpkg,
+`/var/lib/dpkg`, as `dpkg-query` and `dpkg -S` do, and answers the same
+questions but `uses`: dpkg records no USE flags.
+
+```sh
+glus query belongs /bin/sh             # the package that ships it, after dpkg-divert
+glus query files --type obj openssh-server
+glus query list 'linux-image-*'        # the kernels, with their versions
+glus query list libc6:i386             # a package of another architecture
+glus query depends libssl3t64          # the packages that depend on it
+glus query size | head                 # the largest packages
+```
+
+`PACKAGE` is the name of a package, with the wildcards of the shell, and
+`:ARCH` after it to choose an architecture. A package is written as apt names
+it, `name=version`, with its architecture after the name when it can be
+installed for several, as `libc6:amd64=2.41-12`.
+
+* `belongs` follows the diversions of `dpkg-divert`: the path that a diversion
+  moves a file to belongs to the package that ships the file, and the path
+  itself to the package that diverts it, when that package ships it.
+* `list` writes one line per package, adding between parentheses the state of a
+  package that dpkg left unfinished or removed but for its configuration files,
+  such as `(config-files)`.
+* `size` tells the `Installed-Size` that each package records, and for a
+  removed package, the size of the configuration files that it left.
+* `depends` reads the names in `Depends` and `Pre-Depends`, whatever their
+  version or architecture, and marks `among alternatives` a dependency that
+  another package can take the place of, as `a | b`. It does not follow the
+  virtual packages: a package that depends on `mail-transport-agent` is not
+  told as depending on the package that provides it.

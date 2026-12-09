@@ -29,17 +29,26 @@ type packageSize struct {
 // records in SIZE when it merges a package, or, without it, the size of the files of CONTENTS that are there now,
 // and how many files those are.
 func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package, asJSON bool) {
+	o.writeSizes(measureAll(ctx, o, packages, func(pkg vdb.Package) (packageSize, bool) {
+		return o.packageSize(root, database, pkg)
+	}), asJSON)
+}
+
+// measureAll measures each package with measure, and sorts them the largest first.
+func measureAll[P any](
+	ctx context.Context, answer *output, packages []P, measure func(P) (packageSize, bool),
+) sizesReport {
 	report := sizesReport{Packages: make([]packageSize, 0, len(packages)), Size: 0}
 
 	for _, pkg := range packages {
 		err := ctx.Err()
 		if err != nil {
-			o.problem(fmt.Errorf("measure the packages: %w", err).Error(), cli.ExitIncomplete)
+			answer.problem(fmt.Errorf("measure the packages: %w", err).Error(), cli.ExitIncomplete)
 
 			break
 		}
 
-		measured, ok := o.packageSize(root, database, pkg)
+		measured, ok := measure(pkg)
 		if ok {
 			report.Packages = append(report.Packages, measured)
 			report.Size += measured.Size
@@ -50,6 +59,11 @@ func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB,
 		return cmp.Or(cmp.Compare(other.Size, one.Size), strings.Compare(one.Package, other.Package))
 	})
 
+	return report
+}
+
+// writeSizes writes a line for each package of report, and their sum.
+func (o *output) writeSizes(report sizesReport, asJSON bool) {
 	if asJSON {
 		o.json(report)
 
@@ -75,19 +89,28 @@ func objects() map[pkgdb.EntryType]bool {
 func (o *output) packageSize(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (packageSize, bool) {
 	size, recorded := database.Number(pkg, "SIZE")
 
-	entries, ok := o.entries(database, pkg, objects())
+	entries, ok := o.entries(database.Source(), pkg.Neutral(), objects())
 	if !ok {
 		return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: 0, Files: 0}, false
 	}
 
 	if !recorded {
-		for _, entry := range entries {
-			info, err := root.Lstat(entry.Path)
-			if err == nil {
-				size += info.Size()
-			}
-		}
+		size = onDisk(root, entries)
 	}
 
 	return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: size, Files: len(entries)}, true
+}
+
+// onDisk is the size of the files of entries that are there now.
+func onDisk(root *fsroot.Root, entries []pkgdb.Entry) int64 {
+	var size int64
+
+	for _, entry := range entries {
+		info, err := root.Lstat(entry.Path)
+		if err == nil {
+			size += info.Size()
+		}
+	}
+
+	return size
 }
