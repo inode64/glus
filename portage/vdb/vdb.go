@@ -4,11 +4,8 @@ package vdb
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"iter"
 	"path"
@@ -132,29 +129,19 @@ func (db *DB) Busy(ctx context.Context) ([]string, error) {
 }
 
 // Fingerprint identifies the set of installed packages: installing or removing one changes the modification
-// time of its category directory, so comparing fingerprints taken before and after a scan detects a merge
-// that ran meanwhile.
+// time of its category directory.
 func (db *DB) Fingerprint() (string, error) {
-	hash := sha256.New()
-
 	categories, err := db.root.ReadDir(db.dir)
 	if err != nil {
 		return "", fmt.Errorf("fingerprint installed-package database: %w", err)
 	}
 
-	for _, dir := range append([]string{"."}, names(categories)...) {
-		info, err := db.root.Lstat(path.Join(db.dir, dir))
-		if err != nil {
-			return "", fmt.Errorf("fingerprint installed-package database: %w", err)
-		}
-
-		_, err = io.WriteString(hash, dir+" "+strconv.FormatInt(info.ModTime().UnixNano(), decimal)+"\n")
-		if err != nil {
-			return "", fmt.Errorf("fingerprint installed-package database: %w", err)
-		}
+	fingerprint, err := pkgdb.Fingerprint(db.root, db.dir, append([]string{"."}, names(categories)...))
+	if err != nil {
+		return "", fmt.Errorf("fingerprint installed-package database: %w", err)
 	}
 
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return fingerprint, nil
 }
 
 // Contents calls visit for every entry that pkg recorded and returns how many malformed lines it skipped.

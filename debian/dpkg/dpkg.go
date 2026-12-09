@@ -4,18 +4,15 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 )
 
 // The files of the database within a tree.
@@ -158,26 +155,12 @@ func (db *DB) Diversions() ([]Diversion, error) {
 // Fingerprint identifies the state of the database: dpkg rewrites the status file or the journal, and adds or
 // removes files of its info directory, whenever it installs or removes a package.
 func (db *DB) Fingerprint() (string, error) {
-	hash := sha256.New()
-
-	for _, name := range []string{StatusFile, updatesDir, infoDir} {
-		info, err := db.root.Lstat(path.Join(db.dir, name))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-
-		if err != nil {
-			return "", fmt.Errorf("fingerprint dpkg database: %w", err)
-		}
-
-		_, err = io.WriteString(hash, name+" "+strconv.FormatInt(info.ModTime().UnixNano(), decimal)+" "+
-			strconv.FormatInt(info.Size(), decimal)+"\n")
-		if err != nil {
-			return "", fmt.Errorf("fingerprint dpkg database: %w", err)
-		}
+	fingerprint, err := pkgdb.Fingerprint(db.root, db.dir, []string{StatusFile, updatesDir, infoDir})
+	if err != nil {
+		return "", fmt.Errorf("fingerprint dpkg database: %w", err)
 	}
 
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return fingerprint, nil
 }
 
 // List reads the paths that pkg installed, as its list file in the info directory records them, without the
