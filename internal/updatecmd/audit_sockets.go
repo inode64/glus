@@ -18,7 +18,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/stale"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 const (
@@ -356,16 +356,16 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 		return process{words: words + ": " + program, alien: false}
 	}
 
-	owner, recorded := index.Lookup(vdb.Canonical(a.root, program))
+	owner, recorded := index.Lookup(pkgdb.Canonical(a.root, program))
 
 	switch {
-	case !recorded || owner.Flags&vdb.FlagObj == 0:
+	case !recorded || owner.Flags&pkgdb.FlagObj == 0:
 		return process{words: words + ": " + program + ", of no package", alien: true}
-	case owner.Package == vdb.SeveralPackages:
+	case owner.Package == pkgdb.SeveralPackages:
 		return process{words: words + ": " + program, alien: false}
 	default:
 		return process{
-			words: words + ": " + program + " of " + index.Packages()[owner.Package].CPV.String(),
+			words: words + ": " + program + " of " + index.Packages()[owner.Package].String(),
 			alien: false,
 		}
 	}

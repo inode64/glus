@@ -5,10 +5,11 @@ import (
 	"fmt"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
-// Owners are the installed packages that record each of files, spelled like vdb.Canonical, as a regular file; the
+// Owners are the installed packages that record each of files, spelled like pkgdb.Canonical, as a regular file; the
 // files that no package records have none.
 func Owners(ctx context.Context, root *fsroot.Root, database *vdb.DB, files []string) (map[string][]vdb.Package,
 	error,
@@ -31,12 +32,12 @@ func Owners(ctx context.Context, root *fsroot.Root, database *vdb.DB, files []st
 			return nil, fmt.Errorf("find the owners of the broken files: %w", err)
 		}
 
-		_, err = database.Contents(pkg, func(entry vdb.Entry) error {
-			if entry.Type != vdb.Obj {
+		_, err = database.Contents(pkg, func(entry pkgdb.Entry) error {
+			if entry.Type != pkgdb.Obj {
 				return nil
 			}
 
-			name := vdb.Canonical(root, entry.Path)
+			name := pkgdb.Canonical(root, entry.Path)
 			if _, broken := wanted[name]; broken {
 				owners[name] = append(owners[name], pkg)
 			}

@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -215,16 +216,23 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 	count := 0
 
-	for position, pkg := range index.Packages() {
+	for position, neutral := range index.Packages() {
 		var problem []string
 
-		switch pkg.CPV.Category {
-		case "acct-user":
-			problem = a.packagedUser(index, position, pkg)
-		case "acct-group":
-			problem = a.packagedGroup(pkg)
-		default:
+		category, _, _ := strings.Cut(neutral.Name, "/")
+		if category != "acct-user" && category != "acct-group" {
 			continue
+		}
+
+		pkg, err := vdb.FromNeutral(neutral)
+		if err != nil {
+			continue
+		}
+
+		if category == "acct-user" {
+			problem = a.packagedUser(index, position, pkg)
+		} else {
+			problem = a.packagedGroup(pkg)
 		}
 
 		count++
@@ -238,7 +246,7 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 // packagedUser are the differences between the account of the acct-user package pkg, at position in index, and
 // that of the system.
-func (a *audit) packagedUser(index *vdb.Index, position int, pkg vdb.Package) []string {
+func (a *audit) packagedUser(index *pkgdb.Index, position int, pkg vdb.Package) []string {
 	env, err := a.database.Environment(pkg, acctUserName, acctUserHome, acctUserShell, acctUserGroups,
 		acctUserHomeOwner, acctUserHomePerms, acctUserNoModify)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -315,7 +323,7 @@ func (a *audit) packagedGroups(user account, pkg vdb.Package, groups []string) [
 // for everyone else that the package does not give. A home that root owns instead, such as /var/www, is safer than
 // one its service can write. Only a home that no other package records counts, for another package may give it
 // other ones, as the services that share /var/spool/mail do.
-func (a *audit) packagedHome(index *vdb.Index, position int, user account, pkg vdb.Package,
+func (a *audit) packagedHome(index *pkgdb.Index, position int, user account, pkg vdb.Package,
 	env map[string]string,
 ) []string {
 	info, err := a.root.Lstat(user.home)
@@ -324,7 +332,7 @@ func (a *audit) packagedHome(index *vdb.Index, position int, user account, pkg v
 			" installs it"}
 	}
 
-	owner, recorded := index.Lookup(vdb.Canonical(a.root, user.home))
+	owner, recorded := index.Lookup(pkgdb.Canonical(a.root, user.home))
 	if !recorded || owner.Package != position || !info.IsDir() {
 		return nil
 	}

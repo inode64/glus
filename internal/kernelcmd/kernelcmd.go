@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -125,7 +126,7 @@ func parse(args []string) (*options, error) {
 // system is what glus kernel knows of the kernels of the system.
 type system struct {
 	root  *fsroot.Root
-	index *vdb.Index
+	index *pkgdb.Index
 	// running is the release of the running kernel, or empty.
 	running string
 	// entries is a directory of entries of the boot loader that holds some, or empty.
@@ -151,7 +152,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	index, err := vdb.BuildIndex(ctx, database, vdb.IndexOptions{StatePrefixes: nil})
+	index, err := pkgdb.BuildIndex(ctx, database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
@@ -229,10 +230,10 @@ func (s *system) owner(name string) (string, bool) {
 	switch {
 	case !found:
 		return "", false
-	case owner.Package == vdb.SeveralPackages:
+	case owner.Package == pkgdb.SeveralPackages:
 		return "several packages", true
 	default:
-		return s.index.Packages()[owner.Package].CPV.String(), true
+		return s.index.Packages()[owner.Package].String(), true
 	}
 }
 

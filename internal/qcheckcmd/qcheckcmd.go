@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -100,7 +101,7 @@ func run(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	var skip func(vdb.Entry) bool
+	var skip func(pkgdb.Entry) bool
 
 	if !opts.protected {
 		skip, err = protection(root)
@@ -120,8 +121,8 @@ func run(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer
 	}
 
 	check := checker{
-		database: database, expected: nil,
-		opts: vdb.VerifyOptions{Skip: skip, NoChecksum: opts.noChecksum, NoMTime: opts.noMTime},
+		verifier: pkgdb.NewVerifier(database.Source()), expected: nil,
+		opts: pkgdb.VerifyOptions{Skip: skip, NoChecksum: opts.noChecksum, NoMTime: opts.noMTime},
 	}
 
 	if !opts.noRules {
@@ -147,22 +148,27 @@ func expectations(root *fsroot.Root, installed []vdb.Package) (func(string) bool
 		return nil, fmt.Errorf("read the rules of glus lostfiles: %w", err)
 	}
 
-	versions := lostfiles.InstalledVersions(installed)
-	isInstalled := func(cp string) bool { return len(versions(cp)) > 0 }
+	neutral := make([]pkgdb.Package, len(installed))
+	for index, pkg := range installed {
+		neutral[index] = pkg.Neutral()
+	}
+
+	versions := lostfiles.InstalledVersions(neutral)
+	isInstalled := func(name string) bool { return len(versions(name)) > 0 }
 	set := rules.Compile(files, rules.Env{
 		Installed: isInstalled, RealDir: root.RealDir, Versions: versions,
 		Init: lostfiles.DetectInit(root, isInstalled),
 	})
 
 	return func(name string) bool {
-		_, _, matched := set.Explain(vdb.Canonical(root, name), false)
+		_, _, matched := set.Explain(pkgdb.Canonical(root, name), false)
 
 		return matched
 	}, nil
 }
 
 // protection tells the paths that Portage protects, which are left unchecked.
-func protection(root *fsroot.Root) (func(vdb.Entry) bool, error) {
+func protection(root *fsroot.Root) (func(pkgdb.Entry) bool, error) {
 	cfg, err := config.Load(root)
 	if err != nil {
 		return nil, fmt.Errorf("read CONFIG_PROTECT: %w", err)
@@ -170,7 +176,7 @@ func protection(root *fsroot.Root) (func(vdb.Entry) bool, error) {
 
 	protect, mask := cfg.ConfigProtect(), cfg.ConfigProtectMask()
 
-	return func(entry vdb.Entry) bool { return config.Protected(entry.Path, protect, mask) }, nil
+	return func(entry pkgdb.Entry) bool { return config.Protected(entry.Path, protect, mask) }, nil
 }
 
 // choose returns the installed packages that the atoms match, every one without atoms. A name without a category
@@ -196,20 +202,20 @@ func choose(installed []vdb.Package, args []string) ([]vdb.Package, error) {
 type result struct {
 	err      error
 	pkg      vdb.Package
-	verified vdb.Verified
+	verified pkgdb.Verified
 	// expected counts the changed files that rules expect, which verified no longer holds.
 	expected int
 }
 
 // checker verifies a package, and leaves out the changes that rules expect when expected is not nil.
 type checker struct {
-	database *vdb.DB
+	verifier *pkgdb.Verifier
 	expected func(string) bool
-	opts     vdb.VerifyOptions
+	opts     pkgdb.VerifyOptions
 }
 
 func (c checker) check(ctx context.Context, pkg vdb.Package) result {
-	verified, err := c.database.Verify(ctx, pkg, c.opts)
+	verified, err := c.verifier.Verify(ctx, pkg.Neutral(), c.opts)
 	checked := result{err: err, pkg: pkg, verified: verified, expected: 0}
 
 	if c.expected == nil {
@@ -219,7 +225,7 @@ func (c checker) check(ctx context.Context, pkg vdb.Package) result {
 	kept := verified.Differences[:0]
 
 	for _, difference := range verified.Differences {
-		changed := difference.Change == vdb.Checksum || difference.Change == vdb.MTime
+		changed := difference.Change == pkgdb.Checksum || difference.Change == pkgdb.MTime
 		if changed && c.expected(difference.Entry.Path) {
 			checked.expected++
 

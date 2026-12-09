@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -42,13 +43,13 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 
 	configured := len(record.Compilers) > 0
 
-	skipped, err := database.Contents(pkg, func(entry vdb.Entry) error {
+	skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
 			return fmt.Errorf("compiler inventory: %w", ctxErr)
 		}
 
-		if entry.Type == vdb.Obj {
+		if entry.Type == pkgdb.Obj {
 			record.file(root, entry.Path, configured)
 		}
 

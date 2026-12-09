@@ -9,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -63,9 +64,9 @@ func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB,
 }
 
 // objects selects the files of CONTENTS.
-func objects() map[vdb.EntryType]bool {
-	kinds := make(map[vdb.EntryType]bool)
-	kinds[vdb.Obj] = true
+func objects() map[pkgdb.EntryType]bool {
+	kinds := make(map[pkgdb.EntryType]bool)
+	kinds[pkgdb.Obj] = true
 
 	return kinds
 }
@@ -76,7 +77,7 @@ func (o *output) packageSize(root *fsroot.Root, database *vdb.DB, pkg vdb.Packag
 
 	entries, ok := o.entries(database, pkg, objects())
 	if !ok {
-		return packageSize{packageReport: reportPackage(pkg), Size: 0, Files: 0}, false
+		return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: 0, Files: 0}, false
 	}
 
 	if !recorded {
@@ -88,5 +89,5 @@ func (o *output) packageSize(root *fsroot.Root, database *vdb.DB, pkg vdb.Packag
 		}
 	}
 
-	return packageSize{packageReport: reportPackage(pkg), Size: size, Files: len(entries)}, true
+	return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: size, Files: len(entries)}, true
 }

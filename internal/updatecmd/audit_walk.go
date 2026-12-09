@@ -15,7 +15,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/lostfiles"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 // walk is what the walk of the file systems found.
@@ -568,7 +568,7 @@ func (a *audit) privileged(ctx context.Context, kind privilege) finding {
 
 // unpackaged words, sorted, the files among files that no package installed, and those whose content differs from
 // what their package installed, each after what words tells of it; and how many could not be read.
-func (a *audit) unpackaged(ctx context.Context, index *vdb.Index, files []privilegedFile,
+func (a *audit) unpackaged(ctx context.Context, index *pkgdb.Index, files []privilegedFile,
 	words func(privilegedFile) string,
 ) ([]string, int) {
 	var (
@@ -582,9 +582,9 @@ func (a *audit) unpackaged(ctx context.Context, index *vdb.Index, files []privil
 		owner, recorded := index.Lookup(file.name)
 
 		switch {
-		case !recorded || owner.Flags&vdb.FlagObj == 0:
+		case !recorded || owner.Flags&pkgdb.FlagObj == 0:
 			problems = append(problems, words(file)+", which no package installed")
-		case owner.Package != vdb.SeveralPackages:
+		case owner.Package != pkgdb.SeveralPackages:
 			byPackage[owner.Package] = append(byPackage[owner.Package], file)
 		}
 	}
@@ -602,7 +602,7 @@ func (a *audit) unpackaged(ctx context.Context, index *vdb.Index, files []privil
 
 // changedFiles words the files of pkg among files whose content differs from what it installed, each after what
 // words tells of it, and tells how many of them could not be read, as a file installed 4711 by a user.
-func (a *audit) changedFiles(ctx context.Context, pkg vdb.Package, files []privilegedFile,
+func (a *audit) changedFiles(ctx context.Context, pkg pkgdb.Package, files []privilegedFile,
 	words func(privilegedFile) string,
 ) ([]string, int) {
 	wanted := map[string]privilegedFile{}
@@ -610,11 +610,11 @@ func (a *audit) changedFiles(ctx context.Context, pkg vdb.Package, files []privi
 		wanted[file.name] = file
 	}
 
-	verified, err := a.database.Verify(ctx, pkg, vdb.VerifyOptions{
-		Skip: func(entry vdb.Entry) bool {
-			_, isWanted := wanted[vdb.Canonical(a.root, entry.Path)]
+	verified, err := pkgdb.NewVerifier(a.database.Source()).Verify(ctx, pkg, pkgdb.VerifyOptions{
+		Skip: func(entry pkgdb.Entry) bool {
+			_, isWanted := wanted[pkgdb.Canonical(a.root, entry.Path)]
 
-			return entry.Type != vdb.Obj || !isWanted
+			return entry.Type != pkgdb.Obj || !isWanted
 		},
 		NoChecksum: false, NoMTime: true,
 	})
@@ -628,13 +628,13 @@ func (a *audit) changedFiles(ctx context.Context, pkg vdb.Package, files []privi
 	)
 
 	for _, difference := range verified.Differences {
-		file, isWanted := wanted[vdb.Canonical(a.root, difference.Entry.Path)]
+		file, isWanted := wanted[pkgdb.Canonical(a.root, difference.Entry.Path)]
 
 		switch {
 		case !isWanted:
-		case difference.Change == vdb.Checksum:
-			problems = append(problems, words(file)+", which differs from what "+pkg.CPV.String()+" installed")
-		case difference.Change == vdb.Unreadable:
+		case difference.Change == pkgdb.Checksum:
+			problems = append(problems, words(file)+", which differs from what "+pkg.String()+" installed")
+		case difference.Change == pkgdb.Unreadable:
 			unread++
 		}
 	}

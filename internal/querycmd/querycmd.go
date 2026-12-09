@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -80,7 +81,7 @@ var (
 
 type options struct {
 	// kinds are the kinds of path that files lists, every kind when nil.
-	kinds    map[vdb.EntryType]bool
+	kinds    map[pkgdb.EntryType]bool
 	root     string
 	question string
 	args     []string
@@ -180,17 +181,17 @@ func (o *options) check(kinds string) error {
 }
 
 // parseKinds reads a list of the keywords of CONTENTS entries, such as "obj,sym"; an empty list is every kind.
-func parseKinds(list string) (map[vdb.EntryType]bool, error) {
+func parseKinds(list string) (map[pkgdb.EntryType]bool, error) {
 	if list == "" {
 		return nil, nil //nolint:nilnil // No list selects no kind out.
 	}
 
-	kinds := make(map[vdb.EntryType]bool)
+	kinds := make(map[pkgdb.EntryType]bool)
 
 	for name := range strings.SplitSeq(list, ",") {
 		found := false
 
-		for kind := vdb.Dir; kind <= vdb.Fif; kind++ {
+		for kind := pkgdb.Dir; kind <= pkgdb.Fif; kind++ {
 			if kind.String() == name {
 				kinds[kind], found = true, true
 			}
@@ -304,8 +305,8 @@ type packageReport struct {
 	Repository string `json:"repository"`
 }
 
-func reportPackage(pkg vdb.Package) packageReport {
-	return packageReport{Package: pkg.CPV.String(), Slot: pkg.Slot.String(), Repository: pkg.Repo}
+func reportPackage(pkg pkgdb.Package) packageReport {
+	return packageReport{Package: pkg.ID, Slot: pkg.Slot, Repository: pkg.Repo}
 }
 
 // entryReport is a CONTENTS entry in the JSON answers.
@@ -317,7 +318,7 @@ type entryReport struct {
 	MTime  int64  `json:"mtime,omitempty"`
 }
 
-func reportEntry(entry vdb.Entry) entryReport {
+func reportEntry(entry pkgdb.Entry) entryReport {
 	return entryReport{
 		Type: entry.Type.String(), Path: entry.Path, Target: entry.Target, MD5: entry.MD5, MTime: entry.MTime,
 	}

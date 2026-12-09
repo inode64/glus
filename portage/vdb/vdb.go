@@ -12,12 +12,12 @@ import (
 	"io/fs"
 	"iter"
 	"path"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 )
 
@@ -41,10 +41,7 @@ var ErrNoDatabase = errors.New("no installed-package database")
 // DB is the installed-package database of one tree.
 type DB struct {
 	root *fsroot.Root
-	// reading holds a token for each entry that Verify is checking, which bounds the files read at once to the
-	// processors, as many as qcheck checked one package at a time each.
-	reading chan struct{}
-	dir     string
+	dir  string
 }
 
 // Package is an installed package.
@@ -81,7 +78,7 @@ func Open(root *fsroot.Root) (*DB, error) {
 		return nil, fmt.Errorf("open installed-package database: %w", err)
 	}
 
-	return &DB{root: root, reading: make(chan struct{}, runtime.GOMAXPROCS(0)), dir: dir}, nil
+	return &DB{root: root, dir: dir}, nil
 }
 
 // Packages lists the installed packages sorted by category and name. A package that is being merged, or whose
@@ -161,24 +158,8 @@ func (db *DB) Fingerprint() (string, error) {
 }
 
 // Contents calls visit for every entry that pkg recorded and returns how many malformed lines it skipped.
-func (db *DB) Contents(pkg Package, visit func(Entry) error) (int, error) {
-	file, err := db.root.Open(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), contentsFile))
-	if err != nil {
-		return 0, fmt.Errorf("read contents of %s: %w", pkg.CPV, err)
-	}
-
-	skipped, err := ReadContents(file, visit)
-	closeErr := file.Close()
-
-	if err != nil {
-		return skipped, fmt.Errorf("read contents of %s: %w", pkg.CPV, err)
-	}
-
-	if closeErr != nil {
-		return skipped, fmt.Errorf("read contents of %s: %w", pkg.CPV, closeErr)
-	}
-
-	return skipped, nil
+func (db *DB) Contents(pkg Package, visit func(pkgdb.Entry) error) (int, error) {
+	return db.contents(pkg.CPV.String(), visit)
 }
 
 // Var reads a metadata file that Portage keeps for an installed package, such as RDEPEND, LICENSE or USE: its
@@ -247,6 +228,27 @@ func (db *DB) Dependencies(pkg Package, problem func(key string, err error)) ite
 			}
 		}
 	}
+}
+
+// contents reads the CONTENTS of the package whose directory is pkgDir, "category/PF".
+func (db *DB) contents(pkgDir string, visit func(pkgdb.Entry) error) (int, error) {
+	file, err := db.root.Open(path.Join(db.dir, pkgDir, contentsFile))
+	if err != nil {
+		return 0, fmt.Errorf("read contents of %s: %w", pkgDir, err)
+	}
+
+	skipped, err := ReadContents(file, visit)
+	closeErr := file.Close()
+
+	if err != nil {
+		return skipped, fmt.Errorf("read contents of %s: %w", pkgDir, err)
+	}
+
+	if closeErr != nil {
+		return skipped, fmt.Errorf("read contents of %s: %w", pkgDir, closeErr)
+	}
+
+	return skipped, nil
 }
 
 // eachPackageDir calls visit for every directory inside every category directory.

@@ -55,7 +55,7 @@ type unitSetting struct {
 // tmpfiles.d entries. Drop-ins are not read.
 func (s *Scanner) noteUnits(dirs map[string]*tmpfilesDir) {
 	for _, config := range s.packageConfigs(unitDirs(), unitSuffix) {
-		owner := s.index.Packages()[config.pkg].CPV
+		owner := s.index.Packages()[config.pkg]
 
 		for _, entry := range readUnitDirectories(s.cfg.Root, config.name) {
 			reason := "systemd unit " + config.name + ":" + strconv.Itoa(entry.line) + " of " + owner.String()

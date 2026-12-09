@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/revdep"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -269,8 +270,8 @@ func (f rebuildFinder) scan(pkg vdb.Package) (bool, []string, error) {
 		files  []string
 	)
 
-	_, err := f.database.Contents(pkg, func(entry vdb.Entry) error {
-		if entry.Type != vdb.Obj && entry.Type != vdb.Sym {
+	_, err := f.database.Contents(pkg, func(entry pkgdb.Entry) error {
+		if entry.Type != pkgdb.Obj && entry.Type != pkgdb.Sym {
 			return nil
 		}
 
@@ -278,7 +279,7 @@ func (f rebuildFinder) scan(pkg vdb.Package) (bool, []string, error) {
 
 		// As perl-cleaner, it leaves out the files of debug information, which are not run.
 		if linked.MatchString(entry.Path) &&
-			(entry.Type == vdb.Sym || !strings.Contains(entry.Path, "/usr/lib/debug/")) {
+			(entry.Type == pkgdb.Sym || !strings.Contains(entry.Path, "/usr/lib/debug/")) {
 			files = append(files, entry.Path)
 		}
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -66,7 +67,7 @@ func (o *output) list(packages []vdb.Package, asJSON bool) {
 
 	for _, pkg := range packages {
 		if asJSON {
-			reports = append(reports, reportPackage(pkg))
+			reports = append(reports, reportPackage(pkg.Neutral()))
 
 			continue
 		}
@@ -95,10 +96,10 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 
 	for index, name := range opts.args {
 		names[index] = fsroot.Clean(name)
-		targets[index] = vdb.Canonical(root, name)
+		targets[index] = pkgdb.Canonical(root, name)
 	}
 
-	owners, unread, err := vdb.FindOwnersOf(ctx, database, targets)
+	owners, unread, err := pkgdb.FindOwnersOf(ctx, database.Source(), targets)
 	if err != nil {
 		o.problem(err.Error(), cli.ExitIncomplete)
 
@@ -119,8 +120,8 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 		}
 
 		for _, owner := range owners[index] {
-			line := owner.Package.CPV.String() + ": " + cli.Quote(name)
-			if owner.Flags&(vdb.FlagParent|vdb.FlagTarget) != 0 || fsroot.Clean(owner.Entry.Path) != name {
+			line := owner.Package.String() + ": " + cli.Quote(name)
+			if owner.Flags&(pkgdb.FlagParent|pkgdb.FlagTarget) != 0 || fsroot.Clean(owner.Entry.Path) != name {
 				line += " (" + cli.Claim(owner) + ")"
 			}
 
@@ -129,7 +130,7 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 	}
 
 	for _, pkg := range unread {
-		o.problem(pkg.Package.CPV.String()+": "+cli.Plural(pkg.Lines, "line", "lines")+" of CONTENTS could not be read",
+		o.problem(pkg.Package.String()+": "+cli.Plural(pkg.Lines, "line", "lines")+" of CONTENTS could not be read",
 			cli.ExitIncomplete)
 	}
 
@@ -138,16 +139,16 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.D
 	}
 }
 
-func reportPath(name string, owners []vdb.Ownership) pathReport {
+func reportPath(name string, owners []pkgdb.Ownership) pathReport {
 	report := pathReport{Path: name, Owners: make([]ownerReport, 0, len(owners))}
 
 	for _, owner := range owners {
 		claim := claimEntry
 
 		switch {
-		case owner.Flags&vdb.FlagParent != 0:
+		case owner.Flags&pkgdb.FlagParent != 0:
 			claim = claimParent
-		case owner.Flags&vdb.FlagTarget != 0:
+		case owner.Flags&pkgdb.FlagTarget != 0:
 			claim = claimTarget
 		}
 
@@ -178,7 +179,10 @@ func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Pac
 		}
 
 		if opts.asJSON {
-			files := packageFiles{packageReport: reportPackage(pkg), Files: make([]entryReport, 0, len(entries))}
+			files := packageFiles{
+				packageReport: reportPackage(pkg.Neutral()),
+				Files:         make([]entryReport, 0, len(entries)),
+			}
 			for _, entry := range entries {
 				files.Files = append(files.Files, reportEntry(entry))
 			}
@@ -200,10 +204,10 @@ func (o *output) files(ctx context.Context, database *vdb.DB, packages []vdb.Pac
 
 // entries are the CONTENTS entries of pkg of the kinds asked for, sorted by path; not ok when CONTENTS could not
 // be read. The malformed lines are told and skipped.
-func (o *output) entries(database *vdb.DB, pkg vdb.Package, kinds map[vdb.EntryType]bool) ([]vdb.Entry, bool) {
-	entries := make([]vdb.Entry, 0)
+func (o *output) entries(database *vdb.DB, pkg vdb.Package, kinds map[pkgdb.EntryType]bool) ([]pkgdb.Entry, bool) {
+	entries := make([]pkgdb.Entry, 0)
 
-	skipped, err := database.Contents(pkg, func(entry vdb.Entry) error {
+	skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 		if kinds == nil || kinds[entry.Type] {
 			entries = append(entries, entry)
 		}
@@ -222,14 +226,14 @@ func (o *output) entries(database *vdb.DB, pkg vdb.Package, kinds map[vdb.EntryT
 	}
 
 	// CONTENTS lists the paths in the order of the merge; sorted, those of a directory come together.
-	slices.SortStableFunc(entries, func(a, b vdb.Entry) int { return cmp.Compare(a.Path, b.Path) })
+	slices.SortStableFunc(entries, func(a, b pkgdb.Entry) int { return cmp.Compare(a.Path, b.Path) })
 
 	return entries, true
 }
 
 // describeEntry is the path of entry, with the target of a link after " -> ", as equery files writes them.
-func describeEntry(entry vdb.Entry) string {
-	if entry.Type == vdb.Sym {
+func describeEntry(entry pkgdb.Entry) string {
+	if entry.Type == pkgdb.Sym {
 		return cli.Quote(entry.Path) + " -> " + cli.Quote(entry.Target)
 	}
 
@@ -245,7 +249,10 @@ func (o *output) uses(database *vdb.DB, packages []vdb.Package, asJSON bool) {
 		flags := useFlags(database, pkg)
 
 		if asJSON {
-			report.Packages = append(report.Packages, packageUses{packageReport: reportPackage(pkg), Flags: flags})
+			report.Packages = append(
+				report.Packages,
+				packageUses{packageReport: reportPackage(pkg.Neutral()), Flags: flags},
+			)
 
 			continue
 		}

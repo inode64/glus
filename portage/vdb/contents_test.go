@@ -5,27 +5,28 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
 func TestParseContentsLine(t *testing.T) {
 	t.Parallel()
 
-	tests := map[string]vdb.Entry{
-		"dir /usr/share/doc": {Path: "/usr/share/doc", Target: "", MD5: "", MTime: 0, Type: vdb.Dir},
-		"dev /dev/null":      {Path: "/dev/null", Target: "", MD5: "", MTime: 0, Type: vdb.Dev},
-		"fif /run/initctl":   {Path: "/run/initctl", Target: "", MD5: "", MTime: 0, Type: vdb.Fif},
+	tests := map[string]pkgdb.Entry{
+		"dir /usr/share/doc": {Path: "/usr/share/doc", Target: "", MD5: "", MTime: 0, Type: pkgdb.Dir},
+		"dev /dev/null":      {Path: "/dev/null", Target: "", MD5: "", MTime: 0, Type: pkgdb.Dev},
+		"fif /run/initctl":   {Path: "/run/initctl", Target: "", MD5: "", MTime: 0, Type: pkgdb.Fif},
 		"obj /usr/share/My File.txt d41d8cd98f00b204e9800998ecf8427e 1700000000": {
 			Path: "/usr/share/My File.txt", Target: "", MD5: "d41d8cd98f00b204e9800998ecf8427e", MTime: 1700000000,
-			Type: vdb.Obj,
+			Type: pkgdb.Obj,
 		},
 		"sym /usr/bin/a -> b -> ../lib/c d 1700000001": {
-			Path: "/usr/bin/a -> b", Target: "../lib/c d", MD5: "", MTime: 1700000001, Type: vdb.Sym,
+			Path: "/usr/bin/a -> b", Target: "../lib/c d", MD5: "", MTime: 1700000001, Type: pkgdb.Sym,
 		},
 		"sym /lib/libz.so -> libz.so.1 (33188, 1L, 2L, 1, 0, 0, 7L, 1, 1100000000, 1)": {
-			Path: "/lib/libz.so", Target: "libz.so.1", MD5: "", MTime: 1100000000, Type: vdb.Sym,
+			Path: "/lib/libz.so", Target: "libz.so.1", MD5: "", MTime: 1100000000, Type: pkgdb.Sym,
 		},
-		"obj /usr/lib/\xff.so 0 1": {Path: "/usr/lib/\xff.so", Target: "", MD5: "0", MTime: 1, Type: vdb.Obj},
+		"obj /usr/lib/\xff.so 0 1": {Path: "/usr/lib/\xff.so", Target: "", MD5: "0", MTime: 1, Type: pkgdb.Obj},
 	}
 
 	for line, want := range tests {
@@ -58,7 +59,7 @@ func TestReadContentsSkipsMalformedLines(t *testing.T) {
 
 	var paths []string
 
-	skipped, err := vdb.ReadContents(strings.NewReader(input), func(entry vdb.Entry) error {
+	skipped, err := vdb.ReadContents(strings.NewReader(input), func(entry pkgdb.Entry) error {
 		paths = append(paths, entry.Type.String()+" "+entry.Path)
 
 		return nil
@@ -73,19 +74,19 @@ var errStop = errors.New("stop")
 func TestReadContentsStopsOnErrors(t *testing.T) {
 	t.Parallel()
 
-	_, err := vdb.ReadContents(strings.NewReader("dir /a\ndir /b\n"), func(vdb.Entry) error { return errStop })
+	_, err := vdb.ReadContents(strings.NewReader("dir /a\ndir /b\n"), func(pkgdb.Entry) error { return errStop })
 	if !errors.Is(err, errStop) {
 		t.Fatalf("ReadContents() error = %v; want the callback error", err)
 	}
 
-	_, err = vdb.ReadContents(strings.NewReader("dir /"+strings.Repeat("x", 1<<20)), func(vdb.Entry) error {
+	_, err = vdb.ReadContents(strings.NewReader("dir /"+strings.Repeat("x", 1<<20)), func(pkgdb.Entry) error {
 		return nil
 	})
 	if err == nil {
 		t.Fatal("ReadContents() accepted a line longer than 1 MiB")
 	}
 
-	if vdb.EntryType(0).String() != "unknown" {
+	if pkgdb.EntryType(0).String() != "unknown" {
 		t.Fatal("EntryType(0) has a keyword")
 	}
 }
@@ -120,7 +121,7 @@ func FuzzReadContents(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		entries := 0
 
-		skipped, err := vdb.ReadContents(strings.NewReader(input), func(vdb.Entry) error {
+		skipped, err := vdb.ReadContents(strings.NewReader(input), func(pkgdb.Entry) error {
 			entries++
 
 			return nil

@@ -14,7 +14,11 @@ const HintInterruptedMerge = "interrupted_merge"
 
 // leftMerges are the directories of the merges that stopped, which a scan reports.
 func (s *Scanner) leftMerges(ctx context.Context) ([]vdb.Merge, error) {
-	merges, err := s.db.Merges(ctx)
+	if s.portage == nil {
+		return nil, nil
+	}
+
+	merges, err := s.portage.Merges(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +28,16 @@ func (s *Scanner) leftMerges(ctx context.Context) ([]vdb.Merge, error) {
 
 // leftMerge is the merge that stopped whose directory is name, or nil.
 func (s *Scanner) leftMerge(ctx context.Context, name string) (*vdb.Merge, error) {
-	merge, found, err := s.db.MergeAt(ctx, name)
+	var (
+		merge vdb.Merge
+		found bool
+		err   error
+	)
+
+	if s.portage != nil {
+		merge, found, err = s.portage.MergeAt(ctx, name)
+	}
+
 	if err != nil || !found || !merge.Interrupted {
 		return nil, err
 	}

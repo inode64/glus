@@ -33,7 +33,7 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 	}
 
 	for _, owner := range explanation.Owners {
-		lines = append(lines, "recorded by: "+owner.Package.CPV.String()+" ("+cli.Claim(owner)+")")
+		lines = append(lines, "recorded by: "+owner.Package.String()+" ("+cli.Claim(owner)+")")
 	}
 
 	if explanation.Covered {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -88,7 +89,7 @@ func verifyTree(t *testing.T) (string, *vdb.DB, vdb.Package) {
 }
 
 // changes are the differences as "change path found +below".
-func changes(verified vdb.Verified) []string {
+func changes(verified pkgdb.Verified) []string {
 	text := make([]string, 0, len(verified.Differences))
 	for _, difference := range verified.Differences {
 		line := difference.Change.String() + " " + difference.Entry.Path + " " + difference.Found
@@ -107,9 +108,10 @@ func TestVerify(t *testing.T) {
 
 	_, database, pkg := verifyTree(t)
 
-	skip := func(entry vdb.Entry) bool { return strings.HasPrefix(entry.Path, "/etc/") }
+	skip := func(entry pkgdb.Entry) bool { return strings.HasPrefix(entry.Path, "/etc/") }
 
-	verified, err := database.Verify(t.Context(), pkg, vdb.VerifyOptions{Skip: skip, NoChecksum: false, NoMTime: false})
+	verified, err := pkgdb.NewVerifier(database.Source()).
+		Verify(t.Context(), pkg.Neutral(), pkgdb.VerifyOptions{Skip: skip, NoChecksum: false, NoMTime: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,20 +139,20 @@ func TestVerifyWithoutChecksumsOrTimes(t *testing.T) {
 	_, database, pkg := verifyTree(t)
 
 	for _, test := range []struct {
-		opts       vdb.VerifyOptions
+		opts       pkgdb.VerifyOptions
 		gone, kept string
 	}{
 		// The changed file keeps its time, and the touched one its content.
 		{
-			opts: vdb.VerifyOptions{Skip: nil, NoChecksum: true, NoMTime: false},
+			opts: pkgdb.VerifyOptions{Skip: nil, NoChecksum: true, NoMTime: false},
 			gone: "checksum " + changedRec, kept: "mtime " + touchedRec,
 		},
 		{
-			opts: vdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: true},
+			opts: pkgdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: true},
 			gone: "mtime " + touchedRec, kept: "checksum " + changedRec,
 		},
 	} {
-		verified, err := database.Verify(t.Context(), pkg, test.opts)
+		verified, err := pkgdb.NewVerifier(database.Source()).Verify(t.Context(), pkg.Neutral(), test.opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,13 +178,14 @@ func TestVerifyUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	verified, err := database.Verify(t.Context(), pkg, vdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: false})
+	verified, err := pkgdb.NewVerifier(database.Source()).
+		Verify(t.Context(), pkg.Neutral(), pkgdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: false})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	unreadable := slices.IndexFunc(verified.Differences, func(difference vdb.Difference) bool {
-		return difference.Change == vdb.Unreadable
+	unreadable := slices.IndexFunc(verified.Differences, func(difference pkgdb.Difference) bool {
+		return difference.Change == pkgdb.Unreadable
 	})
 	if unreadable < 0 || verified.Differences[unreadable].Entry.Path != "/usr/share/t/ok" ||
 		!strings.Contains(verified.Differences[unreadable].Found, syscall.EACCES.Error()) {
@@ -198,7 +201,8 @@ func TestVerifyStopsWithTheContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := database.Verify(ctx, pkg, vdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: false})
+	_, err := pkgdb.NewVerifier(database.Source()).
+		Verify(ctx, pkg.Neutral(), pkgdb.VerifyOptions{Skip: nil, NoChecksum: false, NoMTime: false})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Verify = %v; want the context's error", err)
 	}
@@ -227,7 +231,8 @@ func BenchmarkVerify(b *testing.B) {
 	b.SetBytes(int64(len(content) * len(contents)))
 
 	for b.Loop() {
-		verified, err := database.Verify(b.Context(), packages[0], vdb.VerifyOptions{})
+		verified, err := pkgdb.NewVerifier(database.Source()).
+			Verify(b.Context(), packages[0].Neutral(), pkgdb.VerifyOptions{})
 		if err != nil || len(verified.Differences) > 0 {
 			b.Fatalf("verified %v, %v", verified, err)
 		}

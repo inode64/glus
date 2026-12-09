@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 const (
@@ -352,7 +352,7 @@ func initDirUses(root *fsroot.Root, dir, name string, depth int) []initUse {
 		case fsroot.Within(file, name):
 		case entry.Type()&fs.ModeSymlink != 0:
 			target, err := root.Readlink(file)
-			if err == nil && fsroot.Within(vdb.LinkTarget(root, file, target), name) {
+			if err == nil && fsroot.Within(pkgdb.LinkTarget(root, file, target), name) {
 				uses = append(uses, initUse{file: file, reason: file + " links to " + target})
 			}
 		case entry.IsDir():
@@ -420,7 +420,7 @@ func namedPath(root *fsroot.Root, line, name string) string {
 
 		for _, token := range []string{match[1], sentence} {
 			named := fsroot.Clean(token)
-			if fsroot.Within(named, name) || fsroot.Within(vdb.Canonical(root, named), name) {
+			if fsroot.Within(named, name) || fsroot.Within(pkgdb.Canonical(root, named), name) {
 				return named
 			}
 		}

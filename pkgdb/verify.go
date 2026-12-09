@@ -1,21 +1,22 @@
-package vdb
+package pkgdb
 
 import (
 	"context"
-	"crypto/md5" //nolint:gosec // Portage records MD5 checksums in CONTENTS; they are compared, not trusted.
+	"crypto/md5" //nolint:gosec // Portage and dpkg record MD5 checksums; they are compared, not trusted.
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"path"
+	"runtime"
 	"strings"
 	"syscall"
 
 	"github.com/inode64/glus/internal/parallel"
 )
 
-// Change is how the tree differs from a CONTENTS entry.
+// Change is how the tree differs from an entry.
 type Change uint8
 
 // Changes, each the first one that a check finds for an entry.
@@ -54,7 +55,7 @@ func (c Change) String() string {
 	}
 }
 
-// Difference is a CONTENTS entry that the tree does not hold as recorded.
+// Difference is an entry that the tree does not hold as recorded.
 type Difference struct {
 	// Found is what the tree holds instead, for messages: the kind of file, the link target or the error. It is
 	// empty for a missing path and a changed checksum or modification time.
@@ -78,24 +79,37 @@ type VerifyOptions struct {
 // Verified is what Verify found in the entries of a package.
 type Verified struct {
 	Differences []Difference
-	// Checked and Skipped count the entries, and Malformed the lines of CONTENTS that could not be read.
+	// Checked and Skipped count the entries, and Malformed the records that could not be read.
 	Checked   int
 	Skipped   int
 	Malformed int
 }
 
+// Verifier compares the entries of the packages of a source with the tree.
+type Verifier struct {
+	source Source
+	// reading holds a token for each entry that Verify is checking, which bounds the files read at once to the
+	// processors, as many as qcheck checked one package at a time each.
+	reading chan struct{}
+}
+
+// NewVerifier checks the packages of source.
+func NewVerifier(source Source) *Verifier {
+	return &Verifier{source: source, reading: make(chan struct{}, runtime.GOMAXPROCS(0))}
+}
+
 // Verify compares the entries that pkg recorded with the tree, as qcheck does: a path must exist, with the
 // recorded kind; a file must keep its checksum and modification time, and a link its target. Unlike Portage's
 // records of a file, those of a link keep a modification time that ldconfig and such tools change when they make
-// it again, so only its target counts. A failure to read CONTENTS is an error; one to read an entry is a
-// Difference.
-func (db *DB) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Verified, error) {
+// it again, so only its target counts. A failure to read the records of pkg is an error; one to read an entry is
+// a Difference.
+func (v *Verifier) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Verified, error) {
 	var (
 		verified Verified
 		entries  []Entry
 	)
 
-	malformed, err := db.Contents(pkg, func(entry Entry) error {
+	malformed, err := v.source.Contents(pkg, func(entry Entry) error {
 		if opts.Skip != nil && opts.Skip(entry) {
 			verified.Skipped++
 		} else {
@@ -106,11 +120,11 @@ func (db *DB) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Veri
 	})
 	verified.Malformed = malformed
 
-	checks := db.verifyEntries(ctx, entries, opts)
+	checks := v.verifyEntries(ctx, entries, opts)
 
 	canceled := ctx.Err()
 	if canceled != nil {
-		return verified, fmt.Errorf("verify %s: %w", pkg.CPV, canceled)
+		return verified, fmt.Errorf("verify %s: %w", pkg, canceled)
 	}
 
 	// Portage records a directory before what it holds; gone maps each recorded directory that is not one any
@@ -149,16 +163,16 @@ type entryCheck struct {
 
 // verifyEntries checks the entries at once, for the biggest packages spend their time in reading a few large
 // files: one at a time, those of a single package would keep the rest of a run waiting. The reads of every package
-// together stay within db.reading.
-func (db *DB) verifyEntries(ctx context.Context, entries []Entry, opts VerifyOptions) []entryCheck {
+// together stay within v.reading.
+func (v *Verifier) verifyEntries(ctx context.Context, entries []Entry, opts VerifyOptions) []entryCheck {
 	checks := make([]entryCheck, len(entries))
 
-	parallel.Each(ctx, cap(db.reading), len(entries), func(index int) {
-		db.reading <- struct{}{}
+	parallel.Each(ctx, cap(v.reading), len(entries), func(index int) {
+		v.reading <- struct{}{}
 
-		checks[index].difference, checks[index].differs = db.verifyEntry(entries[index], opts)
+		checks[index].difference, checks[index].differs = v.verifyEntry(entries[index], opts)
 
-		<-db.reading
+		<-v.reading
 	})
 
 	return checks
@@ -180,10 +194,11 @@ func goneBelow(gone map[string]int, name string) (int, bool) {
 	return 0, false
 }
 
-func (db *DB) verifyEntry(entry Entry, opts VerifyOptions) (Difference, bool) {
-	name := entryPath(db.root, entry)
+func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, bool) {
+	root := v.source.Root()
+	name := entryPath(root, entry)
 
-	info, err := db.root.Lstat(name)
+	info, err := root.Lstat(name)
 
 	switch {
 	// A file where a directory of the path was recorded leaves nothing at the path either.
@@ -197,9 +212,9 @@ func (db *DB) verifyEntry(entry Entry, opts VerifyOptions) (Difference, bool) {
 
 	switch entry.Type {
 	case Obj:
-		return db.verifyFile(name, entry, info.ModTime().Unix(), opts)
+		return v.verifyFile(name, entry, info.ModTime().Unix(), opts)
 	case Sym:
-		target, err := db.root.Readlink(name)
+		target, err := root.Readlink(name)
 
 		switch {
 		case err != nil:
@@ -214,9 +229,9 @@ func (db *DB) verifyEntry(entry Entry, opts VerifyOptions) (Difference, bool) {
 }
 
 // verifyFile compares a regular file: a changed content says more than a changed time, so it alone is told.
-func (db *DB) verifyFile(name string, entry Entry, mtime int64, opts VerifyOptions) (Difference, bool) {
+func (v *Verifier) verifyFile(name string, entry Entry, mtime int64, opts VerifyOptions) (Difference, bool) {
 	if !opts.NoChecksum {
-		sum, err := db.checksum(name)
+		sum, err := v.checksum(name)
 
 		switch {
 		case err != nil:
@@ -233,13 +248,13 @@ func (db *DB) verifyFile(name string, entry Entry, mtime int64, opts VerifyOptio
 	return Difference{}, false
 }
 
-func (db *DB) checksum(name string) (string, error) {
-	file, err := db.root.Open(name)
+func (v *Verifier) checksum(name string) (string, error) {
+	file, err := v.source.Root().Open(name)
 	if err != nil {
 		return "", err
 	}
 
-	hash := md5.New() //nolint:gosec // The checksum that Portage records.
+	hash := md5.New() //nolint:gosec // The checksum that Portage and dpkg record.
 
 	_, err = io.Copy(hash, file)
 
@@ -251,7 +266,7 @@ func (db *DB) checksum(name string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// entryType is the CONTENTS type of a file of mode, or 0 for a kind that CONTENTS does not record, a socket.
+// entryType is the entry type of a file of mode, or 0 for a kind that no entry records, a socket.
 func entryType(mode fs.FileMode) EntryType {
 	switch {
 	case mode.IsDir():

@@ -8,7 +8,7 @@ import (
 	"io"
 
 	"github.com/inode64/glus/internal/cli"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 // reporter writes the differences of each package as they come, and the summary at the end.
@@ -37,7 +37,7 @@ func (r *reporter) add(checked result) {
 	differs := false
 
 	for _, difference := range checked.verified.Differences {
-		if difference.Change == vdb.Unreadable {
+		if difference.Change == pkgdb.Unreadable {
 			r.problem(name + ": " + difference.Found)
 
 			continue
@@ -70,32 +70,32 @@ func (r *reporter) add(checked result) {
 }
 
 // describe tells what differs at the path of a difference, and what is missing below it.
-func describe(difference vdb.Difference) string {
+func describe(difference pkgdb.Difference) string {
 	text := describeChange(difference)
 
 	switch {
 	case difference.Below == 0:
 		return text
-	case difference.Change == vdb.Missing:
+	case difference.Change == pkgdb.Missing:
 		return text + ", with " + count(difference.Below, "path") + " recorded below it"
 	default:
 		return text + ", with " + count(difference.Below, "path") + " recorded below it missing"
 	}
 }
 
-func describeChange(difference vdb.Difference) string {
+func describeChange(difference pkgdb.Difference) string {
 	switch difference.Change {
-	case vdb.Missing:
+	case pkgdb.Missing:
 		return "missing"
-	case vdb.WrongType:
+	case pkgdb.WrongType:
 		return difference.Found + ", not " + difference.Entry.Type.Kind()
-	case vdb.Checksum:
+	case pkgdb.Checksum:
 		return "content changed"
-	case vdb.MTime:
+	case pkgdb.MTime:
 		return "modification time changed"
-	case vdb.Target:
+	case pkgdb.Target:
 		return "links to " + cli.Quote(difference.Found) + ", not " + cli.Quote(difference.Entry.Target)
-	case vdb.Unreadable:
+	case pkgdb.Unreadable:
 		return difference.Found
 	default:
 		return difference.Change.String()

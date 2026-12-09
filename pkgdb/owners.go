@@ -1,4 +1,4 @@
-package vdb
+package pkgdb
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 )
 
-// errFound stops reading a package's CONTENTS once it names every path sought.
+// errFound stops reading the entries of a package once they name every path sought.
 var errFound = errors.New("found")
 
 // Ownership is one package's claim on a path, with the entry that makes it.
@@ -18,17 +18,17 @@ type Ownership struct {
 	Flags   Flags
 }
 
-// Unread is a package whose CONTENTS holds lines that could not be read: they may record a path sought.
+// Unread is a package whose records hold lines that could not be read: they may record a path sought.
 type Unread struct {
 	Package Package
 	Lines   int
 }
 
-// FindOwners reads every CONTENTS file to tell exactly which packages record target, spelled like Canonical,
-// and through which entry. It is slow, but unlike an Index it cannot be fooled by a hash collision. The lines that
-// cannot be read are skipped.
-func FindOwners(ctx context.Context, database *DB, target string) ([]Ownership, error) {
-	owners, _, err := FindOwnersOf(ctx, database, []string{target})
+// FindOwners reads the entries of every package to tell exactly which packages record target, spelled like
+// Canonical, and through which entry. It is slow, but unlike an Index it cannot be fooled by a hash collision. The
+// lines that cannot be read are skipped.
+func FindOwners(ctx context.Context, source Source, target string) ([]Ownership, error) {
+	owners, _, err := FindOwnersOf(ctx, source, []string{target})
 	if err != nil {
 		return nil, err
 	}
@@ -36,15 +36,15 @@ func FindOwners(ctx context.Context, database *DB, target string) ([]Ownership, 
 	return owners[0], nil
 }
 
-// FindOwnersOf is FindOwners for several targets: it reads every CONTENTS file once, and returns the claims on
-// each target in the order of targets, and the packages whose CONTENTS held lines that could not be read.
-func FindOwnersOf(ctx context.Context, database *DB, targets []string) ([][]Ownership, []Unread, error) {
+// FindOwnersOf is FindOwners for several targets: it reads the entries of every package once, and returns the
+// claims on each target in the order of targets, and the packages whose records held lines that could not be read.
+func FindOwnersOf(ctx context.Context, source Source, targets []string) ([][]Ownership, []Unread, error) {
 	cleaned := make([]string, len(targets))
 	for index, target := range targets {
 		cleaned[index] = fsroot.Clean(target)
 	}
 
-	packages, err := database.Packages(ctx)
+	packages, err := source.Packages(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -59,7 +59,7 @@ func FindOwnersOf(ctx context.Context, database *DB, targets []string) ([][]Owne
 			return nil, nil, fmt.Errorf("find owners: %w", err)
 		}
 
-		found, skipped, err := database.ownerships(pkg, cleaned)
+		found, skipped, err := ownerships(source, pkg, cleaned)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -80,12 +80,12 @@ func FindOwnersOf(ctx context.Context, database *DB, targets []string) ([][]Owne
 
 // ownerships are the strongest claims pkg makes on each target: an entry for the path itself outranks a link
 // target, which outranks a directory above an entry. Flags are 0 where pkg makes none. It also tells how many lines
-// of CONTENTS it skipped, as they could not be read.
-func (db *DB) ownerships(pkg Package, targets []string) ([]Ownership, int, error) {
+// of its records it skipped, as they could not be read.
+func ownerships(source Source, pkg Package, targets []string) ([]Ownership, int, error) {
 	found := claims{pkg: pkg, found: make([]Ownership, len(targets)), targets: targets, settled: 0}
 
-	skipped, err := db.Contents(pkg, func(entry Entry) error {
-		if found.add(claimPaths(db.root, entry), entry) {
+	skipped, err := source.Contents(pkg, func(entry Entry) error {
+		if found.add(claimPaths(source.Root(), entry), entry) {
 			return errFound
 		}
 
@@ -130,7 +130,7 @@ func (c *claims) add(paths entryPaths, entry Entry) bool {
 	return c.settled == len(c.targets)
 }
 
-// entryPaths are the canonical paths through which a CONTENTS entry can account for a path: the entry as
+// entryPaths are the canonical paths through which an entry can account for a path: the entry as
 // recorded and resolved, and the target of a sym entry.
 type entryPaths struct {
 	raw       string

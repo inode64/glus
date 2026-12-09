@@ -1,11 +1,10 @@
-package vdb
+package pkgdb
 
 import (
 	"cmp"
 	"context"
 	"fmt"
 	"hash/maphash"
-	"path"
 	"slices"
 	"strings"
 
@@ -47,7 +46,7 @@ type DirFact struct {
 
 // Stats describe the database an index was built from.
 type Stats struct {
-	// MalformedPackages are the packages whose CONTENTS have malformed lines, which were skipped.
+	// MalformedPackages are the packages whose records have malformed lines, which were skipped.
 	MalformedPackages []string
 	Packages          int
 	Entries           int
@@ -83,10 +82,10 @@ type indexEntry struct {
 	flags Flags
 }
 
-// BuildIndex reads the CONTENTS of every installed package of database. An unreadable CONTENTS file is an
+// BuildIndex reads the entries of every installed package of source. An unreadable record of a package is an
 // error: an index that silently misses a package would report its files as unrecorded.
-func BuildIndex(ctx context.Context, database *DB, opts IndexOptions) (*Index, error) {
-	packages, err := database.Packages(ctx)
+func BuildIndex(ctx context.Context, source Source, opts IndexOptions) (*Index, error) {
+	packages, err := source.Packages(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +95,7 @@ func BuildIndex(ctx context.Context, database *DB, opts IndexOptions) (*Index, e
 		keepDirs:  map[string][]int{},
 		stateDirs: map[string][]int{},
 		parents:   map[uint64]struct{}{},
-		root:      database.root,
+		root:      source.Root(),
 		opts:      opts,
 		packages:  packages,
 		entries:   nil,
@@ -110,9 +109,9 @@ func BuildIndex(ctx context.Context, database *DB, opts IndexOptions) (*Index, e
 			return nil, fmt.Errorf("index installed packages: %w", err)
 		}
 
-		index.installed[pkg.CPV.CP()] = struct{}{}
+		index.installed[pkg.Name] = struct{}{}
 
-		skipped, err := database.Contents(pkg, func(entry Entry) error {
+		skipped, err := source.Contents(pkg, func(entry Entry) error {
 			index.add(number, entry)
 
 			return nil
@@ -123,7 +122,7 @@ func BuildIndex(ctx context.Context, database *DB, opts IndexOptions) (*Index, e
 
 		if skipped > 0 {
 			index.stats.Malformed += skipped
-			index.stats.MalformedPackages = append(index.stats.MalformedPackages, pkg.CPV.String())
+			index.stats.MalformedPackages = append(index.stats.MalformedPackages, pkg.ID)
 		}
 	}
 
@@ -133,36 +132,7 @@ func BuildIndex(ctx context.Context, database *DB, opts IndexOptions) (*Index, e
 	return index, nil
 }
 
-// Canonical spells name as the database index does: its directory with every symbolic link resolved within
-// root, its final name as written. A merged-usr host thus finds /bin/sh under /usr/bin/sh.
-func Canonical(root *fsroot.Root, name string) string {
-	name = fsroot.Clean(name)
-	if name == "/" {
-		return name
-	}
-
-	// name is clean: its directory is what comes before its last slash, and the resolved directory, which RealDir
-	// gives clean, takes its final name without path.Join, which would clean the whole path again.
-	slash := strings.LastIndexByte(name, '/')
-
-	dir := root.RealDir(name[:max(slash, 1)])
-	if dir == "/" {
-		return name[slash:]
-	}
-
-	return dir + name[slash:]
-}
-
-// LinkTarget is the canonical path a symbolic link at canonical link path points to, resolved like Canonical.
-func LinkTarget(root *fsroot.Root, link, target string) string {
-	if !strings.HasPrefix(target, "/") {
-		target = path.Join(path.Dir(link), target)
-	}
-
-	return Canonical(root, target)
-}
-
-// entryPath is the canonical path of a CONTENTS entry. Portage merges into a directory through a symbolic link
+// entryPath is the canonical path of an entry. Portage merges into a directory through a symbolic link
 // to it, so a dir entry also resolves its final name; any other entry keeps it.
 func entryPath(root *fsroot.Root, entry Entry) string {
 	if entry.Type == Dir {
@@ -211,9 +181,9 @@ func (x *Index) Packages() []Package {
 	return x.packages
 }
 
-// Installed reports whether a version of the package "category/name" is installed.
-func (x *Index) Installed(cp string) bool {
-	_, installed := x.installed[cp]
+// Installed reports whether a version of the package named name, as Package.Name spells it, is installed.
+func (x *Index) Installed(name string) bool {
+	_, installed := x.installed[name]
 
 	return installed
 }
@@ -295,12 +265,14 @@ func (x *Index) noteKeepFile(name string, pkg int) {
 	const prefix = "/.keep_"
 
 	slash := strings.LastIndexByte(name, '/')
-	if !strings.HasPrefix(name[slash:], prefix) {
+	if !strings.HasPrefix(name[slash:], prefix) || x.packages[pkg].Slot == "" {
 		return
 	}
 
+	// Only Portage keeps directories so: its packages have a slot, and a name with a category.
 	installed := x.packages[pkg]
-	keep := prefix + installed.CPV.Category + "_" + installed.CPV.Name + "-" + installed.Slot.Main
+	slot, _, _ := strings.Cut(installed.Slot, "/")
+	keep := prefix + strings.Replace(installed.Name, "/", "_", 1) + "-" + slot
 
 	if name[slash:] == keep {
 		addFact(x.keepDirs, parent(name), pkg)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -191,7 +192,7 @@ type Info struct {
 	Installed []string
 	// RulesDigest identifies the rule files.
 	RulesDigest string
-	Stats       vdb.Stats
+	Stats       pkgdb.Stats
 	MergedUsr   bool
 	// MountsKnown tells whether the mount table could be read.
 	MountsKnown bool
@@ -216,7 +217,7 @@ type Explanation struct {
 	// Target is the target of a link as written.
 	Target string
 	// Owners are the packages that record the path or a link to it, or that record paths below it.
-	Owners []vdb.Ownership
+	Owners []pkgdb.Ownership
 	// OpenBy are the processes that hold the path open, or a path below it, with Config.InUse.
 	OpenBy []Process
 	// Merge is the interrupted merge whose directory the path is, when a scan reports it, or nil.
@@ -243,10 +244,12 @@ type Scanner struct {
 	// another one, of which systemctl tells nothing.
 	showUnit func(ctx context.Context, unit string) (map[string]string, error)
 	cfg      Config
-	db       *vdb.DB
-	index    *vdb.Index
-	set      *rules.Set
-	mounts   map[string]string
+	db       pkgdb.Source
+	// portage is the database of Portage, whose interrupted merges a scan reports, or nil for another one.
+	portage *vdb.DB
+	index   *pkgdb.Index
+	set     *rules.Set
+	mounts  map[string]string
 	// unmounted are the mount points of fstab that the system mounts on demand and that are not mounted, below
 	// which a scan cannot tell what a link leads to.
 	unmounted []string
@@ -277,14 +280,14 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		return nil, err
 	}
 
-	index, err := vdb.BuildIndex(ctx, database, vdb.IndexOptions{StatePrefixes: StatePrefixes()})
+	index, err := pkgdb.BuildIndex(ctx, database.Source(), pkgdb.IndexOptions{StatePrefixes: StatePrefixes()})
 	if err != nil {
 		return nil, err
 	}
 
 	scanner := &Scanner{
-		cfg:           cfg,
-		db:            database,
+		cfg: cfg,
+		db:  database.Source(), portage: database,
 		index:         index,
 		set:           nil,
 		mounts:        nil,
@@ -329,10 +332,10 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 	return scanner, nil
 }
 
-func installedNames(index *vdb.Index) []string {
+func installedNames(index *pkgdb.Index) []string {
 	names := make([]string, 0, len(index.Packages()))
 	for _, pkg := range index.Packages() {
-		names = append(names, pkg.CPV.CP())
+		names = append(names, pkg.Name)
 	}
 
 	slices.Sort(names)
@@ -340,15 +343,15 @@ func installedNames(index *vdb.Index) []string {
 	return slices.Compact(names)
 }
 
-// InstalledVersions gives the versions of each of pkgs, the installed packages, without their revisions, to the rules
-// that use version macros.
-func InstalledVersions(pkgs []vdb.Package) func(cp string) []string {
+// InstalledVersions gives the upstream versions of each of pkgs, the installed packages, by name, to the rules that
+// use version macros.
+func InstalledVersions(pkgs []pkgdb.Package) func(name string) []string {
 	versions := map[string][]string{}
 	for _, pkg := range pkgs {
-		versions[pkg.CPV.CP()] = append(versions[pkg.CPV.CP()], pkg.CPV.Version)
+		versions[pkg.Name] = append(versions[pkg.Name], pkg.Upstream)
 	}
 
-	return func(cp string) []string { return versions[cp] }
+	return func(name string) []string { return versions[name] }
 }
 
 // StatePrefixes are the directories whose subdirectories, recorded by a single package, hold that program's
@@ -374,7 +377,7 @@ func (s *Scanner) Rules() *rules.Set {
 
 // Explain tells why the last scan, or a default one before any, reports name or not.
 func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error) {
-	canonical := vdb.Canonical(s.cfg.Root, name)
+	canonical := pkgdb.Canonical(s.cfg.Root, name)
 
 	exists, isDir := false, false
 
@@ -385,7 +388,7 @@ func (s *Scanner) Explain(ctx context.Context, name string) (Explanation, error)
 
 	target, broken := s.brokenLink(canonical, info)
 
-	owners, err := vdb.FindOwners(ctx, s.db, canonical)
+	owners, err := pkgdb.FindOwners(ctx, s.db, canonical)
 	if err != nil {
 		return Explanation{}, err
 	}
@@ -521,7 +524,7 @@ func (s *Scanner) notePrunedDirs() {
 	}
 }
 
-func (s *Scanner) notePruned(facts []vdb.DirFact, reason string) {
+func (s *Scanner) notePruned(facts []pkgdb.DirFact, reason string) {
 	packages := s.index.Packages()
 
 	for _, fact := range facts {
@@ -529,13 +532,13 @@ func (s *Scanner) notePruned(facts []vdb.DirFact, reason string) {
 			continue
 		}
 
-		owner := packages[fact.Packages[0]].CPV
-		if owner.CP() == baselayout {
+		owner := packages[fact.Packages[0]]
+		if owner.Name == baselayout {
 			continue
 		}
 
 		// systemd fills its state directories while it runs: under another init system they are left over.
-		if owner.CP() == systemdPackage && s.info.Init != initSystemd {
+		if owner.Name == systemdPackage && s.info.Init != initSystemd {
 			continue
 		}
 

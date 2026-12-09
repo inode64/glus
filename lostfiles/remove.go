@@ -303,7 +303,7 @@ func (s *Scanner) childReason(cursor rules.Cursor, child string, info fs.FileInf
 func (e Explanation) why() string {
 	switch {
 	case len(e.Owners) > 0:
-		return "recorded by " + e.Owners[0].Package.CPV.String()
+		return "recorded by " + e.Owners[0].Package.String()
 	case e.Covered:
 		return "rule " + e.Rule.String()
 	case e.Pruned != "":

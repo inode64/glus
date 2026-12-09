@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -78,13 +79,13 @@ func Select(installed []vdb.Package, deps []atom.Dep) ([]vdb.Package, []int) {
 
 // Claim tells how a package records a path: through the entry for it, as the target of a symbolic link, or as a
 // directory above an entry.
-func Claim(owner vdb.Ownership) string {
+func Claim(owner pkgdb.Ownership) string {
 	entry := owner.Entry.Type.String() + " " + Quote(owner.Entry.Path)
 
 	switch {
-	case owner.Flags&vdb.FlagParent != 0:
+	case owner.Flags&pkgdb.FlagParent != 0:
 		return "directory above " + entry
-	case owner.Flags&vdb.FlagTarget != 0:
+	case owner.Flags&pkgdb.FlagTarget != 0:
 		return "target of " + entry + " -> " + Quote(owner.Entry.Target)
 	default:
 		return entry

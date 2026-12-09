@@ -59,7 +59,7 @@ func (o *output) depends(
 
 		if opts.asJSON {
 			report.Dependents = append(report.Dependents, dependentReport{
-				packageReport: reportPackage(pkg), Dependencies: found,
+				packageReport: reportPackage(pkg.Neutral()), Dependencies: found,
 			})
 
 			continue

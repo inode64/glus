@@ -44,7 +44,7 @@ func (a systemActions) packages(ctx context.Context, dir string) ([]string, erro
 
 	names := make([]string, 0, len(explanation.Owners))
 	for _, owner := range explanation.Owners {
-		names = append(names, owner.Package.CPV.String())
+		names = append(names, owner.Package.String())
 	}
 
 	return names, nil

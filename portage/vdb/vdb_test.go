@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -65,10 +66,14 @@ func openTree(tb testing.TB, dir string) (*fsroot.Root, *vdb.DB) {
 	return root, database
 }
 
-func build(t *testing.T, database *vdb.DB) *vdb.Index {
+func build(t *testing.T, database *vdb.DB) *pkgdb.Index {
 	t.Helper()
 
-	index, err := vdb.BuildIndex(t.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
+	index, err := pkgdb.BuildIndex(
+		t.Context(),
+		database.Source(),
+		pkgdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,15 +87,15 @@ func TestIndexFindsPathsThroughMergedDirectories(t *testing.T) {
 	_, database := mergedUsr(t)
 	index := build(t, database)
 
-	tests := map[string]vdb.Flags{
-		bashPath:                          vdb.FlagObj | vdb.FlagTarget,
-		"/bin/bash":                       vdb.FlagObj,
-		"/usr/bin/sh":                     vdb.FlagSym,
-		"/usr/lib64/security/pam_unix.so": vdb.FlagObj,
-		"/lib64/security/pam_unix.so":     vdb.FlagObj,
-		"/usr/lib64/security":             vdb.FlagParent,
-		"/usr/bin":                        vdb.FlagDir | vdb.FlagTarget | vdb.FlagParent,
-		"/":                               vdb.FlagParent,
+	tests := map[string]pkgdb.Flags{
+		bashPath:                          pkgdb.FlagObj | pkgdb.FlagTarget,
+		"/bin/bash":                       pkgdb.FlagObj,
+		"/usr/bin/sh":                     pkgdb.FlagSym,
+		"/usr/lib64/security/pam_unix.so": pkgdb.FlagObj,
+		"/lib64/security/pam_unix.so":     pkgdb.FlagObj,
+		"/usr/lib64/security":             pkgdb.FlagParent,
+		"/usr/bin":                        pkgdb.FlagDir | pkgdb.FlagTarget | pkgdb.FlagParent,
+		"/":                               pkgdb.FlagParent,
 	}
 	for name, want := range tests {
 		owner, found := index.Lookup(name)
@@ -100,12 +105,12 @@ func TestIndexFindsPathsThroughMergedDirectories(t *testing.T) {
 	}
 
 	owner, found := index.Lookup(bashPath)
-	if !found || index.Packages()[owner.Package].CPV.String() != bashCPV {
+	if !found || index.Packages()[owner.Package].ID != bashCPV {
 		t.Fatalf("Lookup(bash) owner = %+v", owner)
 	}
 
 	owner, found = index.Lookup("/var/lib/foo")
-	if !found || owner.Package != vdb.SeveralPackages {
+	if !found || owner.Package != pkgdb.SeveralPackages {
 		t.Fatalf("Lookup(/var/lib/foo) = %+v, %v; want several packages", owner, found)
 	}
 
@@ -134,7 +139,8 @@ func TestIndexDescribesTheDatabase(t *testing.T) {
 	}
 
 	foo := index.Packages()[0]
-	if foo.CPV.Name != "foo" || foo.Slot.String() != "2/2.1" || foo.Repo != "gentoo" || foo.CPV.Revision != "r1" {
+	if foo.Name != "app-misc/foo" || foo.Slot != "2/2.1" || foo.Repo != "gentoo" || foo.Version != "1-r1" ||
+		foo.Upstream != "1" {
 		t.Fatalf("Packages()[0] = %+v; want foo", foo)
 	}
 }
@@ -208,7 +214,7 @@ func TestCanonicalResolvesTheDirectoryOnly(t *testing.T) {
 		"/lib64/security/pam_unix.so": "/usr/lib64/security/pam_unix.so",
 		"/usr/share/absent":           "/usr/share/absent",
 	} {
-		if got := vdb.Canonical(root, name); got != want {
+		if got := pkgdb.Canonical(root, name); got != want {
 			t.Errorf("Canonical(%q) = %q; want %q", name, got, want)
 		}
 	}
@@ -221,14 +227,14 @@ func TestFindOwnersReadsTheEntries(t *testing.T) {
 
 	tests := map[string][]string{
 		// bash records the file and a link to it; the file is the claim reported.
-		vdb.Canonical(root, "/bin/bash"): {bashCPV + " obj /bin/bash"},
+		pkgdb.Canonical(root, "/bin/bash"): {bashCPV + " obj /bin/bash"},
 		// baselayout links /bin to it and bash records "dir /bin", which merges through that link.
 		"/usr/bin":            {bashCPV + " dir /bin", "sys-apps/baselayout-2.17 target /bin"},
 		"/usr/lib64/security": {"sys-libs/pam-1.6.1 parent /lib64/security/pam_unix.so"},
 		"/usr/bin/zsh":        nil,
 	}
 	for target, want := range tests {
-		owners, err := vdb.FindOwners(t.Context(), database, target)
+		owners, err := pkgdb.FindOwners(t.Context(), database.Source(), target)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -242,8 +248,8 @@ func TestFindOwnersReadsTheEntries(t *testing.T) {
 	targets := slices.Sorted(maps.Keys(tests))
 
 	// pam records a line that cannot be read.
-	owners, unread, err := vdb.FindOwnersOf(t.Context(), database, targets)
-	if err != nil || len(owners) != len(targets) || len(unread) != 1 || unread[0].Package.CPV.String() != pamCPV ||
+	owners, unread, err := pkgdb.FindOwnersOf(t.Context(), database.Source(), targets)
+	if err != nil || len(owners) != len(targets) || len(unread) != 1 || unread[0].Package.ID != pamCPV ||
 		unread[0].Lines != 1 {
 		t.Fatalf("FindOwnersOf(%q) = %d results, %v unread, %v", targets, len(owners), unread, err)
 	}
@@ -254,7 +260,7 @@ func TestFindOwnersReadsTheEntries(t *testing.T) {
 		}
 	}
 
-	if vdb.Canonical(root, "/") != "/" || vdb.LinkTarget(root, "/usr/bin/sh", "/bin/bash") != bashPath {
+	if pkgdb.Canonical(root, "/") != "/" || pkgdb.LinkTarget(root, "/usr/bin/sh", "/bin/bash") != bashPath {
 		t.Fatal("Canonical() or LinkTarget() does not resolve within the tree")
 	}
 }
@@ -267,12 +273,12 @@ func TestCanceledContextStopsReading(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := vdb.BuildIndex(ctx, database, vdb.IndexOptions{StatePrefixes: nil})
+	_, err := pkgdb.BuildIndex(ctx, database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("BuildIndex() error = %v; want context.Canceled", err)
 	}
 
-	_, err = vdb.FindOwners(ctx, database, bashPath)
+	_, err = pkgdb.FindOwners(ctx, database.Source(), bashPath)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("FindOwners() error = %v; want context.Canceled", err)
 	}
@@ -296,28 +302,28 @@ func TestUnreadableContentsIsAnError(t *testing.T) {
 	// A directory where CONTENTS should be is unreadable as a file.
 	vdbtest.Dir(t, root.Dir(), "/var/db/pkg/app-misc/broken-1/CONTENTS")
 
-	_, err := vdb.BuildIndex(t.Context(), database, vdb.IndexOptions{StatePrefixes: nil})
+	_, err := pkgdb.BuildIndex(t.Context(), database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
 	if err == nil {
 		t.Fatal("BuildIndex() ignored an unreadable CONTENTS")
 	}
 }
 
-func describeOwners(owners []vdb.Ownership) []string {
+func describeOwners(owners []pkgdb.Ownership) []string {
 	described := make([]string, 0, len(owners))
 	for _, owner := range owners {
-		described = append(described, owner.Package.CPV.String()+" "+claimName(owner.Flags)+" "+owner.Entry.Path)
+		described = append(described, owner.Package.ID+" "+claimName(owner.Flags)+" "+owner.Entry.Path)
 	}
 
 	return described
 }
 
-func claimName(flags vdb.Flags) string {
+func claimName(flags pkgdb.Flags) string {
 	switch {
-	case flags&vdb.FlagParent != 0:
+	case flags&pkgdb.FlagParent != 0:
 		return "parent"
-	case flags&vdb.FlagTarget != 0:
+	case flags&pkgdb.FlagTarget != 0:
 		return "target"
-	case flags&vdb.FlagDir != 0:
+	case flags&pkgdb.FlagDir != 0:
 		return "dir"
 	default:
 		return "obj"
@@ -358,7 +364,11 @@ func BenchmarkBuildIndex(b *testing.B) {
 	_, database := openTree(b, dir)
 
 	for b.Loop() {
-		_, err := vdb.BuildIndex(b.Context(), database, vdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}})
+		_, err := pkgdb.BuildIndex(
+			b.Context(),
+			database.Source(),
+			pkgdb.IndexOptions{StatePrefixes: []string{"/var/lib/"}},
+		)
 		if err != nil {
 			b.Fatal(err)
 		}

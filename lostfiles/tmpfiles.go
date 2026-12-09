@@ -7,13 +7,13 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 const (
 	tmpfilesSuffix = ".conf"
 	// noPackage marks a tmpfiles.d file that no installed package records.
-	noPackage = vdb.SeveralPackages - 1
+	noPackage = pkgdb.SeveralPackages - 1
 	// tmpfilesFields are the type and the path, the leading fields of a tmpfiles.d line.
 	tmpfilesFields = 2
 	// parentPrefix starts the reason of a directory that is only expected above an entry.
@@ -56,8 +56,8 @@ func (s *Scanner) noteTmpfiles() {
 	dirs := map[string]*tmpfilesDir{}
 
 	for _, config := range s.packageConfigs(tmpfilesDirs(), tmpfilesSuffix) {
-		owner := s.index.Packages()[config.pkg].CPV
-		if owner.CP() == systemdPackage && s.info.Init != initSystemd {
+		owner := s.index.Packages()[config.pkg]
+		if owner.Name == systemdPackage && s.info.Init != initSystemd {
 			continue
 		}
 
@@ -129,7 +129,7 @@ func (s *Scanner) addConfigDir(dir, suffix string, byName map[string]*packageCon
 		}
 
 		owner, recorded := s.index.Lookup(path.Join(dir, base))
-		if config.pkg == noPackage && recorded && owner.Package >= 0 && owner.Flags&(vdb.FlagObj|vdb.FlagSym) != 0 {
+		if config.pkg == noPackage && recorded && owner.Package >= 0 && owner.Flags&(pkgdb.FlagObj|pkgdb.FlagSym) != 0 {
 			config.pkg = owner.Package
 		}
 	}
@@ -155,7 +155,7 @@ func readTmpfiles(root *fsroot.Root, name string) []tmpfilesEntry {
 // noteTmpfilesEntry expects what an entry of the package pkg creates, and collects the directories it creates.
 func (s *Scanner) noteTmpfilesEntry(entry tmpfilesEntry, pkg int, reason string, dirs map[string]*tmpfilesDir) {
 	if !isTmpfilesDir(entry.kind) {
-		s.noteExpected(vdb.Canonical(s.cfg.Root, entry.name), reason)
+		s.noteExpected(pkgdb.Canonical(s.cfg.Root, entry.name), reason)
 
 		return
 	}

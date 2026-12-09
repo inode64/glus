@@ -9,8 +9,7 @@ import (
 	"syscall"
 
 	"github.com/inode64/glus/fsroot"
-	"github.com/inode64/glus/portage/atom"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 const (
@@ -66,7 +65,7 @@ type held struct {
 // files. Unless everyNamespace, processes in another mount namespace, such as containers, see other files under the
 // same paths and are left out; those that end or cannot be read meanwhile are left out too. With accept it also
 // collects the files that services of installed packages hold, as servicePackage tells them.
-func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept, everyNamespace bool) *openFiles {
+func readOpenFiles(root *fsroot.Root, index *pkgdb.Index, accept, everyNamespace bool) *openFiles {
 	open := &openFiles{holders: map[string][]int{}, accepted: map[string]string{}, paths: nil, processes: nil}
 
 	namespace, err := root.Readlink(procDir + "/self/ns/mnt")
@@ -100,7 +99,7 @@ func readOpenFiles(root *fsroot.Root, index *vdb.Index, accept, everyNamespace b
 
 // read adds what the process of the /proc entry name holds open, when it runs in namespace or everyNamespace, and
 // with accept takes what it holds as a service of a package as that package's.
-func (o *openFiles) read(root *fsroot.Root, index *vdb.Index, name, namespace string, everyNamespace, accept bool) {
+func (o *openFiles) read(root *fsroot.Root, index *pkgdb.Index, name, namespace string, everyNamespace, accept bool) {
 	pid, err := strconv.Atoi(name)
 	if err != nil {
 		return
@@ -372,14 +371,14 @@ func fromDir(args []string, dir string) []string {
 
 // script is the first of args that is a file a package records. Only such paths are kept, so no other argument,
 // which might be a password, is ever reported.
-func script(root *fsroot.Root, args []string, index *vdb.Index) string {
+func script(root *fsroot.Root, args []string, index *pkgdb.Index) string {
 	for _, arg := range args {
 		if !strings.HasPrefix(arg, "/") {
 			continue
 		}
 
-		if _, owned := index.Lookup(vdb.Canonical(root, arg)); owned {
-			return vdb.Canonical(root, arg)
+		if _, owned := index.Lookup(pkgdb.Canonical(root, arg)); owned {
+			return pkgdb.Canonical(root, arg)
 		}
 	}
 
@@ -391,7 +390,7 @@ func script(root *fsroot.Root, args []string, index *vdb.Index) string {
 // and an editor or a pager would otherwise vouch for the lost file it shows. An interpreter is the program of the
 // script it runs when a package records it, of its own package when no argument names a path that no package
 // records, and of none when it runs code copied by hand.
-func servicePackage(root *fsroot.Root, dir string, index *vdb.Index, process Process, args []string) string {
+func servicePackage(root *fsroot.Root, dir string, index *pkgdb.Index, process Process, args []string) string {
 	program, recorded := ownerOf(index, strings.TrimSuffix(process.Exe, deletedSuffix))
 	if !recorded || hasTerminal(root, dir) {
 		return ""
@@ -414,12 +413,14 @@ func servicePackage(root *fsroot.Root, dir string, index *vdb.Index, process Pro
 }
 
 // interpreter tells whether the programs of pkg run code that their arguments name: languages, shells and Java.
-func interpreter(pkg atom.CPV) bool {
-	switch pkg.Category {
+func interpreter(pkg pkgdb.Package) bool {
+	category, _, _ := strings.Cut(pkg.Name, "/")
+
+	switch category {
 	case "app-shells", "dev-java", "dev-lang":
 		return true
 	default:
-		return pkg.CP() == "net-libs/nodejs"
+		return pkg.Name == "net-libs/nodejs"
 	}
 }
 
@@ -440,13 +441,13 @@ func hasTerminal(root *fsroot.Root, dir string) bool {
 }
 
 // namesUnrecorded tells whether one of args names a path that exists and that no package records.
-func namesUnrecorded(root *fsroot.Root, index *vdb.Index, args []string) bool {
+func namesUnrecorded(root *fsroot.Root, index *pkgdb.Index, args []string) bool {
 	for _, arg := range args {
 		if !strings.HasPrefix(arg, "/") {
 			continue
 		}
 
-		name := vdb.Canonical(root, arg)
+		name := pkgdb.Canonical(root, arg)
 		if _, owned := index.Lookup(name); owned {
 			continue
 		}
@@ -461,17 +462,17 @@ func namesUnrecorded(root *fsroot.Root, index *vdb.Index, args []string) bool {
 }
 
 // ownerOf is the package that alone records name.
-func ownerOf(index *vdb.Index, name string) (atom.CPV, bool) {
+func ownerOf(index *pkgdb.Index, name string) (pkgdb.Package, bool) {
 	if name == "" {
-		return atom.CPV{}, false
+		return pkgdb.Package{}, false
 	}
 
 	owner, owned := index.Lookup(name)
 	if !owned || owner.Package < 0 {
-		return atom.CPV{}, false
+		return pkgdb.Package{}, false
 	}
 
-	return index.Packages()[owner.Package].CPV, true
+	return index.Packages()[owner.Package], true
 }
 
 // readSmall reads at most limit bytes of name. A file that cannot be read, or only in part, loses a name or a
@@ -486,7 +487,7 @@ func readSmall(root *fsroot.Root, name string, limit int64) []byte {
 }
 
 // owners are the packages that record the given paths; a path that several packages record names none.
-func owners(index *vdb.Index, names ...string) []string {
+func owners(index *pkgdb.Index, names ...string) []string {
 	var packages []string
 
 	for _, name := range names {
@@ -495,8 +496,8 @@ func owners(index *vdb.Index, names ...string) []string {
 		}
 
 		owner, owned := index.Lookup(name)
-		if owned && owner.Package != vdb.SeveralPackages {
-			packages = append(packages, index.Packages()[owner.Package].CPV.String())
+		if owned && owner.Package != pkgdb.SeveralPackages {
+			packages = append(packages, index.Packages()[owner.Package].String())
 		}
 	}
 

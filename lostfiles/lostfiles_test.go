@@ -578,7 +578,7 @@ func describe(explanation lostfiles.Explanation) string {
 	parts := []string{explanation.Path}
 
 	for _, owner := range explanation.Owners {
-		parts = append(parts, "owners="+owner.Package.CPV.String())
+		parts = append(parts, "owners="+owner.Package.String())
 	}
 
 	if explanation.Covered {

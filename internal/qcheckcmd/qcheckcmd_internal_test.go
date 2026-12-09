@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb"
@@ -194,7 +195,7 @@ func TestQcheckTellsAnInterruptionOnce(t *testing.T) {
 
 		report.add(result{
 			err: fmt.Errorf("verify %s: %w", name, context.Canceled),
-			pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}, verified: vdb.Verified{},
+			pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}, verified: pkgdb.Verified{},
 			expected: 0,
 		})
 	}
@@ -219,10 +220,10 @@ func TestQcheckSummaryOfOneDifference(t *testing.T) {
 	report := newReporter(bufio.NewWriter(&stdout), &stderr, 1)
 	report.add(result{
 		err: nil, pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""},
-		verified: vdb.Verified{
-			Differences: []vdb.Difference{{
-				Found: "", Entry: vdb.Entry{Path: "/a", Target: "", MD5: "", MTime: 1, Type: vdb.Obj}, Below: 0,
-				Change: vdb.MTime,
+		verified: pkgdb.Verified{
+			Differences: []pkgdb.Difference{{
+				Found: "", Entry: pkgdb.Entry{Path: "/a", Target: "", MD5: "", MTime: 1, Type: pkgdb.Obj}, Below: 0,
+				Change: pkgdb.MTime,
 			}},
 			Checked: 1, Skipped: 0, Malformed: 0,
 		},
@@ -248,32 +249,32 @@ func TestDescribe(t *testing.T) {
 
 	for _, test := range []struct {
 		found, want string
-		entry       vdb.Entry
+		entry       pkgdb.Entry
 		below       int
-		change      vdb.Change
+		change      pkgdb.Change
 	}{
 		{
-			found: "", entry: vdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: vdb.Dir}, below: 0,
-			change: vdb.Missing, want: "missing",
+			found: "", entry: pkgdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: pkgdb.Dir}, below: 0,
+			change: pkgdb.Missing, want: "missing",
 		},
 		{
-			found: "a file", entry: vdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: vdb.Dir}, below: 2,
-			change: vdb.WrongType, want: "a file, not a directory, with 2 paths recorded below it missing",
+			found: "a file", entry: pkgdb.Entry{Path: "/d", Target: "", MD5: "", MTime: 0, Type: pkgdb.Dir}, below: 2,
+			change: pkgdb.WrongType, want: "a file, not a directory, with 2 paths recorded below it missing",
 		},
 		{
-			found: "", entry: vdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: vdb.Obj}, below: 0,
-			change: vdb.Checksum, want: "content changed",
+			found: "", entry: pkgdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: pkgdb.Obj}, below: 0,
+			change: pkgdb.Checksum, want: "content changed",
 		},
 		{
-			found: "new\n", entry: vdb.Entry{Path: "/l", Target: "old", MD5: "", MTime: 1, Type: vdb.Sym}, below: 0,
-			change: vdb.Target, want: `links to $'new\x0a', not old`,
+			found: "new\n", entry: pkgdb.Entry{Path: "/l", Target: "old", MD5: "", MTime: 1, Type: pkgdb.Sym}, below: 0,
+			change: pkgdb.Target, want: `links to $'new\x0a', not old`,
 		},
 		{
-			found: "open /f: permission denied", entry: vdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: vdb.Obj},
-			below: 0, change: vdb.Unreadable, want: "open /f: permission denied",
+			found: "open /f: permission denied", entry: pkgdb.Entry{Path: "/f", Target: "", MD5: "", MTime: 1, Type: pkgdb.Obj},
+			below: 0, change: pkgdb.Unreadable, want: "open /f: permission denied",
 		},
 	} {
-		difference := vdb.Difference{Found: test.found, Entry: test.entry, Below: test.below, Change: test.change}
+		difference := pkgdb.Difference{Found: test.found, Entry: test.entry, Below: test.below, Change: test.change}
 		if got := describe(difference); got != test.want {
 			t.Errorf("describe(%+v) = %q; want %q", difference, got, test.want)
 		}

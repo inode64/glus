@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -92,7 +93,7 @@ type audit struct {
 	database    *vdb.DB
 	databaseErr error
 	// index records the paths of the installed packages, once built: indexErr tells why there is none.
-	index    *vdb.Index
+	index    *pkgdb.Index
 	indexErr error
 	// walked is what the walk of the file systems found, or nil when --quick leaves it out.
 	walked  *walk
@@ -180,14 +181,14 @@ func (a *audit) checks(ctx context.Context) []finding {
 }
 
 // packageIndex is the index of the installed packages, built on its first use.
-func (a *audit) packageIndex(ctx context.Context) (*vdb.Index, error) {
+func (a *audit) packageIndex(ctx context.Context) (*pkgdb.Index, error) {
 	if !a.indexed {
 		a.indexed = true
 
 		if a.database == nil {
 			a.indexErr = a.databaseErr
 		} else {
-			a.index, a.indexErr = vdb.BuildIndex(ctx, a.database, vdb.IndexOptions{StatePrefixes: nil})
+			a.index, a.indexErr = pkgdb.BuildIndex(ctx, a.database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
 		}
 	}
 

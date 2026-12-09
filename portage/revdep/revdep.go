@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
-	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/pkgdb"
 )
 
 // ConfDir holds the settings of revdep-rebuild that packages install, such as the directories of /opt to search.
@@ -34,7 +34,7 @@ type Options struct {
 
 // Broken is a file that needs what the system does not have.
 type Broken struct {
-	// Path is the file, spelled like vdb.Canonical.
+	// Path is the file, spelled like pkgdb.Canonical.
 	Path string
 	// Missing are the libraries that a program or library needs and no library of its class, 32 or 64 bits,
 	// provides, or what a libtool archive links to and is not on the system, sorted.
@@ -53,7 +53,7 @@ func Find(ctx context.Context, root *fsroot.Root, opts Options) ([]Broken, error
 	// Each file once, however many directories lead to it.
 	reals := map[string]struct{}{}
 	for name := range found.files {
-		reals[vdb.Canonical(root, name)] = struct{}{}
+		reals[pkgdb.Canonical(root, name)] = struct{}{}
 	}
 
 	objects, err := search.scan(ctx, slices.Sorted(maps.Keys(reals)))
@@ -98,7 +98,7 @@ func (s *search) brokenArchives(found *collected) map[string][]string {
 				continue
 			}
 
-			name := vdb.Canonical(s.root, archive)
+			name := pkgdb.Canonical(s.root, archive)
 			broken[name] = append(broken[name], dependency)
 		}
 	}
