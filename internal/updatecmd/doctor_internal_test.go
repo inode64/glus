@@ -294,6 +294,20 @@ esac`)
 	assertLacks(t, got.stdout, "not mounted")
 }
 
+func TestDoctorTakesAMountPointThatFstabWritesWithATrailingSlash(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	fix.behave(t, "findmnt", `case "$*" in
+*'--output TARGET'*) printf '%s\n' `+portagetest.MainLocation+`/ ;;
+*'--output FSTYPE'*) printf 'nfs\n' ;;
+esac`)
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  skipped    profile: "+portagetest.MainLocation+" is not mounted; glus update mounts it\n")
+}
+
 func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
 	t.Parallel()
 

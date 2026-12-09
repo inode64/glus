@@ -32,23 +32,25 @@ func (j *job) findMounts() {
 // sharedTrees are the targets of fstab, as findmnt lists them, below the trees that Portage may share, a parent
 // before the mounts within it.
 func sharedTrees(list string) []string {
-	targets := strings.Split(list, "\n")
-	slices.Sort(targets)
-
 	var shared []string
 
-	for _, target := range slices.Compact(targets) {
+	for target := range strings.SplitSeq(list, "\n") {
 		// findmnt escapes unusual characters as \x..; such a target cannot be given to mount.
 		if target == "" || strings.Contains(target, `\x`) {
 			continue
 		}
 
+		// fstab may write a mount point with a trailing slash, as /usr/portage/: mount takes it either way, and the
+		// paths it is compared with have none.
+		target = fsroot.Clean(target)
 		if fsroot.WithinAny(target, "/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles") {
 			shared = append(shared, target)
 		}
 	}
 
-	return shared
+	slices.Sort(shared)
+
+	return slices.Compact(shared)
 }
 
 // heldBy is the first of targets that is path or a directory above it, or empty.
