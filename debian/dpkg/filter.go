@@ -67,9 +67,10 @@ func Excluded(root *fsroot.Root) (func(name string) bool, error) {
 	}, nil
 }
 
-// configFiles are the files of dpkg's configuration, in the order it reads them.
+// configFiles are the files of dpkg's configuration, in the order it reads them: those of its directory, by name,
+// and then its file. The one in the home directory of whoever runs dpkg is left out.
 func configFiles(root *fsroot.Root) ([]string, error) {
-	names := []string{configFile}
+	var names []string
 
 	entries, err := root.ReadDir(configDir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -82,11 +83,12 @@ func configFiles(root *fsroot.Root) ([]string, error) {
 		}
 	}
 
-	return names, nil
+	return append(names, configFile), nil
 }
 
 // parseFilters reads the path filters of a configuration file of dpkg, where an option is a line, its name
-// without the leading dashes, then its value after "=" or blanks. A pattern that cannot be read is left out.
+// without the leading dashes, then its value after "=" or blanks, which quotes may enclose. A pattern that cannot be
+// read is left out.
 func parseFilters(content string) []filter {
 	var filters []filter
 
@@ -98,7 +100,7 @@ func parseFilters(content string) []filter {
 			option, value, _ = strings.Cut(line, " ")
 		}
 
-		option, value = strings.TrimSpace(option), strings.TrimSpace(value)
+		option, value = strings.TrimSpace(option), unquote(strings.TrimSpace(value))
 		if (option != "path-exclude" && option != "path-include") || value == "" {
 			continue
 		}
@@ -110,6 +112,15 @@ func parseFilters(content string) []filter {
 	}
 
 	return filters
+}
+
+// unquote takes away the quotes that enclose value, as dpkg does.
+func unquote(value string) string {
+	if len(value) > 1 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+		return value[1 : len(value)-1]
+	}
+
+	return value
 }
 
 // globPattern compiles a pattern as fnmatch(3) matches it without flags, as dpkg uses it: "*" and "?" match a
@@ -146,19 +157,41 @@ func globPattern(glob string) (*regexp.Regexp, error) {
 	return pattern, nil
 }
 
-// globClass translates the class that glob begins with, "[...]", and tells how many bytes of glob it takes. A "["
-// that no "]" closes stands for itself.
+// globClass translates the class that glob begins with, "[...]", and tells how many bytes of glob it takes. A "]"
+// right after the "[" or the "[!" stands for itself, and one inside a named class, as "[[:digit:]]", closes the
+// name. A "[" that no "]" closes stands for itself.
 func globClass(glob string) (string, int) {
-	end := strings.IndexByte(glob[1:], ']')
-	if end < 0 {
+	negate := ""
+
+	start := 1
+	if strings.HasPrefix(glob[start:], "!") {
+		negate, start = "^", start+1
+	}
+
+	end := start
+	if strings.HasPrefix(glob[end:], "]") {
+		end++
+	}
+
+	for end < len(glob) && glob[end] != ']' {
+		if name := strings.Index(glob[end:], ":]"); strings.HasPrefix(glob[end:], "[:") && name > 0 {
+			end += name + len(":]")
+
+			continue
+		}
+
+		end++
+	}
+
+	if end >= len(glob) {
 		return `\[`, 1
 	}
 
-	class := glob[1 : 1+end]
-	if negated, found := strings.CutPrefix(class, "!"); found {
-		class = "^" + negated
+	class := strings.ReplaceAll(glob[start:end], `\`, `\\`)
+	if strings.HasPrefix(class, "]") {
+		class = `\` + class
 	}
 
 	// The class takes its brackets and what is between them.
-	return "[" + strings.ReplaceAll(class, `\`, `\\`) + "]", len("[]") + end
+	return "[" + negate + class + "]", end + 1
 }

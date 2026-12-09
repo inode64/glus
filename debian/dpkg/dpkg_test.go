@@ -421,12 +421,17 @@ func TestExcludedFollowsTheLastMatchingFilter(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg", "# no filters\nforce-unsafe-io\n")
+	// dpkg reads the file of its configuration after those of its directory.
+	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg", "# no filters\nforce-unsafe-io\npath-exclude=/usr/share/ord/*\n")
 	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg.d/excludes", `path-exclude=/usr/share/doc/*
 path-include=/usr/share/doc/*/copyright
 path-exclude /usr/share/locale/*/LC_MESSAGES/*.mo
 path-exclude=/usr/share/[!a]*/ma?
 path-exclude=/odd\*name
+path-exclude=/usr/share/cls/[[:digit:]]*
+path-exclude=/usr/share/br/[]x]
+path-exclude="/usr/share/quo/*"
+path-include=/usr/share/ord/*
 `)
 	// dpkg skips the files of its configuration directory whose names hold other characters.
 	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg.d/excludes.dpkg-old", "path-exclude=/usr/bin/*\n")
@@ -447,6 +452,12 @@ path-exclude=/odd\*name
 		"/odd*name":                              true,
 		"/oddXname":                              false,
 		"/usr/bin/bash":                          false,
+		"/usr/share/ord/a":                       true,
+		"/usr/share/cls/1a":                      true,
+		"/usr/share/cls/b":                       false,
+		"/usr/share/br/]":                        true,
+		"/usr/share/br/y":                        false,
+		"/usr/share/quo/q":                       true,
 	}
 
 	for name, want := range tests {
