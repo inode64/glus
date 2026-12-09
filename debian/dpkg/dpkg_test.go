@@ -362,3 +362,21 @@ func FuzzReadStatus(f *testing.F) {
 		}
 	})
 }
+
+func TestLockBusy(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]bool{
+		"dpkg: error: dpkg frontend lock was locked by <unknown> process with pid 19\nNote: removing the lock": true,
+		"dpkg: error: dpkg frontend is locked by another process\n":                                            true,
+		"dpkg: error: dpkg status database is locked by another process\n":                                     true,
+		"dpkg: error: requested operation requires superuser privilege\n":                                      false,
+		"E: Could not get lock /var/lib/dpkg/lock-frontend":                                                    false,
+	}
+
+	for output, want := range tests {
+		if got := dpkg.LockBusy(output); got != want {
+			t.Errorf("LockBusy(%q) = %v; want %v", output, got, want)
+		}
+	}
+}

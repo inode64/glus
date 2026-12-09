@@ -157,3 +157,64 @@ func TestDebianCleanWaitsForTheLockOfDpkg(t *testing.T) {
 		}
 	}
 }
+
+func TestDebianUpdateUpgradesWithApt(t *testing.T) {
+	t.Parallel()
+
+	const (
+		upgrade = aptCall + "-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
+		dpkg    = dpkgFn + " --force-confdef --force-confold --configure -a"
+	)
+
+	for _, test := range []struct {
+		conf string
+		args []string
+		want []string
+	}{
+		{
+			conf: "", args: nil,
+			want: []string{aptCall + "update", dpkg, upgrade + "dist-upgrade", aptCall + "check"},
+		},
+		{
+			conf: "clean: true\nqcheck: true\nhooks:\n  before_compile: " + hookFn + " before\n" +
+				"  after_compile: " + hookFn + " after\n",
+			args: []string{"--no-sync"},
+			want: []string{
+				hookFn + " before", dpkg, upgrade + "dist-upgrade", aptCall + "-y autoremove", aptCall + "check",
+				glusFn + " qcheck", hookFn + " after", aptCall + "clean",
+			},
+		},
+		{conf: "clean: true\n", args: []string{pretendFlag}, want: []string{
+			aptCall + "-s dist-upgrade", aptCall + "-s autoremove",
+		}},
+		{conf: "", args: []string{fetchFlag}, want: []string{aptCall + "update", aptCall + "-d -y dist-upgrade"}},
+		{conf: "", args: []string{"--no-check"}, want: []string{aptCall + "update", dpkg, upgrade + "dist-upgrade"}},
+		{
+			conf: "", args: []string{packagesOnlyFlag, "openssl libssl3t64"},
+			want: []string{upgrade + "install --only-upgrade -- openssl libssl3t64"},
+		},
+	} {
+		fix := newDebianFixture(t, test.conf)
+		fix.fake(t, hookFn)
+
+		assertStatus(t, fix.run(t, append([]string{colorOff, quietFlag}, test.args...)...), cli.ExitOK)
+
+		if got := fix.calls(t, aptGetFn, dpkgFn, hookFn, glusFn, emergeFn); !slices.Equal(got, test.want) {
+			t.Errorf("glus update %q with %q ran %q; want %q", test.args, test.conf, got, test.want)
+		}
+	}
+}
+
+func TestDebianUpdateWaitsForTheLockOfDpkg(t *testing.T) {
+	t.Parallel()
+
+	fix := newDebianFixture(t, "")
+	fix.behave(t, dpkgFn, `[ -e "$FAKES/held" ] && exit 0; : >"$FAKES/held"
+echo 'dpkg: error: dpkg frontend lock was locked by <unknown> process with pid 19'; exit 2`)
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag), cli.ExitOK)
+
+	if got := fix.calls(t, dpkgFn); len(got) != 2 {
+		t.Fatalf("dpkg ran %q; want twice", got)
+	}
+}

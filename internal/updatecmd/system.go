@@ -63,8 +63,9 @@ type system struct {
 	sshd string
 	// mountInfo is the mount table, whose virtual and network file systems glus audit does not walk.
 	mountInfo string
-	// aptGet is the program of apt that the runs call on Debian and Ubuntu.
+	// aptGet and dpkg are the programs of apt and dpkg that the runs call on Debian and Ubuntu.
 	aptGet string
+	dpkg   string
 	// release is the distribution of the system, which tells where glus.yml is and how to maintain the system.
 	release distro.Release
 }
@@ -112,6 +113,7 @@ func defaultSystem() *system {
 		root:           "/",
 		release:        detectRelease("/"),
 		aptGet:         "/usr/bin/apt-get",
+		dpkg:           "/usr/bin/dpkg",
 		sshd:           "/usr/sbin/sshd",
 		mountInfo:      lostfiles.DefaultMountInfo,
 		owner:          fileOwner,

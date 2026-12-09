@@ -318,10 +318,29 @@ mistake on the command line; the settings that only Gentoo uses, such as
 warning, so one `glus.yml` may serve hosts of either distribution.
 
 ```sh
-glus sync          # apt-get update, between the sync hooks
-glus clean         # apt-get autoremove, then apt-get clean
+glus update                       # update the lists, upgrade every package, check
+glus update --pretend             # what apt-get would upgrade, changing nothing
+glus update --packages-only openssl libssl3t64
+glus sync                         # apt-get update, between the sync hooks
+glus clean                        # apt-get autoremove, then apt-get clean
 glus clean --pretend
 ```
+
+`glus update` updates the package lists as `glus sync` does, runs the
+`before_compile` hook, has dpkg configure what an interrupted upgrade left
+(`dpkg --configure -a`), and upgrades every package with
+`apt-get dist-upgrade`, which installs and removes packages as their
+dependencies change, as `apt full-upgrade` does. Then, unless `check` is false,
+`apt-get check` checks the dependencies and, with `qcheck`, `glus qcheck` the
+files of the packages; the `after_compile` hook follows. With `clean`, it
+removes the packages that nothing needs before the checks, and apt's archives
+at the end.
+
+`--pretend` simulates the upgrade with `apt-get -s` and does not update the
+lists; `--fetch` updates them and downloads the upgrade without installing it.
+`--packages-only` upgrades the packages named, if installed, with
+`apt-get install --only-upgrade`, and nothing else: no sync, hooks or
+maintenance.
 
 `glus sync` runs `apt-get update` between the `before_sync` and `after_sync`
 hooks, and tries again after a failure, up to `fetch_attempts` times and
@@ -331,7 +350,8 @@ package archives that apt downloaded; with `--pretend`, it shows what
 `apt-get -s autoremove` would remove.
 
 Every command of apt runs without questions, as `DEBIAN_FRONTEND=noninteractive`
-sets, and keeps the configuration files that the administrator changed.
+sets, and keeps the configuration files that the administrator changed
+(`--force-confdef --force-confold`); `glus etc-update` reviews the new ones.
 needrestart lists the services to restart without restarting them. apt waits up
 to ten minutes for the lock of dpkg that another program, such as
 unattended-upgrades, holds; apt before 1.9, as that of Ubuntu 18.04, does not

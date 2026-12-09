@@ -2,10 +2,12 @@ package updatecmd
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/inode64/glus/debian/apt"
+	"github.com/inode64/glus/debian/dpkg"
 )
 
 // aptLockWait is how long, in seconds, apt waits for the lock of dpkg that another program holds, as apt's daily
@@ -35,7 +37,64 @@ func (j *job) planApt() {
 	case syncCommand:
 		j.planListsUpdate()
 	case cleanCommand:
-		j.planAptCleaning()
+		j.addAutoremove()
+		j.addAptClean()
+	default:
+		j.planAptUpdate()
+	}
+}
+
+// planAptUpdate lists the steps of glus update: the package lists, then the upgrade of every package, which may
+// install and remove packages as their dependencies change, then the maintenance. --packages-only upgrades those
+// packages alone, without the rest.
+func (j *job) planAptUpdate() {
+	set := j.set
+
+	if set.packagesOnly {
+		j.add("Upgrade selected packages: "+set.packages, func() int {
+			return j.upgrade(concat([]string{"install", "--only-upgrade", "--"}, j.packageArgs)...)
+		})
+
+		return
+	}
+
+	j.planListsUpdate()
+
+	if set.pretend != yes && set.fetch != yes {
+		j.addHook("Before compile hook", beforeCompile)
+		// An upgrade that was interrupted leaves packages unconfigured, and apt refuses to go on until dpkg ends it.
+		j.add("Configure unfinished packages", j.configurePending)
+	}
+
+	j.add("Upgrade packages", func() int { return j.upgrade("dist-upgrade") })
+
+	if set.fetch != yes {
+		j.planAptMaintenance()
+	}
+}
+
+// planAptMaintenance checks the system after an upgrade, and cleans it when the settings ask for it.
+func (j *job) planAptMaintenance() {
+	set := j.set
+
+	if set.clean == yes {
+		j.addAutoremove()
+	}
+
+	if set.pretend != yes {
+		if set.check == yes {
+			j.add("Check dependencies", func() int { return j.aptGet(commandFlags{}, j.lockBusy, "check") })
+
+			if set.qcheck == yes {
+				j.add("Check package integrity", j.checkIntegrity)
+			}
+		}
+
+		j.addHook("After compile hook", afterCompile)
+	}
+
+	if set.clean == yes {
+		j.addAptClean()
 	}
 }
 
@@ -54,9 +113,8 @@ func (j *job) planListsUpdate() {
 	j.addHook("After sync hook", afterSync)
 }
 
-// planAptCleaning removes the packages that nothing needs, which keep their configuration files, and the package
-// archives that apt downloaded.
-func (j *job) planAptCleaning() {
+// addAutoremove removes the packages that nothing needs, which keep their configuration files.
+func (j *job) addAutoremove() {
 	j.add("Remove unused packages", func() int {
 		if j.set.pretend == yes {
 			return j.aptGet(commandFlags{pretendSafe: true, discard: false}, j.lockBusy, "-s", "autoremove")
@@ -64,14 +122,45 @@ func (j *job) planAptCleaning() {
 
 		return j.aptGet(commandFlags{}, j.lockBusy, "-y", "autoremove")
 	})
+}
+
+// addAptClean removes the package archives that apt downloaded.
+func (j *job) addAptClean() {
 	j.add("Clean package archives", func() int { return j.aptGet(commandFlags{}, j.lockBusy, "clean") })
 }
 
-// aptGet runs apt-get with args, quietly for the logs and waiting for the lock of dpkg. A failure that retry takes
-// for one that may pass runs it again, up to the fetch attempts and after their delay.
+// upgrade runs apt-get with args, which install or upgrade packages, keeping the configuration files that the
+// administrator changed: with --pretend, it simulates them, and with --fetch, it only downloads what they need.
+func (j *job) upgrade(args ...string) int {
+	switch {
+	case j.set.pretend == yes:
+		return j.aptGet(commandFlags{pretendSafe: true, discard: false}, j.lockBusy, concat([]string{"-s"}, args)...)
+	case j.set.fetch == yes:
+		return j.aptGet(commandFlags{}, transient, concat([]string{"-d", "-y"}, args)...)
+	default:
+		return j.aptGet(commandFlags{}, j.lockBusy, concat([]string{
+			"-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",
+		}, args)...)
+	}
+}
+
+// configurePending has dpkg configure the packages that an interrupted upgrade left unpacked or unconfigured.
+func (j *job) configurePending() int {
+	return j.retried(commandFlags{}, j.lockBusy,
+		[]string{j.sys.dpkg, "--force-confdef", "--force-confold", "--configure", "-a"})
+}
+
+// aptGet runs apt-get with args, quietly for the logs and waiting for the lock of dpkg, as retried runs it.
 func (j *job) aptGet(flags commandFlags, retry func(status int) bool, args ...string) int {
+	return j.retried(flags, retry,
+		concat([]string{j.sys.aptGet, "-q", "-o", "DPkg::Lock::Timeout=" + strconv.Itoa(aptLockWait)}, args))
+}
+
+// retried runs command. A failure that retry takes for one that may pass runs it again, up to the fetch attempts
+// and after their delay.
+func (j *job) retried(flags commandFlags, retry func(status int) bool, command []string) int {
 	set := j.set
-	command := concat([]string{j.sys.aptGet, "-q", "-o", "DPkg::Lock::Timeout=" + strconv.Itoa(aptLockWait)}, args)
+	name := filepath.Base(command[0])
 
 	for attempt := 1; ; attempt++ {
 		status := j.run.command(flags, command, nil)
@@ -79,9 +168,9 @@ func (j *job) aptGet(flags commandFlags, retry func(status int) bool, args ...st
 			return status
 		}
 
-		j.run.warn("apt-get attempt " + strconv.Itoa(attempt) + "/" + strconv.Itoa(set.attempts) +
+		j.run.warn(name + " attempt " + strconv.Itoa(attempt) + "/" + strconv.Itoa(set.attempts) +
 			" failed; retrying in " + strconv.Itoa(set.delay) + "s")
-		j.logRetry("apt-get retry after exit " + strconv.Itoa(status) + "; delay " + strconv.Itoa(set.delay) + "s\n")
+		j.logRetry(name + " retry after exit " + strconv.Itoa(status) + "; delay " + strconv.Itoa(set.delay) + "s\n")
 
 		if !j.run.sleep(time.Duration(set.delay) * time.Second) {
 			return refused
@@ -89,7 +178,7 @@ func (j *job) aptGet(flags commandFlags, retry func(status int) bool, args ...st
 	}
 }
 
-// lockBusy tells whether apt-get failed because another program held the lock of dpkg.
+// lockBusy tells whether apt-get or dpkg failed because another program held the lock of dpkg.
 func (j *job) lockBusy(status int) bool {
 	if !transient(status) {
 		return false
@@ -97,7 +186,7 @@ func (j *job) lockBusy(status int) bool {
 
 	content, err := os.ReadFile(j.run.lastLog)
 
-	return err == nil && apt.LockBusy(string(content))
+	return err == nil && (apt.LockBusy(string(content)) || dpkg.LockBusy(string(content)))
 }
 
 // transient tells whether apt-get failed for a cause that may pass, as a mirror that does not answer: any but a

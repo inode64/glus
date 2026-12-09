@@ -88,6 +88,7 @@ const debianUsage = usageHead +
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update apt's package lists as the maintenance run does, with its hooks, lock and logs
+  update        the maintenance run: update apt's package lists, upgrade the system and check it
 `
 
 // errGentooOnly refuses a command that serves Gentoo alone.

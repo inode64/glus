@@ -269,9 +269,7 @@ func (j *job) planMaintenance() {
 			j.add("Check reverse dependencies", j.rebuildDependencies)
 
 			if set.qcheck == yes {
-				j.add("Check package integrity", func() int {
-					return j.run.command(commandFlags{}, []string{j.sys.glus, "qcheck"}, nil)
-				})
+				j.add("Check package integrity", j.checkIntegrity)
 			}
 		}
 
@@ -312,6 +310,11 @@ func (j *job) addArchiveCleaning() {
 
 func (j *job) add(title string, run func() int) {
 	j.plan = append(j.plan, step{run: run, title: title, goesOn: false, always: false})
+}
+
+// checkIntegrity checks the files of the installed packages with glus qcheck.
+func (j *job) checkIntegrity() int {
+	return j.run.command(commandFlags{}, []string{j.sys.glus, "qcheck"}, nil)
 }
 
 // updateWebapps runs glus webapps, which only tells what it would do when the run pretends. The check of this run
