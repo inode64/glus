@@ -64,12 +64,7 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	case dependsQuestion:
 		o.dependsDpkg(records, chosen, opts, unmatched)
 	default:
-		neutral := make([]pkgdb.Package, 0, len(chosen))
-		for _, pkg := range chosen {
-			neutral = append(neutral, pkg.Neutral())
-		}
-
-		o.files(ctx, source, neutral, opts)
+		o.files(ctx, source, pkgdb.Neutral(chosen), opts)
 	}
 }
 

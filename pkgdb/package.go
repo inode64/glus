@@ -30,6 +30,16 @@ func (p Package) String() string {
 	return p.ID
 }
 
+// Neutral are the packages of a package manager as pkgdb names them.
+func Neutral[P interface{ Neutral() Package }](packages []P) []Package {
+	neutral := make([]Package, 0, len(packages))
+	for _, pkg := range packages {
+		neutral = append(neutral, pkg.Neutral())
+	}
+
+	return neutral
+}
+
 // Source is a database of installed packages.
 type Source interface {
 	// Root is the tree whose packages the database records.

@@ -295,18 +295,8 @@ func (o *output) run(ctx context.Context, opts *options) {
 	case usesQuestion:
 		o.uses(database, chosen, opts.asJSON)
 	default:
-		o.files(ctx, database.Source(), neutral(chosen), opts)
+		o.files(ctx, database.Source(), pkgdb.Neutral(chosen), opts)
 	}
-}
-
-// neutral are the packages of Portage as pkgdb names them.
-func neutral(packages []vdb.Package) []pkgdb.Package {
-	names := make([]pkgdb.Package, 0, len(packages))
-	for _, pkg := range packages {
-		names = append(names, pkg.Neutral())
-	}
-
-	return names
 }
 
 func (o *output) line(text string) {

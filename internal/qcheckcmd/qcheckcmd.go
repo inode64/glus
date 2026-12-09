@@ -172,8 +172,8 @@ func openPortage(ctx context.Context, root *fsroot.Root, opts *options) (databas
 	}
 
 	return database{
-		source: portage.Source(), skip: skip, leftOut: "below CONFIG_PROTECT", installed: neutral(installed),
-		chosen: neutral(chosen), noMTime: false,
+		source: portage.Source(), skip: skip, leftOut: "below CONFIG_PROTECT", installed: pkgdb.Neutral(installed),
+		chosen: pkgdb.Neutral(chosen), noMTime: false,
 	}, cli.ExitOK, nil
 }
 
@@ -224,16 +224,6 @@ func openDpkg(ctx context.Context, root *fsroot.Root, opts *options) (database, 
 		source: source, skip: skip, leftOut: "of configuration files or filtered out by dpkg",
 		installed: installed, chosen: chosen, noMTime: true,
 	}, cli.ExitOK, nil
-}
-
-// neutral are the packages of Portage as pkgdb names them.
-func neutral(packages []vdb.Package) []pkgdb.Package {
-	names := make([]pkgdb.Package, len(packages))
-	for index, pkg := range packages {
-		names[index] = pkg.Neutral()
-	}
-
-	return names
 }
 
 // expectations tells the paths that the rules of glus lostfiles expect the system to write, for the installed
@@ -304,12 +294,7 @@ func chooseDpkg(records []dpkg.Package, args []string) ([]pkgdb.Package, error) 
 		return nil, fmt.Errorf("%w %s", errNoMatch, args[unmatched[0]])
 	}
 
-	neutral := make([]pkgdb.Package, 0, len(chosen))
-	for _, record := range chosen {
-		neutral = append(neutral, record.Neutral())
-	}
-
-	return neutral, nil
+	return pkgdb.Neutral(chosen), nil
 }
 
 type result struct {

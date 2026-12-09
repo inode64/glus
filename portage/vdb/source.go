@@ -61,12 +61,7 @@ func (s *Source) Packages(ctx context.Context) ([]pkgdb.Package, error) {
 		return nil, err
 	}
 
-	packages := make([]pkgdb.Package, len(installed))
-	for index, pkg := range installed {
-		packages[index] = pkg.Neutral()
-	}
-
-	return packages, nil
+	return pkgdb.Neutral(installed), nil
 }
 
 // Contents reads the CONTENTS of pkg.
