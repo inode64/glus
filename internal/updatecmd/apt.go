@@ -238,9 +238,9 @@ func readAptFailure(command commandRecord) ([]failure, error) {
 	// dpkg tells what failed on the lines that follow its error, indented, such as the script of a package.
 	afterDpkg := false
 	err := eachLine(command, func(line string) {
-		told := strings.HasPrefix(line, "E: ") || strings.HasPrefix(line, "dpkg: error") ||
-			afterDpkg && strings.HasPrefix(line, " ")
-		afterDpkg = strings.HasPrefix(line, "dpkg: error") || afterDpkg && told
+		dpkgError := strings.HasPrefix(line, "dpkg: error")
+		told := strings.HasPrefix(line, "E: ") || dpkgError || afterDpkg && strings.HasPrefix(line, " ")
+		afterDpkg = dpkgError || afterDpkg && told
 
 		if text := strings.TrimSpace(line); told && !slices.Contains(lines, text) {
 			lines = append(lines, text)
