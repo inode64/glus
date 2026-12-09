@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/debian/dpkg"
+
 	"github.com/inode64/glus/fsroot"
 )
 
@@ -276,11 +278,11 @@ func (r *reader) reached(state, pkg, version string) {
 	case Install, Upgrade:
 		// A package that triggers wait for has been configured.
 		found = version == action.Version &&
-			(state == "installed" || state == "triggers-pending" || state == "triggers-awaited")
+			(state == dpkg.Installed || state == dpkg.TriggersPending || state == dpkg.TriggersAwaited)
 	case Remove:
-		found = state == "config-files" || state == "not-installed"
+		found = state == dpkg.ConfigFiles || state == dpkg.NotInstalled
 	case Purge:
-		found = state == "not-installed"
+		found = state == dpkg.NotInstalled
 	}
 
 	if found {
