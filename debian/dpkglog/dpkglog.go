@@ -34,7 +34,8 @@ const (
 	Purge Kind = "purge"
 )
 
-// LogFile is where dpkg logs. logrotate keeps the older logs beside it as dpkg.log.1, dpkg.log.2.gz and so on.
+// LogFile is where dpkg logs. logrotate keeps the older logs beside it as dpkg.log.1, dpkg.log.2.gz and so on, or
+// with dateext as dpkg.log-20261201 and dpkg.log-20261101.gz.
 const LogFile = "/var/log/dpkg.log"
 
 const (
@@ -135,7 +136,15 @@ func readFiles(root *fsroot.Root, names []string, location *time.Location) (Log,
 	return state.log(), nil
 }
 
-// logs are the paths of the logs of dpkg in root, from the oldest.
+// rotation is a log of dpkg that logrotate kept, by the number or the date that it named it after.
+type rotation struct {
+	name, date string
+	age        int
+}
+
+// logs are the paths of the logs of dpkg in root, from the oldest. The logs that logrotate numbered come before
+// those that it named after their date: a host that turned dateext on keeps the numbered ones, which it no longer
+// rotates.
 func logs(root *fsroot.Root) ([]string, error) {
 	entries, err := root.ReadDir(path.Dir(LogFile))
 	if err != nil {
@@ -143,33 +152,48 @@ func logs(root *fsroot.Root) ([]string, error) {
 	}
 
 	base := path.Base(LogFile)
-	ages := map[string]int{}
+
+	var (
+		rotations []rotation
+		current   bool
+	)
 
 	for _, entry := range entries {
 		name := entry.Name()
 		if name == base {
-			ages[name] = 0
+			current = true
 
 			continue
 		}
 
-		suffix, found := strings.CutPrefix(name, base+".")
-		age, err := strconv.Atoi(strings.TrimSuffix(suffix, ".gz"))
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, base) {
+			continue
+		}
 
-		if found && err == nil && age > 0 && entry.Type().IsRegular() {
-			ages[name] = age
+		suffix := strings.TrimSuffix(strings.TrimPrefix(name, base), ".gz")
+		number, numbered := strings.CutPrefix(suffix, ".")
+		age, err := strconv.Atoi(number)
+		date, dated := strings.CutPrefix(suffix, "-")
+
+		switch {
+		case numbered && err == nil && age > 0:
+			rotations = append(rotations, rotation{name: name, date: "", age: age})
+		case dated && date != "" && strings.Trim(date, "0123456789") == "":
+			rotations = append(rotations, rotation{name: name, date: date, age: 0})
 		}
 	}
 
-	names := make([]string, 0, len(ages))
-	for name := range ages {
-		names = append(names, name)
+	slices.SortFunc(rotations, func(a, b rotation) int {
+		return cmp.Or(cmp.Compare(a.date, b.date), cmp.Compare(b.age, a.age))
+	})
+
+	names := make([]string, 0, len(rotations)+1)
+	for _, rotated := range rotations {
+		names = append(names, path.Join(path.Dir(LogFile), rotated.name))
 	}
 
-	slices.SortFunc(names, func(a, b string) int { return cmp.Compare(ages[b], ages[a]) })
-
-	for index, name := range names {
-		names[index] = path.Join(path.Dir(LogFile), name)
+	if current {
+		names = append(names, LogFile)
 	}
 
 	return names, nil

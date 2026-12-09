@@ -19,6 +19,12 @@ import (
 //go:embed testdata/debian-13.log
 var sample string
 
+// The first actions on the package old in the rotated logs.
+const (
+	installedOld = "00:00:00 install old:all  1"
+	upgradedOld  = "00:00:00 upgrade old:all 1 2"
+)
+
 func describe(actions []dpkglog.Action) []string {
 	described := make([]string, 0, len(actions))
 
@@ -137,7 +143,32 @@ func TestReadAllFollowsTheRotations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"00:00:00 install old:all  1", "00:00:00 upgrade old:all 1 2"}
+	want := []string{installedOld, upgradedOld}
+	if got := describe(log.Actions); !slices.Equal(got, want) || len(log.Unfinished) != 0 {
+		t.Fatalf("ReadAll() = %q, unfinished %q; want %q", got, describe(log.Unfinished), want)
+	}
+}
+
+// logrotate with dateext names the logs after their date, and keeps those that it numbered before.
+func TestReadAllFollowsTheRotationsNamedAfterTheirDate(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	vdbtest.File(t, dir, "/var/log/dpkg.log.1", "2026-01-01 00:00:00 install old:all <none> 1\n")
+	vdbtest.File(t, dir, "/var/log/dpkg.log-20261101.gz", gzipped(t, "2026-01-01 00:00:00 status installed old:all 1\n"+
+		"2026-11-01 00:00:00 upgrade old:all 1 2\n"))
+	vdbtest.File(t, dir, "/var/log/dpkg.log-20261201", "2026-11-02 00:00:00 status installed old:all 2\n"+
+		"2026-11-03 00:00:00 upgrade old:all 2 3\n")
+	vdbtest.File(t, dir, "/var/log/dpkg.log", "2026-12-02 00:00:00 status installed old:all 3\n")
+	vdbtest.File(t, dir, "/var/log/dpkg.log-old", "2026-12-03 00:00:00 install other:all <none> 1\n")
+
+	log, err := dpkglog.ReadAll(vdbtest.Root(t, dir), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{installedOld, upgradedOld, "00:00:00 upgrade old:all 2 3"}
 	if got := describe(log.Actions); !slices.Equal(got, want) || len(log.Unfinished) != 0 {
 		t.Fatalf("ReadAll() = %q, unfinished %q; want %q", got, describe(log.Unfinished), want)
 	}
@@ -180,7 +211,7 @@ func TestReadFileReadsACompressedLog(t *testing.T) {
 		"2026-01-01 00:00:00 status installed old:all 1\n"))
 
 	log, err := dpkglog.ReadFile(vdbtest.Root(t, dir), "/var/log/dpkg.log.3.gz", time.UTC)
-	if want := []string{"00:00:00 install old:all  1"}; err != nil || !slices.Equal(describe(log.Actions), want) {
+	if want := []string{installedOld}; err != nil || !slices.Equal(describe(log.Actions), want) {
 		t.Errorf("ReadFile() = %q, %v; want %q", describe(log.Actions), err, want)
 	}
 }

@@ -186,8 +186,9 @@ Otherwise:
 
 On Debian and Ubuntu, `glus history` tells what dpkg installed, upgraded,
 removed and purged, from `/var/log/dpkg.log` and the older logs that logrotate
-keeps beside it, `dpkg.log.1` and `dpkg.log.2.gz` on, or from `--log` alone,
-one line per package in the order dpkg began them:
+keeps beside it, `dpkg.log.1` and `dpkg.log.2.gz` on, or `dpkg.log-20261201`
+with `dateext`, or from `--log` alone, one line per package in the order dpkg
+began them:
 
 ```text
 Tue Nov 14 22:15:01 2023 libc6 2.41-12 -> 2.41-13
