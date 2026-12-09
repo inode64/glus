@@ -115,6 +115,39 @@ echo "E: Some index files failed to download."; exit 100`)
 	}
 }
 
+// apt-get update exits 0 when a mirror does not answer, as it keeps the lists it had: the sync fails and tries again.
+func TestDebianSyncFailsWhenTheListsCannotBeDownloaded(t *testing.T) {
+	t.Parallel()
+
+	const failed = "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Temporary failure\n" +
+		"W: Some index files failed to download. They have been ignored, or old ones used instead.\n"
+
+	for _, test := range []struct {
+		behaviour string
+		status    int
+	}{
+		{behaviour: `printf '%s' "$OUTPUT"`, status: 100},
+		// The mirror answers the second time.
+		{behaviour: `[ -e "$FAKES/answered" ] && exit 0; : >"$FAKES/answered"; printf '%s' "$OUTPUT"`, status: 0},
+	} {
+		fix := newDebianFixture(t, "fetch_attempts: 2\n")
+		fix.command = syncCommand
+		fix.behave(t, aptGetFn, test.behaviour)
+		fix.setenv("OUTPUT", failed)
+
+		got := fix.run(t, colorOff, quietFlag)
+		assertStatus(t, got, test.status)
+
+		if calls := fix.calls(t, aptGetFn); len(calls) != 2 {
+			t.Errorf("apt-get ran %q; want twice", calls)
+		}
+
+		if test.status != 0 {
+			assertContains(t, got.stdout, "  apt-get: could not download the package lists\n    W: Failed to fetch")
+		}
+	}
+}
+
 func TestDebianCleanRemovesUnusedPackagesAndArchives(t *testing.T) {
 	t.Parallel()
 

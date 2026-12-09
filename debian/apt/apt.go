@@ -200,6 +200,18 @@ func Errors(output string) []string {
 	return errs
 }
 
+// ListsFailed tells whether apt-get update could not download some package lists: when a mirror does not answer,
+// it keeps the lists that it had, warns and exits 0.
+func ListsFailed(output string) bool {
+	for line := range strings.SplitSeq(output, "\n") {
+		if strings.HasPrefix(line, "W: Some index files failed to download") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // LockBusy tells whether apt-get failed because another program held the lock of dpkg or of the package lists,
 // as apt's daily jobs and unattended-upgrades do for minutes: the same run succeeds once they end. The dpkg that
 // apt-get runs may tell it too.

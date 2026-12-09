@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -20,6 +21,9 @@ const (
 // jobs and unattended-upgrades hold it for minutes. apt before 1.9, as Ubuntu 18.04's, does not wait: the runs
 // try again then.
 const aptLockWait = 600
+
+// aptFailed is the status of apt-get when it fails.
+const aptFailed = 100
 
 // aptEnvironment is the environment of the commands of apt: they ask nothing, keep the configuration files that the
 // administrator changed, and needrestart lists the services to restart without restarting them, as the runs leave
@@ -126,7 +130,22 @@ func (j *job) planListsUpdate() {
 		return
 	}
 
-	j.addSync(step, func() int { return j.aptGet(commandFlags{}, transient, "update") })
+	j.addSync(step, j.updateLists)
+}
+
+// updateLists runs apt-get update. One that could not download some lists exits 0, keeping the old ones: it fails
+// here as apt-get fails, so that it is tried again and the run tells it.
+func (j *job) updateLists() int {
+	command := j.aptGetCommand("update")
+
+	return j.retried(commandFlags{}, baseName(j.sys.aptGet), transient, command, func(out io.Writer) int {
+		status := j.run.exec(command, nil, out, out)
+		if status == 0 && apt.ListsFailed(j.lastOutput()) {
+			return aptFailed
+		}
+
+		return status
+	})
 }
 
 // addAutoremove removes the packages that nothing needs, which keep their configuration files.
@@ -169,22 +188,28 @@ func (j *job) configurePending() int {
 		return j.run.pretendCommand(concat([]string{j.sys.dpkg, "--no-act"}, configure))
 	}
 
-	return j.retried(commandFlags{}, baseName(j.sys.dpkg), j.lockBusy, concat([]string{j.sys.dpkg}, configure))
+	return j.retried(commandFlags{}, baseName(j.sys.dpkg), j.lockBusy, concat([]string{j.sys.dpkg}, configure), nil)
 }
 
-// aptGet runs apt-get with args, quietly for the logs and waiting for the lock of dpkg, as retried runs it.
+// aptGet runs apt-get with args, as retried runs it.
 func (j *job) aptGet(flags commandFlags, retry func(status int) bool, args ...string) int {
-	return j.retried(flags, baseName(j.sys.aptGet), retry,
-		concat([]string{j.sys.aptGet, "-q", "-o", "DPkg::Lock::Timeout=" + strconv.Itoa(aptLockWait)}, args))
+	return j.retried(flags, baseName(j.sys.aptGet), retry, j.aptGetCommand(args...), nil)
 }
 
-// retried runs command, which the warnings and retries.log call name. A failure that retry takes for one that may
-// pass runs it again, up to the fetch attempts and after their delay.
-func (j *job) retried(flags commandFlags, name string, retry func(status int) bool, command []string) int {
+// aptGetCommand is apt-get with args, quiet for the logs and waiting for the lock of dpkg.
+func (j *job) aptGetCommand(args ...string) []string {
+	return concat([]string{j.sys.aptGet, "-q", "-o", "DPkg::Lock::Timeout=" + strconv.Itoa(aptLockWait)}, args)
+}
+
+// retried runs command, which the warnings and retries.log call name, through internal when it is not nil. A
+// failure that retry takes for one that may pass runs it again, up to the fetch attempts and after their delay.
+func (j *job) retried(
+	flags commandFlags, name string, retry func(status int) bool, command []string, internal func(io.Writer) int,
+) int {
 	set := j.set
 
 	for attempt := 1; ; attempt++ {
-		status := j.run.command(flags, command, nil)
+		status := j.run.command(flags, command, internal)
 		if status == 0 || j.run.dryRun || set.debug == yes || attempt >= set.attempts || !retry(status) {
 			return status
 		}
@@ -205,9 +230,17 @@ func (j *job) lockBusy(status int) bool {
 		return false
 	}
 
-	content, err := os.ReadFile(j.run.lastLog)
+	return apt.LockBusy(j.lastOutput())
+}
 
-	return err == nil && apt.LockBusy(string(content))
+// lastOutput is the log of the last command, or nothing when it cannot be read.
+func (j *job) lastOutput() string {
+	content, err := os.ReadFile(j.run.lastLog)
+	if err != nil {
+		return ""
+	}
+
+	return string(content)
 }
 
 // transient tells whether a command failed for a cause that may pass, as a mirror that does not answer: any but a
@@ -230,6 +263,12 @@ func (j *job) commandFailures(command commandRecord) ([]failure, error) {
 	return readAptFailure(command)
 }
 
+// listsWarning tells whether line is a warning of apt-get update that could not download a package list, which
+// updateLists takes for a failure.
+func listsWarning(line string) bool {
+	return strings.HasPrefix(line, "W: Failed to fetch") || apt.ListsFailed(line)
+}
+
 // readAptFailure reads why apt-get or dpkg failed from the log of command: the errors that they reported, each
 // once, with what dpkg tells after each, and the cause that those tell, or else the exit status.
 func readAptFailure(command commandRecord) ([]failure, error) {
@@ -239,7 +278,8 @@ func readAptFailure(command commandRecord) ([]failure, error) {
 	afterDpkg := false
 	err := eachLine(command, func(line string) {
 		dpkgError := strings.HasPrefix(line, "dpkg: error")
-		told := strings.HasPrefix(line, "E: ") || dpkgError || afterDpkg && strings.HasPrefix(line, " ")
+		told := strings.HasPrefix(line, "E: ") || listsWarning(line) || dpkgError ||
+			afterDpkg && strings.HasPrefix(line, " ")
 		afterDpkg = dpkgError || afterDpkg && told
 
 		if text := strings.TrimSpace(line); told && !slices.Contains(lines, text) {
@@ -254,6 +294,8 @@ func readAptFailure(command commandRecord) ([]failure, error) {
 	case cause != "":
 	case apt.LockBusy(output):
 		cause = "lock held by another program"
+	case apt.ListsFailed(output):
+		cause = "could not download the package lists"
 	default:
 		cause = "exit status " + strconv.Itoa(command.status)
 	}

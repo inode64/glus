@@ -530,7 +530,7 @@ func (j *job) compile(args ...string) int {
 
 // fetch downloads what the build needs, trying again after a failure that may pass.
 func (j *job) fetch(emerge string, options, args []string) int {
-	status := j.retried(commandFlags{}, "Fetch", j.retryable, concat([]string{emerge, "-f", "-1"}, options))
+	status := j.retried(commandFlags{}, "Fetch", j.retryable, concat([]string{emerge, "-f", "-1"}, options), nil)
 
 	// A run stopped while it waits to try again tells so itself.
 	if status != 0 && !j.run.isStopped() {

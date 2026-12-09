@@ -176,6 +176,25 @@ func TestLockBusy(t *testing.T) {
 	}
 }
 
+func TestListsFailed(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]bool{
+		// apt-get update without a network: it exits 0.
+		"Reading package lists...\n" +
+			"W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Temporary failure resolving\n" +
+			"W: Some index files failed to download. They have been ignored, or old ones used instead.\n": true,
+		"Hit:1 http://deb.debian.org/debian trixie InRelease\nReading package lists...\n": false,
+		"W: Target Packages (main/binary-amd64/Packages) is configured multiple times\n":  false,
+	}
+
+	for output, want := range tests {
+		if got := apt.ListsFailed(output); got != want {
+			t.Errorf("ListsFailed(%q) = %v; want %v", output, got, want)
+		}
+	}
+}
+
 func FuzzParseAction(f *testing.F) {
 	f.Add("Inst libc6 [2.41-12+deb13u5] (2.41-12+deb13u6 Debian-Security:13/stable-security [amd64])")
 	f.Add("Remv cowsay [3.03+dfsg2-8]")

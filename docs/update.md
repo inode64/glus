@@ -356,7 +356,9 @@ kernel of its host, it tells nothing of the kernel.
 
 `glus sync` runs `apt-get update` between the `before_sync` and `after_sync`
 hooks, and tries again after a failure, up to `fetch_attempts` times and
-`fetch_delay` seconds apart. `glus clean` removes the packages that nothing
+`fetch_delay` seconds apart. A run that could not download some lists fails
+too, though `apt-get` keeps the old lists, warns and exits 0 then, as when a
+mirror does not answer. `glus clean` removes the packages that nothing
 needs, without `--purge`, so their configuration files stay, and then the
 package archives that apt downloaded; with `--pretend`, it shows what
 `apt-get -s autoremove` would remove. `glus maintain` runs the end of
