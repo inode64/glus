@@ -29,12 +29,14 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 
 	record.Atom = exact(pkg)
 
-	env, err := database.Environment(pkg, "CC", "CXX", "FC", "F77")
+	compilers := []string{"CC", "CXX", "FC", "F77"}
+
+	env, err := database.Environment(pkg, compilers...)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		record.problem(err)
 	}
 
-	for _, key := range []string{"CC", "CXX", "FC", "F77"} {
+	for _, key := range compilers {
 		family := savedCompiler(env[key])
 		if family != "" {
 			record.add(family, key+"="+env[key]+" (saved configuration)")
@@ -217,7 +219,7 @@ func readableDebug(file *elf.File) bool {
 			return false
 		}
 
-		if strings.HasPrefix(section.Name, ".debug_") || strings.HasPrefix(section.Name, ".zdebug_") {
+		if strings.HasPrefix(section.Name, ".debug_") {
 			if section.Size > maxDebugBytes {
 				return false
 			}
@@ -278,7 +280,7 @@ func producerFamily(value string) string {
 	case strings.HasPrefix(value, "rustc "):
 		return "rust"
 	case strings.HasPrefix(value, "Go cmd/compile"):
-		return "go"
+		return goFamily
 	default:
 		return ""
 	}
@@ -310,7 +312,7 @@ func (r *Record) goCompiler(file io.ReaderAt, configured bool) {
 }
 
 func (r *Record) recordGo(info *debug.BuildInfo, configured bool) {
-	r.add("go", "Go build info: "+info.GoVersion)
+	r.add(goFamily, "Go build info: "+info.GoVersion)
 
 	for _, setting := range info.Settings {
 		if setting.Key != "CGO_ENABLED" {

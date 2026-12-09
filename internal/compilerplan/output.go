@@ -19,6 +19,7 @@ func (p *Plan) Write(out io.Writer, asJSON bool) error {
 	}
 
 	selected, uncertain, blocked := 0, 0, 0
+	lines := make([]string, 0, len(p.Records))
 
 	for _, record := range p.Records {
 		if record.Selected {
@@ -33,22 +34,17 @@ func (p *Plan) Write(out io.Writer, asJSON bool) error {
 			blocked++
 		}
 
-		_, err := fmt.Fprintln(out, record.String())
-		if err != nil {
-			return fmt.Errorf("write compiler inventory: %w", err)
-		}
+		lines = append(lines, record.String())
 	}
 
-	_, err := fmt.Fprintf(out, "Total: %d inspected, %d selected, %d indeterminate, %d blocked\n",
-		len(p.Records), selected, uncertain, blocked)
-	if err != nil {
-		return fmt.Errorf("write compiler inventory: %w", err)
-	}
+	lines = append(lines, fmt.Sprintf("Total: %d inspected, %d selected, %d indeterminate, %d blocked",
+		len(p.Records), selected, uncertain, blocked))
 
 	if len(p.Problems) > 0 {
-		_, err = fmt.Fprintln(out, "Problems:\n"+strings.Join(p.Problems, "\n"))
+		lines = append(lines, "Problems:\n"+strings.Join(p.Problems, "\n"))
 	}
 
+	_, err := io.WriteString(out, strings.Join(lines, "\n")+"\n")
 	if err != nil {
 		return fmt.Errorf("write compiler inventory: %w", err)
 	}

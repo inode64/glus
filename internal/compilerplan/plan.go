@@ -21,6 +21,8 @@ const (
 	GCC     = "gcc"
 	Clang   = "clang"
 	unknown = "unknown"
+	// goFamily is the compiler of Go programs, which the inventory tells and the selector does not take.
+	goFamily = "go"
 )
 
 var errSelection = errors.New("invalid compiler rebuild selection")
