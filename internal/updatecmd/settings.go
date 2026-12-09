@@ -159,6 +159,12 @@ func (s *settings) restrict(command string) {
 	}
 }
 
+// bdepsOption is the --with-bdeps of the runs that update a set with its dependencies: those that build them are
+// updated too, unless the settings say otherwise.
+func (s *settings) bdepsOption() string {
+	return "--with-bdeps=" + cmp.Or(s.withBdeps, "y")
+}
+
 // hooks are the hooks of glus.yml that the command runs.
 func (s *settings) hooks() []string {
 	switch s.command {
