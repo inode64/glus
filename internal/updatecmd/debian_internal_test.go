@@ -428,7 +428,8 @@ func TestDebianSummaryTellsWhyAptFailed(t *testing.T) {
 }
 
 // debianDoctorFixture is an Ubuntu 18.04 system past its support: openssl has a security upgrade, hello was left
-// unpacked, nano is held, oldpkg was removed with its configuration kept, and unattended-upgrades is enabled.
+// unpacked, nano is held, and apt keeps it back with vim, oldpkg was removed with its configuration kept, and
+// unattended-upgrades is enabled.
 func debianDoctorFixture(t *testing.T) *fixture {
 	t.Helper()
 
@@ -466,7 +467,8 @@ func debianDoctorFixture(t *testing.T) *fixture {
 	fix.behave(t, aptGetFn, `printf '%s\n' \
 'Inst openssl [1.1.1-1ubuntu2.1~18.04.23] (1.1.1-1ubuntu2.1~18.04.24 Ubuntu:18.04/bionic-security [amd64])' \
 'Inst newlib (2.0-1 Ubuntu:18.04/bionic-updates [amd64])' 'Remv oldlib [1.0-1]' \
-'Conf openssl (1.1.1-1ubuntu2.1~18.04.24 Ubuntu:18.04/bionic-security [amd64])'`)
+'Conf openssl (1.1.1-1ubuntu2.1~18.04.24 Ubuntu:18.04/bionic-security [amd64])' \
+'The following packages have been kept back:' '  nano vim'`)
 	fix.behave(t, aptConfigFn, `echo "ENABLED='1'"`)
 
 	return fix
@@ -486,9 +488,9 @@ func TestDebianDoctorChecksAptAndDpkg(t *testing.T) {
 			"2099-04-26; upgrade to a supported release\n",
 		"\n  ok         lists: published ",
 		", less than an hour ago\n",
-		"\n  attention  upgrades: 2 packages to upgrade or install, 1 to remove; glus update\n"+
+		"\n  attention  upgrades: 2 packages to upgrade or install, 1 to remove, 1 kept back; glus update\n"+
 			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n"+
-			"               newlib: 2.0-1, new\n               oldlib: removed\n",
+			"               newlib: 2.0-1, new\n               oldlib: removed\n               vim: kept back\n",
 		"\n  attention  security: 1 security upgrade waits; glus update\n"+
 			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n",
 		"\n  attention  unfinished: 1 package left unfinished by dpkg; glus maintain\n"+

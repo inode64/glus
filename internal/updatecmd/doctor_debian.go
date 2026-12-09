@@ -25,6 +25,8 @@ var errSimulation = errors.New("apt-get -s dist-upgrade failed; run it to see wh
 // debianChecks are the checks of a system of Debian or Ubuntu, in the order that the report gives them.
 func (d *doctor) debianChecks(ctx context.Context) []finding {
 	plan, err := d.simulateUpgrade(ctx)
+	// apt keeps back a held package that has a new version: glus update would not upgrade it, and held tells it.
+	plan.KeptBack = slices.DeleteFunc(plan.KeptBack, d.isHeld)
 
 	return []finding{
 		d.support(), d.lists(), d.lastUpdate(), upgrades(plan, err), securityUpgrades(plan, err),
@@ -259,6 +261,14 @@ func (d *doctor) held() finding {
 	summary := cli.Plural(len(items), "package is held at its version", "packages are held at their versions")
 
 	return found(name, stateOK, summary, "apt-mark unhold releases a package", items)
+}
+
+// isHeld tells whether the package that apt names name, with its architecture when it is not the native one, is
+// held.
+func (d *doctor) isHeld(name string) bool {
+	return slices.ContainsFunc(d.packages, func(pkg dpkg.Package) bool {
+		return pkg.Held() && (pkg.Name == name || pkg.Name+":"+pkg.Architecture == name)
+	})
 }
 
 // removedConfig tells the packages that were removed, as glus clean removes them, but keep their configuration

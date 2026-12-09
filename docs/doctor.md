@@ -154,7 +154,7 @@ GLUS doctor on host: 4 checks need attention
 | `release` | the release is past its support, by the dates of `distro-info-data` in `/usr/share/distro-info` |
 | `lists` | the newest `Release` file of the package lists was published more than 7 days ago, or there is none |
 | `update` | as on Gentoo |
-| `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps some back |
+| `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps back some not held |
 | `security` | some of those upgrades come from the security archive, such as `noble-security` |
 | `unfinished` | dpkg left packages between two states, as an interrupted upgrade does; `glus maintain` ends them |
 | `etc-update` | dpkg or ucf left new versions of edited configuration files in `/etc`; `glus etc-update` |
