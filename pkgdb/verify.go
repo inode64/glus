@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/parallel"
 )
 
@@ -251,7 +252,12 @@ func (v *Verifier) verifyFile(name string, entry Entry, mtime int64, opts Verify
 }
 
 func (v *Verifier) checksum(name string) (string, error) {
-	file, err := v.source.Root().Open(name)
+	return MD5(v.source.Root(), name)
+}
+
+// MD5 is the checksum of the file name of root, in hexadecimal, as the package managers record it.
+func MD5(root *fsroot.Root, name string) (string, error) {
+	file, err := root.Open(name)
 	if err != nil {
 		return "", err
 	}

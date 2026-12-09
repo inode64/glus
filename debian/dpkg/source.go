@@ -1,0 +1,220 @@
+package dpkg
+
+import (
+	"context"
+	"io/fs"
+	"path"
+	"sync"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/pkgdb"
+)
+
+// Neutral is the package as pkgdb names any package: by its name alone, which the rules and selections use for
+// every architecture, and with the ID of apt.
+func (p Package) Neutral() pkgdb.Package {
+	return pkgdb.Package{
+		Name: p.Name, Version: p.Version, Upstream: Upstream(p.Version), Slot: "", Repo: "", ID: p.ID(),
+	}
+}
+
+// Source is the database read through pkgdb. Its packages are those whose files are on disk, the configuration
+// files that a removed package left included: dpkg still records them as its own.
+type Source struct {
+	db *DB
+	// records are the packages by ID, as Packages last read them, for Contents.
+	records map[string]Package
+	// diversions are read once, by the path they divert.
+	diversions map[string]Diversion
+	lock       sync.Mutex
+	diverted   bool
+}
+
+var _ pkgdb.Source = (*Source)(nil)
+
+// Source is the database as a pkgdb.Source.
+func (db *DB) Source() *Source {
+	return &Source{db: db, records: map[string]Package{}, diversions: nil, lock: sync.Mutex{}, diverted: false}
+}
+
+// Root is the tree of the database.
+func (s *Source) Root() *fsroot.Root {
+	return s.db.root
+}
+
+// Packages lists the packages whose files are on disk.
+func (s *Source) Packages(ctx context.Context) ([]pkgdb.Package, error) {
+	records, err := s.db.Packages(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	var packages []pkgdb.Package
+
+	for _, record := range records {
+		if record.Present() {
+			s.records[record.ID()] = record
+			packages = append(packages, record.Neutral())
+		}
+	}
+
+	return packages, nil
+}
+
+// Contents calls visit for every path that pkg installed. dpkg records the checksums of its files and of its
+// configuration files, but not the kind of the other paths: a path with others below it is a directory, and the
+// tree tells the kind of the rest, as a symbolic link with its target.
+func (s *Source) Contents(pkg pkgdb.Package, visit func(pkgdb.Entry) error) (int, error) {
+	s.lock.Lock()
+	record, found := s.records[pkg.ID]
+	s.lock.Unlock()
+
+	if !found {
+		return 0, fs.ErrNotExist
+	}
+
+	names, err := s.db.List(record)
+	if err != nil {
+		return 0, err
+	}
+
+	sums, err := s.db.Checksums(record)
+	if err != nil {
+		return 0, err
+	}
+
+	diversions, err := s.divert()
+	if err != nil {
+		return 0, err
+	}
+
+	for _, conffile := range record.Conffiles {
+		if _, listed := sums[conffile.Path]; !listed {
+			sums[conffile.Path] = conffile.MD5
+		}
+
+		// A removed package keeps its configuration files, which its list no longer names.
+		if record.State == ConfigFiles {
+			names = append(names, conffile.Path)
+		}
+	}
+
+	parents := map[string]struct{}{}
+	for _, name := range names {
+		parents[path.Dir(name)] = struct{}{}
+	}
+
+	for _, name := range names {
+		err = visit(s.entry(name, sums, parents, divertedName(diversions, name, record.Name)))
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	return 0, nil
+}
+
+// Fingerprint is DB.Fingerprint.
+func (s *Source) Fingerprint() (string, error) {
+	return s.db.Fingerprint()
+}
+
+// Busy lists the packages that dpkg left between two states, as name and state.
+func (s *Source) Busy(ctx context.Context) ([]string, error) {
+	records, err := s.db.Packages(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var busy []string
+
+	for _, record := range records {
+		if record.Unfinished() {
+			busy = append(busy, record.ID()+" ("+record.State+")")
+		}
+	}
+
+	return busy, nil
+}
+
+// entry is the entry of name, recorded by a package with sums and parents, whose file is at onDisk.
+func (s *Source) entry(name string, sums map[string]string, parents map[string]struct{}, onDisk string) pkgdb.Entry {
+	entry := pkgdb.Entry{Path: onDisk, Target: "", MD5: "", MTime: 0, Type: pkgdb.Obj}
+
+	if sum, found := sums[name]; found {
+		// "newconffile" stands for the checksum while dpkg installs the file.
+		if sum != "newconffile" {
+			entry.MD5 = sum
+		}
+
+		return entry
+	}
+
+	if _, isParent := parents[name]; isParent {
+		entry.Type = pkgdb.Dir
+
+		return entry
+	}
+
+	info, err := s.db.root.Lstat(onDisk)
+	if err != nil {
+		// A file that dpkg's filters left out, or that is gone: the package records a file there.
+		return entry
+	}
+
+	mode := info.Mode()
+
+	switch {
+	case mode.IsDir():
+		entry.Type = pkgdb.Dir
+	case mode&fs.ModeSymlink != 0:
+		target, err := s.db.root.Readlink(onDisk)
+		if err == nil {
+			entry.Type, entry.Target = pkgdb.Sym, target
+		}
+	case mode&fs.ModeNamedPipe != 0:
+		entry.Type = pkgdb.Fif
+	case mode&fs.ModeDevice != 0:
+		entry.Type = pkgdb.Dev
+	}
+
+	return entry
+}
+
+// divert reads the diversions on first use.
+func (s *Source) divert() (map[string]Diversion, error) {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+
+	if s.diverted {
+		return s.diversions, nil
+	}
+
+	diversions, err := s.db.Diversions()
+	if err != nil {
+		return nil, err
+	}
+
+	s.diversions = make(map[string]Diversion, len(diversions))
+	for _, diversion := range diversions {
+		s.diversions[diversion.From] = diversion
+	}
+
+	s.diverted = true
+
+	return s.diversions, nil
+}
+
+// divertedName is where the file that name records lives: diverted, unless the package that installs it made the
+// diversion.
+func divertedName(diversions map[string]Diversion, name, pkg string) string {
+	diversion, found := diversions[name]
+	if !found || diversion.By == pkg {
+		return name
+	}
+
+	return diversion.To
+}

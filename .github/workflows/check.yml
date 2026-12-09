@@ -137,6 +137,8 @@ jobs:
             target: FuzzParseContentsLine
           - package: ./portage/vdb
             target: FuzzReadContents
+          - package: ./debian/dpkg
+            target: FuzzReadStatus
           - package: ./lostfiles/rules
             target: FuzzParse
           - package: ./lostfiles/rules
