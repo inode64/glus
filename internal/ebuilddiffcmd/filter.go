@@ -37,10 +37,10 @@ func meaningful(content string) []line {
 
 		switch trimmed := strings.TrimLeft(text, " \t"); {
 		case open:
-			open = !unclosed(text)
+			open = unclosed(text, true)
 		case trimmed == "" || strings.HasPrefix(trimmed, "#"):
 		case unneeded.MatchString(text):
-			open = unclosed(text)
+			open = unclosed(text, false)
 		default:
 			kept = append(kept, line{text: text, number: number})
 		}
@@ -49,21 +49,26 @@ func meaningful(content string) []line {
 	return kept
 }
 
-// unclosed tells whether text has an odd number of double quotes that a backslash does not escape: one opens a value
-// that goes on over the next lines, or closes it.
-func unclosed(text string) bool {
-	odd := false
+// unclosed tells whether a double-quoted value that goes on over the next lines is open at the end of text, which
+// begins inside one when open is set. As in the shell, a backslash escapes the next character, and single quotes
+// outside a double-quoted value hold a double quote that opens nothing, as in elog 'Set FOO="bar"'.
+func unclosed(text string, open bool) bool {
+	single := false
 
 	for index := 0; index < len(text); index++ {
-		switch text[index] {
-		case '\\':
+		switch char := text[index]; {
+		case single:
+			single = char != '\''
+		case char == '\\':
 			index++
-		case '"':
-			odd = !odd
+		case char == '"':
+			open = !open
+		case char == '\'' && !open:
+			single = true
 		}
 	}
 
-	return odd
+	return open
 }
 
 // keyword is the keyword of arch that an ebuild gives in KEYWORDS, such as "~amd64", "amd64" or "-amd64", or empty

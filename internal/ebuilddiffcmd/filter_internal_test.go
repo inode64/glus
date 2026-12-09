@@ -28,6 +28,8 @@ pkg_postinst() {
 	elog "Read the \" guide"
 	einfo
 	ewarn "careful"
+	elog 'Set FOO="bar in make.conf'
+	einfo "Don't forget"
 	elog_extra
 }
 `
@@ -37,8 +39,8 @@ pkg_postinst() {
 		{text: "inherit python-r1", number: 5},
 		{text: `PATCHES=( "${FILESDIR}"/fix.patch )`, number: 15},
 		{text: "pkg_postinst() {", number: 17},
-		{text: "\telog_extra", number: 21},
-		{text: "}", number: 22},
+		{text: "\telog_extra", number: 23},
+		{text: "}", number: 24},
 	}
 
 	got := meaningful(ebuild)
