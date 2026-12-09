@@ -207,6 +207,8 @@ func TestMatchesTellsTheDistributionOrItsFamily(t *testing.T) {
 	t.Parallel()
 
 	names := []string{distro.Parse(mint).ID, distro.Parse(ubuntu).ID, distro.Parse(debian).ID, distro.Parse(gentoo).ID}
+	// elementary OS names Ubuntu alone, which derives from Debian.
+	elementary := distro.Parse("ID=elementary\nID_LIKE=ubuntu\n")
 	unnamed := func(family distro.Family) distro.Release {
 		return distro.Release{ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: family}
 	}
@@ -216,6 +218,7 @@ func TestMatchesTellsTheDistributionOrItsFamily(t *testing.T) {
 		release distro.Release
 	}{
 		{release: distro.Parse(mint), matches: names[:3]},
+		{release: elementary, matches: names[1:3]},
 		{release: distro.Parse(gentoo), matches: names[3:]},
 		{release: unnamed(distro.Debian), matches: names[2:3]},
 		{release: unnamed(distro.Unknown), matches: names[3:]},

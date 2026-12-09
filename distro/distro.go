@@ -129,13 +129,13 @@ func (r Release) Is(id string) bool {
 	return r.ID == id || slices.Contains(r.Like, id)
 }
 
-// Matches tells whether name, an ID of os-release, names the distribution, as Is does. A tree whose os-release file
-// names none is taken for the one of its family: "debian" for Debian's, and "gentoo" for Gentoo's and for one that
-// glus cannot tell.
+// Matches tells whether name, an ID of os-release, names the distribution, as Is does, or its family: "debian" holds
+// too where ID_LIKE names Ubuntu alone, as on elementary OS. A tree whose os-release file names none is taken for the
+// one of its family: "debian" for Debian's, and "gentoo" for Gentoo's and for one that glus cannot tell.
 func (r Release) Matches(name string) bool {
 	switch {
 	case r.ID != "":
-		return r.Is(name)
+		return r.Is(name) || name == "debian" && r.Family == Debian
 	case r.Family == Debian:
 		return name == "debian"
 	default:

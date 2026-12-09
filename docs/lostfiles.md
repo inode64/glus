@@ -351,7 +351,8 @@ generated /usr/share/fonts/**/fonts.dir   made by a tool from the files around i
   (`!category/name`), the init system (`init:openrc`, `init:systemd`, or
   `!init:…`) or the distribution (`os:gentoo`, `os:debian`, `os:ubuntu`, or
   `!os:…`). `os:` names an `ID` of `os-release`, and holds too on the
-  distributions whose `ID_LIKE` names it, as `os:debian` on Ubuntu; a tree
+  distributions whose `ID_LIKE` names it, as `os:debian` on Ubuntu, and
+  `os:debian` on those whose `ID_LIKE` names Ubuntu alone; a tree
   without `os-release` is taken for the distribution of its package database.
   `[*]` always holds.
 * A pattern is an absolute path. Each component is matched with Go's
