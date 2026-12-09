@@ -228,9 +228,11 @@ func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, boo
 	return Difference{}, false
 }
 
-// verifyFile compares a regular file: a changed content says more than a changed time, so it alone is told.
+// verifyFile compares a regular file: a changed content says more than a changed time, so it alone is told. A
+// file whose checksum the package manager did not record, as dpkg records none for some packages, keeps whatever
+// content it has.
 func (v *Verifier) verifyFile(name string, entry Entry, mtime int64, opts VerifyOptions) (Difference, bool) {
-	if !opts.NoChecksum {
+	if !opts.NoChecksum && entry.MD5 != "" {
 		sum, err := v.checksum(name)
 
 		switch {
