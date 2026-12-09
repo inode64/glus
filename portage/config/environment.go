@@ -12,6 +12,9 @@ import (
 	"github.com/inode64/glus/portage/repo"
 )
 
+// configRootVar names the directory that holds the configuration of Portage, /etc/portage below it.
+const configRootVar = "PORTAGE_CONFIGROOT"
+
 // Environment reads package-independent build settings such as FEATURES, DISTDIR, PKGDIR,
 // PORTAGE_TMPDIR, PORTAGE_LOGDIR and EMERGE_DEFAULT_OPTS. The calling environment wins over
 // make.conf, profiles, make.globals and profile.env; FEATURES is incremental across these layers.
@@ -79,7 +82,7 @@ func environmentLayers(root *fsroot.Root, env map[string]string) ([]map[string]s
 		maps.Copy(base, values)
 	}
 
-	conf, err := readConfAt(root, base, locations["PORTAGE_CONFIGROOT"])
+	conf, err := readConfAt(root, base, locations[configRootVar])
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +91,7 @@ func environmentLayers(root *fsroot.Root, env map[string]string) ([]map[string]s
 }
 
 func environmentProfile(root *fsroot.Root, base map[string]string) ([]profileNode, error) {
-	prefix := base["PORTAGE_CONFIGROOT"]
+	prefix := base[configRootVar]
 
 	_, err := profileDirAt(root, prefix)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -123,10 +126,13 @@ func environmentPaths(env map[string]string) map[string]string {
 	prefix := env["EPREFIX"]
 
 	return map[string]string{
-		"ROOT": strings.TrimRight(root, "/") + "/", "EPREFIX": prefix,
-		"EROOT":    strings.TrimRight(path.Join(root, prefix), "/") + "/",
-		"SYSROOT":  strings.TrimRight(sysroot, "/") + "/",
-		"ESYSROOT": strings.TrimRight(path.Join(sysroot, prefix), "/") + "/",
-		"BROOT":    prefix, "PORTAGE_CONFIGROOT": cmp.Or(env["PORTAGE_CONFIGROOT"], "/"),
+		"ROOT": withSlash(root), "EPREFIX": prefix, "EROOT": withSlash(path.Join(root, prefix)),
+		"SYSROOT": withSlash(sysroot), "ESYSROOT": withSlash(path.Join(sysroot, prefix)),
+		"BROOT": prefix, configRootVar: cmp.Or(env[configRootVar], "/"),
 	}
+}
+
+// withSlash is dir ending in one slash, as Portage writes the directories of ROOT and SYSROOT.
+func withSlash(dir string) string {
+	return strings.TrimRight(dir, "/") + "/"
 }
