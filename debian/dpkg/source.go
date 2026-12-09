@@ -165,20 +165,16 @@ func (s *Source) entry(name string, sums map[string]string, parents map[string]s
 		return entry
 	}
 
-	mode := info.Mode()
-
-	switch {
-	case mode.IsDir():
-		entry.Type = pkgdb.Dir
-	case mode&fs.ModeSymlink != 0:
+	switch kind := pkgdb.TypeOf(info.Mode()); kind {
+	case pkgdb.Sym:
 		target, err := s.db.root.Readlink(onDisk)
 		if err == nil {
 			entry.Type, entry.Target = pkgdb.Sym, target
 		}
-	case mode&fs.ModeNamedPipe != 0:
-		entry.Type = pkgdb.Fif
-	case mode&fs.ModeDevice != 0:
-		entry.Type = pkgdb.Dev
+	case pkgdb.Dir, pkgdb.Fif, pkgdb.Dev:
+		entry.Type = kind
+	case pkgdb.Obj:
+		// A regular file, and a socket, which no entry records, stay the file the entry began as.
 	}
 
 	return entry

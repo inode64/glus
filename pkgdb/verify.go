@@ -211,7 +211,7 @@ func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, boo
 		return Difference{Found: "", Entry: entry, Below: 0, Change: Missing}, true
 	case err != nil:
 		return Difference{Found: err.Error(), Entry: entry, Below: 0, Change: Unreadable}, true
-	case entryType(info.Mode()) != entry.Type:
+	case TypeOf(info.Mode()) != entry.Type:
 		return Difference{Found: describeMode(info.Mode()), Entry: entry, Below: 0, Change: WrongType}, true
 	}
 
@@ -295,8 +295,8 @@ func MD5(root *fsroot.Root, name string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// entryType is the entry type of a file of mode, or 0 for a kind that no entry records, a socket.
-func entryType(mode fs.FileMode) EntryType {
+// TypeOf is the entry type of a file of mode, or 0 for a kind that no entry records, a socket.
+func TypeOf(mode fs.FileMode) EntryType {
 	switch {
 	case mode.IsDir():
 		return Dir
@@ -315,7 +315,7 @@ func entryType(mode fs.FileMode) EntryType {
 
 // describeMode names the kind of a file of mode.
 func describeMode(mode fs.FileMode) string {
-	kind := entryType(mode)
+	kind := TypeOf(mode)
 	if kind == 0 {
 		return "a socket"
 	}
