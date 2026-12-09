@@ -11,6 +11,9 @@ exec_prefix ?= $(prefix)
 sbindir ?= $(exec_prefix)/sbin
 sysconfdir ?= /etc
 gentoodir ?= $(sysconfdir)/portage
+# confdir is where glus reads its settings: Portage's directory on Gentoo, and /etc/glus on Debian and Ubuntu, where
+# make install confdir=/etc/glus installs them.
+confdir ?= $(gentoodir)
 
 INSTALL ?= install
 
@@ -189,21 +192,21 @@ markdown:
 # so a new copy would replace them. A glus.conf counts as the settings: glus reads it while there is no glus.yml,
 # and an empty glus.yml would hide it.
 install:
-	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(gentoodir)'
+	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(confdir)'
 	$(INSTALL_PROGRAM) '$(BUILD_DIR)/glus' '$(DESTDIR)$(sbindir)'/glus
 	ln -sfn glus '$(DESTDIR)$(sbindir)'/glus.sh
-	test -e '$(DESTDIR)$(gentoodir)'/glus.yml || test -e '$(DESTDIR)$(gentoodir)'/glus.conf || \
-		$(INSTALL_DATA) ./conf/glus.yml '$(DESTDIR)$(gentoodir)'/glus.yml
-	test -e '$(DESTDIR)$(gentoodir)'/lostfiles.yml || \
-		$(INSTALL_DATA) ./conf/lostfiles.yml '$(DESTDIR)$(gentoodir)'/lostfiles.yml
+	test -e '$(DESTDIR)$(confdir)'/glus.yml || test -e '$(DESTDIR)$(confdir)'/glus.conf || \
+		$(INSTALL_DATA) ./conf/glus.yml '$(DESTDIR)$(confdir)'/glus.yml
+	test -e '$(DESTDIR)$(confdir)'/lostfiles.yml || \
+		$(INSTALL_DATA) ./conf/lostfiles.yml '$(DESTDIR)$(confdir)'/lostfiles.yml
 
 # MCP authorization is opt-in and an existing administrator policy must survive upgrades.
 install-mcp-policy:
-	mkdir -p '$(DESTDIR)$(gentoodir)'
-	test -e '$(DESTDIR)$(gentoodir)'/glus-mcp.json || \
-		$(INSTALL_DATA) ./conf/glus-mcp.json '$(DESTDIR)$(gentoodir)'/glus-mcp.json
+	mkdir -p '$(DESTDIR)$(confdir)'
+	test -e '$(DESTDIR)$(confdir)'/glus-mcp.json || \
+		$(INSTALL_DATA) ./conf/glus-mcp.json '$(DESTDIR)$(confdir)'/glus-mcp.json
 
 uninstall:
 	rm -f '$(DESTDIR)$(sbindir)'/glus '$(DESTDIR)$(sbindir)'/glus.sh
-	rm -f '$(DESTDIR)$(gentoodir)'/glus.yml
-	rm -f '$(DESTDIR)$(gentoodir)'/lostfiles.yml
+	rm -f '$(DESTDIR)$(confdir)'/glus.yml
+	rm -f '$(DESTDIR)$(confdir)'/lostfiles.yml

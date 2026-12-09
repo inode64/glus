@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/distro"
+
 	"github.com/inode64/glus/internal/yamlconf"
 )
 
@@ -59,7 +61,9 @@ environment:
 
 	var warnings []string
 
-	got, file, err := loadConf(etc, map[string]string{"EMERGE_OPTS": "-v"}, func(text string) {
+	dir := filepath.Join(etc, "portage")
+
+	got, file, err := loadConf(dir, map[string]string{"EMERGE_OPTS": "-v"}, func(text string) {
 		warnings = append(warnings, text)
 	})
 	if err != nil || file != filepath.Join(etc, "portage", confFile) || len(warnings) > 0 {
@@ -97,7 +101,7 @@ environment:
   Y: $(id)
 `})
 
-	_, _, err := loadConf(etc, nil, func(string) {})
+	_, _, err := loadConf(filepath.Join(etc, "portage"), nil, func(string) {})
 	if err == nil {
 		t.Fatal("loadConf accepted the mistakes")
 	}
@@ -119,7 +123,7 @@ environment:
 
 	etc = writeConf(t, map[string]string{confFile: "hooks:\n  after_update: x\n"})
 
-	_, _, err = loadConf(etc, nil, func(string) {})
+	_, _, err = loadConf(filepath.Join(etc, "portage"), nil, func(string) {})
 	if err == nil || !strings.Contains(err.Error(), `glus.yml:2: invalid settings: unknown hook "after_update"`) {
 		t.Fatalf("loadConf = %v; want the unknown hook", err)
 	}
@@ -152,7 +156,7 @@ func TestGlusConfIsReadWhenThereIsNoGlusYml(t *testing.T) {
 
 		var warnings string
 
-		got, file, err := loadConf(etc, nil, func(text string) { warnings += text })
+		got, file, err := loadConf(filepath.Join(etc, "portage"), nil, func(text string) { warnings += text })
 		if err != nil || file != filepath.Join(etc, "portage", test.file) || !maps.Equal(got, test.want) {
 			t.Errorf("%v: loadConf = %v, %q, %v", test.files, got, file, err)
 		}
@@ -175,7 +179,7 @@ func TestGlusYmlTemplateSetsTheDefaults(t *testing.T) {
 
 	etc := writeConf(t, map[string]string{confFile: string(template)})
 
-	got, _, err := loadConf(etc, nil, func(string) {})
+	got, _, err := loadConf(filepath.Join(etc, "portage"), nil, func(string) {})
 	if err != nil || len(got) > 0 {
 		t.Fatalf("the template sets %v, %v", got, err)
 	}
@@ -183,7 +187,7 @@ func TestGlusYmlTemplateSetsTheDefaults(t *testing.T) {
 	examples := templateExamples(string(template))
 	etc = writeConf(t, map[string]string{confFile: examples})
 
-	_, _, err = loadConf(etc, nil, func(string) {})
+	_, _, err = loadConf(filepath.Join(etc, "portage"), nil, func(string) {})
 	if err != nil {
 		t.Fatalf("the examples of the template: %v\n%s", err, examples)
 	}
@@ -237,4 +241,28 @@ func exampleKeys(t *testing.T, examples string) []string {
 	}
 
 	return keys
+}
+
+func TestGlusYmlIsInTheDirectoryOfTheDistribution(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		osRelease string
+		vars      map[string]string
+		want      string
+	}{
+		{osRelease: "", vars: map[string]string{}, want: "/etc/portage"},
+		{osRelease: "ID=gentoo\n", vars: map[string]string{"ETCDIR": "/tmp/etc"}, want: "/tmp/etc/portage"},
+		{osRelease: "ID=ubuntu\nID_LIKE=debian\n", vars: map[string]string{}, want: "/etc/glus"},
+		{osRelease: "ID=debian\n", vars: map[string]string{"ETCDIR": "/tmp/etc"}, want: "/tmp/etc/glus"},
+	}
+
+	for _, test := range tests {
+		sys := defaultSystem()
+		sys.release = distro.Parse(test.osRelease)
+
+		if got := sys.confDir(test.vars); got != test.want {
+			t.Errorf("confDir with %q and %v = %q; want %q", test.osRelease, test.vars, got, test.want)
+		}
+	}
 }

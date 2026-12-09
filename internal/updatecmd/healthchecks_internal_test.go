@@ -168,7 +168,7 @@ func TestHealthchecksURL(t *testing.T) {
 
 	fix := newFixture(t, "healthchecks:\n  webapps: "+pingURL+"\n")
 
-	got, err := HealthchecksURL(fix.dir+"/etc", webappsCommand, []string{"GLUS_HEALTHCHECKS_WEBAPPS=x"},
+	got, err := HealthchecksURL(fix.dir+"/etc/portage", webappsCommand, []string{"GLUS_HEALTHCHECKS_WEBAPPS=x"},
 		func(string) {})
 	if err != nil || got != pingURL {
 		t.Errorf("got %q, %v", got, err)

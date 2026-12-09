@@ -54,7 +54,7 @@ func Run(ctx context.Context, command string, args []string, stdout, stderr io.W
 func run(ctx context.Context, command string, args, env []string, stdout, stderr io.Writer,
 	signals <-chan os.Signal, sys *system,
 ) int {
-	set, env, status := configure(command, args, env, stdout, stderr)
+	set, env, status := configure(command, args, env, stdout, stderr, sys)
 	if set == nil {
 		return status
 	}
@@ -93,13 +93,13 @@ func run(ctx context.Context, command string, args, env []string, stdout, stderr
 // configure reads glus.yml, the environment and args into validated settings for command, and returns them with
 // the environment of the run's commands. Without settings, the run is over with the status returned: help, the
 // version or a mistake.
-func configure(command string, args, env []string, stdout, stderr io.Writer) (*settings, []string, int) {
+func configure(command string, args, env []string, stdout, stderr io.Writer, sys *system) (*settings, []string, int) {
 	// Children read their messages in English, and glus.sh's quoting was that of the C locale.
 	env = setenv(env, "LC_ALL", "C")
 
 	vars := variables(env)
 
-	conf, file, err := loadConf(etcDir(vars), vars, func(text string) {
+	conf, file, err := loadConf(sys.confDir(vars), vars, func(text string) {
 		say(stderr, "[WARN] "+text+"\n")
 	})
 	if err != nil {
@@ -274,8 +274,8 @@ func fields(list string) []string {
 	return strings.FieldsFunc(list, func(char rune) bool { return char == ' ' || char == '\t' || char == '\n' })
 }
 
-// etcDir is where glus.yml and Portage's configuration are, in portage/: ETCDIR, even empty when it is set, or
-// /etc.
+// etcDir is the directory that stands for /etc, where glus.yml and Portage's configuration are: ETCDIR, even empty
+// when it is set, or /etc.
 func etcDir(vars map[string]string) string {
 	value, found := vars["ETCDIR"]
 	if !found {

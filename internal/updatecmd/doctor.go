@@ -145,7 +145,7 @@ func writeReport(command string, checks []finding, asJSON bool, stdout, stderr i
 func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system, logDir string) (*doctor, string) {
 	vars := variables(env)
 
-	conf, _, err := loadConf(etcDir(vars), vars, func(text string) {
+	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
 		say(stderr, "glus doctor: "+text+"\n")
 	})
 	if err != nil {

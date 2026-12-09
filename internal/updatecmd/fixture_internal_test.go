@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/inode64/glus/distro"
 )
 
 // fakeScript is every fake program of the tests: it records its call and runs what the test wrote for its name.
@@ -140,6 +142,7 @@ func fakeSystem(dir, bin string, client *http.Client) *system {
 		),
 		sshd:      filepath.Join(bin, sshdFn),
 		mountInfo: filepath.Join(dir, "mountinfo"),
+		release:   distro.Parse(""),
 		owner:     fileOwner,
 		// No file has capabilities but those that a test gives.
 		capability: func(string) ([]byte, error) { return nil, nil },

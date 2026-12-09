@@ -141,7 +141,7 @@ func runAudit(ctx context.Context, args, env []string, stdout, stderr io.Writer,
 func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 	vars := variables(env)
 
-	conf, _, err := loadConf(etcDir(vars), vars, func(text string) {
+	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
 		say(stderr, "glus audit: "+text+"\n")
 	})
 	if err != nil {

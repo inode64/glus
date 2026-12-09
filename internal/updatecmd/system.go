@@ -16,6 +16,8 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
 )
 
@@ -61,6 +63,8 @@ type system struct {
 	sshd string
 	// mountInfo is the mount table, whose virtual and network file systems glus audit does not walk.
 	mountInfo string
+	// release is the distribution of the system, which tells where glus.yml is and how to maintain the system.
+	release distro.Release
 }
 
 // procFS is the file system through which the kernel tells itself and its processes, which it mounts on procDir,
@@ -104,12 +108,30 @@ func defaultSystem() *system {
 		lockDir:        "/run/lock",
 		glus:           thisProgram(),
 		root:           "/",
+		release:        detectRelease("/"),
 		sshd:           "/usr/sbin/sshd",
 		mountInfo:      lostfiles.DefaultMountInfo,
 		owner:          fileOwner,
 		capability:     fileCapability,
 		freeSpace:      freeSpace,
 	}
+}
+
+// detectRelease is the distribution of the tree at dir. A tree that cannot be read is taken for Gentoo's, as one
+// that tells nothing is.
+func detectRelease(dir string) distro.Release {
+	root, err := fsroot.New(dir)
+	if err != nil {
+		return distro.Parse("")
+	}
+
+	return distro.Detect(root)
+}
+
+// confDir is the directory of glus.yml: that of the settings of glus on the distribution of the system, with ETCDIR,
+// even empty when it is set, in place of /etc.
+func (s *system) confDir(vars map[string]string) string {
+	return filepath.Join(etcDir(vars), strings.TrimPrefix(s.release.ConfigDir(), "/etc"))
 }
 
 // fileOwner tells the user and group IDs that own the file of info, or those of root when the file system does not

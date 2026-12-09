@@ -14,7 +14,8 @@ import (
 	"github.com/inode64/glus/portage/config"
 )
 
-// The settings files of the runs, in ETCDIR/portage: glus.yml, and glus.conf, the shell file that glus.sh sourced.
+// The settings files of the runs, in the directory of glus's settings: glus.yml, and glus.conf, the shell file that
+// glus.sh sourced.
 const (
 	confFile       = "glus.yml"
 	legacyConfFile = "glus.conf"
@@ -71,13 +72,13 @@ func healthchecksVariable(command string) string {
 	return glusVariable(healthchecksKey + "_" + command)
 }
 
-// HealthchecksURL is the ping URL of the Healthchecks check of command, such as webapps, as glus.yml in
-// etc/portage, or else glus.conf, and then env set it; empty when none does. Reading a file that is not valid
-// fails, as it fails the runs of glus update.
-func HealthchecksURL(etc, command string, env []string, warn func(string)) (string, error) {
+// HealthchecksURL is the ping URL of the Healthchecks check of command, such as webapps, as glus.yml in dir, or else
+// glus.conf, and then env set it; empty when none does. Reading a file that is not valid fails, as it fails the runs
+// of glus update.
+func HealthchecksURL(dir, command string, env []string, warn func(string)) (string, error) {
 	vars := variables(env)
 
-	conf, _, err := loadConf(etc, vars, warn)
+	conf, _, err := loadConf(dir, vars, warn)
 	if err != nil {
 		return "", err
 	}
@@ -96,11 +97,11 @@ type Paths struct {
 	LockFile string
 }
 
-// RunPaths are the Paths that glus.yml in etc/portage, or else glus.conf, sets, with the default log directory when
-// it sets none. The environment is left out: it is that of the caller, not that of the runs. Reading a file that is
-// not valid fails, as it fails the runs.
-func RunPaths(etc string) (Paths, error) {
-	conf, _, err := loadConf(etc, map[string]string{}, func(string) {})
+// RunPaths are the Paths that glus.yml in dir, or else glus.conf, sets, with the default log directory when it sets
+// none. The environment is left out: it is that of the caller, not that of the runs. Reading a file that is not valid
+// fails, as it fails the runs.
+func RunPaths(dir string) (Paths, error) {
+	conf, _, err := loadConf(dir, map[string]string{}, func(string) {})
 	if err != nil {
 		return Paths{}, err
 	}
@@ -108,11 +109,11 @@ func RunPaths(etc string) (Paths, error) {
 	return Paths{LogDir: newSettings(conf).logDir, LockFile: conf["GLUS_LOCK_FILE"]}, nil
 }
 
-// loadConf reads the settings of the runs from etc/portage: glus.yml, or else glus.conf, with a warning. It returns
-// the variables that they set and the file that sets them: glus.yml when there is no file.
-func loadConf(etc string, vars map[string]string, warn func(string)) (map[string]string, string, error) {
-	name := filepath.Join(etc, "portage", confFile)
-	legacy := filepath.Join(etc, "portage", legacyConfFile)
+// loadConf reads the settings of the runs from dir: glus.yml, or else glus.conf, with a warning. It returns the
+// variables that they set and the file that sets them: glus.yml when there is no file.
+func loadConf(dir string, vars map[string]string, warn func(string)) (map[string]string, string, error) {
+	name := filepath.Join(dir, confFile)
+	legacy := filepath.Join(dir, legacyConfFile)
 
 	switch {
 	case isRegular(name):

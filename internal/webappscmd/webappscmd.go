@@ -184,7 +184,7 @@ func checkURL(opts options, sys system, stderr io.Writer) (string, error) {
 	if !opts.healthchecksSet {
 		var err error
 
-		pingURL, err = updatecmd.HealthchecksURL(filepath.Join(sys.root, "etc"), "webapps", sys.env,
+		pingURL, err = updatecmd.HealthchecksURL(filepath.Join(sys.root, "etc", "portage"), "webapps", sys.env,
 			func(text string) { cli.Write(stderr, commandName+": "+text+"\n", cli.ExitOK) })
 		if err != nil {
 			return "", fmt.Errorf("%w", err)

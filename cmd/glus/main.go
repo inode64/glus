@@ -3,12 +3,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
+	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/binpkgcheckcmd"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
@@ -38,13 +42,19 @@ const (
 	updateCommand = "update"
 )
 
-const usage = `glus, the Gentoo Linux Utility Suite
+// usageHead begins the help of glus on every distribution.
+const usageHead = `glus, the Gentoo Linux Utility Suite
 
 usage: glus COMMAND [options]
        glus ` + versionFlag + ` | ` + helpFlag + `
 
 Commands:
-  audit         check the accounts, the logins and the permissions of the files, without changing anything
+`
+
+// gentooUsage is the help of glus on Gentoo, and debianUsage on Debian and Ubuntu: each lists the commands that run
+// there.
+const gentooUsage = usageHead +
+	`  audit         check the accounts, the logins and the permissions of the files, without changing anything
   binpkg-check  check the binary packages of PKGDIR against their index, without changing anything
   clean         remove the packages that nothing needs and the archives no package uses
   clients       install the binary packages of this host on its clients over SSH
@@ -73,10 +83,25 @@ Commands:
   world         check selected packages and sets, or repair invalid and uninstalled selections
 `
 
+const debianUsage = usageHead +
+	`  logs          list the runs of update, sync, clean and maintain, with their summaries and logs
+  status        tell whether a run is in progress and at which step, or how the last one ended
+`
+
+// errGentooOnly refuses a command that serves Gentoo alone.
+var errGentooOnly = errors.New("only for Gentoo")
+
 func main() {
 	// Interrupting a command ends it cleanly: scans report what they saw and exit as incomplete.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	status := run(ctx, commandLine(os.Args), os.Stdout, os.Stderr)
+	root, err := fsroot.New("/")
+
+	family := distro.Unknown
+	if err == nil {
+		family = distro.Detect(root).Family
+	}
+
+	status := run(ctx, family, commandLine(os.Args), os.Stdout, os.Stderr)
 
 	stop()
 	os.Exit(status)
@@ -100,11 +125,13 @@ func commandLine(argv []string) []string {
 // command is a glus command: it runs with the arguments after its name and returns the exit status.
 type command func(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
-// commands are the glus commands, by name, but the runs of glus update.
+// commands are the glus commands, by name.
 func commands() map[string]command {
 	return map[string]command{
 		"audit":        updatecmd.Audit,
 		"binpkg-check": binpkgcheckcmd.Run,
+		"clean":        maintenance("clean"),
+		"clients":      maintenance("clients"),
 		"config-check": configcheckcmd.Run,
 		"doctor":       updatecmd.Doctor,
 		"eclean":       ecleancmd.Run,
@@ -115,30 +142,49 @@ func commands() map[string]command {
 		"kernel":       kernelcmd.Run,
 		"logs":         updatecmd.Logs,
 		"lostfiles":    lostfilescmd.Run,
+		"maintain":     maintenance("maintain"),
 		"mcp":          mcpcmd.Run,
+		"mcp-helper":   mcpHelper,
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,
 		"revdep":       revdepcmd.Run,
 		"security":     securitycmd.Run,
 		"status":       updatecmd.Status,
+		"sync":         maintenance("sync"),
+		updateCommand:  maintenance(updateCommand),
 		"webapps":      webappscmd.Run,
 		"world":        worldcmd.Run,
 	}
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// usage is the help of glus on family. A distribution that glus cannot tell is taken for Gentoo, which glus served
+// alone before it knew others.
+func usage(family distro.Family) string {
+	if family == distro.Debian {
+		return debianUsage
+	}
+
+	return gentooUsage
+}
+
+// listed tells whether help lists the command name, which runs only where its help lists it.
+func listed(help, name string) bool {
+	return strings.Contains(help, "\n  "+name+" ")
+}
+
+func run(ctx context.Context, family distro.Family, args []string, stdout, stderr io.Writer) int {
+	help := usage(family)
+
 	if len(args) > 0 {
 		found, ok := commands()[args[0]]
-		if ok {
-			return found(ctx, args[1:], stdout, stderr)
-		}
 
-		switch args[0] {
-		case "mcp-helper":
-			return mcpbridge.Helper(ctx, args[1:], os.Stdin, stdout, stderr)
-		case updateCommand, "sync", "clean", "maintain", "clients":
-			return updatecmd.Run(ctx, args[0], args[1:], stdout, stderr)
+		switch {
+		case !ok:
+		case !listed(help, args[0]):
+			return cli.Fail(stderr, "glus "+args[0], errGentooOnly, cli.ExitUsage)
+		default:
+			return found(ctx, args[1:], stdout, stderr)
 		}
 	}
 
@@ -147,9 +193,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		case "-v", versionFlag:
 			return cli.Write(stdout, buildinfo.Line()+"\n", cli.ExitOK)
 		case "-h", helpFlag:
-			return cli.Write(stdout, usage, cli.ExitOK)
+			return cli.Write(stdout, help, cli.ExitOK)
 		}
 	}
 
-	return cli.Write(stderr, usage, cli.ExitUsage)
+	return cli.Write(stderr, help, cli.ExitUsage)
+}
+
+// maintenance is the command of a run of glus update named name.
+func maintenance(name string) command {
+	return func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+		return updatecmd.Run(ctx, name, args, stdout, stderr)
+	}
+}
+
+// mcpHelper answers the request that the MCP server writes on its standard input.
+func mcpHelper(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return mcpbridge.Helper(ctx, args, os.Stdin, stdout, stderr)
 }

@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/lostfiles/rules"
@@ -78,7 +79,7 @@ func portageRules(root *fsroot.Root) ([]*rules.File, error) {
 // of Portage, the logs that the runs no longer write somewhere are reported there. A glus.yml that the runs cannot
 // read stops the scan, as it stops them.
 func glusRules(root *fsroot.Root) ([]*rules.File, error) {
-	paths, err := updatecmd.RunPaths(root.Host("/etc"))
+	paths, err := updatecmd.RunPaths(root.Host(distro.Detect(root).ConfigDir()))
 	if err != nil {
 		return nil, fmt.Errorf("glus configuration: %w", err)
 	}

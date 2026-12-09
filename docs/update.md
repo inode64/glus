@@ -41,11 +41,13 @@ dependency default of these three modes.
 
 ## Configuration
 
-`/etc/portage/glus.yml` (or `$ETCDIR/portage/glus.yml`) holds the settings of
-the runs; [`conf/glus.yml`](../conf/glus.yml) is the default one, with every key
-commented out. Each key sets the `GLUS_*` variable of `glus.sh` whose name is
-the key in capitals, `log_dir` sets `GLUS_LOG_DIR`, the environment of `glus`
-may set the same variables, and options override both:
+`/etc/portage/glus.yml` holds the settings of the runs on Gentoo, and
+`/etc/glus/glus.yml` on Debian and Ubuntu, as `/etc/os-release` tells; `$ETCDIR`
+replaces `/etc` when it is set. [`conf/glus.yml`](../conf/glus.yml) is the
+default one, with every key commented out. Each key sets the `GLUS_*` variable
+of `glus.sh` whose name is the key in capitals, `log_dir` sets `GLUS_LOG_DIR`,
+the environment of `glus` may set the same variables, and options override
+both:
 
 ```yaml
 sync: auto
