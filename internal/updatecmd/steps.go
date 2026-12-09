@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/healthchecks"
 )
 
@@ -284,9 +285,7 @@ func (j *job) planMaintenance() {
 		j.addHook("After compile hook", afterCompile)
 	}
 
-	j.add("Maintain world metadata", func() int {
-		return j.run.pretendCommand(concat([]string{j.sys.glus, "world"}, j.emaintArgs))
-	})
+	j.add("Maintain world metadata", j.maintainWorld)
 
 	if set.clean == yes {
 		j.addArchiveCleaning()
@@ -300,6 +299,20 @@ func (j *job) planMaintenance() {
 
 	// systemd may have been merged before a step that failed.
 	j.plan = append(j.plan, step{run: j.changeVersions, title: "Check systemd version", goesOn: false, always: true})
+}
+
+// maintainWorld checks or repairs the world set with glus world. Selections that it retains for review, as those of
+// packages whose ebuilds are gone, are a note and not a failure of the run, as they were not for emaint world:
+// glus doctor tells of them too.
+func (j *job) maintainWorld() int {
+	status := j.run.pretendCommand(concat([]string{j.sys.glus, "world"}, j.emaintArgs))
+	if status == cli.ExitFound {
+		j.run.warn("glus world retains selections for review: glus world --check lists them")
+
+		return 0
+	}
+
+	return status
 }
 
 func (j *job) addDepclean() {

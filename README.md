@@ -168,7 +168,7 @@ the planned operations with `--plan`, run Portage in pretend mode with
   `glus perl-cleaner`.
 
 * Rebuild preserved packages, repair Portage merge metadata, and check the
-  world file with `emaint`.
+  world file with [`glus world`](docs/world.md).
 
 * Support binary package modes, package exclusions, live package rebuilds,
   kernel module rebuilds, Go package rebuilds, hooks, quiet output, colored

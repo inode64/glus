@@ -166,6 +166,28 @@ func TestEmaintRepairsOnlyOutsidePretend(t *testing.T) {
 	}
 }
 
+// glus world exits 1 when it retains selections for review: a note, as emaint world gave none, and not a failure
+// of the run. Its other failures still fail it.
+func TestRetainedWorldSelectionsDoNotFailTheRun(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ exit, want int }{{1, 0}, {3, 3}} {
+		fix := newFixture(t, "")
+		fix.behave(t, glusFn, `[ "$1" != world ] || exit `+strconv.Itoa(test.exit))
+
+		got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+		assertStatus(t, got, test.want)
+
+		steps := fix.runFile(t, "steps.tsv")
+		if test.want == 0 {
+			assertContains(t, got.stderr, "glus world retains selections for review")
+			assertLacks(t, steps, "\tfailed\t")
+		} else {
+			assertContains(t, steps, "\tfailed\t3\t")
+		}
+	}
+}
+
 func TestPerlFollowsTheBinaryModeThatApplies(t *testing.T) {
 	t.Parallel()
 

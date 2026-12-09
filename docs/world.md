@@ -36,7 +36,9 @@ links are read during a check but never replaced during repair. No repair is
 made when the scan is cancelled.
 
 `glus update` and `glus maintain` use `glus world --fix`; their pretend mode uses
-`glus world --check`.
+`glus world --check`. Selections retained for review make them warn, and not
+fail, as `emaint world` never failed them; an incomplete check or a failed
+repair still fails them.
 
 Exit statuses are **0** for a clean or fully repaired selection, **1** when
 entries still need review, **2** for usage errors, and **3** for an incomplete
