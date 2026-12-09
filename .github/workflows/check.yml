@@ -76,6 +76,41 @@ jobs:
       - name: Compare versions and atoms with those of Portage
         run: go test -count=1 -run 'AsPortage$' -v ./portage/atom/
 
+  dpkg:
+    name: Compare with dpkg (${{ matrix.release }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # dpkg and apt-get themselves are the reference: the images are debian:13 (13.8) and ubuntu:24.04 (24.04.5)
+        # of 2026-11-23.
+        include:
+          - release: Debian 13
+            image: docker.io/library/debian@sha256:1c2fd3096624441883bc13fd646c376664b3ee8a990fde0f6246e567349512e9
+          - release: Ubuntu 24.04
+            image: docker.io/library/ubuntu@sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+    container:
+      image: ${{ matrix.image }}
+    env:
+      # The comparisons run instead of skipping, as they do where a system holds changes of its own.
+      GLUS_REQUIRE_DPKG: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+      # apt-get -s reads the package lists, which the images leave out.
+      - name: Fetch the package lists
+        run: apt-get update
+      # A file that differs from its package, which dpkg --verify and glus must both tell.
+      - name: Change a file of a package
+        run: printf x >> /usr/share/common-licenses/GPL-3
+      - name: Compare packages, owners and verification with dpkg, and simulations with apt-get
+        run: go test -count=1 -run 'AsDpkg|AsApt' -v ./debian/...
+
   bench:
     name: Benchmarks (informational)
     # Shared runners are noisy: the comparison informs the review of a pull request, and fails nothing.

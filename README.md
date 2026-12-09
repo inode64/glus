@@ -2,8 +2,10 @@
 
 Gentoo Linux Utility Suite
 
-Glus is a set of maintenance tools for Gentoo Linux systems, and Go packages
-that other projects can use to read a Gentoo system:
+Glus is a set of maintenance tools for Gentoo Linux systems, which also serve
+Debian and Ubuntu (see [Debian and Ubuntu](#debian-and-ubuntu)), and Go packages
+that other projects can use to read a Gentoo system or the package database of
+Debian and Ubuntu:
 
 * `glus update`, the maintenance run described below, ported from the
   `glus.sh` script with the same options, settings and steps. Installed as
@@ -194,6 +196,37 @@ that arbitrary logs contain no secrets.
 
 See [the MCP guide](docs/mcp.md) for tool arguments, result examples, policy
 settings, sudo and SSH installation, and troubleshooting.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, Proxmox VE included, as `/etc/os-release` tells, glus
+maintains the system with apt and reads dpkg's database, with the same lock,
+run logs, hooks, Healthchecks, email and Slack notifications as on Gentoo. Its
+settings live in `/etc/glus`: `glus.yml`, `lostfiles.yml` and the MCP policy
+`glus-mcp.json`. The settings that only Gentoo uses are ignored with a warning,
+so one `glus.yml` may serve hosts of either distribution. It has been checked
+in containers of Debian 13 and Ubuntu 24.04 and 18.04.
+
+| Command | On Debian and Ubuntu |
+| --- | --- |
+| `update` | `apt-get update`, `dpkg --configure -a` and `apt-get dist-upgrade`, which keeps changed conffiles |
+| `sync` | `apt-get update` |
+| `clean` | `apt-get autoremove`, which keeps the configuration files, and `apt-get clean` |
+| `maintain` | `dpkg --configure -a`, `apt-get check` and `glus qcheck` |
+| `doctor` | Release support, package lists, upgrades, held and unfinished packages, restarts, reboot and space |
+| `security` | The upgrades that apt's security archive offers, from the package lists, without the network |
+| `query`, `qcheck`, `kernel`, `lostfiles`, `audit` | As on Gentoo, from dpkg's database; `query uses` is Gentoo's |
+| `etc-update` | The `.dpkg-dist`, `.dpkg-new`, `.ucf-dist` and `.ucf-new` files that dpkg and ucf set aside |
+| `history` | What dpkg installed, upgraded and removed, from `dpkg.log`, without durations |
+| `inventory` | The release, the architecture, and each package with its version, whether asked for and whether held |
+| `status`, `logs`, `mcp` | As on Gentoo |
+
+The commands that serve Portage alone, `binpkg-check`, `clients`,
+`config-check`, `eclean`, `emerge`, `perl-cleaner`, `revdep`, `webapps` and
+`world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
+list them. The guides of the other commands in [docs](docs) have a section on
+Debian and Ubuntu, and [docs/update.md](docs/update.md#debian-and-ubuntu) tells
+the maintenance run.
 
 ## How it works
 
@@ -581,6 +614,9 @@ cd glus
 make build
 make install
 ```
+
+On Debian and Ubuntu, `make install confdir=/etc/glus` installs the settings in
+`/etc/glus`, where glus reads them.
 
 MCP runs on demand as an unprivileged user. To enable privileged diagnostics,
 install its separate policy with `make install-mcp-policy` and configure the
