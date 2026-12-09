@@ -96,12 +96,7 @@ func simulate(ctx context.Context) (apt.Plan, error) {
 // heldPackages are the packages that the administrator holds, by name and by name:architecture, as apt-get names
 // those of other architectures.
 func heldPackages(ctx context.Context, root *fsroot.Root) (map[string]bool, error) {
-	database, err := dpkg.Open(root)
-	if err != nil {
-		return nil, err
-	}
-
-	packages, err := database.Packages(ctx)
+	packages, err := dpkg.OpenPackages(ctx, root)
 	if err != nil {
 		return nil, err
 	}

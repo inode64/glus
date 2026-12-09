@@ -172,12 +172,7 @@ func run(ctx context.Context, opts *options, out, stderr io.Writer) int {
 // and ucf below /etc.
 func newUpdater(ctx context.Context, root *fsroot.Root) (*etcupdate.Updater, error) {
 	if distro.Detect(root).Family == distro.Debian {
-		database, err := dpkg.Open(root)
-		if err != nil {
-			return nil, err
-		}
-
-		packages, err := database.Packages(ctx)
+		packages, err := dpkg.OpenPackages(ctx, root)
 		if err != nil {
 			return nil, err
 		}

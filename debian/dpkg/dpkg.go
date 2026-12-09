@@ -65,6 +65,16 @@ func Open(root *fsroot.Root) (*DB, error) {
 	return &DB{root: root, dir: dir}, nil
 }
 
+// OpenPackages reads the record of every package of the database of root, as Packages does.
+func OpenPackages(ctx context.Context, root *fsroot.Root) ([]Package, error) {
+	db, err := Open(root)
+	if err != nil {
+		return nil, err
+	}
+
+	return db.Packages(ctx)
+}
+
 // Root is the tree of the database.
 func (db *DB) Root() *fsroot.Root {
 	return db.root

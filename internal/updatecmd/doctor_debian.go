@@ -36,12 +36,7 @@ func (d *doctor) debianChecks(ctx context.Context) []finding {
 
 // installedDpkg reads the packages that dpkg knows of in the tree of d.
 func (d *doctor) installedDpkg(ctx context.Context) {
-	database, err := dpkg.Open(d.root)
-	if err == nil {
-		d.packages, err = database.Packages(ctx)
-	}
-
-	d.packagesErr = err
+	d.packages, d.packagesErr = dpkg.OpenPackages(ctx, d.root)
 }
 
 // support tells whether the release still gets security updates, as distro-info-data tells.

@@ -44,12 +44,7 @@ type dpkgInstalled struct {
 func runDpkg(ctx context.Context, root *fsroot.Root, release distro.Release, opts options,
 	stdout, stderr io.Writer,
 ) int {
-	database, err := dpkg.Open(root)
-	if err != nil {
-		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
-	}
-
-	packages, err := database.Packages(ctx)
+	packages, err := dpkg.OpenPackages(ctx, root)
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}

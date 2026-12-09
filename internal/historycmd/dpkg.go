@@ -103,12 +103,7 @@ func chooseDpkg(actions []dpkglog.Action, opts options) ([]dpkglog.Action, []int
 // nativeArchitecture is the architecture of the system at root, or "" when its packages cannot be read: the names
 // of the packages of every architecture then tell it.
 func nativeArchitecture(ctx context.Context, root *fsroot.Root) string {
-	database, err := dpkg.Open(root)
-	if err != nil {
-		return ""
-	}
-
-	packages, err := database.Packages(ctx)
+	packages, err := dpkg.OpenPackages(ctx, root)
 	if err != nil {
 		return ""
 	}
