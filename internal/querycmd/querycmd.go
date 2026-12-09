@@ -85,7 +85,6 @@ var (
 	errRelative         = errors.New("PATH is not absolute")
 	errUnknownKind      = errors.New("unknown kind of path")
 	errKindsWithoutFile = errors.New("--type is for files alone")
-	errNoMatch          = errors.New("no installed package matches")
 	errUsesOnDebian     = errors.New("uses is only for Gentoo: dpkg records no USE flags")
 )
 
@@ -275,7 +274,7 @@ func (o *output) run(ctx context.Context, opts *options) {
 
 	chosen, unmatched := cli.Select(installed, opts.deps)
 	for _, index := range unmatched {
-		o.problem(errNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
+		o.problem(cli.ErrNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
 	}
 
 	if len(opts.deps) == 0 {

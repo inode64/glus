@@ -4,7 +4,6 @@ package qcheckcmd
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -22,9 +21,6 @@ import (
 )
 
 const command = "glus qcheck"
-
-// errNoMatch reports an atom that matches no installed package.
-var errNoMatch = errors.New("no installed package matches")
 
 const usage = `usage: glus qcheck [options] [PACKAGE...]
 
@@ -265,21 +261,12 @@ func protection(root *fsroot.Root) (func(pkgdb.Entry) bool, error) {
 // choose returns the installed packages of Portage that the atoms match, every one without atoms. A name without a
 // category matches the packages of that name in any category, as qcheck takes it.
 func choose(installed []vdb.Package, args []string) ([]vdb.Package, error) {
-	if len(args) == 0 {
-		return installed, nil
-	}
-
 	deps, err := cli.ParseAtoms(args)
 	if err != nil {
 		return nil, err
 	}
 
-	chosen, unmatched := cli.Select(installed, deps)
-	if len(unmatched) > 0 {
-		return nil, fmt.Errorf("%w %s", errNoMatch, args[unmatched[0]])
-	}
-
-	return chosen, nil
+	return cli.Choose(installed, deps, args)
 }
 
 // chooseDpkg returns the installed packages of dpkg that the names choose, every one without names, as dpkg.Select
@@ -291,7 +278,7 @@ func chooseDpkg(records []dpkg.Package, args []string) ([]pkgdb.Package, error) 
 	}
 
 	if len(unmatched) > 0 {
-		return nil, fmt.Errorf("%w %s", errNoMatch, args[unmatched[0]])
+		return nil, fmt.Errorf("%w %s", cli.ErrNoMatch, args[unmatched[0]])
 	}
 
 	return pkgdb.Neutral(chosen), nil

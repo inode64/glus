@@ -4,7 +4,6 @@ package ebuilddiffcmd
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"path"
@@ -48,8 +47,6 @@ not be read.
 
 // contextLines are the unchanged lines around each change, as diff -u shows.
 const contextLines = 3
-
-var errNoMatch = errors.New("no installed package matches")
 
 type options struct {
 	root   string
@@ -156,16 +153,11 @@ func installed(ctx context.Context, root *fsroot.Root, opts options) ([]vdb.Pack
 	}
 
 	packages, err := database.Packages(ctx)
-	if err != nil || len(opts.deps) == 0 {
-		return packages, err
+	if err != nil {
+		return nil, err
 	}
 
-	chosen, unmatched := cli.Select(packages, opts.deps)
-	if len(unmatched) > 0 {
-		return nil, fmt.Errorf("%w %s", errNoMatch, opts.names[unmatched[0]])
-	}
-
-	return chosen, nil
+	return cli.Choose(packages, opts.deps, opts.names)
 }
 
 // compare compares the ebuild of pkg with that of the same version in its repository, and adds what changed.

@@ -51,7 +51,7 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	}
 
 	for _, index := range unmatched {
-		o.problem(errNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
+		o.problem(cli.ErrNoMatch.Error()+" "+opts.args[index], cli.ExitFound)
 	}
 
 	switch opts.question {

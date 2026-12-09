@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -8,6 +9,9 @@ import (
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
+
+// ErrNoMatch reports a package named on a command line that matches no installed package.
+var ErrNoMatch = errors.New("no installed package matches")
 
 // anyCategory stands in for the category of a name with a version and without a category while it is parsed: the
 // atoms of Portage take "*" for a category without a version alone.
@@ -43,6 +47,21 @@ func ParseAtoms(args []string) ([]atom.Dep, error) {
 	}
 
 	return deps, nil
+}
+
+// Choose returns the installed packages that deps match, every one without deps, and fails with ErrNoMatch on the
+// first of args, the words that deps were parsed from, that matches none.
+func Choose(installed []vdb.Package, deps []atom.Dep, args []string) ([]vdb.Package, error) {
+	if len(deps) == 0 {
+		return installed, nil
+	}
+
+	chosen, unmatched := Select(installed, deps)
+	if len(unmatched) > 0 {
+		return nil, fmt.Errorf("%w %s", ErrNoMatch, args[unmatched[0]])
+	}
+
+	return chosen, nil
 }
 
 // Select returns the installed packages that deps match, each once and in the order of installed, and the
