@@ -11,12 +11,13 @@ import (
 	"path"
 	"strconv"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/installed"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/pkgdb"
-	"github.com/inode64/glus/portage/vdb"
 )
 
 const command = "glus kernel"
@@ -31,6 +32,12 @@ leads to, as vmlinuz and vmlinuz.old do, or was built from the sources that esel
 A path that a package installed, as the sources of gentoo-sources, the modules of gentoo-kernel-bin or those that
 an external module such as nvidia-drivers put there, is left to its package: emerge --depclean removes it. A kernel
 whose modules hold the files of a package is left whole.
+
+On Debian and Ubuntu, the kernels of the linux-image packages, those of Proxmox VE included, are left to their
+packages: apt-get autoremove, which glus clean runs, removes those that apt no longer keeps. clean removes the
+kernels that no package installed, such as those built by hand. After it removes files of /boot, it tells how to
+update the menu of the boot loader: update-grub, or proxmox-boot-tool refresh where Proxmox VE copies the kernels
+to the boot partitions.
 
 Options:
   -p, --pretend  tell what clean would remove, and remove nothing
@@ -49,6 +56,8 @@ const (
 	// exitFailed tells that something could not be removed.
 	exitFailed = 1
 	grubConfig = "/boot/grub/grub.cfg"
+	// proxmoxBootUUIDs lists the boot partitions that proxmox-boot-tool copies the kernels to, when it does.
+	proxmoxBootUUIDs = "/etc/kernel/proxmox-boot-uuids"
 )
 
 var (
@@ -134,6 +143,8 @@ type system struct {
 	remove  func(string) error
 	kernels []kernels.Kernel
 	mount   kernels.Mount
+	// debian tells that the system is a Debian or an Ubuntu, whose apt removes the kernels of its packages.
+	debian bool
 }
 
 func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
@@ -147,12 +158,12 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	database, err := vdb.Open(root)
+	database, err := installed.Open(root)
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	index, err := pkgdb.BuildIndex(ctx, database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
+	index, err := pkgdb.BuildIndex(ctx, database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
@@ -160,6 +171,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	sys := &system{
 		root: root, index: index, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
 		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
+		debian: database.Family == distro.Debian,
 	}
 
 	if opts.action == listAction {

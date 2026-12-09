@@ -316,15 +316,38 @@ func (s *system) cleanSummary(run *cleaning) int {
 		text += "\n"
 	}
 
-	if run.left > 0 {
+	switch {
+	case run.left == 0:
+	case s.debian:
+		text += "A package installed what was left: apt-get autoremove, which glus clean runs, removes the " +
+			"kernels that apt no longer keeps\n"
+	default:
 		text += "A package installed what was left: emerge --depclean removes it when nothing needs it, and " +
 			"emerge @module-rebuild builds external modules for the selected kernel\n"
 	}
 
-	_, err := s.root.Lstat(grubConfig)
-	if run.bootChanged && !run.pretend && err == nil {
-		text += "Update the menu of the boot loader: grub-mkconfig -o " + grubConfig + "\n"
+	if menu := s.bootMenu(); run.bootChanged && !run.pretend && menu != "" {
+		text += "Update the menu of the boot loader: " + menu + "\n"
 	}
 
 	return cli.Write(run.out, text, cli.ExitOK)
+}
+
+// bootMenu is the command that updates the menu of the boot loader after files of /boot went, or empty without a
+// boot loader that keeps one: proxmox-boot-tool copies the kernels to the boot partitions that it lists, and grub
+// reads the menu that update-grub writes on Debian and Ubuntu.
+func (s *system) bootMenu() string {
+	_, proxmox := s.root.Lstat(proxmoxBootUUIDs)
+	_, grub := s.root.Lstat(grubConfig)
+
+	switch {
+	case proxmox == nil:
+		return "proxmox-boot-tool refresh"
+	case grub != nil:
+		return ""
+	case s.debian:
+		return "update-grub"
+	default:
+		return "grub-mkconfig -o " + grubConfig
+	}
 }

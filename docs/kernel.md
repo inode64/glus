@@ -3,7 +3,8 @@
 `glus kernel` lists the kernels of the system, and removes those it no longer
 needs: their files in `/boot`, their modules in `/lib/modules` and the source
 trees of `/usr/src` they were built from. A kernel update leaves the old ones
-behind, and `/boot` fills.
+behind, and `/boot` fills. On Debian and Ubuntu, it leaves the kernels of
+packages to apt: see [Debian and Ubuntu](#debian-and-ubuntu).
 
 ```sh
 glus kernel list          # the kernels, with their paths and what keeps them
@@ -75,6 +76,31 @@ entries, in `/boot/loader/entries`, `/efi/loader/entries`,
 `/boot/efi/loader/entries`, or `EFI/Linux` under `/boot`, `/efi` or
 `/boot/efi`: `kernel-install` installs those kernels and removes them. `list`
 tells which directory and goes on.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, the kernels of the `linux-image` packages, those of
+Proxmox VE included, are left whole to their packages: their modules hold the
+files of a package. `apt-get autoremove`, which `glus clean` runs, removes those
+that apt no longer keeps, the running one and the newest two kept. `clean`
+removes the kernels that no package installed, such as those built by hand, and
+a kernel's `initrd.img` with them.
+
+After it removes files of `/boot`, it tells to update the menu of the boot
+loader: `proxmox-boot-tool refresh` when `/etc/kernel/proxmox-boot-uuids` lists
+the boot partitions that Proxmox VE copies the kernels to, or else
+`update-grub` when `/boot/grub/grub.cfg` exists.
+
+```text
+6.12.9-amd64: kept: running, among the 2 newest
+6.12.8-amd64: kept: among the 2 newest
+6.12.6-amd64: left to linux-image-6.12.6-amd64=6.12.6-1, whose files its modules hold
+  /boot/System.map-6.12.6-amd64 (83), of linux-image-6.12.6-amd64=6.12.6-1
+  /boot/config-6.12.6-amd64 (279.5K), of linux-image-6.12.6-amd64=6.12.6-1
+  /boot/initrd.img-6.12.6-amd64 (71.2M)
+  /boot/vmlinuz-6.12.6-amd64 (11.4M), of linux-image-6.12.6-amd64=6.12.6-1
+  /lib/modules/6.12.6-amd64 (412M), of linux-image-6.12.6-amd64=6.12.6-1
+```
 
 ## Options and exit status
 

@@ -86,6 +86,7 @@ const gentooUsage = usageHead +
 const debianUsage = usageHead +
 	`  clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
   doctor        tell what the system needs, without changing anything
+  kernel        list the kernels, or remove those of /boot and /lib/modules that no package installed
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   maintain      configure what dpkg left unfinished and check the system, without upgrading packages
   qcheck        check that the files of the installed packages are as dpkg recorded them
