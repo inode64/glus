@@ -89,7 +89,7 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 			want: []string{
 				"hook before-compile\netc-update --automode -5 /etc/portage\n" + webappsCall +
 					"\nemerge --color n @preserved-rebuild\n" + perlCall + " -- -v --fail-clean=y --color n\n" + revdepCall +
-					" -- -v --fail-clean y --color n\n" + glusFn + " qcheck\nhook after-compile\nemaint --fix world",
+					" -- -v --fail-clean y --color n\n" + glusFn + " qcheck\nhook after-compile\nglus world --fix",
 			},
 			// The clean key of glus.yml is update's: glus maintain removes nothing.
 			lack: []string{"hook before-sync", syncCall, "--depclean", ecleanCall, "-u portage", "emaint --fix merges"},

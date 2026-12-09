@@ -29,6 +29,7 @@ import (
 	"github.com/inode64/glus/internal/securitycmd"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/internal/webappscmd"
+	"github.com/inode64/glus/internal/worldcmd"
 )
 
 const (
@@ -69,6 +70,7 @@ Commands:
   sync          update the Portage repositories as the maintenance run does, with its hooks, lock and logs
   update        the maintenance run: sync Portage, update the system and check it
   webapps       upgrade the copies of web applications and run what each one needs after an update
+  world         check selected packages and sets, or repair invalid and uninstalled selections
 `
 
 func main() {
@@ -121,6 +123,7 @@ func commands() map[string]command {
 		"security":     securitycmd.Run,
 		"status":       updatecmd.Status,
 		"webapps":      webappscmd.Run,
+		"world":        worldcmd.Run,
 	}
 }
 

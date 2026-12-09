@@ -279,7 +279,7 @@ func (j *job) planMaintenance() {
 	}
 
 	j.add("Maintain world metadata", func() int {
-		return j.run.pretendCommand(concat([]string{emaintProgram}, j.emaintArgs, []string{"world"}))
+		return j.run.pretendCommand(concat([]string{j.sys.glus, "world"}, j.emaintArgs))
 	})
 
 	if set.clean == yes {

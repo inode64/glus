@@ -161,8 +161,8 @@ func TestEmaintRepairsOnlyOutsidePretend(t *testing.T) {
 		got := fix.run(t, planFlag, colorOff, test.option)
 
 		assertStatus(t, got, 0)
-		assertContains(t, got.stdout, "emaint "+test.action+" world \n", "emaint "+test.action+" --yes merges \n")
-		assertLacks(t, got.stdout, "emaint "+test.other)
+		assertContains(t, got.stdout, "glus world "+test.action+" \n", "emaint "+test.action+" --yes merges \n")
+		assertLacks(t, got.stdout, "emaint "+test.other, "glus world "+test.other)
 	}
 }
 

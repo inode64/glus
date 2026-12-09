@@ -272,7 +272,7 @@ attempted:
     leaves both out.
 
 11. When the run does not pretend, run `GLUS_AFTER_COMPILE`. Then run
-    `emaint world`. With `--clean`, remove old binary packages with
+    [`glus world --fix`](docs/world.md). With `--clean`, remove old binary packages with
     `glus eclean packages` when the host uses binary packages or has clients,
     then distfiles with `glus eclean distfiles`. Install the binary packages
     on the clients of `GLUS_CLIENTS` (see [docs/clients.md](docs/clients.md)),

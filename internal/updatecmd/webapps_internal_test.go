@@ -40,7 +40,7 @@ func TestPretendingOnlyTellsWhatTheWebApplicationsNeed(t *testing.T) {
 
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag), 0)
 
-	if calls := fix.calls(t, glusFn); !slices.Equal(calls, []string{webappsCall + " --pretend"}) {
+	if calls := fix.calls(t, glusFn); !slices.Equal(calls, []string{webappsCall + " --pretend", "glus world --check"}) {
 		t.Errorf("calls %q", calls)
 	}
 }
