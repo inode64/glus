@@ -177,8 +177,13 @@ func (s *settings) hooks() []string {
 	case clientsCommand:
 		return clientHooks()
 	default:
-		return append([]string{beforeSync, afterSync, beforeCompile, afterCompile}, clientHooks()...)
+		return allHooks()
 	}
+}
+
+// allHooks are the hooks of glus.yml, in the order that a run meets them.
+func allHooks() []string {
+	return append([]string{beforeSync, afterSync, beforeCompile, afterCompile}, clientHooks()...)
 }
 
 // clientHooks are the hooks of the update of the clients: the first runs here, the others on each client.

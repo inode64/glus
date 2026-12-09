@@ -52,12 +52,21 @@ func listKeys() []string {
 	return []string{"exclude", "packages", "clients", "clients_etc_exclude", "audit_exclude"}
 }
 
-// hookKeys are the keys of the hooks section.
+// hookKeys are the keys of the hooks section, one for each hook.
 func hookKeys() []string {
-	return []string{
-		"before_sync", "after_sync", "before_compile", "after_compile", "before_clients", "client_keeps_etc",
-		"client_prepare", "client_mounted", "client_finish",
+	hooks := allHooks()
+
+	keys := make([]string, 0, len(hooks))
+	for _, hook := range hooks {
+		keys = append(keys, hookKey(hook))
 	}
+
+	return keys
+}
+
+// hookKey is the key of the hooks section that sets the variable of a hook, whose name glusVariable gives.
+func hookKey(variable string) string {
+	return strings.ToLower(strings.TrimPrefix(variable, "GLUS_"))
 }
 
 // healthchecksCommands are the keys of the healthchecks section: the commands that report to a check of their own.
@@ -147,10 +156,8 @@ func gentooSettings() map[string]string {
 		settings[glusVariable(key)] = key
 	}
 
-	for _, hook := range []string{
-		"before_clients", "client_keeps_etc", "client_prepare", "client_mounted", "client_finish",
-	} {
-		settings[glusVariable(hook)] = hook + " of the hooks"
+	for _, hook := range clientHooks() {
+		settings[hook] = hookKey(hook) + " of the hooks"
 	}
 
 	for _, command := range []string{clientsCommand, webappsCommand} {
