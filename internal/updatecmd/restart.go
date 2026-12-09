@@ -55,18 +55,22 @@ func (j *job) staleSummary() []string {
 	return append(lines, kernelSummary(stale.ReadKernel(j.sys.root))...)
 }
 
+// rebootRequiredFile is where the packages of Debian and Ubuntu ask for a reboot; the file with ".pkgs" after its
+// name names them.
+const rebootRequiredFile = "/run/reboot-required"
+
 // rebootRequired words the reboot that the packages of Debian and Ubuntu asked for in /run/reboot-required, with
 // the packages that reboot-required.pkgs names, each once.
 func rebootRequired(root *fsroot.Root) []string {
-	_, err := root.Lstat("/run/reboot-required")
+	_, err := root.Lstat(rebootRequiredFile)
 	if err != nil {
 		return nil
 	}
 
-	required := []string{"Reboot required, as /run/reboot-required tells"}
+	required := []string{"Reboot required, as " + rebootRequiredFile + " tells"}
 
 	// The packages are a detail: without them, the reboot is still told.
-	content, err := root.ReadFile("/run/reboot-required.pkgs")
+	content, err := root.ReadFile(rebootRequiredFile + ".pkgs")
 	if err != nil {
 		return required
 	}
