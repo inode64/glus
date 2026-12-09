@@ -182,19 +182,27 @@ func (j *job) planBeforeCompile() {
 	}
 }
 
+// disabledOrPretend is why a step that the settings or pretend mode leave out does not run.
+const disabledOrPretend = "Disabled or pretend mode"
+
 func (j *job) planSync() {
 	const step = "Sync portage"
 
 	switch {
 	case j.syncWord == yes && j.set.pretend != yes:
-		j.addHook("Before sync hook", beforeSync)
-		j.add(step, j.syncPortage)
-		j.addHook("After sync hook", afterSync)
+		j.addSync(step, j.syncPortage)
 	case j.syncSkip != "" && j.set.pretend != yes:
 		j.add(step, func() int { return j.skip(j.syncSkip) })
 	default:
-		j.add(step, func() int { return j.skip("Disabled or pretend mode") })
+		j.add(step, func() int { return j.skip(disabledOrPretend) })
 	}
+}
+
+// addSync adds the step that syncs the repositories or the package lists, between the sync hooks.
+func (j *job) addSync(step string, run func() int) {
+	j.addHook("Before sync hook", beforeSync)
+	j.add(step, run)
+	j.addHook("After sync hook", afterSync)
 }
 
 func (j *job) planSets() {

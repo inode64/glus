@@ -121,14 +121,12 @@ func (j *job) planListsUpdate() {
 	const step = "Update package lists"
 
 	if j.set.sync == no || j.set.pretend == yes {
-		j.add(step, func() int { return j.skip("Disabled or pretend mode") })
+		j.add(step, func() int { return j.skip(disabledOrPretend) })
 
 		return
 	}
 
-	j.addHook("Before sync hook", beforeSync)
-	j.add(step, func() int { return j.aptGet(commandFlags{}, transient, "update") })
-	j.addHook("After sync hook", afterSync)
+	j.addSync(step, func() int { return j.aptGet(commandFlags{}, transient, "update") })
 }
 
 // addAutoremove removes the packages that nothing needs, which keep their configuration files.
