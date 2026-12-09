@@ -104,6 +104,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	})
 }
 
+// Validate checks a query without opening the installed database. MCP shares the CLI's argument rules.
+func Validate(args []string) error {
+	_, err := parse(args)
+
+	return err
+}
+
 func parse(args []string) (*options, error) {
 	opts := options{kinds: nil, root: "/", question: "", args: nil, deps: nil, asJSON: false}
 	kinds := ""

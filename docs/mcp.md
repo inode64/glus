@@ -32,15 +32,24 @@ level of its client reaches.
 | `doctor` | `read` | `glus doctor --json`; maintenance needs |
 | `security` | `read` | `glus security --json`; applicable Gentoo advisories |
 | `status` | `read` | `glus status`; active or last maintenance run |
-| `query` | `read` | Required: `question` (`belongs`, `depends`, `files` or `uses`) and `target` (a path or an atom) |
+| `query` | `read` | Required: `question`; `target` or `packages` selects entries; see [Query](#query) |
 | `history` | `read` | CLI package/date filters, limits, ordering and modes; see [History](#history) |
 | `audit` | `backup` | `glus audit --json`; accounts, logins and permissions |
 | `logs` | `backup` | `run`: `last` (default) or a run reference; optional `step`: a number or `standalone` |
 | `plan` | `backup` | `scope`: `security` (default), `system` or `world`; `glus update --plan` |
 
-For `query`, `belongs` requires an absolute path and reports package ownership,
-without returning that file's contents. The other questions require a package
-atom. After connecting, an MCP client can use these `tools/call` parameters:
+### Query
+
+`question` accepts the CLI's `belongs`, `depends`, `files`, `list`, `size` and
+`uses`. `belongs` requires an absolute `target` path and reports ownership,
+without returning that file's contents. Other questions accept one atom in
+`target`, or multiple space-separated atoms in `packages`, including version,
+slot, repository and wildcard filters. The two arguments cannot be combined.
+`list` and `size` select all installed packages when neither is supplied;
+`depends`, `files` and `uses` require a selection. `files` also accepts `type`,
+the same comma-separated path kinds as CLI `--type`, such as `obj,sym`.
+
+After connecting, an MCP client can use these `tools/call` parameters:
 
 ```json
 {
@@ -48,6 +57,14 @@ atom. After connecting, an MCP client can use these `tools/call` parameters:
   "arguments": {"question": "uses", "target": "sys-apps/portage"}
 }
 ```
+
+To list installed packages, use:
+
+```json
+{"name":"query","arguments":{"question":"list"}}
+```
+
+For a filtered list, add `"packages":"*electron* dev-lang/rust"`.
 
 ### History
 

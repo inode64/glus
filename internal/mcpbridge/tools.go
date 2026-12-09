@@ -7,13 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
-
-	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -103,16 +100,7 @@ func Definitions() []Definition {
 			Required:     nil,
 			Level:        LevelRead,
 		},
-		{
-			Name:        queryTool,
-			Description: "Query installed package ownership, dependencies, files or USE flags.",
-			Parameters: map[string][]string{
-				questionParam: {belongsQuestion, "depends", "files", "uses"}, targetParam: nil,
-			},
-			Required:     []string{questionParam, targetParam},
-			Descriptions: nil,
-			Level:        LevelRead,
-		},
+		queryDefinition(),
 		historyDefinition(),
 		{
 			Name:         logsTool,
@@ -224,22 +212,6 @@ func (d Definition) validate(args map[string]string) error {
 	}
 
 	return nil
-}
-
-func queryCommand(args map[string]string) ([]string, error) {
-	question, target := args[questionParam], args[targetParam]
-	if question == belongsQuestion {
-		if !filepath.IsAbs(target) {
-			return nil, fmt.Errorf("%w: target must be absolute", errRequest)
-		}
-	} else {
-		_, err := cli.ParseAtoms([]string{target})
-		if err != nil || strings.HasPrefix(target, "-") || !packageReference.MatchString(target) {
-			return nil, fmt.Errorf("%w: invalid package atom", errRequest)
-		}
-	}
-
-	return []string{queryTool, jsonFlag, question, target}, nil
 }
 
 func logsCommand(args map[string]string) ([]string, error) {

@@ -55,11 +55,11 @@ func TestRequestsHaveFixedCommands(t *testing.T) {
 		{statusTool, `{}`, []string{statusTool}},
 		{
 			queryTool, `{"question":"uses","target":"sys-apps/portage"}`,
-			[]string{queryTool, jsonFlag, "uses", "sys-apps/portage"},
+			[]string{queryTool, jsonFlag, "uses", "--", "sys-apps/portage"},
 		},
 		{
 			queryTool, `{"question":"belongs","target":"/usr/bin/file with spaces"}`,
-			[]string{queryTool, jsonFlag, "belongs", "/usr/bin/file with spaces"},
+			[]string{queryTool, jsonFlag, "belongs", "--", "/usr/bin/file with spaces"},
 		},
 		{historyTool, `{}`, []string{historyTool, jsonFlag}},
 		{
@@ -352,6 +352,7 @@ func TestHelperStopsReadingAnAbandonedRequest(t *testing.T) {
 
 func FuzzRequestCommand(f *testing.F) {
 	f.Add(queryTool, `{"question":"uses","target":"sys-apps/portage"}`)
+	f.Add(queryTool, `{"question":"list","packages":"*electron* dev-lang/rust"}`)
 	f.Add(planTool, `{"scope":"world"}`)
 	f.Add(logsTool, `{"run":"../../etc/shadow"}`)
 	f.Add(historyTool, `{"date":"yesterday","limit":"20","reverse":"true","packages":"electron-bin"}`)

@@ -16,6 +16,7 @@ import (
 
 const (
 	statusTool = "status"
+	rootFlag   = "--root"
 	helpdesk   = "helpdesk"
 )
 

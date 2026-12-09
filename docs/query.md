@@ -1,5 +1,9 @@
 # glus query
 
+The [MCP query tool](mcp.md#query) exposes the same questions and validates
+their arguments with the CLI parser. Use `target` for one package or path,
+`packages` for several package filters, and `type` for `files --type`.
+
 `glus query` tells what the database of installed packages, `/var/db/pkg`,
 records, as `equery` and the applets of portage-utils do, without running
 Portage: installed versions, slots and repositories, which package records a

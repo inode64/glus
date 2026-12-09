@@ -41,7 +41,7 @@ func historyCaller(t *testing.T, dir string) caller {
 
 		var stdout, stderr bytes.Buffer
 
-		status := historycmd.Run(ctx, append([]string{"--root", dir}, command[1:]...), &stdout, &stderr)
+		status := historycmd.Run(ctx, append([]string{rootFlag, dir}, command[1:]...), &stdout, &stderr)
 
 		var data any
 
@@ -93,7 +93,7 @@ func assertHistoryResult(t *testing.T, dir string, client *mcp.ClientSession, ar
 
 	var stdout, stderr bytes.Buffer
 
-	status := historycmd.Run(t.Context(), append([]string{"--root", dir, "--json"}, flags...), &stdout, &stderr)
+	status := historycmd.Run(t.Context(), append([]string{rootFlag, dir, "--json"}, flags...), &stdout, &stderr)
 
 	var expected any
 
