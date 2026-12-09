@@ -172,16 +172,7 @@ func (s *session) upgrade(
 	unfinished string,
 	steps []string,
 ) string {
-	var plan []string
-	if unfinished != "" {
-		plan = append(plan, "finish the upgrade from "+unfinished)
-	}
-
-	if len(steps) > 0 {
-		plan = append(plan, "upgrade to "+strings.Join(steps, ", then "))
-	}
-
-	s.printf(">>> %s: %s\n", install, strings.Join(plan, ", then "))
+	s.printf(">>> %s: %s\n", install, upgradePlan(unfinished, steps))
 
 	owner, err := s.runAs(install, definition)
 	if err != nil {
@@ -225,6 +216,21 @@ func (s *session) upgrade(
 	}
 
 	return from
+}
+
+// upgradePlan words what upgrade does: it finishes the upgrade from unfinished, when it is not empty, then upgrades
+// through steps.
+func upgradePlan(unfinished string, steps []string) string {
+	var plan []string
+	if unfinished != "" {
+		plan = append(plan, "finish the upgrade from "+unfinished)
+	}
+
+	if len(steps) > 0 {
+		plan = append(plan, "upgrade to "+strings.Join(steps, ", then "))
+	}
+
+	return strings.Join(plan, ", then ")
 }
 
 // upgradeTo upgrades the copy from a version to target, and tells whether it did. The mark of the upgrade keeps it
