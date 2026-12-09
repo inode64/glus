@@ -131,17 +131,7 @@ func (o *output) dependsDpkg(records, targets []dpkg.Package, opts *options, unm
 			needed[dependencyName(dependency.Atom)] = true
 		}
 
-		if opts.asJSON {
-			report.Dependents = append(report.Dependents, dependentReport{
-				packageReport: reportPackage(pkg.Neutral()), Dependencies: found,
-			})
-
-			continue
-		}
-
-		for _, line := range describeDependencies(found, ", among alternatives") {
-			o.line(pkg.ID() + ": " + line)
-		}
+		o.dependent(&report, opts.asJSON, pkg.Neutral(), found, ", among alternatives")
 	}
 
 	o.unneeded(targets, needed, opts, unmatched)

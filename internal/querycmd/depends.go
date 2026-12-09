@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -56,18 +57,7 @@ func (o *output) depends(
 		}
 
 		markNeeded(needed, opts.deps, targets, found)
-
-		if opts.asJSON {
-			report.Dependents = append(report.Dependents, dependentReport{
-				packageReport: reportPackage(pkg.Neutral()), Dependencies: found,
-			})
-
-			continue
-		}
-
-		for _, line := range describeDependencies(found, " in || ( )") {
-			o.line(pkg.CPV.String() + ": " + line)
-		}
+		o.dependent(&report, opts.asJSON, pkg.Neutral(), found, " in || ( )")
 	}
 
 	for index, isNeeded := range needed {
@@ -78,6 +68,24 @@ func (o *output) depends(
 
 	if opts.asJSON {
 		o.json(report)
+	}
+}
+
+// dependent adds pkg and the dependencies found of it to report with asJSON, or else tells them, with among after
+// those that are alternatives.
+func (o *output) dependent(
+	report *dependsReport, asJSON bool, pkg pkgdb.Package, found []dependencyReport, among string,
+) {
+	if asJSON {
+		report.Dependents = append(report.Dependents, dependentReport{
+			packageReport: reportPackage(pkg), Dependencies: found,
+		})
+
+		return
+	}
+
+	for _, line := range describeDependencies(found, among) {
+		o.line(pkg.String() + ": " + line)
 	}
 }
 
