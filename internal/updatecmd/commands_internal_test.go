@@ -116,6 +116,16 @@ func TestCleanRemovesBinaryPackagesOnlyWhereTheHostUsesThem(t *testing.T) {
 		"emerge --color n --pretend --depclean\n"+ecleanCall+" -p packages\n"+ecleanCall+" -p distfiles")
 }
 
+func TestCleanRemovesTheBuildDependenciesWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	// A host that installs binary packages needs no build tools.
+	fix := commandFixture(t, cleanCommand, "")
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag, "--with-bdeps=n"), 0)
+	assertContains(t, allCalls(t, fix), "emerge --color n --with-bdeps=n --pretend --depclean\n")
+}
+
 func TestSyncFollowsGlusSync(t *testing.T) {
 	t.Parallel()
 
@@ -164,6 +174,7 @@ func TestCommandsRefuseTheOptionsThatDoNotApply(t *testing.T) {
 		{cleanCommand, "--system"},
 		{cleanCommand, "--qcheck"},
 		{maintainCommand, "--clean"},
+		{maintainCommand, "--with-bdeps"},
 		{maintainCommand, fetchFlag},
 		{maintainCommand, "-S"},
 	} {

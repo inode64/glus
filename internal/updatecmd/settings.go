@@ -46,6 +46,7 @@ const (
 	checkGroup   // glus maintain: the checks
 	pretendGroup // glus clean, glus maintain and glus clients: whether they only show what they would do
 	clientsGroup // glus clients: how the clients are updated
+	depsGroup    // glus clean: which installed dependencies count
 )
 
 var (
@@ -413,7 +414,7 @@ func (s *settings) words() []namedSetting {
 	return []namedSetting{
 		{&s.exclude, []string{"-e", "-X", "--exclude"}, emergeGroup},
 		{&s.packages, []string{"-p", "--packages"}, updateOnly},
-		{&s.withBdeps, []string{"--with-bdeps"}, updateOnly},
+		{&s.withBdeps, []string{"--with-bdeps"}, depsGroup},
 		{&s.binary, []string{"-b", "--binary"}, emergeGroup},
 		{&s.color, []string{"--color"}, runGroup},
 		{&s.email, []string{"--email", "-email"}, runGroup},
@@ -436,7 +437,7 @@ func (s *settings) takes(group int) bool {
 	case syncCommand:
 		return group == runGroup || group == syncGroup
 	case cleanCommand:
-		return group == runGroup || group == emergeGroup || group == pretendGroup
+		return group == runGroup || group == emergeGroup || group == pretendGroup || group == depsGroup
 	case maintainCommand:
 		return group == runGroup || group == emergeGroup || group == checkGroup || group == pretendGroup
 	case clientsCommand:

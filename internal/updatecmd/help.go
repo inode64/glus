@@ -76,7 +76,9 @@ const (
 
      --with-bdeps <y|n>
         Include or omit installed build dependencies in emerge's calculation.
-        By default emerge decides, except --world, --full and --go use y.
+        By default emerge decides, except that the updates of world and of Go
+        use y. With n, glus clean also removes what only builds packages, for
+        a host that installs binary packages.
 
      --packages-only <PACKAGES>
         Update only these packages and their required dependencies.

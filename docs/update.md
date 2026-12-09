@@ -179,7 +179,11 @@ glus maintain --plan
   use (see [docs/clients.md](clients.md#removing-unused-packages)), then
   `glus eclean packages` when the host uses binary packages (`--binary`) or
   has clients, and then `glus eclean distfiles`, as `glus update --clean` does.
-  It builds nothing and runs no hook.
+  It builds nothing and runs no hook. With `--with-bdeps=n`, depclean removes
+  too the packages that only build others, such as compilers and build tools
+  outside `@system`: for a host that installs binary packages, as
+  `clients_clean` does on the clients; one that builds from source installs
+  them again with its next build.
 * `glus clients` installs the binary packages of the host on its clients; see
   [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:
