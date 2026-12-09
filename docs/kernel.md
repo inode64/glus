@@ -11,6 +11,7 @@ glus kernel list          # the kernels, with their paths and what keeps them
 glus kernel clean -p      # tell what clean would remove
 glus kernel clean         # remove the kernels that nothing keeps
 glus kernel clean -k 3    # keep the three newest
+glus kernel modules       # the packages that build kernel modules, and for which kernels
 ```
 
 ## The kernels
@@ -77,6 +78,31 @@ entries, in `/boot/loader/entries`, `/efi/loader/entries`,
 `/boot/efi`: `kernel-install` installs those kernels and removes them. `list`
 tells which directory and goes on.
 
+## External modules
+
+`modules` tells the installed packages that build kernel modules out of the
+kernel's tree, as `nvidia-drivers`, `zfs-kmod` or `dahdi` do: those that inherit
+`linux-mod-r1`, or the older `linux-mod`, with the kernels whose
+`/lib/modules` directory holds their modules, newest first. Such a package
+builds them for one kernel, the one that `/usr/src/linux` selects when it is
+built: after a new kernel is installed, the kernel boots without them until
+`emerge @module-rebuild` builds them again.
+
+```text
+=x11-drivers/nvidia-drivers-580.95.05: 6.12.50-gentoo; none for 6.12.58-gentoo, the newest kernel
+=sys-fs/zfs-kmod-2.3.4: 6.12.58-gentoo, 6.12.50-gentoo
+2 packages build kernel modules; 1 without those of 6.12.58-gentoo: emerge @module-rebuild
+```
+
+The newest kernel is the newest of `/boot`, the one that boots next, or the
+newest of `/lib/modules` when `/boot` holds none. A package without the
+modules of the running kernel, when a newer one is installed, is told as well:
+the running kernel cannot load them, until the reboot. A package built without
+modules, as `nvidia-drivers` with `USE=-modules`, does not count. The exit
+status is 1 when a package has no modules for the newest kernel. `modules` is
+only for Gentoo: on Debian and Ubuntu, DKMS builds the modules of each kernel
+that apt installs.
+
 ## Debian and Ubuntu
 
 On Debian and Ubuntu, the kernels of the `linux-image` packages, those of
@@ -109,9 +135,11 @@ the boot partitions that Proxmox VE copies the kernels to, or else
 | `-p`, `--pretend` | tell what `clean` would remove, and remove nothing |
 | `-k N`, `--keep N` | keep the N newest kernels, 2 by default, besides the running one |
 
-The exit status is 0 when done, 1 when something could not be removed, 2 for
-usage errors, and 3 when the system could not be read, or `clean` refused to
+The exit status is 0 when done, 1 when something could not be removed, or
+`modules` found a package without the modules of the newest kernel, 2 for usage
+errors, and 3 when the system could not be read, or `clean` refused to
 run.
 
 `glus doctor` tells when `/boot` is not mounted, or has no room for another
-kernel, and points here.
+kernel, and points here; its `modules` check tells the packages without the
+modules of the newest kernel.

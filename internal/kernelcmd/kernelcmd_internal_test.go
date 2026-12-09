@@ -255,7 +255,7 @@ func TestKernelArguments(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	if status := Run(t.Context(), []string{"--help"}, &stdout, &stderr); status != cli.ExitOK ||
-		!strings.HasPrefix(stdout.String(), "usage: glus kernel [options] list|clean\n") {
+		!strings.HasPrefix(stdout.String(), "usage: glus kernel [options] list|clean|modules\n") {
 		t.Errorf("--help: %d %q", status, stdout.String())
 	}
 }

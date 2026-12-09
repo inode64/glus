@@ -28,6 +28,7 @@ GLUS doctor on host: 4 checks need attention
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
   ok         kernel: 6.12.58-gentoo runs, the newest installed
+  ok         modules: 1 package builds kernel modules for 6.12.58-gentoo
   ok         boot: 412.0M free, and a kernel takes 107.9M
   ok         free-space: /var/tmp/portage (PORTAGE_TMPDIR): 18.4 GiB, /var/cache/distfiles (DISTDIR): 71.1 GiB
 ```
@@ -62,6 +63,7 @@ restricted helper while the MCP server remains unprivileged.
 | `binpkgs` | installed packages have no binary package in `PKGDIR` |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
+| `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none for the newest kernel |
 | `boot` | fstab mounts `/boot` at boot and it is not mounted, or it lacks the room of another kernel |
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 
@@ -90,6 +92,14 @@ not count, nor one that a newer slot satisfies as well. A slot that nothing
 keeps asks for attention, and so does a `gcc-config` that selects an older
 installed gcc than the newest; the items still list the slots that are kept.
 `emerge --depclean` removes a slot that nothing keeps.
+
+`modules` compares the packages that inherit `linux-mod-r1` or `linux-mod` with
+the newest kernel, the one that boots next, as [glus kernel
+modules](kernel.md#external-modules) does: without its modules, that kernel
+boots without the driver. `emerge @module-rebuild` builds them, for the kernel
+that `/usr/src/linux` selects; the hint asks for it before the reboot when a
+newer kernel waits for one. In a container, which runs the kernel of its host,
+it is `skipped`.
 
 `boot` reads fstab and the mount table: `/boot` with `noauto`, which the system
 mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or

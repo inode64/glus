@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
@@ -499,6 +500,49 @@ func (d *doctor) kernel() finding {
 	}
 
 	return found(name, stateOK, kernel.Running+" runs, the newest installed", "", nil)
+}
+
+// modules tells the packages that built kernel modules out of the kernel's tree and hold none for the newest
+// kernel: it would boot without them.
+func (d *doctor) modules(ctx context.Context) finding {
+	const name = "modules"
+
+	if distro.Container(d.root) {
+		return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)
+	}
+
+	database, err := vdb.Open(d.root)
+	if err != nil {
+		return unknown(name, err)
+	}
+
+	list, err := kernels.ExternalModules(ctx, database)
+	if err != nil {
+		return unknown(name, err)
+	}
+
+	kernel := stale.ReadKernel(d.sys.root)
+
+	switch {
+	case len(list) == 0:
+		return found(name, stateOK, "no package builds kernel modules", "", nil)
+	case kernel.Newest == "":
+		return found(name, stateUnknown, "the newest kernel cannot be told", "", nil)
+	}
+
+	hint := "emerge @module-rebuild"
+	if kernel.Pending() {
+		hint += " before the reboot"
+	}
+
+	var lacking []string
+	for _, item := range kernels.Lacking(list, kernel.Newest) {
+		lacking = append(lacking, item.String())
+	}
+
+	return tally(name, cli.Plural(len(list), "package builds", "packages build")+" kernel modules for "+kernel.Newest,
+		"package without the modules of "+kernel.Newest, "packages without the modules of "+kernel.Newest, hint,
+		lacking)
 }
 
 // freeSpace tells the filesystems of the builds with less free space than min_free_gb.

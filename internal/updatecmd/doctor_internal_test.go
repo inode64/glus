@@ -86,6 +86,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients\n",
 		"\n  ok         restart: no process runs replaced files\n",
 		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
+		"\n  ok         modules: no package builds kernel modules\n",
 		"\n  ok         boot: 1.0T free\n",
 		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
 }
@@ -215,7 +216,7 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 
 	want := []string{
 		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "eapi",
-		"old-slots", "binpkgs", "restart", "kernel", "boot", "free-space",
+		"old-slots", "binpkgs", "restart", "kernel", "modules", "boot", "free-space",
 	}
 	if report.Attention != 12 || report.Host == "" || !slices.Equal(names, want) ||
 		!slices.Equal(report.Checks[10].Items, []string{"=app-misc/gone-1"}) {
@@ -306,6 +307,33 @@ esac`)
 	got := fix.doctor(t)
 	assertContains(t, got.stdout,
 		"\n  skipped    profile: "+portagetest.MainLocation+" is not mounted; glus update mounts it\n")
+}
+
+func TestDoctorTellsThePackagesWithoutTheModulesOfTheNewestKernel(t *testing.T) {
+	t.Parallel()
+
+	// The driver built its modules for an older kernel, and the running one is the newest.
+	fix, tree := doctorFixture(t, "")
+	tree.Installed("sys-kernel/driver-1", "0", map[string]string{"INHERITED": "linux-info linux-mod-r1"})
+	tree.File("/var/db/pkg/sys-kernel/driver-1/CONTENTS",
+		"obj /lib/modules/6.12.8-gentoo/extra/driver.ko 0123456789abcdef0123456789abcdef 1\n")
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  modules: 1 package without the modules of "+healthyKernel+
+		"; emerge @module-rebuild\n               =sys-kernel/driver-1 (6.12.8-gentoo)\n")
+
+	// Built for the running kernel, the driver lacks the modules of a newer one, which boots next.
+	tree.File("/var/db/pkg/sys-kernel/driver-1/CONTENTS",
+		"obj /lib/modules/"+healthyKernel+"/extra/driver.ko 0123456789abcdef0123456789abcdef 1\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  ok         modules: 1 package builds kernel modules for "+healthyKernel+"\n")
+
+	tree.File("/boot/vmlinuz-6.12.10-gentoo", "")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  modules: 1 package without the modules of 6.12.10-gentoo; "+
+		"emerge @module-rebuild before the reboot\n               =sys-kernel/driver-1 ("+healthyKernel+")\n")
 }
 
 func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {

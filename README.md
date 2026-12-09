@@ -98,7 +98,8 @@ Debian and Ubuntu:
 * `glus kernel`, which lists the kernels of the system and removes those it no
   longer needs: their files of `/boot`, their modules and the source trees
   they were built from, but the running one, the newest and those a package
-  installed. See [docs/kernel.md](docs/kernel.md);
+  installed; it also tells the packages that build kernel modules without
+  those of the newest kernel. See [docs/kernel.md](docs/kernel.md);
 * `glus perl-cleaner`, which builds again the packages that installed Perl
   modules for another Perl, or link to another `libperl`, after an update of
   Perl, as `perl-cleaner --all` does, and removes the files that the old Perl

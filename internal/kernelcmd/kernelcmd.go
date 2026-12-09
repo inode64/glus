@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 
 	"github.com/inode64/glus/distro"
@@ -22,7 +23,7 @@ import (
 
 const command = "glus kernel"
 
-const usage = `usage: glus kernel [options] list|clean
+const usage = `usage: glus kernel [options] list|clean|modules
 
 Lists the kernels of the system, or removes those it no longer needs: their files in /boot, as make install,
 installkernel and the initramfs generators name them, their modules in /lib/modules, and the source trees of
@@ -32,6 +33,10 @@ leads to, as vmlinuz and vmlinuz.old do, or was built from the sources that esel
 A path that a package installed, as the sources of gentoo-sources, the modules of gentoo-kernel-bin or those that
 an external module such as nvidia-drivers put there, is left to its package: emerge --depclean removes it. A kernel
 whose modules hold the files of a package is left whole.
+
+modules tells the packages that build kernel modules out of the kernel's tree, as nvidia-drivers or DAHDI, with
+the kernels they built them for, and those without them for the newest kernel, which boots next: emerge
+@module-rebuild builds them. It is only for Gentoo.
 
 On Debian and Ubuntu, the kernels of the linux-image packages, those of Proxmox VE included, are left to their
 packages: apt-get autoremove, which glus clean runs, removes those that apt no longer keeps. clean removes the
@@ -43,13 +48,15 @@ Options:
   -p, --pretend  tell what clean would remove, and remove nothing
   -k, --keep N   keep the N newest kernels, 2 by default, besides the running one
 
-Exit status: 0 done; 1 something could not be removed; 2 usage errors; 3 incomplete: the system could not be read,
+Exit status: 0 done; 1 something could not be removed, or modules found a package without the modules of the
+newest kernel; 2 usage errors; 3 incomplete: the system could not be read,
 fstab mounts /boot and it is not mounted, or the kernels are entries of the boot loader, which clean leaves alone.
 `
 
 const (
-	listAction  = "list"
-	cleanAction = "clean"
+	listAction    = "list"
+	cleanAction   = "clean"
+	modulesAction = "modules"
 	// defaultKeep is how many of the newest kernels are kept: the one just installed and the one before, to go
 	// back to when it does not boot.
 	defaultKeep = 2
@@ -61,7 +68,7 @@ const (
 )
 
 var (
-	errArguments = errors.New("list or clean the kernels")
+	errArguments = errors.New("list or clean the kernels, or tell their modules")
 	errKeep      = errors.New("--keep takes a number of kernels, 1 or more")
 	// errNotMounted refuses to clean while /boot is not mounted: its kernels would not count, and their modules
 	// would go.
@@ -119,7 +126,7 @@ func parse(args []string) (*options, error) {
 		return nil, err
 	}
 
-	if len(words) != 1 || words[0] != listAction && words[0] != cleanAction {
+	if len(words) != 1 || !slices.Contains([]string{listAction, cleanAction, modulesAction}, words[0]) {
 		return nil, errArguments
 	}
 
@@ -163,15 +170,23 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	index, err := pkgdb.BuildIndex(ctx, database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
 	sys := &system{
-		root: root, index: index, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
+		root: root, index: nil, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
 		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
 		debian: database.Release.Family == distro.Debian,
+	}
+
+	if opts.action == modulesAction {
+		if sys.debian {
+			return fail(stderr, errModulesDebian, cli.ExitUsage)
+		}
+
+		return sys.modules(ctx, database.Portage, stdout, stderr)
+	}
+
+	sys.index, err = pkgdb.BuildIndex(ctx, database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
+	if err != nil {
+		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
 	if opts.action == listAction {

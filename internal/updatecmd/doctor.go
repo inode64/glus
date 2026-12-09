@@ -271,8 +271,8 @@ func (d *doctor) checks(ctx context.Context) []finding {
 
 	return []finding{
 		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
-		d.noEbuild(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.boot(),
-		d.freeSpace(),
+		d.noEbuild(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.modules(ctx),
+		d.boot(), d.freeSpace(),
 	}
 }
 
