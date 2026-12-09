@@ -83,7 +83,7 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 	if opts.asJSON {
 		written = cli.WriteJSON(stdout, stderr, command, map[string][]runningReport{"running": reports}, status)
 	} else {
-		written = cli.Write(stdout, describeRunning(reports, sys.now.Location()), status)
+		written = cli.Write(stdout, describeRunning(reports, candidates, sys.now.Location()), status)
 	}
 
 	return max(written, cli.Write(stderr, strings.Join(notes, ""), status))
@@ -154,24 +154,12 @@ func reportRunning(action emergelog.Action, history []emergelog.Action, now time
 	return report
 }
 
-// describeRunning is a line for each action, as qlop -rt writes it.
-func describeRunning(reports []runningReport, location *time.Location) string {
+func describeRunning(reports []runningReport, actions []emergelog.Action, location *time.Location) string {
 	lines := make([]string, 0, len(reports))
 
-	for _, report := range reports {
-		started, err := time.Parse(time.RFC3339, report.Started)
-		if err != nil {
-			continue
-		}
-
-		arrow := "<<<"
-		if report.Action == string(emergelog.Merge) {
-			arrow = ">>>"
-		}
-
+	for index, report := range reports {
 		elapsed := time.Duration(report.Seconds) * time.Second
-		line := started.In(location).Format(dateLayout) + " " + arrow + " " + report.Package + ": " +
-			elapsed.String() + " so far, "
+		line := describeAction(actions[index], report.Seconds, location) + " (running), "
 
 		switch {
 		case report.Expected == nil:

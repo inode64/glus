@@ -140,7 +140,7 @@ func TestBelongsAsJSON(t *testing.T) {
 
 	owners := report.Paths[0].Owners
 	if len(owners) != 1 || owners[0].Package != bashCPV || owners[0].Slot != "0" ||
-		owners[0].Repository != "gentoo" || owners[0].Claim != claimEntry ||
+		owners[0].Repository != gentooRepo || owners[0].Claim != claimEntry ||
 		owners[0].Entry != (entryReport{Type: "sym", Path: "/bin/sh", Target: bash, MD5: "", MTime: 1}) {
 		t.Fatalf("query belongs --json owners of /bin/sh = %+v", owners)
 	}
@@ -168,7 +168,7 @@ func TestFiles(t *testing.T) {
 			"/usr/lib64/libfoo.so -> libfoo.so.1\n" + libfooPath + "\n"},
 		{args: []string{"--type=dir", "libfoo"}, want: "/usr/lib64/foo\n"},
 		// Several packages: each line starts with its own.
-		{args: []string{"foo"}, want: "dev-lang/foo-1: /usr/bin/foo-1\ndev-lang/foo-2: /usr/bin/foo-2\n"},
+		{args: []string{fooName}, want: "dev-lang/foo-1: /usr/bin/foo-1\ndev-lang/foo-2: /usr/bin/foo-2\n"},
 		{args: []string{"dev-lang/foo:2", "<dev-lang/foo-2"}, want: "dev-lang/foo-1: /usr/bin/foo-1\n" +
 			"dev-lang/foo-2: /usr/bin/foo-2\n"},
 		// A version without a category, as in portage-utils.
@@ -227,7 +227,7 @@ func TestFilesAsJSON(t *testing.T) {
 
 	dir := system(t)
 
-	status, stdout, _ := query(t, filesQuestion, rootFlag, dir, jsonFlag, typeFlag, "obj", "libfoo", "baselayout")
+	status, stdout, _ := query(t, filesQuestion, rootFlag, dir, jsonFlag, typeFlag, objectType, "libfoo", "baselayout")
 
 	var report filesReport
 
@@ -243,7 +243,8 @@ func TestFilesAsJSON(t *testing.T) {
 	}
 
 	files := report.Packages[0].Files
-	if len(files) != 2 || files[1] != (entryReport{Type: "obj", Path: libfooPath, Target: "", MD5: "abcd", MTime: 2}) {
+	if len(files) != 2 ||
+		files[1] != (entryReport{Type: objectType, Path: libfooPath, Target: "", MD5: "abcd", MTime: 2}) {
 		t.Fatalf("query files --json files of %s = %+v", libfooCPV, files)
 	}
 }
@@ -277,16 +278,17 @@ func TestQueryUsage(t *testing.T) {
 		message string
 		args    []string
 	}{
-		{args: nil, message: "glus query: ask belongs, depends, files, size or uses\n"},
+		{args: nil, message: "glus query: ask belongs, depends, files, list, size or uses\n"},
 		{
 			args:    []string{"needs", bash},
-			message: "glus query: unknown question needs: ask belongs, depends, files, size or uses\n",
+			message: "glus query: unknown question needs: ask belongs, depends, files, list, size or uses\n",
 		},
 		{args: []string{"belongs"}, message: "glus query: belongs needs a PATH\n"},
 		{args: []string{"uses"}, message: "glus query: uses needs a PACKAGE\n"},
 		{args: []string{"belongs", "bin/bash"}, message: "glus query: PATH is not absolute: bin/bash\n"},
 		{args: []string{filesQuestion, typeFlag, "obj,link", bash}, message: "glus query: unknown kind of path: link\n"},
-		{args: []string{usesQuestion, typeFlag, "obj", bash}, message: "glus query: --type is for files alone\n"},
+		{args: []string{listQuestion, typeFlag, objectType}, message: "glus query: --type is for files alone\n"},
+		{args: []string{usesQuestion, typeFlag, objectType, bash}, message: "glus query: --type is for files alone\n"},
 		{args: []string{filesQuestion, "dev-lang/"}, message: "glus query: package: "},
 		{args: []string{filesQuestion, "--bogus", bash}, message: "glus query: flag provided but not defined: -bogus\n"},
 	} {
@@ -343,7 +345,7 @@ func TestDepends(t *testing.T) {
 	}
 
 	// The atom tells which of the packages asked about it names; foo-1 alone has a dependent.
-	status, stdout, stderr = query(t, dependsQuestion, rootFlag, dir, "libfoo", "foo", "dev-lang/foo:2", "zsh")
+	status, stdout, stderr = query(t, dependsQuestion, rootFlag, dir, "libfoo", fooName, "dev-lang/foo:2", "zsh")
 	if status != cli.ExitFound || stdout != want ||
 		stderr != "glus query: no installed package matches zsh\nglus query: no installed package depends on foo\n"+
 			"glus query: no installed package depends on dev-lang/foo:2\n" {
@@ -424,7 +426,7 @@ func TestSizeTellsTheLargestPackagesFirst(t *testing.T) {
 	var report sizesReport
 
 	err := json.Unmarshal([]byte(stdout), &report)
-	if err != nil || status != cli.ExitFound || stderr != "glus query: no installed package matches zsh\n" ||
+	if err != nil || status != cli.ExitFound || stderr != missingZsh ||
 		len(report.Packages) != 1 || report.Packages[0].Package != bashCPV || report.Packages[0].Size != 2048 ||
 		report.Packages[0].Files != 1 || report.Size != 2048 {
 		t.Fatalf("query size --json = %d, %+v, %v, stderr %q", status, report, err, stderr)

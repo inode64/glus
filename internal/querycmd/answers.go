@@ -61,6 +61,33 @@ type flagReport struct {
 	Enabled bool   `json:"enabled"`
 }
 
+func (o *output) list(packages []vdb.Package, asJSON bool) {
+	reports := make([]packageReport, 0, len(packages))
+
+	for _, pkg := range packages {
+		if asJSON {
+			reports = append(reports, reportPackage(pkg))
+
+			continue
+		}
+
+		line := pkg.CPV.String()
+		if slot := pkg.Slot.String(); slot != "" {
+			line += ":" + slot
+		}
+
+		if pkg.Repo != "" {
+			line += "::" + pkg.Repo
+		}
+
+		o.line(line)
+	}
+
+	if asJSON {
+		o.json(map[string][]packageReport{"packages": reports})
+	}
+}
+
 // belongs tells the packages that record each path. It reads every CONTENTS once for all the paths.
 func (o *output) belongs(ctx context.Context, root *fsroot.Root, database *vdb.DB, opts *options) {
 	names := make([]string, len(opts.args))

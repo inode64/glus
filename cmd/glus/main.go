@@ -62,7 +62,7 @@ Commands:
   mcp-helper    answer one validated diagnostic request for the MCP server
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
-  query         tell which package records a path or depends on a package, its paths and its USE flags
+  query         list installed packages and query ownership, dependencies, paths, sizes and USE flags
   revdep        rebuild the packages whose programs and libraries need a library that is gone
   security      tell the security advisories, the GLSAs, that affect the installed packages, and what fixes them
   status        tell whether a run is in progress and at which step, or how the last one ended

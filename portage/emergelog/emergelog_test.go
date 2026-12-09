@@ -93,6 +93,75 @@ func TestRead(t *testing.T) {
 	if len(read.Unfinished) != 0 {
 		t.Fatalf("Read() left unfinished\n%s", strings.Join(describe(read.Unfinished), "\n"))
 	}
+
+	for index, action := range read.Actions {
+		step, total, previous := 0, 0, ""
+
+		switch index {
+		case 1:
+			step, total, previous = 1, 3, "1"
+		case 2:
+			step, total = 3, 3
+		case 3:
+			step, total = 2, 3
+		}
+
+		if action.Step != step || action.Total != total || action.Previous != previous {
+			t.Errorf("action %d = %+v; want batch %d/%d and previous %q", index, action, step, total, previous)
+		}
+	}
+}
+
+func TestReadReplacements(t *testing.T) {
+	t.Parallel()
+
+	const success = "success"
+
+	for _, test := range []struct {
+		name, before, during, unmerge, success, old, next, want string
+	}{
+		{name: "upgrade", before: "", during: "", old: "1", next: "2", unmerge: "  ", success: success, want: "1"},
+		{name: "reinstall", before: "", during: "", old: "2", next: "2", unmerge: "  ", success: success, want: "2"},
+		{name: "revision", before: "", during: "", old: "2-r1", next: "2-r2", unmerge: "  ", success: success, want: "2-r1"},
+		{name: "downgrade", before: "", during: "", old: "2", next: "1", unmerge: "  ", success: success, want: "2"},
+		{name: "explicit removal", before: "", during: "", old: "1", next: "2", unmerge: " ", success: success, want: ""},
+		{name: "failed removal", before: "", during: "", old: "1", next: "2", unmerge: "  ", success: "FAILURE", want: ""},
+		{
+			name: "concurrent slots are ambiguous", before: "", old: "1", next: "2", unmerge: "  ", success: success, want: "",
+			during: "1700000011:  >>> emerge (2 of 2) app-misc/foo-3 to /\n",
+		},
+		{
+			name: "a completed merge is not a previous version", during: "", old: "1", next: "2", unmerge: " ",
+			success: success, want: "",
+			before: "1700000001:  >>> emerge (1 of 1) app-misc/foo-9 to /\n" +
+				"1700000002:  ::: completed emerge (1 of 1) app-misc/foo-9 to /\n",
+		},
+		{
+			name: "a terminated build is not ambiguous", during: "", old: "1", next: "2", unmerge: "  ",
+			success: success, want: "1",
+			before: "1700000001:  >>> emerge (1 of 1) app-misc/foo-9 to /\n" +
+				"1700000002:  *** terminating.\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			text := test.before + "1700000010:  >>> emerge (1 of 2) app-misc/foo-" + test.next + " to /\n" +
+				test.during + "1700000020:" + test.unmerge + "=== Unmerging... (app-misc/foo-" + test.old + ")\n" +
+				"1700000021:  >>> unmerge " + test.success + ": app-misc/foo-" + test.old + "\n" +
+				"1700000030:  ::: completed emerge (1 of 2) app-misc/foo-" + test.next + " to /\n"
+
+			read, err := emergelog.Read(strings.NewReader(text), time.Time{})
+			if err != nil || len(read.Actions) == 0 {
+				t.Fatalf("Read() = %+v, %v", read, err)
+			}
+
+			last := read.Actions[len(read.Actions)-1]
+			if last.Previous != test.want || last.Step != 1 || last.Total != 2 {
+				t.Fatalf("last merge = %+v; want previous %q and batch 1/2", last, test.want)
+			}
+		})
+	}
 }
 
 func TestReadSettlesWhenEveryRunEnded(t *testing.T) {

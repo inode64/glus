@@ -2,15 +2,19 @@
 
 `glus query` tells what the database of installed packages, `/var/db/pkg`,
 records, as `equery` and the applets of portage-utils do, without running
-Portage: which package records a path, which packages depend on a package,
-which paths a package recorded, how much the packages take, and which USE
-flags a package was built with.
+Portage: installed versions, slots and repositories, which package records a
+path, which packages depend on a package, which paths a package recorded, how
+much the packages take, and which USE flags a package was built with.
 
 ```sh
 glus query belongs /usr/bin/emerge /bin/sh # the packages that record each path
 glus query depends dev-libs/openssl        # the packages that depend on it
 glus query files zlib                      # the paths that zlib recorded
 glus query files --type obj,sym openssh    # its files and links, without directories
+glus query list                           # all installed versions, slots and repositories
+glus query list 'dev-python/*'             # installed packages in a category
+glus query list 'dev-lang/python:3.14'     # one slot
+glus query list '*/*::gentoo' --json       # packages from one repository
 glus query size | head                     # the largest packages
 glus query size gcc llvm-core/llvm         # how much these take
 glus query uses sys-apps/portage           # the USE flags it was built with
@@ -83,6 +87,33 @@ sorted, with the target of a symbolic link after ` -> `, as `equery files` and
 `qlist` do. `--type` lists only some kinds of path, separated by commas: `dir`
 for directories, `obj` for files, `sym` for symbolic links, `dev` for devices
 and `fif` for FIFOs.
+
+## list
+
+`glus query list [PACKAGE...]` lists installed packages, one line per version,
+in category and package order. With no filter it lists them all; otherwise it
+accepts names, full atoms and quoted wildcards, including version, slot and
+repository restrictions. Overlapping filters do not duplicate packages.
+
+```text
+app-shells/bash-5.3:0::gentoo
+dev-lang/python-3.14.2:3.14::gentoo
+dev-libs/openssl-3.5.9:0/3::gentoo
+```
+
+Each line contains `category/package-version:slot::repository`, with a sub-slot
+when recorded. Unknown slots or repositories are omitted. Only the installed
+package database is needed; repository trees and ebuild metadata are not read.
+An empty database gives an empty list and status 0. An explicit filter that
+matches nothing gives status 1 and a message on standard error, while other
+matches are still shown.
+
+With `--json`, `packages` contains the same `package`, `slot` and `repository`
+fields used by the other queries; unknown metadata is an empty string:
+
+```json
+{"packages": [{"package": "dev-libs/openssl-3.5.9", "slot": "0/3", "repository": "gentoo"}]}
+```
 
 ## size
 

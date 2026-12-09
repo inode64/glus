@@ -7,12 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,16 +25,16 @@ const command = "glus history"
 // defaultLogDir holds emerge.log unless EMERGE_LOG_DIR moves it.
 const defaultLogDir = "/var/log"
 
-// dateLayout writes the dates as qlop does.
+// dateLayout accepts the local ISO dates used by --since and --until.
 const dateLayout = "2006-01-02T15:04:05"
 
 const usage = `usage: glus history [options] [PACKAGE...]
        glus history --running [options] [PACKAGE...]
        glus history --predict [options] PACKAGE...
 
-Tells what emerge merged and unmerged, from emerge.log, as qlop of portage-utils does: each package version, with
-when it began and how long it took, in the order they finished. PACKAGE, such as sys-devel/gcc or gcc, limits it
-to those packages.
+Tells what emerge merged and unmerged, from emerge.log, one line per package in completion order:
+date (step/total) seconds category/package previous-version -> version
+Unmerges end in "version -> delete". PACKAGE, such as sys-devel/gcc or gcc, limits it to those packages.
 
 With --running, it tells what emerge is merging and unmerging now, how long it has taken and how long is left.
 With --predict, it tells how long merging each PACKAGE would take, from its last merges: PACKAGE may hold a
@@ -51,14 +48,21 @@ Options:
   --since WHEN    only what began at WHEN or later: a date such as 2026-12-01 or 2026-12-01T21:00, or a time
                   ago such as 12h, 3d or 2w
   --until WHEN    only what began before WHEN
+  --date WHEN     like --since; a second --date sets --until (default: now)
+                  accepts dates, today, yesterday, or a time ago such as "3 days ago"
   --last          only what the last emerge run that merged or unmerged packages did
+  --limit N       show at most N actions after filtering and ordering (0: no limit)
+  --reverse       show actions in reverse completion order, newest first
   --autoclean     also the unmerges of the versions that merges replaced
   --average       for each package, how many times it merged, how long it took on average and the last time
-  --running       what emerge is merging and unmerging now
+  -t              include elapsed seconds (already shown by default)
+  -c, --running   what emerge is merging and unmerging now; -ct and -tc also work
   --predict       how long merging PACKAGE would take
   --json          write one JSON object
 
-Merges are ">>>" and unmerges "<<<".
+Dates use local time. A previous version of "-" means no replacement was recorded or it was ambiguous;
+"(-/-)" means the log gives no batch position, as for unmerges. --date cannot be mixed with --since or --until.
+--limit and --reverse are for completed actions, not --average, --running or --predict.
 
 Exit status: 0 success, 1 a PACKAGE that nothing merged or unmerged matches, that is not merging with --running,
 or with no merge to go by with --predict, 2 usage errors or a log that cannot be read, 3 incomplete: the output
@@ -66,15 +70,14 @@ could not be written.
 `
 
 var (
-	errWhen    = errors.New("expected a date such as 2026-12-01 or 2026-12-01T21:00, or a time ago such as 3d")
-	errModes   = errors.New("--average, --running and --predict go one at a time")
-	errPredict = errors.New("--predict needs PACKAGE, or - to read what emerge --pretend lists")
+	errModes       = errors.New("--average, --running and --predict go one at a time")
+	errPredict     = errors.New("--predict needs PACKAGE, or - to read what emerge --pretend lists")
+	errLimit       = errors.New("--limit must be zero or a positive integer")
+	errActionOrder = errors.New("--limit and --reverse cannot be combined with --average, --running or --predict")
 	// errRelative refuses a relative --log: the log is of the system at --root, where the current directory is not.
 	errRelative = errors.New("not an absolute path")
 	// errSlot refuses what emerge.log cannot match: it names each package by its version alone.
 	errSlot = errors.New("emerge.log does not tell slots or repositories")
-	// ago is a time ago: hours, days or weeks.
-	ago = regexp.MustCompile(`^(\d+)([hdw])$`)
 )
 
 const (
@@ -88,6 +91,8 @@ type options struct {
 	root, log    string
 	packages     []atom.Dep
 	names        []string
+	limit        int
+	reverse      bool
 	last         bool
 	autoclean    bool
 	average      bool
@@ -164,6 +169,13 @@ func run(args []string, sys host, stdout, stderr io.Writer) int {
 // showHistory writes the actions that the options ask for.
 func showHistory(all []emergelog.Action, opts options, location *time.Location, stdout, stderr io.Writer) int {
 	actions, unmatched := choose(all, opts)
+	if opts.reverse {
+		slices.Reverse(actions)
+	}
+
+	if opts.limit > 0 {
+		actions = actions[:min(opts.limit, len(actions))]
+	}
 
 	status := cli.ExitOK
 	messages := make([]string, 0, len(unmatched))
@@ -199,11 +211,25 @@ func parse(args []string, now time.Time) (options, error) {
 	since := flags.String("since", "", "")
 	until := flags.String("until", "", "")
 	last := flags.Bool("last", false, "")
+	limit := flags.Int("limit", 0, "")
+	reverse := flags.Bool("reverse", false, "")
 	autoclean := flags.Bool("autoclean", false, "")
 	average := flags.Bool("average", false, "")
 	running := flags.Bool("running", false, "")
+	flags.BoolVar(running, "c", false, "")
+	flags.BoolVar(running, "ct", false, "")
+	flags.BoolVar(running, "tc", false, "")
+	flags.Bool("t", false, "")
 	predict := flags.Bool("predict", false, "")
 	asJSON := flags.Bool("json", false, "")
+
+	var dates []string
+
+	flags.Func("date", "", func(value string) error {
+		dates = append(dates, value)
+
+		return nil
+	})
 
 	err := flags.Parse(args)
 	if err != nil {
@@ -214,25 +240,17 @@ func parse(args []string, now time.Time) (options, error) {
 		root: *root, log: *log, last: *last, autoclean: *autoclean, average: *average, running: *running,
 		predict: *predict, asJSON: *asJSON, names: flags.Args(), since: time.Time{}, until: time.Time{},
 		packages: nil, pretend: false,
+		limit: *limit, reverse: *reverse,
 	}
 
-	err = checkModes(&opts)
+	err = checkOptions(&opts)
 	if err != nil {
 		return options{}, err
 	}
 
-	if opts.log != "" && !path.IsAbs(opts.log) {
-		return options{}, fmt.Errorf("--log %s: %w", opts.log, errRelative)
-	}
-
-	opts.since, err = when(*since, now)
+	err = setDates(&opts, *since, *until, dates, now)
 	if err != nil {
-		return options{}, fmt.Errorf("--since %s: %w", *since, err)
-	}
-
-	opts.until, err = when(*until, now)
-	if err != nil {
-		return options{}, fmt.Errorf("--until %s: %w", *until, err)
+		return options{}, err
 	}
 
 	opts.packages, err = cli.ParseAtoms(opts.names)
@@ -249,8 +267,16 @@ func parse(args []string, now time.Time) (options, error) {
 	return opts, nil
 }
 
-// checkModes checks that the options ask for one thing at a time, and takes "-" out of the packages to predict.
-func checkModes(opts *options) error {
+// checkOptions keeps output controls from changing prediction samples, and takes "-" out of the packages to predict.
+func checkOptions(opts *options) error {
+	if opts.log != "" && !path.IsAbs(opts.log) {
+		return fmt.Errorf("--log %s: %w", opts.log, errRelative)
+	}
+
+	if opts.limit < 0 {
+		return errLimit
+	}
+
 	modes := 0
 
 	for _, set := range []bool{opts.average, opts.running, opts.predict} {
@@ -263,6 +289,10 @@ func checkModes(opts *options) error {
 		return errModes
 	}
 
+	if modes > 0 && (opts.limit > 0 || opts.reverse) {
+		return errActionOrder
+	}
+
 	if opts.predict {
 		opts.pretend = slices.Contains(opts.names, "-")
 		opts.names = slices.DeleteFunc(slices.Clone(opts.names), func(name string) bool { return name == "-" })
@@ -273,34 +303,6 @@ func checkModes(opts *options) error {
 	}
 
 	return nil
-}
-
-// when reads a date or a time ago before now; empty is the zero time.
-func when(text string, now time.Time) (time.Time, error) {
-	if text == "" {
-		return time.Time{}, nil
-	}
-
-	if parts := ago.FindStringSubmatch(text); parts != nil {
-		unit := map[string]time.Duration{"h": time.Hour, "d": day, "w": week}[parts[2]]
-
-		// A duration holds some 292 years: a longer one would wrap around, as 20000 weeks to a time ahead.
-		count, err := strconv.Atoi(parts[1])
-		if err != nil || count > int(math.MaxInt64/unit) {
-			return time.Time{}, errWhen
-		}
-
-		return now.Add(-time.Duration(count) * unit), nil
-	}
-
-	for _, layout := range []string{time.DateOnly, "2006-01-02T15:04", dateLayout} {
-		parsed, err := time.ParseInLocation(layout, text, now.Location())
-		if err == nil {
-			return parsed, nil
-		}
-	}
-
-	return time.Time{}, errWhen
 }
 
 // read reads the log of a system that booted at booted.
@@ -417,20 +419,29 @@ func reports(actions []emergelog.Action, location *time.Location) []actionReport
 	return described
 }
 
-// describe is a line for each action, as qlop -tv writes it.
+// describe keeps each action on one line, including its batch position and version transition.
 func describe(actions []emergelog.Action, location *time.Location) string {
 	lines := make([]string, 0, len(actions))
 	for _, action := range actions {
-		arrow := "<<<"
-		if action.Kind == emergelog.Merge {
-			arrow = ">>>"
-		}
-
-		lines = append(lines, action.Started.In(location).Format(dateLayout)+" "+arrow+" "+action.CPV.String()+": "+
-			action.Elapsed.String()+"\n")
+		lines = append(lines, describeAction(action, int64(action.Elapsed/time.Second), location)+"\n")
 	}
 
 	return strings.Join(lines, "")
+}
+
+func describeAction(action emergelog.Action, seconds int64, location *time.Location) string {
+	progress := "(-/-)"
+	if action.Step > 0 && action.Total > 0 {
+		progress = fmt.Sprintf("(%d/%d)", action.Step, action.Total)
+	}
+
+	previous, next := cmp.Or(action.Previous, "-"), strings.TrimPrefix(action.CPV.PF(), action.CPV.Name+"-")
+	if action.Kind != emergelog.Merge {
+		previous, next = next, "delete"
+	}
+
+	return fmt.Sprintf("%s %s %d %s %s -> %s", action.Started.In(location).Format(time.ANSIC), progress,
+		seconds, action.CPV.CP(), previous, next)
 }
 
 // averages are the merges of each package, sorted by name.

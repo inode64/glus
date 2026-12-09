@@ -12,16 +12,17 @@ import (
 )
 
 const (
+	dateUsage = "glus history: use one or two nonempty --date"
 	rootFlag  = "--root"
 	jsonFlag  = "--json"
 	sinceFlag = "--since"
 	untilFlag = "--until"
 	logFile   = "/var/log/emerge.log"
 	// The actions of the log, as the text tells them.
-	fooFirst = "2023-11-14T22:15:10 >>> app-misc/foo-2: 45s\n"
-	bar      = "2023-11-14T22:15:55 >>> app-misc/bar-2: 1h0m0s\n"
-	qux      = "2023-11-16T22:13:25 <<< app-misc/qux-3: 2s\n"
-	fooLast  = "2023-11-17T22:13:30 >>> app-misc/foo-2: 30s\n"
+	fooFirst = "Tue Nov 14 22:15:10 2023 (1/2) 45 app-misc/foo 1 -> 2\n"
+	bar      = "Tue Nov 14 22:15:55 2023 (2/2) 3600 app-misc/bar - -> 2\n"
+	qux      = "Thu Nov 16 22:13:25 2023 (-/-) 2 app-misc/qux 3 -> delete\n"
+	fooLast  = "Fri Nov 17 22:13:30 2023 (1/1) 30 app-misc/foo 2 -> 2\n"
 )
 
 // log merges foo, replacing foo-1, and bar on 2023-11-14 from 22:15 UTC, and unmerges qux on 2023-11-16.
@@ -42,6 +43,8 @@ const log = `1700000100: Started emerge on: Nov 14, 2023 22:15:00
 1700259200: Started emerge on: Nov 17, 2023 22:13:20
 1700259200:  *** emerge --update app-misc/foo
 1700259210:  >>> emerge (1 of 1) app-misc/foo-2 to /
+1700259237:  === Unmerging... (app-misc/foo-2)
+1700259239:  >>> unmerge success: app-misc/foo-2
 1700259240:  ::: completed emerge (1 of 1) app-misc/foo-2 to /
 `
 
@@ -85,15 +88,21 @@ func TestHistory(t *testing.T) {
 		args []string
 	}{
 		{args: nil, want: fooFirst + bar + qux + fooLast},
+		{args: []string{"-t"}, want: fooFirst + bar + qux + fooLast},
+		{args: []string{dateFlag, "3 days ago"}, want: qux + fooLast},
+		{args: []string{"--date=2023-11-15", "--date=2023-11-17"}, want: qux},
+		{args: []string{dateFlag, "yesterday"}, want: fooLast},
+		{args: []string{dateFlag, todayDate}, want: ""},
+		{args: []string{dateFlag, "2023-11-14T22:15:10", dateFlag, "2023-11-14T22:15:55", fooName}, want: fooFirst},
 		{
 			args: []string{"--autoclean", untilFlag, "2023-11-14T22:15:55"},
-			want: "2023-11-14T22:15:50 <<< app-misc/foo-1: 2s\n" + fooFirst,
+			want: "Tue Nov 14 22:15:50 2023 (-/-) 2 app-misc/foo 1 -> delete\n" + fooFirst,
 		},
 		{args: []string{sinceFlag, "2023-11-15", untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{sinceFlag, "1d"}, want: fooLast},
 		{args: []string{"--last"}, want: fooLast},
 		{args: []string{"bar", "app-misc/qux"}, want: bar + qux},
-		{args: []string{"--average"}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
+		{args: []string{averageFlag}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
 			"app-misc/foo: 2 merges, 37s on average, 30s the last time\n"},
 	} {
 		status, stdout, stderr := runAt(t, append([]string{rootFlag, dir}, test.args...)...)
@@ -102,7 +111,7 @@ func TestHistory(t *testing.T) {
 		}
 	}
 
-	status, stdout, stderr := runAt(t, rootFlag, dir, "foo", "app-misc/none")
+	status, stdout, stderr := runAt(t, rootFlag, dir, fooName, "app-misc/none")
 	if status != cli.ExitFound || strings.Count(stdout, "\n") != 2 ||
 		stderr != "glus history: nothing merged or unmerged matches app-misc/none\n" {
 		t.Fatalf("history of a package never merged = %d, stdout %q, stderr %q", status, stdout, stderr)
@@ -120,7 +129,7 @@ func TestHistoryAsJSON(t *testing.T) {
 		t.Fatalf("history --json = %d, stdout %q", status, stdout)
 	}
 
-	status, stdout, _ = runAt(t, rootFlag, dir, jsonFlag, "--average", "foo")
+	status, stdout, _ = runAt(t, rootFlag, dir, jsonFlag, averageFlag, fooName)
 
 	var got map[string][]averageReport
 
@@ -146,7 +155,7 @@ func TestHistoryFindsTheLog(t *testing.T) {
 	tree.File("/var/log/emerge.log.1", strings.Join(strings.Split(log, "\n")[:7], "\n")+"\n")
 
 	status, stdout, _ := runAt(t, rootFlag, tree.Dir, "--last")
-	if status != cli.ExitOK || !strings.HasPrefix(stdout, "2023-11-17T22:13:30 ") {
+	if status != cli.ExitOK || !strings.HasPrefix(stdout, "Fri Nov 17 22:13:30 2023 ") {
 		t.Fatalf("history with EMERGE_LOG_DIR = %d, stdout %q", status, stdout)
 	}
 
@@ -175,18 +184,36 @@ func TestHistoryUsage(t *testing.T) {
 		message string
 		args    []string
 	}{
-		{args: []string{sinceFlag, "yesterday"}, message: "glus history: --since yesterday: expected a date"},
+		{args: []string{sinceFlag, "not-a-date"}, message: "glus history: --since not-a-date: expected a date"},
 		{args: []string{untilFlag, "2023-13-01"}, message: "glus history: --until 2023-13-01: expected a date"},
 		{args: []string{sinceFlag, "99999999999999999999d"}, message: "glus history: --since 99999999999999999999d: "},
 		{args: []string{"=app-misc/foo"}, message: "glus history: parse arguments: package: "},
 		{args: []string{sinceFlag, "100001w"}, message: "glus history: --since 100001w: expected a date"},
 		// Some 383 years, beyond what a duration holds.
 		{args: []string{sinceFlag, "20000w"}, message: "glus history: --since 20000w: expected a date"},
+		{args: []string{dateFlag}, message: "glus history: flag needs an argument: -date"},
+		{args: []string{dateFlag, "invalid"}, message: "glus history: --date invalid: expected a date"},
+		{args: []string{dateFlag, ""}, message: dateUsage},
+		{args: []string{dateFlag, " "}, message: dateUsage},
+		{args: []string{dateFlag, "1d", dateFlag, ""}, message: dateUsage},
+		{args: []string{dateFlag, "1d", dateFlag, "invalid"}, message: "glus history: --date invalid: expected a date"},
+		{args: []string{dateFlag, "1d", dateFlag, "2d"}, message: "glus history: the end date must be after"},
+		{args: []string{dateFlag, "2d", dateFlag, "1d", dateFlag, dateNow}, message: dateUsage},
+		{args: []string{dateFlag, "1d", sinceFlag, "2d"}, message: dateUsage},
+		{args: []string{dateFlag, "1d", untilFlag, dateNow}, message: dateUsage},
+		{args: []string{"-c", predictFlag, "gcc"}, message: "glus history: --average, --running and --predict"},
+		{args: []string{limitFlag, "-1"}, message: "glus history: --limit must be zero or a positive integer"},
+		{args: []string{limitFlag}, message: "glus history: flag needs an argument: -limit"},
+		{args: []string{limitFlag, "many"}, message: "glus history: invalid value"},
+		{args: []string{limitFlag, "99999999999999999999"}, message: "glus history: invalid value"},
+		{args: []string{limitFlag, "1", averageFlag}, message: orderUsage},
+		{args: []string{reverseFlag, runningFlag}, message: orderUsage},
+		{args: []string{reverseFlag, predictFlag, fooName}, message: orderUsage},
 		{args: []string{"--bogus"}, message: "glus history: flag provided but not defined: -bogus\n"},
 		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus history: "},
-		{args: []string{"--running", "--average"}, message: "glus history: --average, --running and --predict go "},
-		{args: []string{"--predict"}, message: "glus history: --predict needs PACKAGE"},
-		{args: []string{"--predict", "=app-misc/foo"}, message: "glus history: parse arguments: package: "},
+		{args: []string{"--running", averageFlag}, message: "glus history: --average, --running and --predict go "},
+		{args: []string{predictFlag}, message: "glus history: --predict needs PACKAGE"},
+		{args: []string{predictFlag, "=app-misc/foo"}, message: "glus history: parse arguments: package: "},
 		// Each would match nothing, and the package would show as never merged.
 		{args: []string{"gcc:14"}, message: "glus history: gcc:14: emerge.log does not tell slots or repositories\n"},
 		{args: []string{runningFlag, "sys-devel/gcc::gentoo"}, message: "glus history: sys-devel/gcc::gentoo: emerge"},
@@ -206,5 +233,18 @@ func TestHistoryUsage(t *testing.T) {
 	status := Run(t.Context(), []string{"--help"}, &stdout, &stderr)
 	if status != cli.ExitOK || !strings.HasPrefix(stdout.String(), "usage: glus history ") {
 		t.Fatalf("history --help = %d, stdout %q", status, stdout.String())
+	}
+}
+
+func TestHistoryKeepsRevisions(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(logFile, strings.ReplaceAll(log, "app-misc/foo-2", "app-misc/foo-2-r1"))
+	status, stdout, stderr := runAt(t, rootFlag, tree.Dir, "-t", "--last", fooName)
+
+	want := "Fri Nov 17 22:13:30 2023 (1/1) 30 app-misc/foo 2-r1 -> 2-r1\n"
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("history --last = %d, stdout %q, stderr %q; want %q", status, stdout, stderr, want)
 	}
 }

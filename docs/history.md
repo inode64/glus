@@ -1,13 +1,18 @@
 # glus history
 
-`glus history` tells what `emerge` merged and unmerged, as `qlop` of
-portage-utils does, from the `emerge.log` that Portage keeps: each package
-version, with when it began and how long it took, in the order they finished.
+`glus history` reads the `emerge.log` that Portage keeps, as `genlop` and
+`qlop` do. It writes one line per completed merge or removal: start date,
+position in the emerge batch, elapsed seconds, package and version change.
 It needs no other package:
 
 ```sh
 glus history --last                # what the last emerge run did
+glus history --limit 20 --reverse  # the 20 most recently completed operations
+glus history --limit 20 --reverse gcc # the last 20 operations for gcc
 glus history --since 3d            # what the last three days did
+glus history -t --date "3 days ago" # genlop-style date and timing options
+glus history --date 2026-12-01 --date 2026-12-09
+glus history -c                    # current builds; also accepts -ct and -tc
 glus history gcc dev-lang/rust     # every merge and unmerge of these packages
 glus history --average gcc         # how long gcc takes to build
 glus history --json --since 2026-12-01
@@ -17,12 +22,26 @@ emerge --pretend --update --deep @world | glus history --predict -
 ```
 
 ```text
-2026-12-05T21:22:55 >>> net-vpn/nebula-mesh-0.23.13: 10s
-2026-12-05T21:23:05 >>> dev-python/scikit-build-core-1.1.2: 4s
+Wed Dec  9 09:43:04 2026 (2/10) 356 dev-util/electron-bin 45.6.1 -> 45.6.1
+Wed Dec  9 09:49:00 2026 (3/10) 4 dev-python/scikit-build-core 1.1.1 -> 1.1.2
+Wed Dec  9 10:00:00 2026 (-/-) 2 app-misc/example 1.0-r1 -> delete
 ```
 
-Merges, built or binary, are `>>>`; unmerges are `<<<`. The dates are in the
-local time, as `qlop` writes them. A package without a category, such as `gcc`,
+The date is the local start time. `(2/10)` is Portage's package position in
+that emerge batch, including when packages build in parallel or a filter hides
+other entries; it is not a count of the displayed lines. `(-/-)` means the log
+gives no batch position, as for removals. Seconds cover the whole operation,
+from its start to completion, including fetching and installation; a binary
+package therefore shows its installation time.
+
+The previous version comes from successful autoclean removals during the merge,
+so a reinstall can show the same version on both sides. Revisions such as `-r1`
+are preserved. Multiple replaced versions are comma-separated. `-` means no
+replacement was recorded, or concurrent merges of the same package make it
+ambiguous. The last merge of a package is not enough to infer the old version:
+it may belong to another slot. A removal ends in `version -> delete`.
+
+A package without a category, such as `gcc`,
 matches that name in every category. `emerge.log` names each package by its
 version alone, so a slot or a repository, as `gcc:14` or `gcc::gentoo`, is a
 usage error.
@@ -35,19 +54,39 @@ usage error.
 | `--log FILE` | Read `FILE`, an absolute path at `--root` such as a rotated log, not `EMERGE_LOG_DIR/emerge.log`. |
 | `--since WHEN` | Only what began at `WHEN` or later. |
 | `--until WHEN` | Only what began before `WHEN`. |
+| `--date WHEN` | Start date; repeat once for the end date, which defaults to `now`. |
+| `-t` | Include elapsed seconds, already shown by default. |
 | `--last` | Only what the last emerge run that merged or unmerged packages did. |
+| `--limit N` | Show at most `N` actions after filtering and ordering; `0` (the default) means no limit. |
+| `--reverse` | Reverse completion order, showing the most recently completed actions first. |
 | `--autoclean` | Also the unmerges of the versions that merges replaced. |
 | `--average` | For each package, how many times it merged, how long it took on average and the last time. |
-| `--running` | What `emerge` merges and unmerges now, how long it has taken and how long is left. |
+| `-c`, `--running` | What `emerge` merges and unmerges now, how long it has taken and how long is left. |
 | `--predict` | How long merging each `PACKAGE` would take; `-` reads the packages that `emerge --pretend` lists. |
 | `--json` | Write one JSON object. |
 
-`--average`, `--running` and `--predict` go one at a time. `--since`, `--until`
-and `--last` also choose the merges that `--running` and `--predict` go by.
+`--average`, `--running` and `--predict` go one at a time. `--since`, `--until`,
+`--date` and `--last` also choose the merges that `--running` and `--predict` go
+by. `-ct` and `-tc` are accepted as `-c -t`.
 
-`WHEN` is a date, such as `2026-12-01`, `2026-12-01T21:00` or
-`2026-12-01T21:00:30`, in the local time, or a time ago in hours, days or
-weeks, such as `12h`, `3d` or `2w`.
+`--limit` and `--reverse` apply to completed actions, in text and JSON output.
+Date, package and `--last` filters are applied first, then `--reverse`, then
+`--limit`. Without `--reverse`, a limit keeps the earliest matching actions;
+with it, the latest. Parallel builds are ordered by completion, even when
+an earlier start appears first. A package excluded only by the limit does not
+count as an unmatched filter. Negative limits are usage errors. These options
+cannot be combined with `--average`, `--running` or `--predict`.
+
+`--date` accepts one or two values, with an inclusive start and an exclusive
+end. It cannot be combined with `--since` or `--until`. Put options before
+package names, and quote values containing spaces.
+
+`WHEN` accepts local dates such as `2026-12-01`, `2026-12-01T21:00`,
+`2026-12-01 21:00:30`, and the date format in the output; RFC 3339 timestamps
+can specify an offset. Relative values include `30s`, `10m`, `12h`, `3d`, `2w`,
+or phrases such as `"3 days ago"` and `"1 hour ago"`. Days and weeks in these
+expressions are periods of 24 hours and seven days. `today` and `yesterday`
+mean local midnight on that calendar date; `now` means the current time.
 
 The unmerges that `--autoclean` adds are those that `emerge` does after a merge,
 to remove the version it replaced; without it, the unmerges are those asked
@@ -81,7 +120,7 @@ how long is left by that median; once it is past the median, by the longest of
 those merges, and once past that too, by how much:
 
 ```text
-2026-12-06T10:13:30 >>> sys-devel/gcc-14.3.0: 38m20s so far, about 5m6s left by the median of its last 3 merges of 14.3.0
+Sun Dec  6 10:13:30 2026 (1/3) 30 app-misc/foo - -> 1.0 (running), about 1m left by the median of its last merge of 1.0
 ```
 
 The log keeps what each run left unfinished, as a build that failed; once every

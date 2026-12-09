@@ -21,6 +21,7 @@ const (
 	belongsQuestion = "belongs"
 	dependsQuestion = "depends"
 	filesQuestion   = "files"
+	listQuestion    = "list"
 	sizeQuestion    = "size"
 	usesQuestion    = "uses"
 )
@@ -28,6 +29,7 @@ const (
 const usage = `usage: glus query belongs [options] PATH...
        glus query depends [options] PACKAGE...
        glus query files [options] PACKAGE...
+       glus query list [options] [PACKAGE...]
        glus query size [options] [PACKAGE...]
        glus query uses [options] PACKAGE...
 
@@ -37,6 +39,7 @@ do, without running Portage:
   belongs  the packages that record each PATH, as equery belongs and qfile do
   depends  the installed packages that depend on each PACKAGE, as equery depends does
   files    the paths that each PACKAGE recorded, as equery files and qlist do
+  list     installed packages, with their versions, slots and repositories; all packages without PACKAGE
   size     how much each PACKAGE, or every installed package, takes, the largest first, as qsize does
   uses     the USE flags that the ebuild of each PACKAGE declares, and which of them it was built with
 
@@ -56,7 +59,8 @@ the variables that hold it, such as RDEPEND, marked "in || ( )" where another pa
 writes a path per line, with the target of a link after " -> ", and uses a flag per line, after + when it was
 enabled and - when not. When several packages match, each line of files and uses starts with the package. size
 writes a line for each package: the size of the files it installed, which Portage records when it merges it, the
-package and how many files it installed, then the count and the size of them all.
+package and how many files it installed, then the count and the size of them all. list writes one line per
+installed version, as category/package-version:slot::repository, omitting unknown slots and repositories.
 
 Exit status: 0 each PATH or PACKAGE was found, 1 some PATH is recorded by no package, some PACKAGE matches no
 installed package or, for depends, no installed package depends on it, 2 usage or configuration errors,
@@ -64,7 +68,7 @@ installed package or, for depends, no installed package depends on it, 2 usage o
 `
 
 var (
-	errNoQuestion       = errors.New("ask belongs, depends, files, size or uses")
+	errNoQuestion       = errors.New("ask belongs, depends, files, list, size or uses")
 	errUnknownQuestion  = errors.New("unknown question")
 	errNoPath           = errors.New("belongs needs a PATH")
 	errNoPackage        = errors.New("needs a PACKAGE")
@@ -148,9 +152,8 @@ func (o *options) check(kinds string) error {
 		}
 
 		return nil
-	case dependsQuestion, filesQuestion, sizeQuestion, usesQuestion:
-		// size, without a package, measures them all.
-		if len(o.args) == 0 && o.question != sizeQuestion {
+	case dependsQuestion, filesQuestion, listQuestion, sizeQuestion, usesQuestion:
+		if len(o.args) == 0 && o.question != sizeQuestion && o.question != listQuestion {
 			return fmt.Errorf("%s %w", o.question, errNoPackage)
 		}
 
@@ -240,6 +243,8 @@ func (o *output) run(ctx context.Context, opts *options) {
 	}
 
 	switch opts.question {
+	case listQuestion:
+		o.list(chosen, opts.asJSON)
 	case sizeQuestion:
 		o.sizes(ctx, root, database, chosen, opts.asJSON)
 	case dependsQuestion:

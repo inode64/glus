@@ -61,6 +61,12 @@ type Action struct {
 	Run     time.Time
 	Kind    Kind
 	CPV     atom.CPV
+	// Previous lists the versions this merge successfully autocleaned, separated by commas. An empty value
+	// means no replacement was recorded; a previous merge alone cannot identify the replaced slot.
+	Previous string
+	// Step and Total are the position in the emerge batch, or zero when the log does not give one.
+	Step  int
+	Total int
 	// Elapsed is how long it took, and zero for an action that has not finished.
 	Elapsed time.Duration
 	// Binary is set for a merge of a binary package, and unset for one built from its ebuild and for unmerges.
@@ -82,9 +88,11 @@ type started struct {
 	cpv atom.CPV
 	// progress is "(1 of 2) cat/pkg-1", which the lines of the phases of a merge repeat.
 	progress string
+	previous string
 	at, run  int64
 	// order counts the actions that began before it, and it.
-	order int
+	order       int
+	step, total int
 }
 
 // reader pairs the lines that begin actions with those that end them.
@@ -92,6 +100,8 @@ type reader struct {
 	// merges are the merges that began, by the text that their end repeats: "emerge (1 of 2) cat/pkg-1 to /". Each
 	// end finishes the last that began, as in qlop.
 	merges map[string][]started
+	// mergeKeys indexes the pending merges by package, so each autoclean need not scan years of failed builds.
+	mergeKeys map[string][]string
 	// unmerges are the unmerges that began, by version, with their kind.
 	unmerges map[string][]startedUnmerge
 	// versions are the versions read so far: the log names each many times, and parsing them is most of the work.
@@ -122,7 +132,8 @@ type startedUnmerge struct {
 func Read(log io.Reader, booted time.Time) (Log, error) {
 	state := reader{
 		merges: map[string][]started{}, unmerges: map[string][]startedUnmerge{}, versions: map[string]atom.CPV{},
-		binary: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0, boot: 0,
+		mergeKeys: map[string][]string{},
+		binary:    map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0, boot: 0,
 	}
 
 	if !booted.IsZero() {
@@ -225,7 +236,31 @@ func (r *reader) beginMerge(when int64, key string) {
 	delete(r.binary, progress)
 
 	r.begun++
-	r.merges[key] = append(r.merges[key], started{at: when, run: r.run, cpv: cpv, progress: progress, order: r.begun})
+	step, total := batch(count)
+
+	if len(r.merges[key]) == 0 {
+		r.mergeKeys[cpv.CP()] = append(r.mergeKeys[cpv.CP()], key)
+	}
+
+	r.merges[key] = append(r.merges[key], started{
+		at: when, run: r.run, cpv: cpv, progress: progress, order: r.begun, step: step, total: total, previous: "",
+	})
+}
+
+func batch(count string) (int, int) {
+	position, size, found := strings.Cut(strings.TrimPrefix(count, "emerge ("), " of ")
+	if !found {
+		return 0, 0
+	}
+
+	step, stepErr := strconv.Atoi(position)
+
+	total, totalErr := strconv.Atoi(size)
+	if stepErr != nil || totalErr != nil || step <= 0 || total < step {
+		return 0, 0
+	}
+
+	return step, total
 }
 
 // phase records a merge of a binary package from text, "(1 of 2) Merging Binary (cat/pkg-1::/path)", or from
@@ -255,7 +290,22 @@ func (r *reader) endMerge(when int64, key string) {
 	}
 
 	last := pending[len(pending)-1]
+
 	r.merges[key] = pending[:len(pending)-1]
+	if len(r.merges[key]) == 0 {
+		delete(r.merges, key)
+
+		name := last.cpv.CP()
+
+		r.mergeKeys[name] = slices.DeleteFunc(
+			r.mergeKeys[name],
+			func(candidate string) bool { return candidate == key },
+		)
+		if len(r.mergeKeys[name]) == 0 {
+			delete(r.mergeKeys, name)
+		}
+	}
+
 	r.finish(Merge, last, when)
 }
 
@@ -276,7 +326,9 @@ func (r *reader) beginUnmerge(when int64, kind Kind, rest []byte) {
 	r.begun++
 	r.unmerges[key] = append(
 		r.unmerges[key],
-		startedUnmerge{kind: kind, begun: started{at: when, run: r.run, cpv: cpv, progress: "", order: r.begun}},
+		startedUnmerge{kind: kind, begun: started{
+			at: when, run: r.run, cpv: cpv, progress: "", order: r.begun, step: 0, total: 0, previous: "",
+		}},
 	)
 }
 
@@ -318,7 +370,43 @@ func (r *reader) finish(kind Kind, begun started, end int64) {
 	}
 
 	action.Elapsed = time.Duration(elapsed) * time.Second
+
 	r.actions = append(r.actions, action)
+	if kind == Autoclean {
+		r.replaced(begun)
+	}
+}
+
+// replaced associates a successful autoclean with its pending merge. Concurrent merges of the same package
+// may target different slots or roots: without an unambiguous owner, leave the previous version unknown.
+func (r *reader) replaced(removed started) {
+	var owner *started
+
+	for _, key := range r.mergeKeys[removed.cpv.CP()] {
+		pending := r.merges[key]
+		if len(pending) == 0 {
+			continue
+		}
+
+		merge := &pending[len(pending)-1]
+		if merge.order <= r.settled || merge.at > removed.at {
+			continue
+		}
+
+		if owner != nil {
+			return
+		}
+
+		owner = merge
+	}
+
+	if owner != nil {
+		if owner.previous != "" {
+			owner.previous += ","
+		}
+
+		owner.previous += strings.TrimPrefix(removed.cpv.PF(), removed.cpv.Name+"-")
+	}
 }
 
 // action is the action that begun began, with no time elapsed.
@@ -326,6 +414,7 @@ func (r *reader) action(kind Kind, begun started) Action {
 	return Action{
 		Started: time.Unix(begun.at, 0), Run: time.Unix(begun.run, 0), Kind: kind, CPV: begun.cpv, Elapsed: 0,
 		Binary: kind == Merge && r.binary[begun.progress],
+		Step:   begun.step, Total: begun.total, Previous: begun.previous,
 	}
 }
 

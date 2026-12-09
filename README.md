@@ -55,10 +55,10 @@ that other projects can use to read a Gentoo system:
   missing files of `package.env`, with their file and line. See
   [docs/config-check.md](docs/config-check.md);
 * `glus query`, which tells what the database of installed packages records,
-  as `equery` and `qfile` do: the packages that record a path, the packages
-  that depend on a package, the paths of a package, how much the packages
-  take, the largest first, and the USE flags a package was built with, as text
-  or JSON. See
+  as `equery` and `qfile` do: installed versions with their slots and repositories
+  (`glus query list`), the packages that record a path, the packages that depend
+  on a package, the paths of a package, how much the packages take, the largest
+  first, and the USE flags a package was built with, as text or JSON. See
   [docs/query.md](docs/query.md);
 * `glus mcp`, which exposes read-only diagnostics to an MCP client over
   standard input and output, with an optional restricted root helper. See
@@ -67,9 +67,11 @@ that other projects can use to read a Gentoo system:
   that affect the installed packages, as `glsa-check -t all` does, and the
   version that fixes each package. See [docs/security.md](docs/security.md);
 * `glus history`, which tells what `emerge` merged and unmerged, and how long
-  each package took, from `emerge.log`, as `qlop` does; with `--average`, how
-  long a package takes to build; with `--running`, what `emerge` merges now and
-  how long is left; with `--predict`, how long merging some packages, or what
+  each package took, from `emerge.log`, with the batch position and previous
+  and new versions on one line. `--limit 20 --reverse` shows the 20 most recently
+  completed operations. It accepts genlop-style `--date`, `-t` and `-c`;
+  with `--average`, how long a package takes to build; with `--running`, what
+  `emerge` merges now and how long is left; with `--predict`, how long merging some packages, or what
   `emerge --pretend` lists, would take. See [docs/history.md](docs/history.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages

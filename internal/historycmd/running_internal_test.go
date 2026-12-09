@@ -14,12 +14,12 @@ import (
 
 // The actions that run, as the text tells them at 1h48m20s after gcc began.
 const (
-	runningGCC = "2023-11-21T20:53:30 >>> sys-devel/gcc-14.1.0-r2: 1h48m20s so far, about 11m40s left by the " +
+	runningGCC = "Tue Nov 21 20:53:30 2023 (1/3) 6500 sys-devel/gcc - -> 14.1.0-r2 (running), about 11m40s left by the " +
 		"longest of its last 3 merges of 14.1.0\n"
-	runningGo = "2023-11-21T20:53:40 >>> dev-lang/go-1.25.2: 1h48m10s so far, 1h47m49s past the longest of its " +
-		"last 2 merges of older versions\n"
-	runningOld = "2023-11-21T20:53:50 <<< app-misc/old-1: 1h48m0s so far, how long is left is unknown: no unmerge " +
-		"of it to go by\n"
+	runningGo = "Tue Nov 21 20:53:40 2023 (2/3) 6490 dev-lang/go - -> 1.25.2 (running), 1h47m49s past the " +
+		"longest of its last 2 merges of older versions\n"
+	runningOld = "Tue Nov 21 20:53:50 2023 (-/-) 6480 app-misc/old 1 -> delete (running), how long is left is " +
+		"unknown: no unmerge of it to go by\n"
 )
 
 func TestRunning(t *testing.T) {
@@ -141,8 +141,8 @@ func TestRunningTellsAMergeWithTheUnmergeOfTheVersionItReplaces(t *testing.T) {
 	}
 
 	_, stdout, _ := runOn(t, sys, rootFlag, tree.Dir, runningFlag, "--autoclean")
-	if !strings.HasPrefix(stdout, "2023-11-14T22:13:30 >>> app-misc/foo-2: ") ||
-		!strings.Contains(stdout, "\n2023-11-14T23:03:30 <<< app-misc/foo-1: ") {
+	if !strings.HasPrefix(stdout, "Tue Nov 14 22:13:30 2023 (1/1) 3090 app-misc/foo - -> 2 (running), ") ||
+		!strings.Contains(stdout, "\nTue Nov 14 23:03:30 2023 (-/-) 90 app-misc/foo 1 -> delete (running), ") {
 		t.Fatalf("history --running --autoclean = stdout %q", stdout)
 	}
 }
@@ -192,6 +192,18 @@ func TestLogBuild(t *testing.T) {
 	} {
 		if got := logBuild(target); got != want {
 			t.Errorf("logBuild(%q) = %q; want %q", target, got, want)
+		}
+	}
+}
+
+func TestCurrentAliases(t *testing.T) {
+	t.Parallel()
+
+	dir, proc := buildsTree(t), fakeProc(t)
+	for _, flag := range []string{"-c", "-ct", "-tc"} {
+		status, stdout, stderr := runOn(t, builds(t, "", proc, true), rootFlag, dir, flag, "gcc")
+		if status != cli.ExitOK || stdout != runningGCC || stderr != "" {
+			t.Errorf("history %s = %d, stdout %q, stderr %q", flag, status, stdout, stderr)
 		}
 	}
 }
