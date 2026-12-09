@@ -165,7 +165,10 @@ func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 		exclude = append(exclude, fsroot.Clean(dir))
 	}
 
-	examined := &audit{
+	accounts, accountsErr := readAccounts(root)
+	database, databaseErr := installed.Open(root)
+
+	return &audit{
 		root:        root,
 		sys:         sys,
 		env:         env,
@@ -174,17 +177,11 @@ func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 		index:       nil,
 		indexErr:    nil,
 		indexed:     false,
-		accounts:    nil,
-		accountsErr: nil,
-		database: installed.Database{Source: nil, Portage: nil, Release: distro.Release{
-			ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: distro.Unknown,
-		}},
-		databaseErr: nil,
-	}
-	examined.accounts, examined.accountsErr = readAccounts(root)
-	examined.database, examined.databaseErr = installed.Open(root)
-
-	return examined, ""
+		accounts:    accounts,
+		accountsErr: accountsErr,
+		database:    database,
+		databaseErr: databaseErr,
+	}, ""
 }
 
 // checks are the checks of the system, in the order that the report gives them.
