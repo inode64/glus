@@ -71,6 +71,8 @@ done
 var (
 	selected = regexp.MustCompile(`(?m)^All selected packages: (.*)$`)
 	escapes  = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	// pulledIn heads the block of the packages that need one that emerge --depclean --verbose keeps.
+	pulledIn = regexp.MustCompile(`^ {2}(\S+) pulled in by:$`)
 	// phpFPM is the name of the init script of a slot of PHP-FPM, a link to the script of eselect-php.
 	phpFPM = regexp.MustCompile(`^(?:php-fpm-)?php(\d+\.\d+)$`)
 )
@@ -91,6 +93,30 @@ func Selection(output string) []string {
 	}
 
 	return packages
+}
+
+// PulledIn tells who needs each package that emerge --depclean --verbose keeps, as it writes them below
+// "  category/name-version pulled in by:", a line each, such as "app-misc/foo-1 requires >=dev-libs/bar-2". emerge
+// writes those that a library keeps among its warnings, after " * ".
+func PulledIn(output string) map[string][]string {
+	needed := map[string][]string{}
+	current := ""
+
+	for line := range strings.Lines(escapes.ReplaceAllString(output, "")) {
+		line = strings.TrimPrefix(strings.TrimRight(line, " \r\n"), " * ")
+
+		switch match := pulledIn.FindStringSubmatch(line); {
+		case match != nil:
+			current = match[1]
+			needed[current] = nil
+		case current != "" && strings.HasPrefix(line, "    "):
+			needed[current] = append(needed[current], strings.TrimSpace(line))
+		default:
+			current = ""
+		}
+	}
+
+	return needed
 }
 
 // System is what Script found.

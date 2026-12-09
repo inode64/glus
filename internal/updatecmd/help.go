@@ -332,9 +332,11 @@ func gentooAbout(command string) (string, string) {
 			"Sync Portage as glus update does: between the sync hooks, with its lock,\n" +
 				"  mounts, logs and notifications, and only where GLUS_SYNC lets it."
 	case cleanCommand:
-		return "glus clean [--pretend|--plan] [OPTION]...",
+		return "glus clean [--pretend|--plan] [OPTION]... [PACKAGE]...",
 			"Remove the packages that nothing needs, then the source archives, and the\n" +
-				"  binary packages where the host uses them, as glus update --clean does."
+				"  binary packages where the host uses them, as glus update --clean does.\n" +
+				"  The packages named go first, with their entries of world, when no other\n" +
+				"  package needs them; else it tells which do, and removes nothing."
 	case clientsCommand:
 		return "glus clients [--pretend|--plan] [OPTION]... [CLIENT|REGEX]...",
 			"Install the binary packages of this host on its clients over SSH, as the end\n" +

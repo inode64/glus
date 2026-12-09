@@ -94,7 +94,9 @@ type settings struct {
 	// clients are the SSH destinations of the clients that install the binary packages of this system.
 	clients, clientsClean, clientsEtc, clientsEtcExclude string
 	// selection names the clients that glus clients updates; chosen are those it chooses, every one without it.
-	selection, chosen                            []string
+	selection, chosen []string
+	// removals are the installed packages that glus clean removes before the others that nothing needs.
+	removals                                     []string
 	retention, rotations, attempts, delay, grace int
 	minFreeGB                                    int
 	packagesOnly, rebuild, dryRun                bool
@@ -139,7 +141,7 @@ func newSettings(vars map[string]string) *settings {
 		deep: no, withBdeps: "",
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
 		clientsEtc: get("GLUS_CLIENTS_ETC", yes), clientsEtcExclude: get("GLUS_CLIENTS_ETC_EXCLUDE", ""),
-		selection: nil, chosen: nil, debian: false,
+		selection: nil, chosen: nil, removals: nil, debian: false,
 	}
 }
 
@@ -263,14 +265,17 @@ func (s *settings) parse(args []string) error {
 	return nil
 }
 
-// operands takes the arguments that are not options: the clients that glus clients updates. The other commands
-// take none, and it tells whether it took them.
+// operands takes the arguments that are not options: the clients that glus clients updates, or the packages that
+// glus clean removes. The other commands take none, and it tells whether it took them.
 func (s *settings) operands(args ...string) bool {
-	if s.command != clientsCommand {
+	switch s.command {
+	case clientsCommand:
+		s.selection = append(s.selection, args...)
+	case cleanCommand:
+		s.removals = append(s.removals, args...)
+	default:
 		return false
 	}
-
-	s.selection = append(s.selection, args...)
 
 	return true
 }
@@ -489,7 +494,7 @@ func (s *settings) validate(found func(string) bool) []string {
 	}
 
 	problems = slices.Concat(problems, s.packagesOnlyProblems(), s.rebuildProblems(), s.clientsProblems())
-	problems = append(problems, s.compilerProblems()...)
+	problems = slices.Concat(problems, s.compilerProblems(), s.removalProblems())
 	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, autoOnly))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
@@ -513,6 +518,25 @@ func (s *settings) validate(found func(string) bool) []string {
 	}
 
 	problems = append(problems, s.hookProblems(found)...)
+
+	return problems
+}
+
+// removalProblems checks that the packages that glus clean removes are atoms of Portage.
+func (s *settings) removalProblems() []string {
+	if s.debian && len(s.removals) > 0 {
+		return []string{"glus clean removes the packages it names only on Gentoo"}
+	}
+
+	var problems []string
+
+	for _, name := range s.removals {
+		_, err := atom.ParseDep(name, atom.DepOptions{Wildcards: false, Blockers: false})
+		if err != nil {
+			problems = append(problems, "glus clean removes installed packages, named as category/name or as an "+
+				"atom: "+name)
+		}
+	}
 
 	return problems
 }

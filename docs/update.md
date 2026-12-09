@@ -163,6 +163,7 @@ the others; its `--help` lists them. `fetch` of `glus.yml` holds only for
 glus sync                   # sync Portage where GLUS_SYNC lets it
 glus sync -S                # sync even where GLUS_SYNC=false or the tree is shared
 glus clean --pretend        # what depclean and glus eclean would remove
+glus clean app-misc/screen  # remove screen and its entry of world, then clean
 glus maintain --qcheck      # rebuild what updates broke, and check the packages
 glus maintain --plan
 ```
@@ -184,6 +185,15 @@ glus maintain --plan
   outside `@system`: for a host that installs binary packages, as
   `clients_clean` does on the clients; one that builds from source installs
   them again with its next build.
+* `glus clean PACKAGE...` first removes the installed packages that the
+  atoms name, as `category/name` or a version such as `=category/name-1.2`,
+  with their entries of world: `emerge --depclean` of each, which removes a
+  package that world selects too, as long as no other installed package needs
+  it. The same guard as above applies, as does `--with-bdeps`. When another
+  package needs one, it names them, as `emerge --depclean --verbose` tells,
+  removes nothing and stops; it removes nothing either when an atom matches no
+  installed package, or a package that a client of the host has. Then the
+  usual clean removes what only they pulled in. It is only for Gentoo.
 * `glus clients` installs the binary packages of the host on its clients; see
   [docs/clients.md](clients.md).
 * `glus maintain` runs the end of an update without updating packages:

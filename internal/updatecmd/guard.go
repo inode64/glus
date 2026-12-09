@@ -13,9 +13,20 @@ import (
 // a world set that misses a package takes the service with it. It removes exactly what it simulated, which a
 // second calculation could change. options are emerge's, before the action.
 func (j *job) removeUnused(host machine, emerge string, options []string) int {
+	simulated, status := j.simulateDepclean(host, emerge, options, nil)
+	if status != 0 {
+		return status
+	}
+
+	return j.removeSelected(host, emerge, options, depclean.Selection(simulated))
+}
+
+// simulateDepclean runs emerge --pretend --depclean on host, with options before the action and targets after it,
+// and returns what it writes. A run that plans or debugs simulates nothing, and gets nothing.
+func (j *job) simulateDepclean(host machine, emerge string, options, targets []string) (string, int) {
 	var simulated bytes.Buffer
 
-	simulation := host.argv(emerge, concat(options, []string{"--pretend", "--depclean"})...)
+	simulation := host.argv(emerge, concat(options, []string{"--pretend", "--depclean"}, targets)...)
 
 	status := j.run.command(commandFlags{pretendSafe: true, discard: false}, simulation, func(out io.Writer) int {
 		return j.run.exec(simulation, nil, io.MultiWriter(out, &simulated), out)
@@ -23,7 +34,7 @@ func (j *job) removeUnused(host machine, emerge string, options []string) int {
 	if status != 0 {
 		j.run.error("The simulation of depclean failed" + where(host) + ": nothing is removed")
 
-		return status
+		return "", status
 	}
 
 	if j.run.dryRun || j.run.debug {
@@ -32,7 +43,12 @@ func (j *job) removeUnused(host machine, emerge string, options []string) int {
 		)
 	}
 
-	packages := depclean.Selection(simulated.String())
+	return simulated.String(), 0
+}
+
+// removeSelected removes the packages that a simulation of emerge --depclean selected on host, as
+// category/name-version, unless one of them is in use.
+func (j *job) removeSelected(host machine, emerge string, options, packages []string) int {
 	if len(packages) == 0 {
 		return 0
 	}

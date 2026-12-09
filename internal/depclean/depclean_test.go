@@ -158,6 +158,34 @@ func TestSelection(t *testing.T) {
 	}
 }
 
+func TestPulledIn(t *testing.T) {
+	t.Parallel()
+
+	// As emerge --depclean --verbose writes them: a dependency, and a library among the warnings.
+	output := "Calculating dependencies ... done!\n" +
+		"  sys-block/parted-3.7 pulled in by:\n" +
+		"    app-emulation/libvirt-12.0.0 requires >=sys-block/parted-1.8[device-mapper]\n" +
+		"    \x1b[1msys-fs/udisks-2.11.1\x1b[0m requires >=sys-block/parted-3\n" +
+		"\n" +
+		" * Not removing dev-libs/old-1 because it provides libraries in use:\n" +
+		" *   dev-libs/old-1 pulled in by:\n" +
+		" *     app-misc/user-2 needs libold.so.1\n" +
+		"\n>>> No packages selected for removal by depclean\n"
+
+	got := depclean.PulledIn(output)
+	want := map[string][]string{
+		"sys-block/parted-3.7": {
+			"app-emulation/libvirt-12.0.0 requires >=sys-block/parted-1.8[device-mapper]",
+			"sys-fs/udisks-2.11.1 requires >=sys-block/parted-3",
+		},
+		"dev-libs/old-1": {"app-misc/user-2 needs libold.so.1"},
+	}
+
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("pulled in %q, want %q", got, want)
+	}
+}
+
 // TestScriptRunsInOtherShells runs the script with the shells at hand that are stricter than bash, and with their
 // own tools: BusyBox's sh takes its readlink and its awk.
 func TestScriptRunsInOtherShells(t *testing.T) {

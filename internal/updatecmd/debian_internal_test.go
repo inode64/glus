@@ -77,6 +77,17 @@ func TestDebianDescribesTheCommandsOfApt(t *testing.T) {
 	}
 }
 
+func TestDebianCleanRemovesNoNamedPackage(t *testing.T) {
+	t.Parallel()
+
+	fix := newDebianFixture(t, "")
+	fix.command = cleanCommand
+
+	got := fix.run(t, "app-misc/old")
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "glus clean removes the packages it names only on Gentoo")
+}
+
 func TestDebianMaintainTakesNoFreeSpace(t *testing.T) {
 	t.Parallel()
 

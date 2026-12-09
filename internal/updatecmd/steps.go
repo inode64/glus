@@ -122,8 +122,7 @@ func (j *job) buildPlan() {
 
 		return
 	case cleanCommand:
-		j.addDepclean()
-		j.addArchiveCleaning()
+		j.planClean()
 
 		return
 	case maintainCommand:
@@ -314,6 +313,16 @@ func (j *job) maintainWorld() int {
 	}
 
 	return status
+}
+
+// planClean is the plan of glus clean: the packages that it names, then those that nothing needs, and the archives.
+func (j *job) planClean() {
+	if len(j.set.removals) > 0 {
+		j.add("Remove the named packages", j.removeNamed)
+	}
+
+	j.addDepclean()
+	j.addArchiveCleaning()
 }
 
 func (j *job) addDepclean() {
