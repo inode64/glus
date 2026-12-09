@@ -149,6 +149,36 @@ func TestLoadReportsBadFiles(t *testing.T) {
 	}
 }
 
+// The failed logins of pam_tally2 are expected where the PAM of Debian may still write them, and not on Gentoo,
+// whose PAM dropped the module.
+func TestShippedRulesExpectTallylogOnlyFromThePAMOfDebian(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		os, pkg string
+		want    bool
+	}{
+		{os: "gentoo", pkg: "sys-libs/pam", want: false},
+		{os: "debian", pkg: "libpam-modules", want: true},
+	} {
+		set := rules.Compile(files, rules.Env{
+			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
+			OS: func(id string) bool { return id == test.os }, Init: "",
+		})
+
+		if rule, _, found := set.Explain("/var/log/tallylog", false); found != test.want {
+			t.Errorf("on %s, Explain(/var/log/tallylog) = %+v, %v; want %v", test.os, rule, found, test.want)
+		}
+	}
+}
+
 func TestShippedRulesParse(t *testing.T) {
 	t.Parallel()
 
