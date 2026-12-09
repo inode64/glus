@@ -7,6 +7,7 @@ import (
 	"github.com/inode64/glus/internal/compilerplan"
 )
 
+// rebuildCompiler builds again from source the packages that the compiler evidence selects.
 func (j *job) rebuildCompiler() int {
 	if j.binaryOnly() {
 		j.run.error("Binary-only policy prevents rebuilding compiler packages from source")
@@ -14,35 +15,7 @@ func (j *job) rebuildCompiler() int {
 		return refused
 	}
 
-	root, err := fsroot.New(j.sys.root)
-	if err != nil {
-		j.run.error(err.Error())
-
-		return refused
-	}
-
-	plan, err := compilerplan.Build(context.Background(), root, compilerplan.Options{
-		Compilers: j.set.compiler, Packages: fields(j.set.compilerPackages),
-		Exclude: fields(j.set.exclude), IncludeUnknown: j.set.includeUnknown == yes,
-	})
-	if err != nil {
-		j.run.error(err.Error())
-
-		return refused
-	}
-
-	err = plan.Write(j.run.out, false)
-	if err != nil {
-		j.run.error(err.Error())
-
-		return refused
-	}
-
-	for _, warning := range plan.Warnings {
-		j.run.warn(warning)
-	}
-
-	targets, err := plan.Targets()
+	targets, err := j.compilerTargets()
 	if err != nil {
 		j.run.error(err.Error())
 
@@ -62,4 +35,31 @@ func (j *job) rebuildCompiler() int {
 		"--ignore-default-opts", "--usepkg=n", "--getbinpkg=n",
 		"--with-bdeps=y", "--",
 	}, targets...)...)
+}
+
+// compilerTargets writes the compiler plan of the system, with its warnings, and returns the packages it selects.
+func (j *job) compilerTargets() ([]string, error) {
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		return nil, err
+	}
+
+	plan, err := compilerplan.Build(context.Background(), root, compilerplan.Options{
+		Compilers: j.set.compiler, Packages: fields(j.set.compilerPackages),
+		Exclude: fields(j.set.exclude), IncludeUnknown: j.set.includeUnknown == yes,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	err = plan.Write(j.run.out, false)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, warning := range plan.Warnings {
+		j.run.warn(warning)
+	}
+
+	return plan.Targets()
 }
