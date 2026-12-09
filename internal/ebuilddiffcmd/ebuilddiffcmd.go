@@ -304,10 +304,7 @@ func orNone(word string) string {
 
 // notes are the problems, the summary and the command that rebuilds the packages that changed.
 func notes(out report) string {
-	messages := make([]string, 0, len(out.Problems))
-	for _, problem := range out.Problems {
-		messages = append(messages, command+": "+problem+"\n")
-	}
+	messages := cli.Notes(command, out.Problems)
 
 	total := command + ": " + strconv.Itoa(len(out.Changes)) + " of " +
 		cli.Plural(out.Compared, "ebuild", "ebuilds") + " changed in the repositories since the merge"

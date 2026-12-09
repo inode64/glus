@@ -84,10 +84,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		lines = append(lines, cli.Quote(item.File)+":"+strconv.Itoa(item.Line)+": "+item.Entry+": "+item.Reason+"\n")
 	}
 
-	messages := make([]string, 0, len(review.Problems)+1)
-	for _, problem := range review.Problems {
-		messages = append(messages, command+": "+problem+"\n")
-	}
+	messages := cli.Notes(command, review.Problems)
 
 	messages = append(messages, command+": "+cli.Plural(len(review.Findings), "line", "lines")+" to review, of "+
 		cli.Plural(review.Lines, "line", "lines")+"\n")

@@ -290,10 +290,7 @@ func describe(checked report) string {
 
 // summary tells the problems, how many advisories were checked and how many affect the system.
 func summary(checked report) string {
-	lines := make([]string, 0, len(checked.Problems)+1)
-	for _, problem := range checked.Problems {
-		lines = append(lines, command+": "+problem+"\n")
-	}
+	lines := cli.Notes(command, checked.Problems)
 
 	verb := " affect the system\n"
 	if len(checked.Advisories) == 1 {

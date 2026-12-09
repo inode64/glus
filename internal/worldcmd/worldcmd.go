@@ -95,10 +95,6 @@ func output(stdout, stderr io.Writer, report world.Report, asJSON bool) int {
 		return cli.WriteJSON(stdout, stderr, command, report, status)
 	}
 
-	notes := make([]string, 0, len(report.Problems))
-	for _, problem := range report.Problems {
-		notes = append(notes, command+": "+problem+"\n")
-	}
-
-	return cli.Report(stdout, stderr, strings.Join(text, ""), strings.Join(notes, ""), status)
+	return cli.Report(stdout, stderr, strings.Join(text, ""), strings.Join(cli.Notes(command, report.Problems), ""),
+		status)
 }

@@ -84,6 +84,16 @@ func WriteJSON(out, errOut io.Writer, command string, value any, status int) int
 // ErrArgument reports a word left on a command line after the options, where the command takes none.
 var ErrArgument = errors.New("unexpected argument")
 
+// Notes are the lines that tell each of problems after the name of command, as standard error tells them.
+func Notes(command string, problems []string) []string {
+	notes := make([]string, 0, len(problems))
+	for _, problem := range problems {
+		notes = append(notes, command+": "+problem+"\n")
+	}
+
+	return notes
+}
+
 // ParseNoArgs parses args with flags, and refuses a word left after the options with ErrArgument.
 func ParseNoArgs(flags *flag.FlagSet, args []string) error {
 	err := flags.Parse(args)
