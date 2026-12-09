@@ -16,6 +16,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -41,8 +42,35 @@ func clientPolicy() Policy {
 	return policy
 }
 
+// gentooTree is a system that Portage keeps, whose atoms and options the requests are checked for.
+func gentooTree(tb testing.TB) string {
+	tb.Helper()
+
+	dir := tb.TempDir()
+	vdbtest.Dir(tb, dir, "/var/db/pkg")
+
+	return dir
+}
+
+// debianTree is a system that dpkg keeps.
+func debianTree(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n")
+
+	return dir
+}
+
+// planWith is the command of the plan tool with the options of scope.
+func planWith(scope ...string) []string {
+	return append([]string{updateCommand, "--plan", "--color=false"}, scope...)
+}
+
 func TestRequestsHaveFixedCommands(t *testing.T) {
 	t.Parallel()
+
+	gentoo := gentooTree(t)
 
 	for _, test := range []struct {
 		tool string
@@ -66,22 +94,79 @@ func TestRequestsHaveFixedCommands(t *testing.T) {
 			logsTool, `{"run":"run-20261207T010203Z-42","step":"standalone"}`,
 			[]string{logsTool, "run-20261207T010203Z-42", "standalone"},
 		},
-		{planTool, `{"scope":"world"}`, []string{updateCommand, "--plan", "--color=false", "--world"}},
+		{planTool, `{"scope":"world"}`, planWith("--world")},
+		{planTool, `{}`, planWith("--security")},
 	} {
-		request, err := ParseArguments(test.tool, json.RawMessage(test.args))
+		request, err := ParseArguments(test.tool, json.RawMessage(test.args), gentoo)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		got, err := request.Command()
+		got, err := request.Command(gentoo)
 		if err != nil || !slices.Equal(got, test.want) {
 			t.Fatalf("%s: %v, %v; want %v", test.tool, got, err, test.want)
 		}
 	}
 }
 
+func TestRequestsFollowDebian(t *testing.T) {
+	t.Parallel()
+
+	debian := debianTree(t)
+
+	for _, test := range []struct {
+		tool, args string
+		want       []string
+	}{
+		{planTool, `{}`, planWith()},
+		{
+			queryTool, `{"question":"depends","packages":"postgresql-16 libc6:i386 lib*"}`,
+			[]string{queryTool, jsonFlag, "depends", "--", "postgresql-16", "libc6:i386", "lib*"},
+		},
+		{
+			historyTool, `{"last":"true","packages":"gcc-14"}`,
+			[]string{historyTool, jsonFlag, "--last=true", "--", "gcc-14"},
+		},
+		{planTool, `{"scope":"world"}`, nil},
+		{queryTool, `{"question":"uses","target":"libc6"}`, nil},
+		{historyTool, `{"predict":"true","packages":"gcc-14"}`, nil},
+		{historyTool, `{"average":"true"}`, nil},
+		{historyTool, `{"running":"true"}`, nil},
+		{historyTool, `{"autoclean":"true"}`, nil},
+	} {
+		request, err := ParseArguments(test.tool, json.RawMessage(test.args), debian)
+		if test.want == nil {
+			if err == nil {
+				t.Errorf("%s %s: accepted on Debian", test.tool, test.args)
+			}
+
+			continue
+		}
+
+		got, commandErr := request.Command(debian)
+		if err != nil || commandErr != nil || !slices.Equal(got, test.want) {
+			t.Errorf("%s %s: %q, %v, %v; want %q", test.tool, test.args, got, err, commandErr, test.want)
+		}
+	}
+}
+
+func TestPolicyFollowsTheDistribution(t *testing.T) {
+	t.Parallel()
+
+	for root, want := range map[string]string{
+		gentooTree(t): "/etc/portage/glus-mcp.json",
+		debianTree(t): "/etc/glus/glus-mcp.json",
+	} {
+		if got := policyPath(root); got != want {
+			t.Errorf("policy of %s = %s; want %s", root, got, want)
+		}
+	}
+}
+
 func TestRequestsRejectExpandedAuthority(t *testing.T) {
 	t.Parallel()
+
+	gentoo := gentooTree(t)
 
 	for _, test := range []struct{ tool, args string }{
 		{updateCommand, `{}`},
@@ -104,7 +189,7 @@ func TestRequestsRejectExpandedAuthority(t *testing.T) {
 		{historyTool, `{"since":"7d"} {}`},
 		{historyTool, `["7d"]`},
 	} {
-		_, err := ParseArguments(test.tool, json.RawMessage(test.args))
+		_, err := ParseArguments(test.tool, json.RawMessage(test.args), gentoo)
 		if err == nil {
 			t.Fatalf("accepted %s %s", test.tool, test.args)
 		}
@@ -357,13 +442,16 @@ func FuzzRequestCommand(f *testing.F) {
 	f.Add(logsTool, `{"run":"../../etc/shadow"}`)
 	f.Add(historyTool, `{"date":"yesterday","limit":"20","reverse":"true","packages":"electron-bin"}`)
 	f.Add(historyTool, `{"date_end":"now","c":"true","packages":"--root=/tmp"}`)
+
+	gentoo := gentooTree(f)
+
 	f.Fuzz(func(t *testing.T, tool, args string) {
-		request, err := ParseArguments(tool, json.RawMessage(args))
+		request, err := ParseArguments(tool, json.RawMessage(args), gentoo)
 		if err != nil {
 			return
 		}
 
-		command, err := request.Command()
+		command, err := request.Command(gentoo)
 		if err != nil || len(command) == 0 {
 			t.Fatalf("validated request did not produce a command: %v", err)
 		}

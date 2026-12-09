@@ -109,7 +109,7 @@ func TestCalledGlusShItRunsUpdate(t *testing.T) {
 func TestDebianRefusesTheCommandsOfGentoo(t *testing.T) {
 	t.Parallel()
 
-	for _, args := range [][]string{{"eclean", helpFlag}, {"world"}, {"mcp-helper"}} {
+	for _, args := range [][]string{{"eclean", helpFlag}, {"world"}, {"clients"}} {
 		var stdout, stderr bytes.Buffer
 
 		status := run(t.Context(), distro.Debian, args, &stdout, &stderr)

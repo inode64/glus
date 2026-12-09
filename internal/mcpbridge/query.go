@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/inode64/glus/internal/querycmd"
 )
@@ -19,15 +20,17 @@ func queryDefinition() Definition {
 		},
 		Required: []string{questionParam}, Level: LevelRead,
 		Descriptions: map[string]string{
-			questionParam: "Same questions as glus query. list and size select every installed package without a filter.",
-			targetParam:   "An absolute path for belongs, or one package atom. Cannot combine with packages.",
-			packagesParam: "Package atoms separated by spaces; supports globs, versions, slots and repositories.",
-			typeParam:     "For files only: comma-separated dir,obj,sym,dev,fif, as CLI --type.",
+			questionParam: "Same questions as glus query; uses is only for Gentoo. list and size without a filter " +
+				"select every installed package.",
+			targetParam: "An absolute path for belongs, or one package. Cannot combine with packages.",
+			packagesParam: "Packages separated by spaces: Gentoo atoms, with globs, versions, slots and repositories, " +
+				"or Debian names, with wildcards and :ARCH.",
+			typeParam: "For files only: comma-separated dir,obj,sym,dev,fif, as CLI --type.",
 		},
 	}
 }
 
-func queryCommand(args map[string]string) ([]string, error) {
+func queryCommand(args map[string]string, root string) ([]string, error) {
 	targets, err := queryTargets(args)
 	if err != nil {
 		return nil, err
@@ -44,7 +47,7 @@ func queryCommand(args map[string]string) ([]string, error) {
 		command = append(command, targets...)
 	}
 
-	err = querycmd.Validate(command[1:])
+	err = querycmd.Validate(slices.Concat([]string{"--root=" + root}, command[1:]))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errRequest, err)
 	}
@@ -67,7 +70,7 @@ func queryTargets(args map[string]string) ([]string, error) {
 	}
 
 	if target != "" && !packageReference.MatchString(target) {
-		return nil, fmt.Errorf("%w: target must be one package atom", errRequest)
+		return nil, fmt.Errorf("%w: target must be one package", errRequest)
 	}
 
 	return packageArguments(cmp.Or(packages, target))

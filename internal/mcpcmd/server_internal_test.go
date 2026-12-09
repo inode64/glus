@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/mcpbridge"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -20,9 +21,13 @@ const (
 	helpdesk   = "helpdesk"
 )
 
-// connect serves a policy that offers nothing without a client, and the client helpdesk the level read.
+// connect serves a policy that offers nothing without a client, and the client helpdesk the level read, and checks
+// the requests for a system that Portage keeps.
 func connect(t *testing.T, version, name string, call caller) *mcp.ClientSession {
 	t.Helper()
+
+	gentoo := t.TempDir()
+	vdbtest.Dir(t, gentoo, "/var/db/pkg")
 
 	read := mcpbridge.LevelRead
 	policy := mcpbridge.Policy{
@@ -32,7 +37,7 @@ func connect(t *testing.T, version, name string, call caller) *mcp.ClientSession
 		TimeoutSeconds: 1,
 		MaxOutputBytes: 1024,
 	}
-	server := newServer(policy, name, call)
+	server := newServer(policy, name, gentoo, call)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 
 	session, err := server.Connect(t.Context(), serverTransport, nil)
@@ -127,7 +132,9 @@ func TestHandlerBoundsConcurrencyAndPropagatesCancellation(t *testing.T) {
 	started := make(chan struct{})
 	finished := make(chan struct{})
 	busy := make(chan struct{}, 1)
-	handle := handler(statusTool, "", busy, func(ctx context.Context, _ mcpbridge.Request) (mcpbridge.Result, error) {
+	handle := handler(statusTool, "", t.TempDir(), busy, func(ctx context.Context, _ mcpbridge.Request) (
+		mcpbridge.Result, error,
+	) {
 		close(started)
 		<-ctx.Done()
 

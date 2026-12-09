@@ -30,7 +30,8 @@ const helperCommand = "glus mcp-helper"
 const helperUsage = `usage: glus mcp-helper
 
 Read one bounded diagnostic request on standard input and return one JSON result.
-Used by glus mcp; elevated use requires /etc/portage/glus-mcp.json.
+Used by glus mcp; elevated use requires /etc/portage/glus-mcp.json, or /etc/glus/glus-mcp.json on Debian
+and Ubuntu.
 No command-line arguments, arbitrary commands or caller environment are accepted.
 `
 

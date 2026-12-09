@@ -21,7 +21,7 @@ Setuid execution is refused.
 
 ## Tools
 
-All argument values are strings. Unknown arguments, invalid package atoms,
+All argument values are strings. Unknown arguments, invalid packages,
 unsupported choices and control characters are rejected before execution.
 No arguments are needed unless the table says they are required. Each tool
 needs an [access level](#access-levels); the server offers only those the
@@ -30,13 +30,13 @@ level of its client reaches.
 | Tool | Level | Arguments and operation |
 | --- | --- | --- |
 | `doctor` | `read` | `glus doctor --json`; maintenance needs |
-| `security` | `read` | `glus security --json`; applicable Gentoo advisories |
+| `security` | `read` | `glus security --json`; applicable Gentoo advisories, or the upgrades of apt's security pocket |
 | `status` | `read` | `glus status`; active or last maintenance run |
 | `query` | `read` | Required: `question`; `target` or `packages` selects entries; see [Query](#query) |
 | `history` | `read` | CLI package/date filters, limits, ordering and modes; see [History](#history) |
 | `audit` | `backup` | `glus audit --json`; accounts, logins and permissions |
 | `logs` | `backup` | `run`: `last` (default) or a run reference; optional `step`: a number or `standalone` |
-| `plan` | `backup` | `scope`: `security` (default), `system` or `world`; `glus update --plan` |
+| `plan` | `backup` | `glus update --plan`; on Gentoo, `scope`: `security` (default), `system` or `world` |
 
 ### Query
 
@@ -129,8 +129,18 @@ newest run of that command. `step` is a string of one to six digits or `standalo
 `plan` shows the maintenance commands glus would use. It does not execute them
 or resolve an emerge transaction. Its `scope` adds `--security`, `--system` or
 `--world` to `glus update --plan`; the remaining maintenance settings still
-come from the host's configuration. MCP exposes no update, sync, cleanup,
+come from the host's configuration. On Debian and Ubuntu, where apt upgrades
+every package, `scope` is refused. MCP exposes no update, sync, cleanup,
 configuration write, service restart or SSH execution tool.
+
+### Debian and Ubuntu
+
+On Debian and Ubuntu, the server checks each request for the system it runs on,
+as the CLI does: `packages` and `target` take package names with the wildcards
+of the shell and an optional `:ARCH`, such as `postgresql-16 libc6:i386`;
+`query` refuses `uses`; `history` refuses `average`, `running` and its aliases,
+`predict` and `autoclean`, which dpkg.log cannot tell; and `plan` refuses
+`scope`. The policy is `/etc/glus/glus-mcp.json`.
 
 ## Results and failures
 
@@ -189,7 +199,8 @@ outcome.
 
 ## Policy and limits
 
-The fixed policy path is `/etc/portage/glus-mcp.json`. Without the file,
+The fixed policy path is `/etc/portage/glus-mcp.json`, or
+`/etc/glus/glus-mcp.json` on Debian and Ubuntu. Without the file,
 unprivileged use has the defaults in [conf/glus-mcp.json](../conf/glus-mcp.json):
 
 ```json
@@ -289,10 +300,12 @@ make install
 make install-mcp-policy
 ```
 
+On Debian and Ubuntu, add `confdir=/etc/glus` to both.
+
 Both installation targets accept `DESTDIR` for packaging. Existing policies
 are preserved. Elevated MCP always uses `/usr/sbin/glus` and
-`/etc/portage/glus-mcp.json`, even if other installation directories were
-selected. `make uninstall` leaves the MCP policy for the administrator to
+`/etc/portage/glus-mcp.json`, or `/etc/glus/glus-mcp.json` on Debian and Ubuntu,
+even if other installation directories were selected. `make uninstall` leaves the MCP policy for the administrator to
 retain or remove.
 
 Provision a dedicated unprivileged account, `glus-mcp` in these examples, with
@@ -318,6 +331,8 @@ visudo -c
 chown root:glus-mcp /etc/portage/glus-mcp.json
 chmod 0640 /etc/portage/glus-mcp.json
 ```
+
+On Debian and Ubuntu, the policy is `/etc/glus/glus-mcp.json`.
 
 This assumes sudo includes `/etc/sudoers.d`, and the account has a group named
 `glus-mcp`. For a local MCP client running under another account, the

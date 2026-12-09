@@ -34,7 +34,7 @@ func historyCaller(t *testing.T, dir string) caller {
 	t.Helper()
 
 	return func(ctx context.Context, request mcpbridge.Request) (mcpbridge.Result, error) {
-		command, err := request.Command()
+		command, err := request.Command(dir)
 		if err != nil {
 			return mcpbridge.Result{}, err
 		}

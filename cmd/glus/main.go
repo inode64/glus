@@ -94,6 +94,8 @@ const debianUsage = usageHead +
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
   lostfiles     list the files that no installed package records
   maintain      configure what dpkg left unfinished and check the system, without upgrading packages
+  mcp           serve bounded read-only diagnostics over MCP stdio as an unprivileged user
+  mcp-helper    answer one validated diagnostic request for the MCP server
   qcheck        check that the files of the installed packages are as dpkg recorded them
   query         list installed packages and query ownership, dependencies, paths and sizes
   security      tell the installed packages that a security archive offers upgrades of, and the upgrades

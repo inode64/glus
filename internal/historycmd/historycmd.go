@@ -145,11 +145,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		stdout, stderr)
 }
 
-// Validate checks arguments without opening files or reading standard input. MCP uses the same parser as the CLI.
+// Validate checks arguments without opening a log or reading standard input. MCP uses the same parser as the CLI.
 func Validate(args []string) error {
 	opts, err := parse(args, time.Now())
 	if err != nil {
 		return err
+	}
+
+	// A root that cannot be read is told when the history runs.
+	root, err := fsroot.New(opts.root)
+	if err == nil && distro.Detect(root).Family == distro.Debian {
+		return checkDpkg(opts)
 	}
 
 	_, err = gentooPackages(opts.names)

@@ -16,6 +16,8 @@ import (
 func TestHistoryRequestsUseCLIOptionsAndDefaults(t *testing.T) {
 	t.Parallel()
 
+	gentoo := gentooTree(t)
+
 	for _, test := range []struct {
 		raw   string
 		flags []string
@@ -40,12 +42,12 @@ func TestHistoryRequestsUseCLIOptionsAndDefaults(t *testing.T) {
 		{`{"tc":"true"}`, []string{"--tc=true"}},
 		{`{"limit":"0","reverse":"false","c":"false"}`, []string{"--limit=0", "--reverse=false", "--c=false"}},
 	} {
-		request, err := ParseArguments(historyTool, json.RawMessage(test.raw))
+		request, err := ParseArguments(historyTool, json.RawMessage(test.raw), gentoo)
 		if err != nil {
 			t.Fatalf("%s: %v", test.raw, err)
 		}
 
-		command, err := testPolicy().permit(request)
+		command, err := request.Command(gentoo)
 
 		want := append([]string{historyTool, jsonFlag}, test.flags...)
 		if err != nil || !slices.Equal(command, want) {
@@ -56,6 +58,8 @@ func TestHistoryRequestsUseCLIOptionsAndDefaults(t *testing.T) {
 
 func TestHistoryRejectsInvalidCombinationsBeforeExecution(t *testing.T) {
 	t.Parallel()
+
+	gentoo := gentooTree(t)
 
 	for _, raw := range []string{
 		`{"date_end":"today"}`, `{"date":"today","since":"7d"}`, `{"date":"today","until":"now"}`,
@@ -71,13 +75,13 @@ func TestHistoryRejectsInvalidCombinationsBeforeExecution(t *testing.T) {
 	} {
 		var args map[string]string
 		if json.Unmarshal([]byte(raw), &args) == nil {
-			_, err := (Request{Tool: historyTool, Arguments: args, Client: ""}).Command()
+			_, err := (Request{Tool: historyTool, Arguments: args, Client: ""}).Command(gentoo)
 			if err == nil {
 				t.Errorf("helper accepted %s", raw)
 			}
 		}
 
-		_, err := ParseArguments(historyTool, json.RawMessage(raw))
+		_, err := ParseArguments(historyTool, json.RawMessage(raw), gentoo)
 		if err == nil {
 			t.Errorf("MCP accepted %s", raw)
 		}
@@ -86,6 +90,8 @@ func TestHistoryRejectsInvalidCombinationsBeforeExecution(t *testing.T) {
 
 func TestHistorySharesCLIValidation(t *testing.T) {
 	t.Parallel()
+
+	gentoo := gentooTree(t)
 
 	for _, flags := range [][]string{
 		{"--date=today", "--since=7d"},
@@ -101,9 +107,9 @@ func TestHistorySharesCLIValidation(t *testing.T) {
 			args[name] = value
 		}
 
-		_, err := (Request{Tool: historyTool, Arguments: args, Client: ""}).Command()
+		_, err := (Request{Tool: historyTool, Arguments: args, Client: ""}).Command(gentoo)
 
-		cliErr := historycmd.Validate(flags)
+		cliErr := historycmd.Validate(append([]string{"--root=" + gentoo}, flags...))
 		if err == nil || cliErr == nil || !strings.HasSuffix(err.Error(), cliErr.Error()) {
 			t.Errorf("%q: MCP %v, CLI %v", flags, err, cliErr)
 		}

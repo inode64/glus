@@ -2,9 +2,9 @@ package mcpbridge
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/historycmd"
 )
 
@@ -31,30 +31,34 @@ func historyDefinition() Definition {
 	}
 
 	return Definition{
-		Name: historyTool, Description: "Read merge history, current builds, averages or predicted build times.",
+		Name: historyTool, Description: "Read what emerge or dpkg installed and removed; on Gentoo also current " +
+			"builds, averages or predicted build times.",
 		Parameters: parameters, Required: nil, Level: LevelRead,
 		Descriptions: map[string]string{
-			packagesParam: "Package atoms separated by spaces, with CLI glob and version matching; omit for all packages.",
-			sinceParam:    "Inclusive start: CLI date or relative time, such as 2026-12-01, yesterday or 3 days ago.",
-			untilParam:    "Exclusive end: CLI date or relative time. No implicit date bounds when dates are omitted.",
-			dateParam:     "First --date: inclusive start; defaults its end to now. Cannot combine with since or until.",
-			dateEndParam:  "Second --date: exclusive end; requires date.",
-			limitParam:    "Maximum completed actions after filtering and ordering, as a decimal integer; 0 means no limit.",
-			"reverse":     "Newest completed actions first. Cannot combine with average, running or predict.",
-			"last":        "Only actions from the last emerge run that merged or unmerged packages.",
-			"autoclean":   "Include removal of replaced versions.",
-			"average":     "Per-package merge averages; mutually exclusive with running and predict.",
-			runningParam:  "Current builds and estimated time remaining; mutually exclusive with average and predict.",
-			"predict":     "Predict merge times; requires packages; mutually exclusive with average and running.",
-			"t":           "CLI -t: elapsed seconds are already included by default.",
-			"c":           "Alias of running, like CLI -c.",
-			"ct":          "Alias of running, like CLI -ct.",
-			"tc":          "Alias of running, like CLI -tc.",
+			packagesParam: "Packages separated by spaces, as the CLI matches them: Gentoo atoms, or Debian names with " +
+				"wildcards and :ARCH; omit for all packages.",
+			sinceParam:   "Inclusive start: CLI date or relative time, such as 2026-12-01, yesterday or 3 days ago.",
+			untilParam:   "Exclusive end: CLI date or relative time. No implicit date bounds when dates are omitted.",
+			dateParam:    "First --date: inclusive start; defaults its end to now. Cannot combine with since or until.",
+			dateEndParam: "Second --date: exclusive end; requires date.",
+			limitParam:   "Maximum completed actions after filtering and ordering, as a decimal integer; 0 means no limit.",
+			"reverse":    "Newest completed actions first. Cannot combine with average, running or predict.",
+			"last":       "Only actions from the last emerge or dpkg run that installed or removed packages.",
+			"autoclean":  "Gentoo only: include removal of replaced versions.",
+			"average":    "Gentoo only: per-package merge averages; mutually exclusive with running and predict.",
+			runningParam: "Gentoo only: current builds and estimated time remaining; mutually exclusive with " +
+				"average and predict.",
+			"predict": "Gentoo only: predict merge times; requires packages; mutually exclusive with average and " +
+				"running.",
+			"t":  "CLI -t: elapsed seconds are already included by default.",
+			"c":  "Alias of running, like CLI -c.",
+			"ct": "Alias of running, like CLI -ct.",
+			"tc": "Alias of running, like CLI -tc.",
 		},
 	}
 }
 
-func historyCommand(args map[string]string) ([]string, error) {
+func historyCommand(args map[string]string, root string) ([]string, error) {
 	if args[dateEndParam] != "" && args[dateParam] == "" {
 		return nil, fmt.Errorf("%w: date_end requires date", errRequest)
 	}
@@ -87,7 +91,7 @@ func historyCommand(args map[string]string) ([]string, error) {
 		command = append(command, packages...)
 	}
 
-	err = historycmd.Validate(command[1:])
+	err = historycmd.Validate(slices.Concat([]string{"--root=" + root}, command[1:]))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errRequest, err)
 	}
@@ -111,21 +115,18 @@ func runningAliases(args map[string]string) error {
 	return nil
 }
 
+// packageArguments splits the packages of a request; the command that takes them reads them as the distribution
+// names its packages.
 func packageArguments(value string) ([]string, error) {
 	packages := strings.Fields(value)
 	if value != "" && len(packages) == 0 {
-		return nil, fmt.Errorf("%w: no package atoms", errRequest)
+		return nil, fmt.Errorf("%w: no packages", errRequest)
 	}
 
 	for _, target := range packages {
 		if strings.HasPrefix(target, "-") || !packageReference.MatchString(target) {
-			return nil, fmt.Errorf("%w: invalid package atom", errRequest)
+			return nil, fmt.Errorf("%w: invalid package", errRequest)
 		}
-	}
-
-	_, err := cli.ParseAtoms(packages)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errRequest, err)
 	}
 
 	return packages, nil

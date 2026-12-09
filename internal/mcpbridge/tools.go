@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/fsroot"
 )
 
 const (
@@ -27,6 +30,8 @@ const (
 	historyTool  = "history"
 	logsTool     = "logs"
 	jsonFlag     = "--json"
+	// SystemRoot is the system that the diagnostics read, and the one whose distribution the requests are checked for.
+	SystemRoot = "/"
 )
 
 // The parameters of the tools, the question of query that takes a path, and the period of history by default.
@@ -86,7 +91,7 @@ func Definitions() []Definition {
 		},
 		{
 			Name:         securityTool,
-			Description:  "List Gentoo advisories affecting installed packages.",
+			Description:  "List security fixes for installed packages: GLSA, or apt's -security pocket on Debian.",
 			Parameters:   nil,
 			Descriptions: nil,
 			Required:     nil,
@@ -111,12 +116,14 @@ func Definitions() []Definition {
 			Level:        LevelBackup,
 		},
 		{
-			Name:         planTool,
-			Description:  "Show maintenance commands without executing them. This is not a resolved package transaction.",
-			Parameters:   map[string][]string{scopeParam: {securityTool, "system", "world"}},
-			Descriptions: nil,
-			Required:     nil,
-			Level:        LevelBackup,
+			Name:        planTool,
+			Description: "Show maintenance commands without executing them. This is not a resolved package transaction.",
+			Parameters:  map[string][]string{scopeParam: {securityTool, "system", "world"}},
+			Descriptions: map[string]string{
+				scopeParam: "Gentoo only: the packages that emerge updates, security by default. apt upgrades them all.",
+			},
+			Required: nil,
+			Level:    LevelBackup,
 		},
 	}
 }
@@ -158,8 +165,9 @@ func definition(tool string) (Definition, bool) {
 	return definitions[index], true
 }
 
-// Command validates the request and constructs a read-only glus command.
-func (r Request) Command() ([]string, error) {
+// Command validates the request for the system at root, SystemRoot but in tests, whose distribution decides the
+// packages and options that the diagnostics take, and constructs a read-only glus command.
+func (r Request) Command(root string) ([]string, error) {
 	tool, known := definition(r.Tool)
 	if !known {
 		return nil, fmt.Errorf("%w: unknown tool", errRequest)
@@ -176,18 +184,13 @@ func (r Request) Command() ([]string, error) {
 	case statusTool:
 		return []string{r.Tool}, nil
 	case queryTool:
-		return queryCommand(r.Arguments)
+		return queryCommand(r.Arguments, root)
 	case historyTool:
-		return historyCommand(r.Arguments)
+		return historyCommand(r.Arguments, root)
 	case logsTool:
 		return logsCommand(r.Arguments)
 	case planTool:
-		return []string{
-			updateCommand,
-			"--plan",
-			"--color=false",
-			"--" + cmp.Or(r.Arguments[scopeParam], securityTool),
-		}, nil
+		return planCommand(r.Arguments, root)
 	default:
 		return nil, errRequest
 	}
@@ -228,8 +231,9 @@ func logsCommand(args map[string]string) ([]string, error) {
 	return command, nil
 }
 
-// ParseArguments refuses non-string values and unknown fields before any subprocess is started.
-func ParseArguments(tool string, raw json.RawMessage) (Request, error) {
+// ParseArguments refuses non-string values and unknown fields before any subprocess is started, and validates the
+// request for the system at root as Command does.
+func ParseArguments(tool string, raw json.RawMessage, root string) (Request, error) {
 	request := Request{Tool: tool, Arguments: map[string]string{}, Client: ""}
 
 	// The limits of a request of the helper hold for the arguments too: an object, of MaxRequest bytes at most.
@@ -237,7 +241,32 @@ func ParseArguments(tool string, raw json.RawMessage) (Request, error) {
 		return request, fmt.Errorf("%w: arguments must be an object of strings", errRequest)
 	}
 
-	_, err := request.Command()
+	_, err := request.Command(root)
 
 	return request, err
+}
+
+// planCommand shows the plan of glus update: on Gentoo, for the packages of scope, security by default.
+func planCommand(args map[string]string, root string) ([]string, error) {
+	command := []string{updateCommand, "--plan", "--color=false"}
+
+	if release(root).Family == distro.Debian {
+		if args[scopeParam] != "" {
+			return nil, fmt.Errorf("%w: scope is only for Gentoo", errRequest)
+		}
+
+		return command, nil
+	}
+
+	return slices.Concat(command, []string{"--" + cmp.Or(args[scopeParam], securityTool)}), nil
+}
+
+// release is the distribution of the system at root; one that cannot be read is none, and the diagnostic tells why.
+func release(root string) distro.Release {
+	tree, err := fsroot.New(root)
+	if err != nil {
+		return distro.Release{ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: distro.Unknown}
+	}
+
+	return distro.Detect(tree)
 }

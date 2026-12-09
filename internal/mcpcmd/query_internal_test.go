@@ -26,7 +26,7 @@ func TestMCPQueryListsAndFiltersInstalledPackages(t *testing.T) {
 	client := connect(t, "2026-07-28", helpdesk, func(ctx context.Context, request mcpbridge.Request) (
 		mcpbridge.Result, error,
 	) {
-		command, err := request.Command()
+		command, err := request.Command(tree.Dir)
 		if err != nil {
 			return mcpbridge.Result{}, err
 		}

@@ -9,6 +9,8 @@ import (
 func TestQueryRequestsExposeCLIQuestionsAndFilters(t *testing.T) {
 	t.Parallel()
 
+	gentoo := gentooTree(t)
+
 	for _, test := range []struct {
 		raw   string
 		flags []string
@@ -25,12 +27,12 @@ func TestQueryRequestsExposeCLIQuestionsAndFilters(t *testing.T) {
 			[]string{"--type=obj,sym", "files", "--", "gcc", "clang"},
 		},
 	} {
-		request, err := ParseArguments(queryTool, json.RawMessage(test.raw))
+		request, err := ParseArguments(queryTool, json.RawMessage(test.raw), gentoo)
 		if err != nil {
 			t.Fatalf("%s: %v", test.raw, err)
 		}
 
-		command, err := request.Command()
+		command, err := request.Command(gentoo)
 
 		want := append([]string{queryTool, jsonFlag}, test.flags...)
 		if err != nil || !slices.Equal(command, want) {
@@ -42,13 +44,15 @@ func TestQueryRequestsExposeCLIQuestionsAndFilters(t *testing.T) {
 func TestQueryRejectsInvalidCLIOptionsAndAuthority(t *testing.T) {
 	t.Parallel()
 
+	gentoo := gentooTree(t)
+
 	for _, raw := range []string{
 		`{"question":"list","type":"obj"}`, `{"question":"files","packages":"gcc","type":"unknown"}`,
 		`{"question":"list","target":"gcc","packages":"clang"}`, `{"question":"list","target":"gcc clang"}`,
 		`{"question":"list","packages":"gcc --root=/tmp"}`, `{"question":"list","root":"/tmp"}`,
 		`{"question":"belongs","packages":"gcc"}`, `{"question":"uses"}`, `{"question":"size","packages":" "}`,
 	} {
-		_, err := ParseArguments(queryTool, json.RawMessage(raw))
+		_, err := ParseArguments(queryTool, json.RawMessage(raw), gentoo)
 		if err == nil {
 			t.Errorf("accepted %s", raw)
 		}

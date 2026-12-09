@@ -32,8 +32,9 @@ type dpkgReport struct {
 func runDpkg(ctx context.Context, root *fsroot.Root, opts options, location *time.Location,
 	stdout, stderr io.Writer,
 ) int {
-	if opts.average || opts.running || opts.predict || opts.autoclean {
-		return cli.Usage(stdout, stderr, command, usage, errOnDebian)
+	err := checkDpkg(opts)
+	if err != nil {
+		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
 	log, err := readDpkg(root, opts.log, location)
@@ -148,4 +149,13 @@ func dpkgReports(actions []dpkglog.Action, location *time.Location) []dpkgReport
 	}
 
 	return reports
+}
+
+// checkDpkg refuses the options that need what dpkg.log does not tell.
+func checkDpkg(opts options) error {
+	if opts.average || opts.running || opts.predict || opts.autoclean {
+		return errOnDebian
+	}
+
+	return nil
 }

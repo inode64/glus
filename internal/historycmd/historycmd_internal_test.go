@@ -181,6 +181,8 @@ func TestHistoryFindsTheLog(t *testing.T) {
 func TestHistoryUsage(t *testing.T) {
 	t.Parallel()
 
+	dir := system(t).Dir
+
 	for _, test := range []struct {
 		message string
 		args    []string
@@ -222,7 +224,8 @@ func TestHistoryUsage(t *testing.T) {
 		// FILE is of the system at --root, where the current directory is not.
 		{args: []string{"--log", "emerge.log.1"}, message: "glus history: --log emerge.log.1: not an absolute path"},
 	} {
-		status, stdout, stderr := runAt(t, test.args...)
+		// The atoms are Gentoo's: a tree of its own keeps the host's distribution out of the test.
+		status, stdout, stderr := runAt(t, append([]string{rootFlag, dir}, test.args...)...)
 		if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, test.message) {
 			t.Errorf("history %q = %d, stdout %q, stderr %q; want %q", test.args, status, stdout, stderr,
 				test.message)

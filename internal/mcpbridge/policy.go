@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,8 +18,7 @@ import (
 )
 
 const (
-	// PolicyPath is fixed so elevated requests cannot select their own authorization policy.
-	PolicyPath      = "/etc/portage/glus-mcp.json"
+	policyName      = "glus-mcp.json"
 	defaultTimeout  = 60
 	maximumTimeout  = 300
 	defaultOutput   = 64 * 1024
@@ -49,10 +49,21 @@ type Client struct {
 	Access *Level `json:"access"`
 }
 
+// PolicyPath is the policy of the system, which no request can choose, so that elevated requests cannot select their
+// own authorization policy: in /etc/portage, or in /etc/glus on Debian and Ubuntu.
+func PolicyPath() string {
+	return policyPath(SystemRoot)
+}
+
+// policyPath is the policy of the system at root.
+func policyPath(root string) string {
+	return path.Join(release(root).ConfigDir(), policyName)
+}
+
 // LoadPolicy uses conservative defaults without a file for unprivileged use. Elevated use requires a policy
 // whose file and parent directories cannot be changed by an unprivileged account.
 func LoadPolicy(privileged bool) (Policy, error) {
-	return loadPolicy(PolicyPath, privileged)
+	return loadPolicy(PolicyPath(), privileged)
 }
 
 func loadPolicy(name string, privileged bool) (Policy, error) {
@@ -118,7 +129,7 @@ func (p Policy) Allows(client, tool string) bool {
 // permit is the command of request when it is valid and the policy lets its client run the tool. The helper checks
 // it again, for the policy that it reloads.
 func (p Policy) permit(request Request) ([]string, error) {
-	command, err := request.Command()
+	command, err := request.Command(SystemRoot)
 	if err != nil {
 		return nil, err
 	}
