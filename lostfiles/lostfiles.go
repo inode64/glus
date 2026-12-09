@@ -17,20 +17,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/installed"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 )
 
 const (
-	etcDir         = "/etc"
-	cacheDir       = "/var/cache"
-	stateDir       = "/var/lib"
-	logDir         = "/var/log"
-	baselayout     = "sys-apps/baselayout"
-	systemdPackage = "sys-apps/systemd"
-	// initSystemd names systemd as rule headers and Info.Init do.
+	etcDir   = "/etc"
+	cacheDir = "/var/cache"
+	stateDir = "/var/lib"
+	logDir   = "/var/log"
+	// initSystemd names systemd as rule headers and Info.Init do, and its package of dpkg.
 	initSystemd = "systemd"
 )
 
@@ -69,8 +69,12 @@ const (
 
 // Hints about a lost path.
 const (
-	// HintConfigPending marks a configuration update that etc-update or dispatch-conf has not merged yet.
+	// HintConfigPending marks a configuration update that etc-update or dispatch-conf has not merged yet, or on
+	// Debian and Ubuntu, one that dpkg or ucf set aside.
 	HintConfigPending = "config_protect_pending"
+	// HintConfigBackup marks the configuration that dpkg or ucf kept when an update replaced it: "NAME.dpkg-old",
+	// "NAME.dpkg-bak" or "NAME.ucf-old", which nothing reads.
+	HintConfigBackup = "config_backup"
 	// HintOrphanKeepFile marks a ".keep_" file that no installed package records.
 	HintOrphanKeepFile = "orphan_keepfile"
 	// HintUnknownOwner marks a path whose user or group the system does not define.
@@ -247,9 +251,12 @@ type Scanner struct {
 	db       pkgdb.Source
 	// portage is the database of Portage, whose interrupted merges a scan reports, or nil for another one.
 	portage *vdb.DB
-	index   *pkgdb.Index
-	set     *rules.Set
-	mounts  map[string]string
+	// excluded tells the paths that the filters of dpkg leave out, which packages record but do not install; nil
+	// for Portage.
+	excluded func(name string) bool
+	index    *pkgdb.Index
+	set      *rules.Set
+	mounts   map[string]string
 	// unmounted are the mount points of fstab that the system mounts on demand and that are not mounted, below
 	// which a scan cannot tell what a link leads to.
 	unmounted []string
@@ -270,24 +277,24 @@ type Scanner struct {
 
 // New reads the package database, the mount table and the accounts of cfg.Root, and compiles the rules.
 func New(ctx context.Context, cfg Config) (*Scanner, error) {
-	database, err := vdb.Open(cfg.Root)
+	database, err := installed.Open(cfg.Root)
 	if err != nil {
 		return nil, err
 	}
 
-	fingerprint, err := database.Fingerprint()
+	fingerprint, err := database.Source.Fingerprint()
 	if err != nil {
 		return nil, err
 	}
 
-	index, err := pkgdb.BuildIndex(ctx, database.Source(), pkgdb.IndexOptions{StatePrefixes: StatePrefixes()})
+	index, err := pkgdb.BuildIndex(ctx, database.Source, pkgdb.IndexOptions{StatePrefixes: StatePrefixes()})
 	if err != nil {
 		return nil, err
 	}
 
 	scanner := &Scanner{
 		cfg: cfg,
-		db:  database.Source(), portage: database,
+		db:  database.Source, portage: database.Portage, excluded: nil,
 		index:         index,
 		set:           nil,
 		mounts:        nil,
@@ -311,23 +318,16 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		},
 	}
 
-	scanner.set = rules.Compile(cfg.Rules, rules.Env{
-		Installed: index.Installed, RealDir: cfg.Root.RealDir, Versions: InstalledVersions(index.Packages()),
-		Init: scanner.info.Init,
-	})
+	err = scanner.compile(database)
+	if err != nil {
+		return nil, err
+	}
+
 	scanner.mounts, scanner.info.MountsKnown = readMounts(cfg.Root, cmp.Or(cfg.MountInfo, DefaultMountInfo))
 	scanner.noteUnmounted()
 	scanner.notePrunedDirs()
 
-	accept := cfg.AcceptOpen && !cfg.Strict
-	if cfg.InUse || accept {
-		open := readOpenFiles(cfg.Root, index, accept, false)
-		if cfg.InUse {
-			scanner.open = open
-		}
-
-		scanner.noteAccepted(open.accepted)
-	}
+	scanner.noteOpenFiles()
 
 	return scanner, nil
 }
@@ -533,12 +533,12 @@ func (s *Scanner) notePruned(facts []pkgdb.DirFact, reason string) {
 		}
 
 		owner := packages[fact.Packages[0]]
-		if owner.Name == baselayout {
+		if isBaselayout(owner.Name) {
 			continue
 		}
 
 		// systemd fills its state directories while it runs: under another init system they are left over.
-		if owner.Name == systemdPackage && s.info.Init != initSystemd {
+		if isSystemd(owner.Name) && s.info.Init != initSystemd {
 			continue
 		}
 
@@ -581,7 +581,7 @@ func underStatePrefix(dir string) bool {
 
 // DetectInit names the init system of the tree at root, for the conditions of rules: the one that booted it or
 // /sbin/init runs, else the only one installed, else none. installed tells whether a package "category/name" is.
-func DetectInit(root *fsroot.Root, installed func(cp string) bool) string {
+func DetectInit(root *fsroot.Root, isInstalled func(cp string) bool) string {
 	// A system that systemd booted has /run/systemd/system, as sd_booted(3) checks, even when the kernel command
 	// line names systemd and /sbin/init is another program; a tree that is not running has nothing in /run.
 	if isDirIn(root, systemdBooted) {
@@ -594,13 +594,24 @@ func DetectInit(root *fsroot.Root, installed func(cp string) bool) string {
 	}
 
 	switch {
-	case installed("sys-apps/openrc"):
+	case isInstalled("sys-apps/openrc") || isInstalled("openrc"):
 		return "openrc"
-	case installed(systemdPackage):
+	case isInstalled("sys-apps/systemd") || isInstalled(initSystemd):
 		return initSystemd
 	default:
 		return ""
 	}
+}
+
+// isBaselayout tells whether name is the package that lays out the hierarchy of the system: baselayout on Gentoo,
+// base-files on Debian and Ubuntu.
+func isBaselayout(name string) bool {
+	return name == "sys-apps/baselayout" || name == "base-files"
+}
+
+// isSystemd tells whether name is the package of systemd, on Gentoo or on Debian and Ubuntu.
+func isSystemd(name string) bool {
+	return name == "sys-apps/systemd" || name == initSystemd
 }
 
 func mergedUsr(root *fsroot.Root) bool {
@@ -689,4 +700,39 @@ func (t Type) String() string {
 	default:
 		return fmt.Sprintf("type(%d)", t)
 	}
+}
+
+// compile reads the path filters of dpkg where dpkg keeps the packages, and compiles the rules for the system.
+func (s *Scanner) compile(database installed.Database) error {
+	if database.Portage == nil {
+		excluded, err := dpkg.Excluded(s.cfg.Root)
+		if err != nil {
+			return err
+		}
+
+		s.excluded = excluded
+	}
+
+	s.set = rules.Compile(s.cfg.Rules, rules.Env{
+		Installed: s.index.Installed, RealDir: s.cfg.Root.RealDir, Versions: InstalledVersions(s.index.Packages()),
+		OS: database.Release.Matches, Init: s.info.Init,
+	})
+
+	return nil
+}
+
+// noteOpenFiles reads what processes hold open, for Config.InUse, and takes what services hold as recorded, for
+// Config.AcceptOpen.
+func (s *Scanner) noteOpenFiles() {
+	accept := s.cfg.AcceptOpen && !s.cfg.Strict
+	if !s.cfg.InUse && !accept {
+		return
+	}
+
+	open := readOpenFiles(s.cfg.Root, s.index, accept, false)
+	if s.cfg.InUse {
+		s.open = open
+	}
+
+	s.noteAccepted(open.accepted)
 }

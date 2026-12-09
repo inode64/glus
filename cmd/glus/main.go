@@ -88,6 +88,7 @@ const debianUsage = usageHead +
   doctor        tell what the system needs, without changing anything
   kernel        list the kernels, or remove those of /boot and /lib/modules that no package installed
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
+  lostfiles     list the files that no installed package records
   maintain      configure what dpkg left unfinished and check the system, without upgrading packages
   qcheck        check that the files of the installed packages are as dpkg recorded them
   query         list installed packages and query ownership, dependencies, paths and sizes

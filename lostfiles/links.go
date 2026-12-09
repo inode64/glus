@@ -32,7 +32,9 @@ func searchesLinks(dir string) bool {
 
 // brokenTarget reads the link name and tells whether its target is missing. A target is unknown, so the link is not
 // broken, below a file system that fstab mounts on demand and that is not mounted, as a /usr/portage shared over NFS
-// that glus update mounts while it runs, and, in a tree that is not the running system, below runtimeDirs.
+// that glus update mounts while it runs, and, in a tree that is not the running system, below runtimeDirs. A target
+// that the filters of dpkg leave out is missing by design, as the manual that a link of man1 leads to in a container
+// image of Ubuntu, so the link is not broken either.
 func (s *Scanner) brokenTarget(name string) (string, bool) {
 	target, err := s.cfg.Root.Readlink(name)
 	if err != nil {
@@ -57,7 +59,7 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 		unknown = slices.Concat(unknown, runtimeDirs())
 	}
 
-	if fsroot.WithinAny(absolute, unknown...) {
+	if fsroot.WithinAny(absolute, unknown...) || s.excluded != nil && s.excluded(absolute) {
 		return target, false
 	}
 

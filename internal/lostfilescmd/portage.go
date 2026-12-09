@@ -198,7 +198,7 @@ func appendPortageRule(files []*rules.File, dir portageDir) []*rules.File {
 	}
 
 	if dir.pkg != "" {
-		section.Condition.Terms = []rules.Term{{Package: dir.pkg, Init: "", Negated: false}}
+		section.Condition.Terms = []rules.Term{{Package: dir.pkg, Init: "", OS: "", Negated: false}}
 	}
 
 	return append(files, &rules.File{Name: dir.name, Sections: []rules.Section{section}})

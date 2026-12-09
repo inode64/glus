@@ -11,6 +11,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
@@ -30,9 +31,9 @@ off.
 Scope and rules:
   --root DIR             scan the system mounted at DIR instead of /
   --init NAME            the init system that boots it: auto (detected), openrc or systemd; by default the
-                         one that /etc/portage/lostfiles.yml names, else auto
+                         one that the settings file names, else auto
   --config-dir DIR       also read the rule files below DIR within the tree, which add to the shipped ones
-                         (default /etc/portage/lostfiles.rules)
+                         (default lostfiles.rules beside the settings file)
   --no-default-rules     leave out the rules shipped with glus and those of the directories that the tree's
                          Portage configuration and glus.yml name
   -e PATTERN             also accept the paths PATTERN matches (repeatable)
@@ -49,7 +50,7 @@ Policy:
                          the directories that their service units ask for
   --accept-open          take the files that services of installed packages hold open for writing as
                          recorded, like tmpfiles.d entries (needs root and --root /); by default as
-                         /etc/portage/lostfiles.yml says, and --accept-open=false turns it off
+                         the settings file says, and --accept-open=false turns it off
   --cross-mounts         enter mounts of local disk file systems below the scanned paths
   --expand               list what lost directories hold instead of the directories alone
   --force                scan while a package merge is in progress
@@ -57,13 +58,13 @@ Policy:
 
 Output:
   -i, --interactive      list the lost paths on the terminal to browse them, delete one (d, after a "y") or
-                         exclude it or its directory in /etc/portage/lostfiles.yml (x, X), with permissions,
+                         exclude it or its directory in the settings file (x, X), with permissions,
                          owner, size, date and age; n, s, t and o sort it by path, size, date or owner, and
                          the same key again reverses the order; Enter edits a text file, c turns the question
                          before a deletion on or off, Shift with a move selects paths for d to delete them all,
                          and ? lists every key
   --confirm-delete       with --interactive, ask for a "y" before each deletion; by default as
-                         /etc/portage/lostfiles.yml says, else it asks, and --confirm-delete=false
+                         the settings file says, else it asks, and --confirm-delete=false
                          deletes at once
   -l, --long, --verbose  show type, mode, size, date and hints
   --human                print sizes as 4.0K, 1.2M (with --long)
@@ -84,10 +85,10 @@ Tools:
                          category/name-version for the rules with version macros) instead of this
                          system's; with --init auto, the init system is then unknown
 
-/etc/portage/lostfiles.yml within the tree, when it exists, sets the init system ("init: openrc"), turns
---accept-open on for scans of the running system ("accept_open: true"), deletes at once in --interactive
-("confirm_delete: false") and lists more patterns to accept ("exclude:", then one "- PATTERN" per line);
---init, --accept-open and --confirm-delete override it.
+The settings file, /etc/portage/lostfiles.yml within the tree, or /etc/glus/lostfiles.yml on Debian and Ubuntu,
+when it exists, sets the init system ("init: openrc"), turns --accept-open on for scans of the running system
+("accept_open: true"), deletes at once in --interactive ("confirm_delete: false") and lists more patterns to
+accept ("exclude:", then one "- PATTERN" per line); --init, --accept-open and --confirm-delete override it.
 
 Exit status: 0 nothing lost, 1 lost paths found, 2 usage or rule errors, 3 incomplete scan.
 `
@@ -212,6 +213,11 @@ func dispatch(ctx context.Context, opts *options, out *bufio.Writer, stderr io.W
 
 // runOffline runs the tools that need no package database.
 func runOffline(opts *options, out *bufio.Writer, stderr io.Writer) int {
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		return fail(stderr, err, cli.ExitUsage)
+	}
+
 	files, err := loadRules(nil, opts)
 	if err != nil {
 		return fail(stderr, err, cli.ExitUsage)
@@ -228,7 +234,8 @@ func runOffline(opts *options, out *bufio.Writer, stderr io.Writer) int {
 
 	isInstalled, versions := installedList(installed)
 	set := rules.Compile(files, rules.Env{
-		Installed: isInstalled, RealDir: nil, Versions: versions, Init: opts.initSystem(),
+		Installed: isInstalled, RealDir: nil, Versions: versions, OS: distro.Detect(root).Matches,
+		Init: opts.initSystem(),
 	})
 
 	return rulesTest(set, opts.rulesTest, out, stderr)
@@ -412,8 +419,8 @@ func appendTo(list *[]string) func(string) error {
 }
 
 // loadRules reads the settings and the rules of the tree at --root; root is nil for the tools that read no package
-// database, which leave out the directories of the tree's Portage configuration too. The settings' exclusions load
-// last.
+// database, which leave out the directories of the tree's Portage configuration too, as Debian and Ubuntu do. The
+// settings' exclusions load last.
 func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
 	withPortage := root != nil && !opts.noDefaults
 
@@ -445,22 +452,10 @@ func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
 	}
 
 	if withPortage {
-		portage, err := portageRules(root)
+		files, err = appendConfigured(files, root)
 		if err != nil {
 			return nil, err
 		}
-
-		glus, err := glusRules(root)
-		if err != nil {
-			return nil, err
-		}
-
-		genkernel, err := genkernelRules(root)
-		if err != nil {
-			return nil, err
-		}
-
-		files = append(append(append(files, portage...), glus...), genkernel...)
 	}
 
 	if excludes := opts.settings.rules(); excludes != nil {
@@ -468,6 +463,31 @@ func loadRules(root *fsroot.Root, opts *options) ([]*rules.File, error) {
 	}
 
 	return files, nil
+}
+
+// appendConfigured appends to files the rules of the directories that the configuration of the tree at root names:
+// those of glus, and on Gentoo, those of Portage and genkernel.
+func appendConfigured(files []*rules.File, root *fsroot.Root) ([]*rules.File, error) {
+	glus, err := glusRules(root)
+	if err != nil {
+		return nil, err
+	}
+
+	if distro.Detect(root).Family == distro.Debian {
+		return append(files, glus...), nil
+	}
+
+	portage, err := portageRules(root)
+	if err != nil {
+		return nil, err
+	}
+
+	genkernel, err := genkernelRules(root)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(append(append(files, portage...), glus...), genkernel...), nil
 }
 
 func config(root *fsroot.Root, files []*rules.File, opts *options) lostfiles.Config {

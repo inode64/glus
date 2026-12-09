@@ -4,19 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/yamlconf"
 	"github.com/inode64/glus/lostfiles/rules"
 )
 
-// settingsFile holds the defaults of a system for "glus lostfiles", within its tree.
-const settingsFile = "/etc/portage/lostfiles.yml"
+// settingsName is the file of the defaults of a system for "glus lostfiles", with the other settings of glus.
+const settingsName = "lostfiles.yml"
 
 const (
 	initKey          = "init"
@@ -28,9 +30,11 @@ const (
 // errSettings is the error of settings that are not valid, as yamlconf reports those it cannot read.
 var errSettings = yamlconf.ErrInvalid
 
-// settings are what settingsFile gives: the command line overrides init, acceptOpen and deleteAtOnce, and adds to
-// the exclusions.
+// settings are what the settings file gives: the command line overrides init, acceptOpen and deleteAtOnce, and adds
+// to the exclusions.
 type settings struct {
+	// file is the settings file within the tree, which messages name.
+	file string
 	// init is auto, openrc, systemd, or empty when the file does not say.
 	init string
 	// excludes are the patterns that the file's exclude list holds, each with its line.
@@ -49,33 +53,42 @@ func (s settings) rules() *rules.File {
 
 	section := rules.Section{Condition: rules.Condition{Terms: nil}, Patterns: s.excludes}
 
-	return &rules.File{Name: settingsFile, Sections: []rules.Section{section}}
+	return &rules.File{Name: s.file, Sections: []rules.Section{section}}
 }
 
-// readSettings reads settingsFile within the tree; a missing file gives no settings.
+// settingsFile is the settings file of the system at root, within its tree: /etc/portage/lostfiles.yml on Gentoo,
+// /etc/glus/lostfiles.yml on Debian and Ubuntu.
+func settingsFile(root *fsroot.Root) string {
+	return path.Join(distro.Detect(root).ConfigDir(), settingsName)
+}
+
+// readSettings reads the settings file within the tree; a missing file gives no settings.
 func readSettings(root *fsroot.Root) (settings, error) {
-	content, err := root.ReadFile(settingsFile)
+	name := settingsFile(root)
+
+	content, err := root.ReadFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return settings{init: "", excludes: nil, acceptOpen: false, deleteAtOnce: false}, nil
+		return settings{file: name, init: "", excludes: nil, acceptOpen: false, deleteAtOnce: false}, nil
 	}
 
 	if err != nil {
 		return settings{}, fmt.Errorf("settings: %w", err)
 	}
 
-	return parseSettings(string(content))
+	return parseSettings(name, string(content))
 }
 
-// parseSettings reads settingsFile: init holds a scalar, accept_open and confirm_delete a boolean, and exclude a
-// list of patterns. Anything else is an error, and so is what yamlconf does not read. It reports every problem.
-func parseSettings(text string) (settings, error) {
-	entries, err := yamlconf.Parse(settingsFile, text)
+// parseSettings reads the settings file name: init holds a scalar, accept_open and confirm_delete a boolean, and
+// exclude a list of patterns. Anything else is an error, and so is what yamlconf does not read. It reports every
+// problem.
+func parseSettings(name, text string) (settings, error) {
+	entries, err := yamlconf.Parse(name, text)
 	if err != nil {
 		return settings{}, fmt.Errorf("%w", err)
 	}
 
 	var (
-		result   = settings{init: "", excludes: nil, acceptOpen: false, deleteAtOnce: false}
+		result   = settings{file: name, init: "", excludes: nil, acceptOpen: false, deleteAtOnce: false}
 		problems []error
 	)
 
@@ -93,7 +106,7 @@ func parseSettings(text string) (settings, error) {
 // readSetting reads the key of entry into result, and returns its problems, each with its line.
 func readSetting(result *settings, entry yamlconf.Entry) []error {
 	problem := func(line int, err error) []error {
-		return []error{fmt.Errorf("%s:%d: %w", settingsFile, line, err)}
+		return []error{fmt.Errorf("%s:%d: %w", result.file, line, err)}
 	}
 
 	switch entry.Key {
@@ -155,19 +168,21 @@ func readExcludes(result *settings, items []yamlconf.Item, problem func(int, err
 	return problems
 }
 
-// addExclusion adds pattern to the exclude list of settingsFile within the tree, and creates the file when it is
-// missing. The rest of the file stays as it is, comments included. It reports false when the list already holds
+// addExclusion adds pattern to the exclude list of the settings file within the tree, and creates the file when it
+// is missing. The rest of the file stays as it is, comments included. It reports false when the list already holds
 // pattern.
 func addExclusion(root *fsroot.Root, pattern string) (bool, error) {
-	item, err := yamlItem(pattern)
+	file := settingsFile(root)
+
+	item, err := yamlItem(root, file, pattern)
 	if err != nil {
 		return false, err
 	}
 
 	// The file may be a link, such as one into a configuration repository: write where it points.
-	name, err := root.Realpath(settingsFile)
+	name, err := root.Realpath(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		name, err = settingsFile, nil
+		name, err = file, nil
 	}
 
 	if err != nil {
@@ -179,7 +194,7 @@ func addExclusion(root *fsroot.Root, pattern string) (bool, error) {
 		return false, fmt.Errorf("settings: %w", err)
 	}
 
-	current, err := parseSettings(string(content))
+	current, err := parseSettings(file, string(content))
 	if err != nil {
 		return false, err
 	}
@@ -193,34 +208,35 @@ func addExclusion(root *fsroot.Root, pattern string) (bool, error) {
 	text := withExclusion(string(content), item)
 
 	// Written only when it reads back as the same settings with one more exclusion.
-	updated, err := parseSettings(text)
+	updated, err := parseSettings(file, text)
 	if err != nil || updated.init != current.init || updated.acceptOpen != current.acceptOpen ||
 		updated.deleteAtOnce != current.deleteAtOnce || len(updated.excludes) != len(current.excludes)+1 ||
 		!slices.ContainsFunc(updated.excludes, func(p rules.Pattern) bool { return p.Text == pattern }) {
-		return false, fmt.Errorf("%w: cannot add %q to %s", errSettings, pattern, settingsFile)
+		return false, fmt.Errorf("%w: cannot add %q to %s", errSettings, pattern, file)
 	}
 
 	return true, atomicfile.Replace(root.Host(name), []byte(text))
 }
 
-// yamlItem writes pattern as a list item of settingsFile: plain when it reads back unchanged, else quoted.
-func yamlItem(pattern string) (string, error) {
+// yamlItem writes pattern as a list item of file, the settings file of the system at root: plain when it reads back
+// unchanged, else quoted.
+func yamlItem(root *fsroot.Root, file, pattern string) (string, error) {
 	// YAML holds UTF-8 text only, without control characters but in escapes that the parser does not take.
 	if !utf8.ValidString(pattern) || strings.ContainsFunc(pattern, unicode.IsControl) {
 		return "", fmt.Errorf("%w: %q holds bytes that YAML cannot hold; use a rule file of %s", errSettings,
-			pattern, rules.DefaultConfigDir)
+			pattern, rules.ConfigDir(root))
 	}
 
 	quotedItem := "'" + strings.ReplaceAll(pattern, "'", "''") + "'"
 
 	for _, item := range []string{pattern, quotedItem} {
-		parsed, err := parseSettings("exclude:\n  - " + item + "\n")
+		parsed, err := parseSettings(file, "exclude:\n  - "+item+"\n")
 		if err == nil && len(parsed.excludes) == 1 && parsed.excludes[0].Text == pattern {
 			return item, nil
 		}
 	}
 
-	return "", fmt.Errorf("%w: %q cannot be written in %s", errSettings, pattern, settingsFile)
+	return "", fmt.Errorf("%w: %q cannot be written in %s", errSettings, pattern, file)
 }
 
 // withExclusion adds item to the exclude list of text, after its last item.

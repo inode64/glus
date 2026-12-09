@@ -202,3 +202,30 @@ func TestReadSupport(t *testing.T) {
 		t.Errorf("ReadSupport() without data = %v; want %v", err, fs.ErrNotExist)
 	}
 }
+
+func TestMatchesTellsTheDistributionOrItsFamily(t *testing.T) {
+	t.Parallel()
+
+	names := []string{distro.Parse(mint).ID, distro.Parse(ubuntu).ID, distro.Parse(debian).ID, distro.Parse(gentoo).ID}
+	unnamed := func(family distro.Family) distro.Release {
+		return distro.Release{ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: family}
+	}
+
+	tests := []struct {
+		matches []string
+		release distro.Release
+	}{
+		{release: distro.Parse(mint), matches: names[:3]},
+		{release: distro.Parse(gentoo), matches: names[3:]},
+		{release: unnamed(distro.Debian), matches: names[2:3]},
+		{release: unnamed(distro.Unknown), matches: names[3:]},
+	}
+
+	for _, test := range tests {
+		for _, name := range names {
+			if test.release.Matches(name) != slices.Contains(test.matches, name) {
+				t.Errorf("%+v.Matches(%q) = %t", test.release, name, !slices.Contains(test.matches, name))
+			}
+		}
+	}
+}

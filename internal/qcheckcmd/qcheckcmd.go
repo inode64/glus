@@ -249,7 +249,7 @@ func expectations(root *fsroot.Root, installed []pkgdb.Package) (func(string) bo
 	versions := lostfiles.InstalledVersions(installed)
 	isInstalled := func(name string) bool { return len(versions(name)) > 0 }
 	set := rules.Compile(files, rules.Env{
-		Installed: isInstalled, RealDir: root.RealDir, Versions: versions,
+		Installed: isInstalled, RealDir: root.RealDir, Versions: versions, OS: distro.Detect(root).Matches,
 		Init: lostfiles.DetectInit(root, isInstalled),
 	})
 

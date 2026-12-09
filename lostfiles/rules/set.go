@@ -220,6 +220,21 @@ func (s *Set) add(file string, condition Condition, pattern Pattern, active bool
 	}
 }
 
+// dpkgPending are the suffixes of the configuration updates that dpkg and ucf set aside, beside the files that the
+// administrator changed.
+func dpkgPending() []string {
+	return []string{".dpkg-dist", ".dpkg-new", ".ucf-dist", ".ucf-new"}
+}
+
+// PendingDpkgUpdate reports whether name is that of a configuration update that dpkg or ucf set aside beside the
+// file that the administrator changed, on Debian and Ubuntu: "NAME.dpkg-dist", "NAME.dpkg-new", "NAME.ucf-dist" or
+// "NAME.ucf-new".
+func PendingDpkgUpdate(name string) bool {
+	return slices.ContainsFunc(dpkgPending(), func(suffix string) bool {
+		return len(name) > len(suffix) && strings.HasSuffix(name, suffix)
+	})
+}
+
 // PendingUpdate reports whether name is that of a protected configuration update that Portage has not merged:
 // "._cfg0000_NAME".
 func PendingUpdate(name string) bool {
@@ -243,7 +258,7 @@ func (c Cursor) Empty() bool {
 // everything below it, then a "generated" one, which covers them too, to a "dir" rule.
 func (c Cursor) Child(name string, isDir bool) (Cursor, Rule, bool) {
 	// etc-update or dispatch-conf has to merge a pending update, so no rule hides one.
-	if !isDir && PendingUpdate(name) {
+	if !isDir && (PendingUpdate(name) || PendingDpkgUpdate(name)) {
 		return Cursor{set: c.set, states: nil}, Rule{}, false
 	}
 

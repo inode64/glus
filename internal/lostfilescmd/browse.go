@@ -118,9 +118,11 @@ type browser struct {
 	page    *page
 	editor  *tui.Editor
 	root    string
-	status  string
-	items   []item
-	cursor  int
+	// settings is the settings file, where x and X exclude paths.
+	settings string
+	status   string
+	items    []item
+	cursor   int
 	// anchor is the path where a selection with Shift started, or -1 without one: the selection runs from it to the
 	// cursor.
 	anchor     int
@@ -407,7 +409,7 @@ func (b *browser) showHelp() {
 		{"Shift ↑ ↓", "select the paths the cursor passes; also with PgUp PgDn Home End"},
 		{"", "d deletes the selected paths, and another key unselects them"},
 		{"c", "ask before each deletion, or stop asking, until the list closes"},
-		{"x", "exclude the path in " + settingsFile},
+		{"x", "exclude the path in " + b.settings},
 		{"X", "exclude the directory that holds the path, after a y"},
 		{"p", "list the packages that use the directory of the path"},
 		{"n", "sort by path; again, in reverse"},
@@ -807,7 +809,7 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 
 		b.drop(name)
 
-		return "excluded " + cli.Quote(pattern) + " in " + settingsFile
+		return "excluded " + cli.Quote(pattern) + " in " + b.settings
 	}
 
 	if !directory {
@@ -819,7 +821,7 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 	b.pending = &question{text: "exclude " + cli.Quote(pattern), run: run}
 	b.status = tui.Bold + "Exclude " + cli.Quote(
 		pattern,
-	) + " and everything below it in " + settingsFile + "? y/N" + tui.Plain
+	) + " and everything below it in " + b.settings + "? y/N" + tui.Plain
 }
 
 // staysReported names what event is when a scan reports it even where a rule or an exclusion hides it: a broken

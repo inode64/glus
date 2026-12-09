@@ -65,6 +65,11 @@ scan reads otherwise. Nor does it look for them in the initramfs overlay of
 genkernel (see [Portage directories](#portage-directories)): its links point
 into the initramfs, as `usr/bin/modprobe` to `kmod`, not into the system.
 
+Nor is a link that a package records into a path that the filters of dpkg
+leave out, `path-exclude` in `/etc/dpkg/dpkg.cfg.d`: the container images of
+Ubuntu leave out the manuals and most of `/usr/share/doc`, so the link of one
+manual to another leads nowhere by design.
+
 `/dev`, `/proc`, `/run` and `/sys` hold what the running system creates, so in
 a tree that is not the running system, scanned with `--root`, a link into them
 that a package records or a rule or a policy expects, such as `/var/lock` to
@@ -125,8 +130,9 @@ reported, even with `sys-apps/systemd` installed.
 
 ### Settings file
 
-`/etc/portage/lostfiles.yml` within the scanned tree holds the settings of
-that system, so that its scans need no options. `make install` puts the
+`/etc/portage/lostfiles.yml` within the scanned tree, or
+`/etc/glus/lostfiles.yml` on Debian and Ubuntu, holds the settings of that
+system, so that its scans need no options. `make install` puts the
 default one, [`conf/lostfiles.yml`](../conf/lostfiles.yml), in place; without the file
 the defaults of the options apply.
 
@@ -160,7 +166,7 @@ exclude:
   until the list closes.
 * `exclude` lists patterns with the syntax of [rules](#format); `-e` adds
   more. `--explain` and `--list-rules` name them as
-  `/etc/portage/lostfiles.yml:LINE`.
+  `/etc/portage/lostfiles.yml:LINE`, or `/etc/glus/lostfiles.yml:LINE`.
 * The file is YAML. An error in it, an unknown or repeated key, or a value
   that its key does not take, such as a list under `init`, stops the command
   with exit status 2 and names the line.
@@ -242,7 +248,8 @@ Rules come from these places, in this order:
 1. the rule files shipped with glus, in
    [`lostfiles/rules/defaults`](../lostfiles/rules/defaults);
 2. the system's own rules in `/etc/portage/lostfiles.rules` within the scanned
-   tree (`--config-dir` changes it): its `*.conf` files, in subdirectories too,
+   tree, or `/etc/glus/lostfiles.rules` on Debian and Ubuntu (`--config-dir`
+   changes it): its `*.conf` files, in subdirectories too,
    in name order. They add to the shipped files, so the rules of a system for an
    application go in a file laid out like the shipped one, such as
    `/etc/portage/lostfiles.rules/net-dns/bind.conf` with a `[net-dns/bind]`
@@ -251,7 +258,8 @@ Rules come from these places, in this order:
 3. files given with `-E FILE` (or `--excludeconfig FILE`), in order;
 4. single patterns given with `-e PATTERN`;
 5. the [directories of Portage](#portage-directories) that the configuration of
-   the scanned tree sets;
+   the scanned tree sets, on Gentoo, and those of the logs and the lock of
+   `glus update`;
 6. the `exclude` list of the [settings file](#settings-file).
 
 `--list-rules` lists them all and tells which apply to the system;
@@ -322,6 +330,8 @@ no tree.
 /var/spool/cron/
 [!sys-apps/systemd]                       applies when the package is not installed
 [init:openrc]                             applies under this init system
+[os:debian]                               applies on this distribution and those that derive from it
+[openssh-server]                          applies when this package of dpkg is installed
 [*]                                       applies on every system again
 /var/log/messages*
 /usr/lib*/python3.*/**/__pycache__/
@@ -332,9 +342,14 @@ generated /usr/share/fonts/**/fonts.dir   made by a tool from the files around i
 ```
 
 * A header applies to the lines below it until the next header. It holds when
-  any of its alternatives does: an installed package (`category/name`), a
-  package that is not installed (`!category/name`) or the init system
-  (`init:openrc`, `init:systemd`, or `!init:…`). `[*]` always holds.
+  any of its alternatives does: an installed package (`category/name`, or its
+  name alone for a package of dpkg), a package that is not installed
+  (`!category/name`), the init system (`init:openrc`, `init:systemd`, or
+  `!init:…`) or the distribution (`os:gentoo`, `os:debian`, `os:ubuntu`, or
+  `!os:…`). `os:` names an `ID` of `os-release`, and holds too on the
+  distributions whose `ID_LIKE` names it, as `os:debian` on Ubuntu; a tree
+  without `os-release` is taken for the distribution of its package database.
+  `[*]` always holds.
 * A pattern is an absolute path. Each component is matched with Go's
   [`path.Match`](https://pkg.go.dev/path#Match): `*`, `?`, `[…]` and `\` escapes
   within one name, where `*` also matches names that start with a dot. A `**`
@@ -382,7 +397,8 @@ line, and exits with status 1 when one does (a directory is written with a
 trailing `/`, and one that a `dir` line expects is listed as `expected`): give it the paths that must stay
 visible, such as garbage found on other hosts, to check that a new rule hides
 none of them. With `--installed LIST` (one `category/name` per line, or
-`category/name-version` for the rules that use version macros) and
+`category/name-version` for the rules that use version macros, or the name of
+a package of dpkg) and
 `--init NAME`, conditions are evaluated for another system, without reading
 this one's package database; there `--init auto` leaves the init system
 unknown, so only `!init:…` conditions hold.
@@ -605,7 +621,11 @@ written with replacement characters and comes with `path_base64` or
 Hints:
 
 * `config_protect_pending`: a `._cfg0000_` update that `etc-update` or
-  `dispatch-conf` has not merged yet;
+  `dispatch-conf` has not merged yet, or on Debian and Ubuntu, a `.dpkg-dist`,
+  `.dpkg-new`, `.ucf-dist` or `.ucf-new` update that dpkg or ucf set aside;
+  no rule hides one;
+* `config_backup`: a `.dpkg-old`, `.dpkg-bak` or `.ucf-old` copy of the
+  configuration that an update replaced, which nothing reads;
 * `orphan_keepfile`: a `.keep_` file that no installed package records;
 * `recorded`: a [broken link](#broken-links) that an installed package records;
 * `expected`: a [broken link](#broken-links) that a rule or a policy expects;
@@ -629,6 +649,26 @@ path in use is rarely garbage: it tells which program a rule belongs to.
 `--heartbeat` writes a heartbeat line at the given interval. When the line
 cannot be written, as when the SSH connection that reads the output is gone,
 the scan stops.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus lostfiles` reads the database of dpkg,
+`/var/lib/dpkg`, with its diversions: a path that a package installs is
+recorded where `dpkg-divert` moved it. Its settings and its own rules live in
+`/etc/glus`, beside `glus.yml`, and the rules of the
+[Portage directories](#portage-directories) do not apply.
+
+The shipped rules of `10-dpkg.conf`, under `[os:debian]`, expect the
+configuration of apt and dpkg, the database of dpkg, the lists and archives of
+apt, the state of debconf and ucf, and what dpkg, apt and the installer log.
+Those of `debian/` expect what the scripts of packages make without recording
+it, as `/etc/pam.d/common-*`, which `pam-auth-update` writes, or the
+`sshd_config` that ucf copies; the rules of software that Gentoo has too, such
+as systemd, openssh or Python, name the package of dpkg beside the ebuild.
+
+What a container image adds to the distribution, as the `docker-*` files of
+`/etc/apt/apt.conf.d` or `/usr/sbin/policy-rc.d`, is reported: no package
+records it, and the image is what made it.
 
 ## Exit status
 

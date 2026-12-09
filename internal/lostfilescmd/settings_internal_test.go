@@ -16,12 +16,14 @@ import (
 )
 
 const (
-	stray         = "/usr/bin/stray"
-	journal       = "/var/log/journal/system.journal"
-	initFlag      = "--init"
-	listRulesFlag = "--list-rules"
-	keysAndValues = "the settings are keys with their values"
-	onePerLine    = "one per line"
+	stray = "/usr/bin/stray"
+	// gentooSettings is the settings file of the Gentoo trees of the tests.
+	gentooSettings = "/etc/portage/lostfiles.yml"
+	journal        = "/var/log/journal/system.journal"
+	initFlag       = "--init"
+	listRulesFlag  = "--list-rules"
+	keysAndValues  = "the settings are keys with their values"
+	onePerLine     = "one per line"
 )
 
 func TestParseSettings(t *testing.T) {
@@ -66,7 +68,7 @@ func TestParseSettings(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		got, err := parseSettings(test.text)
+		got, err := parseSettings(gentooSettings, test.text)
 		if err != nil {
 			t.Errorf("%s: %v", test.name, err)
 
@@ -115,15 +117,15 @@ func TestParseSettingsRejects(t *testing.T) {
 		"accept_open:\n  - true\n":          "accept_open takes true or false",
 		"confirm_delete: no\n":              ":1: invalid settings: confirm_delete takes true or false",
 	} {
-		_, err := parseSettings(text)
-		if !errors.Is(err, errSettings) || !strings.Contains(err.Error(), settingsFile+":") ||
+		_, err := parseSettings(gentooSettings, text)
+		if !errors.Is(err, errSettings) || !strings.Contains(err.Error(), gentooSettings+":") ||
 			!strings.Contains(err.Error(), want) {
-			t.Errorf("parseSettings(%q) = %v; want an error with %q", text, err, want)
+			t.Errorf("parseSettings(gentooSettings, %q) = %v; want an error with %q", text, err, want)
 		}
 	}
 
 	// Every malformed line is reported, not only the first.
-	_, err := parseSettings("init: runit\nexclude:\n  - relative\n")
+	_, err := parseSettings(gentooSettings, "init: runit\nexclude:\n  - relative\n")
 	if err == nil || !strings.Contains(err.Error(), ":1:") || !strings.Contains(err.Error(), ":3:") {
 		t.Errorf("two bad lines: %v", err)
 	}
@@ -173,9 +175,9 @@ func TestConfirmDeleteOfTheSettings(t *testing.T) {
 		{text: "confirm_delete: true\n", args: []string{atOnceFlag}, want: false},
 		{text: "", args: []string{atOnceFlag}, want: false},
 	} {
-		got, err := parseSettings(test.text)
+		got, err := parseSettings(gentooSettings, test.text)
 		if err != nil {
-			t.Fatalf("parseSettings(%q): %v", test.text, err)
+			t.Fatalf("parseSettings(gentooSettings, %q): %v", test.text, err)
 		}
 
 		opts, err := parse(append([]string{"-i"}, test.args...))
@@ -195,7 +197,7 @@ func TestSettingsFileOfTheTree(t *testing.T) {
 
 	dir, mountinfo := lostfilestest.Tree(t)
 	vdbtest.File(t, dir, journal, "")
-	vdbtest.File(t, dir, settingsFile, "init: systemd\nexclude:\n  - "+stray+"\n")
+	vdbtest.File(t, dir, gentooSettings, "init: systemd\nexclude:\n  - "+stray+"\n")
 
 	tests := []struct {
 		want   string
@@ -209,15 +211,15 @@ func TestSettingsFileOfTheTree(t *testing.T) {
 			status: cli.ExitFound,
 		},
 		{
-			want:   "rule: " + settingsFile + ":3: " + stray + " at",
+			want:   "rule: " + gentooSettings + ":3: " + stray + " at",
 			args:   []string{explainFlag, stray},
 			status: cli.ExitOK,
 		},
 		{
-			want: "active   [*] " + settingsFile + ":3: " + stray + "\n", args: []string{listRulesFlag},
+			want: "active   [*] " + gentooSettings + ":3: " + stray + "\n", args: []string{listRulesFlag},
 			status: cli.ExitOK,
 		},
-		{want: "137 rule files are valid\n", args: []string{"--check-rules"}, status: cli.ExitOK},
+		{want: "154 rule files are valid\n", args: []string{"--check-rules"}, status: cli.ExitOK},
 	}
 
 	for _, test := range tests {
@@ -243,25 +245,25 @@ func TestBrokenSettingsStopTheScan(t *testing.T) {
 	t.Parallel()
 
 	dir, mountinfo := lostfilestest.Tree(t)
-	vdbtest.File(t, dir, settingsFile, "init: runit\n")
+	vdbtest.File(t, dir, gentooSettings, "init: runit\n")
 
 	for _, args := range [][]string{{rootFlag, dir}, {rootFlag, dir, "--check-rules"}} {
 		var stdout, stderr bytes.Buffer
 
 		status := run(t.Context(), args, &stdout, &stderr, mountinfo)
-		if status != cli.ExitUsage || !strings.Contains(stderr.String(), settingsFile+":1: invalid settings") {
+		if status != cli.ExitUsage || !strings.Contains(stderr.String(), gentooSettings+":1: invalid settings") {
 			t.Errorf("%q: %d\n%s", args, status, stderr.String())
 		}
 	}
 
-	err := os.Chmod(filepath.Join(dir, settingsFile), 0)
+	err := os.Chmod(filepath.Join(dir, gentooSettings), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	root := vdbtest.Root(t, dir)
 
-	_, err = root.ReadFile(settingsFile)
+	_, err = root.ReadFile(gentooSettings)
 	if err == nil {
 		t.Skip("running as root: the settings stay readable")
 	}
@@ -269,7 +271,7 @@ func TestBrokenSettingsStopTheScan(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	status := run(t.Context(), []string{rootFlag, dir}, &stdout, &stderr, mountinfo)
-	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "settings: read "+settingsFile) {
+	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "settings: read "+gentooSettings) {
 		t.Errorf("unreadable settings: %d\n%s", status, stderr.String())
 	}
 }
@@ -283,10 +285,10 @@ func FuzzParseSettings(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, text string) {
-		got, err := parseSettings(text)
+		got, err := parseSettings(gentooSettings, text)
 		if err != nil {
 			if !errors.Is(err, errSettings) {
-				t.Fatalf("parseSettings(%q): %v does not wrap errSettings", text, err)
+				t.Fatalf("parseSettings(gentooSettings, %q): %v does not wrap errSettings", text, err)
 			}
 
 			return
@@ -295,13 +297,13 @@ func FuzzParseSettings(f *testing.F) {
 		// An accepted file names a known init system, and each exclusion comes from a list item of its line.
 		lines := strings.Split(text, "\n")
 		if got.init != "" && !isInitSystem(got.init) {
-			t.Fatalf("parseSettings(%q): init %q", text, got.init)
+			t.Fatalf("parseSettings(gentooSettings, %q): init %q", text, got.init)
 		}
 
 		for _, pattern := range got.excludes {
 			if pattern.Line < 1 || pattern.Line > len(lines) ||
 				!strings.HasPrefix(strings.TrimLeft(lines[pattern.Line-1], " "), "-") {
-				t.Fatalf("parseSettings(%q): %q at line %d", text, pattern.Text, pattern.Line)
+				t.Fatalf("parseSettings(gentooSettings, %q): %q at line %d", text, pattern.Text, pattern.Line)
 			}
 		}
 	})
@@ -363,7 +365,7 @@ func TestAddExclusion(t *testing.T) {
 		}
 	}
 
-	content, err := root.ReadFile(settingsFile)
+	content, err := root.ReadFile(gentooSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +388,7 @@ func TestAddExclusion(t *testing.T) {
 		}
 	}
 
-	after, err := root.ReadFile(settingsFile)
+	after, err := root.ReadFile(gentooSettings)
 	if err != nil || string(after) != want {
 		t.Errorf("refused exclusions changed the settings: %q, %v", after, err)
 	}
@@ -401,10 +403,10 @@ func TestAddExclusionLeavesAFlowList(t *testing.T) {
 	root := vdbtest.Root(t, dir)
 
 	flow := "exclude: [/srv/a, /srv/b]\n"
-	vdbtest.File(t, dir, settingsFile, flow)
+	vdbtest.File(t, dir, gentooSettings, flow)
 
 	_, err := addExclusion(root, "/srv/y")
-	content, readErr := root.ReadFile(settingsFile)
+	content, readErr := root.ReadFile(gentooSettings)
 
 	if !errors.Is(err, errSettings) || readErr != nil || string(content) != flow {
 		t.Errorf("addExclusion() on a [...] list = %v, settings %q, %v; want an error and the file unchanged", err,
@@ -422,7 +424,7 @@ func TestAddExclusionKeepsTheFile(t *testing.T) {
 	// A link to the real file, with its own mode: the link stays, the file gets the item and keeps its mode.
 	target := "/etc/glus/lostfiles.yml"
 	vdbtest.File(t, dir, target, "init: openrc\n")
-	vdbtest.Link(t, dir, settingsFile, target)
+	vdbtest.Link(t, dir, gentooSettings, target)
 
 	err := os.Chmod(filepath.Join(dir, target), 0o600)
 	if err != nil {
@@ -434,7 +436,7 @@ func TestAddExclusionKeepsTheFile(t *testing.T) {
 		t.Fatalf("addExclusion() = %t, %v", added, err)
 	}
 
-	info, err := os.Lstat(filepath.Join(dir, settingsFile))
+	info, err := os.Lstat(filepath.Join(dir, gentooSettings))
 	if err != nil || info.Mode().Type() != fs.ModeSymlink {
 		t.Errorf("the link was replaced: %v, %v", info, err)
 	}
@@ -460,5 +462,33 @@ func TestAddExclusionKeepsTheFile(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(dir, "etc", "glus"))
 	if err != nil || len(entries) != 1 {
 		t.Errorf("files next to the settings: %v, %v; want no temporary file left", entries, err)
+	}
+}
+
+func TestSettingsFileFollowsTheDistribution(t *testing.T) {
+	t.Parallel()
+
+	const debianSettings = "/etc/glus/lostfiles.yml"
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=debian\n")
+	vdbtest.File(t, dir, debianSettings, "init: systemd\n")
+	vdbtest.File(t, dir, gentooSettings, "init: openrc\n")
+
+	root := vdbtest.Root(t, dir)
+
+	read, err := readSettings(root)
+	if err != nil || read.file != debianSettings || read.init != systemdInit {
+		t.Errorf("readSettings() = %+v, %v; want %s and init systemd", read, err, debianSettings)
+	}
+
+	added, err := addExclusion(root, "/srv/x")
+	if err != nil || !added {
+		t.Fatalf("addExclusion() = %t, %v", added, err)
+	}
+
+	content, err := root.ReadFile(debianSettings)
+	if err != nil || string(content) != "init: systemd\nexclude:\n  - /srv/x\n" {
+		t.Errorf("%s = %q, %v", debianSettings, content, err)
 	}
 }

@@ -14,13 +14,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 )
 
-// DefaultConfigDir is where a system keeps its own rule files, within its tree, with the other settings of glus.
-const DefaultConfigDir = "/etc/portage/lostfiles.rules"
-
 const (
+	// configName is the directory of a system's own rule files, in that of the settings of glus.
+	configName = "lostfiles.rules"
 	ruleSuffix = ".conf"
 	// CommandLine is the File.Name of the rules given as single patterns.
 	CommandLine = "command line"
@@ -34,7 +34,7 @@ type LoadOptions struct {
 	// Defaults are the rule files shipped with glus, as *.conf files anywhere in the file system; nil means the
 	// embedded ones.
 	Defaults fs.FS
-	// ConfigDir is the drop-in directory within the tree; empty means DefaultConfigDir.
+	// ConfigDir is the drop-in directory within the tree; empty means that of ConfigDir.
 	ConfigDir string
 	// Files are further rule files on the running system, loaded after the drop-ins in this order.
 	Files []string
@@ -64,7 +64,7 @@ func Load(root *fsroot.Root, opts LoadOptions) ([]*File, error) {
 		}
 	}
 
-	err := readDropIns(root, cmp.Or(opts.ConfigDir, DefaultConfigDir), dropIns)
+	err := readDropIns(root, cmp.Or(opts.ConfigDir, ConfigDir(root)), dropIns)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +91,12 @@ func Load(root *fsroot.Root, opts LoadOptions) ([]*File, error) {
 	}
 
 	return files, nil
+}
+
+// ConfigDir is where the system at root keeps its own rule files, within its tree, with the other settings of glus:
+// /etc/portage/lostfiles.rules on Gentoo, /etc/glus/lostfiles.rules on Debian and Ubuntu.
+func ConfigDir(root *fsroot.Root) string {
+	return path.Join(distro.Detect(root).ConfigDir(), configName)
 }
 
 func readShipped(shipped fs.FS, dir string, sources map[string][]byte) error {

@@ -23,8 +23,11 @@ func (s *Scanner) hints(name string, info fs.FileInfo) []string {
 
 	base := path.Base(name)
 
-	if rules.PendingUpdate(base) {
+	switch {
+	case rules.PendingUpdate(base) || rules.PendingDpkgUpdate(base):
 		hints = append(hints, HintConfigPending)
+	case configBackup(base):
+		hints = append(hints, HintConfigBackup)
 	}
 
 	if strings.HasPrefix(base, keepPrefix) {
@@ -37,6 +40,17 @@ func (s *Scanner) hints(name string, info fs.FileInfo) []string {
 	}
 
 	return hints
+}
+
+// configBackup tells whether name is that of a configuration that dpkg or ucf kept when an update replaced it.
+func configBackup(name string) bool {
+	for _, suffix := range []string{".dpkg-old", ".dpkg-bak", ".ucf-old"} {
+		if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // unknownID reports whether id is missing from known; an unreadable account file makes no id unknown.

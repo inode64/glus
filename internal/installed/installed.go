@@ -9,28 +9,36 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
-// Database is the database of the installed packages of a system, and the family of its distribution.
+// Database is the database of the installed packages of a system, and its distribution.
 type Database struct {
 	Source pkgdb.Source
-	Family distro.Family
+	// Portage is the database of Portage, for what it alone records, such as the merges that stopped; nil on
+	// Debian and Ubuntu.
+	Portage *vdb.DB
+	Release distro.Release
 }
 
 // Open opens the database of the installed packages of root: dpkg's on Debian and Ubuntu, Portage's on the rest.
 func Open(root *fsroot.Root) (Database, error) {
-	family := distro.Detect(root).Family
-	if family == distro.Debian {
+	opened := Database{Source: nil, Portage: nil, Release: distro.Detect(root)}
+
+	if opened.Release.Family == distro.Debian {
 		database, err := dpkg.Open(root)
 		if err != nil {
-			return Database{Source: nil, Family: family}, err
+			return opened, err
 		}
 
-		return Database{Source: database.Source(), Family: family}, nil
+		opened.Source = database.Source()
+
+		return opened, nil
 	}
 
 	database, err := vdb.Open(root)
 	if err != nil {
-		return Database{Source: nil, Family: family}, err
+		return opened, err
 	}
 
-	return Database{Source: database.Source(), Family: family}, nil
+	opened.Source, opened.Portage = database.Source(), database
+
+	return opened, nil
 }

@@ -18,6 +18,9 @@ import (
 const (
 	baseFile = "00-base.conf"
 	appFile  = "app-misc/foo.conf"
+	// gentooRules is the directory of the rule files of a Gentoo tree, and of a tree whose distribution glus cannot
+	// tell.
+	gentooRules = "/etc/portage/lostfiles.rules"
 )
 
 func shipped() fstest.MapFS {
@@ -40,7 +43,7 @@ func treeRoot(t *testing.T, dropIns map[string]string) *fsroot.Root {
 
 	dir := t.TempDir()
 	for name, content := range dropIns {
-		vdbtest.File(t, dir, rules.DefaultConfigDir+"/"+name, content)
+		vdbtest.File(t, dir, gentooRules+"/"+name, content)
 	}
 
 	root := vdbtest.Root(t, dir)
@@ -95,7 +98,7 @@ func TestLoadAddsDropInsToTheShippedFiles(t *testing.T) {
 	}
 
 	// A drop-in named like a shipped file adds to it, and an empty one adds nothing.
-	dropIn := rules.DefaultConfigDir + "/"
+	dropIn := gentooRules + "/"
 
 	want := "00-base.conf:/etc/base 10-other.conf:/etc/other 20-off.conf:/etc/off app-misc/bar.conf:/var/lib/bar/ " +
 		"app-misc/foo.conf:/var/lib/foo/ " + dropIn + "10-other.conf:/etc/more " + dropIn + "15-local.conf:/srv/local " +
@@ -134,7 +137,7 @@ func TestLoadReportsBadFiles(t *testing.T) {
 	})
 
 	for _, want := range []string{
-		rules.DefaultConfigDir + "/50-bad.conf:1:", "/nonexistent/rules.conf", "command line #1",
+		gentooRules + "/50-bad.conf:1:", "/nonexistent/rules.conf", "command line #1",
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("Load() error = %v; want it to mention %q", err, want)
@@ -160,7 +163,7 @@ func TestShippedRulesParse(t *testing.T) {
 		t.Fatalf("shipped rules = %s", patterns(files))
 	}
 
-	set := rules.Compile(files, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""})
+	set := rules.Compile(files, rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: ""})
 
 	rule, _, found := set.Explain("/etc/passwd", false)
 	if !found || rule.File != baseFile {
@@ -186,6 +189,9 @@ func TestShippedPackageFilesNameTheirPackage(t *testing.T) {
 			continue
 		}
 
+		// The packages of Debian and Ubuntu have no category: their files gather under debian/.
+		pkg = strings.TrimPrefix(pkg, "debian/")
+
 		for _, section := range file.Sections {
 			if len(section.Patterns) > 0 && !namesPackage(section.Condition, pkg) {
 				t.Errorf("%s: a section at line %d does not name %s among its conditions", file.Name,
@@ -203,4 +209,23 @@ func namesPackage(condition rules.Condition, pkg string) bool {
 	}
 
 	return false
+}
+
+func TestConfigDirFollowsTheDistribution(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=ubuntu\nID_LIKE=debian\n")
+	vdbtest.File(t, dir, "/etc/glus/lostfiles.rules/50-local.conf", "/srv/local/\n")
+	vdbtest.File(t, dir, gentooRules+"/50-gentoo.conf", "/srv/gentoo/\n")
+
+	root := vdbtest.Root(t, dir)
+
+	files, err := rules.Load(root, rules.LoadOptions{
+		Defaults: shipped(), ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: true,
+	})
+	if err != nil || len(files) != 1 || files[0].Name != "/etc/glus/lostfiles.rules/50-local.conf" ||
+		rules.ConfigDir(root) != "/etc/glus/lostfiles.rules" {
+		t.Errorf("Load() on Ubuntu = %s, %v; ConfigDir() = %s", patterns(files), err, rules.ConfigDir(root))
+	}
 }

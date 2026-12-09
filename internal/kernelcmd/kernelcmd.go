@@ -171,7 +171,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	sys := &system{
 		root: root, index: index, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
 		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
-		debian: database.Family == distro.Debian,
+		debian: database.Release.Family == distro.Debian,
 	}
 
 	if opts.action == listAction {

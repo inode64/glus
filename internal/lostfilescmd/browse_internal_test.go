@@ -1142,7 +1142,7 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 		t.Errorf("%s still exists: %v", strayEntry, err)
 	}
 
-	content, err := root.ReadFile(settingsFile)
+	content, err := root.ReadFile(gentooSettings)
 	if err != nil || string(content) != "exclude:\n  - /usr/lib/modules/5.0.0-old/\n" {
 		t.Errorf("settings %q, %v", content, err)
 	}

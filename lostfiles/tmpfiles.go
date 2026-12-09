@@ -57,7 +57,7 @@ func (s *Scanner) noteTmpfiles() {
 
 	for _, config := range s.packageConfigs(tmpfilesDirs(), tmpfilesSuffix) {
 		owner := s.index.Packages()[config.pkg]
-		if owner.Name == systemdPackage && s.info.Init != initSystemd {
+		if isSystemd(owner.Name) && s.info.Init != initSystemd {
 			continue
 		}
 

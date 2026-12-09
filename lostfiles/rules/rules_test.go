@@ -89,20 +89,22 @@ func TestParseKeepsSectionsAndLines(t *testing.T) {
 func TestParseReportsEveryBadLine(t *testing.T) {
 	t.Parallel()
 
-	bad := "relative\n/a/../b\n/\n/**\n/a**/b\n/[a\n[]\n[cat]\n[init:Open RC]\n[a/b\n[* | a/b]\n/ok\n"
+	// A name without a category is a package of dpkg, so [Cat] is bad for its capital.
+	bad := "relative\n/a/../b\n/\n/**\n/a**/b\n/[a\n[]\n[Cat]\n[init:Open RC]\n[os:De bian]\n[a/b\n[* | a/b]\n" +
+		"/ok\n"
 
 	_, err := rules.Parse("bad.conf", strings.NewReader(bad))
 	if !errors.Is(err, rules.ErrSyntax) {
 		t.Fatalf("Parse() error = %v; want ErrSyntax", err)
 	}
 
-	for number := 1; number <= 11; number++ {
+	for number := 1; number <= 12; number++ {
 		if !strings.Contains(err.Error(), "bad.conf:"+strconv.Itoa(number)+":") {
 			t.Fatalf("Parse() error does not report line %d:\n%v", number, err)
 		}
 	}
 
-	if strings.Contains(err.Error(), "bad.conf:12:") {
+	if strings.Contains(err.Error(), "bad.conf:13:") {
 		t.Fatalf("Parse() reports a valid line:\n%v", err)
 	}
 }
@@ -114,7 +116,7 @@ func TestConditionsFollowTheSystem(t *testing.T) {
 		Installed: installed("sys-process/fcron", "sys-apps/systemd"),
 		RealDir:   nil,
 		Versions:  nil,
-		Init:      "systemd",
+		OS:        nil, Init: "systemd",
 	}
 	set := compile(t, env, sample)
 
@@ -135,10 +137,58 @@ func TestConditionsFollowTheSystem(t *testing.T) {
 		}
 	}
 
-	none := compile(t, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: "openrc"}, sample)
+	none := compile(t, rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: "openrc"}, sample)
 	for _, rule := range none.Rules() {
 		if rule.Pattern == "/etc/systemd/system/" && rule.Active {
 			t.Fatal("[init:systemd | !init:openrc] holds under openrc")
+		}
+	}
+}
+
+func TestConditionsFollowTheDistribution(t *testing.T) {
+	t.Parallel()
+
+	const text = "[os:gentoo]\n/etc/portage/\n[os:debian]\n/var/lib/dpkg/\n[!os:debian]\n/var/db/pkg/\n" +
+		"[openssh-server | sudo]\n/etc/ssh/ssh_host_*\n"
+
+	sections := parse(t, text).Sections[1:]
+
+	headers := make([]string, 0, len(sections))
+	for _, section := range sections {
+		headers = append(headers, section.Condition.String())
+	}
+
+	if strings.Join(headers, ", ") != "os:gentoo, os:debian, !os:debian, openssh-server | sudo" {
+		t.Errorf("headers = %q", headers)
+	}
+
+	ubuntu := func(id string) bool { return id == "ubuntu" || id == "debian" }
+
+	for _, test := range []struct {
+		os   func(string) bool
+		want map[string]bool
+	}{
+		{os: ubuntu, want: map[string]bool{
+			"/etc/portage/": false, "/var/lib/dpkg/": true, "/var/db/pkg/": false, "/etc/ssh/ssh_host_*": true,
+		}},
+		{os: nil, want: map[string]bool{
+			"/etc/portage/": false, "/var/lib/dpkg/": false, "/var/db/pkg/": true, "/etc/ssh/ssh_host_*": false,
+		}},
+	} {
+		installedThere := installed()
+		if test.os != nil {
+			installedThere = installed("openssh-server")
+		}
+
+		set := compile(
+			t,
+			rules.Env{Installed: installedThere, RealDir: nil, Versions: nil, OS: test.os, Init: ""},
+			text,
+		)
+		for _, rule := range set.Rules() {
+			if rule.Active != test.want[rule.Pattern] {
+				t.Errorf("rule %s active = %t; want %t", rule.Pattern, rule.Active, test.want[rule.Pattern])
+			}
 		}
 	}
 }
@@ -148,7 +198,7 @@ func TestExplainMatchesComponents(t *testing.T) {
 
 	set := compile(
 		t,
-		rules.Env{Installed: installed("sys-process/cronie"), RealDir: nil, Versions: nil, Init: ""},
+		rules.Env{Installed: installed("sys-process/cronie"), RealDir: nil, Versions: nil, OS: nil, Init: ""},
 		sample,
 	)
 
@@ -187,9 +237,17 @@ func TestExplainMatchesComponents(t *testing.T) {
 func TestRulesNeverHidePendingUpdates(t *testing.T) {
 	t.Parallel()
 
-	set := compile(t, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""}, "/etc/x/*.conf\n/etc/y/\n")
+	set := compile(
+		t,
+		rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: ""},
+		"/etc/x/*.conf\n/etc/y/\n/etc/z/*\n",
+	)
 
 	for name, covered := range map[string]bool{
+		"/etc/z/a.conf.dpkg-dist":  false,
+		"/etc/z/a.conf.ucf-new":    false,
+		"/etc/z/.dpkg-dist":        true,
+		"/etc/z/a.conf.dpkg-old":   true,
 		"/etc/x/a.conf":            true,
 		"/etc/x/._cfg0000_a.conf":  false,
 		"/etc/x/._cfg_a.conf":      true,
@@ -209,7 +267,7 @@ func TestCursorFollowsAWalk(t *testing.T) {
 
 	set := compile(
 		t,
-		rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""},
+		rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: ""},
 		"/a/b/c\n/a/**/z/\n/d*\n",
 		"/a/b/\n",
 	)
@@ -255,7 +313,10 @@ func FuzzParse(f *testing.F) {
 		}
 
 		// A parsed file compiles and explains any path without failing.
-		set := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""})
+		set := rules.Compile(
+			[]*rules.File{file},
+			rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: ""},
+		)
 		for _, rule := range set.Rules() {
 			set.Explain(rule.Pattern, true)
 		}
@@ -289,8 +350,9 @@ func FuzzMatchesLikePathMatch(f *testing.F) {
 			}
 		}
 
-		_, _, got := rules.Compile([]*rules.File{file}, rules.Env{Installed: nil, RealDir: nil, Versions: nil, Init: ""}).
-			Explain(name, true)
+		env := rules.Env{Installed: nil, RealDir: nil, Versions: nil, OS: nil, Init: ""}
+
+		_, _, got := rules.Compile([]*rules.File{file}, env).Explain(name, true)
 		if got != want {
 			t.Fatalf("pattern %q, path %q: Explain() = %v; path.Match says %v", pattern, name, got, want)
 		}
@@ -321,7 +383,7 @@ func TestKnownDirectoriesAndResolvedPrefixes(t *testing.T) {
 		return dir
 	}
 
-	set := compile(t, rules.Env{Installed: nil, RealDir: mergedUsr, Versions: nil, Init: ""},
+	set := compile(t, rules.Env{Installed: nil, RealDir: mergedUsr, Versions: nil, OS: nil, Init: ""},
 		"dir /var/cache\n/lib/modules/*/build\n/lib*/x\n/var/cache/known/\n")
 
 	tests := []struct {
@@ -356,7 +418,7 @@ func TestGeneratedRules(t *testing.T) {
 	t.Parallel()
 
 	isInstalled, versions := versionsOf(map[string][]string{"dev-lang/python": {"3.14.10_p1"}})
-	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, Init: ""},
+	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, OS: nil, Init: ""},
 		"generated /usr/share/fonts/**/fonts.dir\n/usr/share/fonts/kept/fonts.dir\n"+
 			"[dev-lang/python]\ngenerated /usr/**/__pycache__/*.cpython-${MAJOR}${MINOR}.*pyc\n")
 
@@ -412,7 +474,7 @@ dir /usr/share/doc/python-${PV}
 		"dev-lang/pypy":     {"3.11.7.3.20"},
 		"dev-db/postgresql": {"18"},
 	})
-	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, Init: ""}, text)
+	set := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: versions, OS: nil, Init: ""}, text)
 
 	got := make([]string, 0, len(set.Rules()))
 	for _, rule := range set.Rules() {
@@ -445,7 +507,7 @@ dir /usr/share/doc/python-${PV}
 	}
 
 	// Without the versions of the system, the patterns with macros apply nowhere.
-	none := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: nil, Init: ""}, text)
+	none := compile(t, rules.Env{Installed: isInstalled, RealDir: nil, Versions: nil, OS: nil, Init: ""}, text)
 	if _, _, matched := none.Explain("/usr/lib/python3.14/foo/x", false); matched {
 		t.Error("a pattern with macros applies without versions")
 	}

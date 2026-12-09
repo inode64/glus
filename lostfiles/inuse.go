@@ -412,15 +412,20 @@ func servicePackage(root *fsroot.Root, dir string, index *pkgdb.Index, process P
 	}
 }
 
-// interpreter tells whether the programs of pkg run code that their arguments name: languages, shells and Java.
+// interpreter tells whether the programs of pkg run code that their arguments name: languages, shells and Java, by
+// their names on Gentoo and on Debian and Ubuntu.
 func interpreter(pkg pkgdb.Package) bool {
 	category, _, _ := strings.Cut(pkg.Name, "/")
 
-	switch category {
-	case "app-shells", "dev-java", "dev-lang":
+	switch {
+	case category == "app-shells" || category == "dev-java" || category == "dev-lang":
+		return true
+	case pkg.Name == "net-libs/nodejs":
+		return true
+	case strings.HasPrefix(pkg.Name, "python3") || strings.HasPrefix(pkg.Name, "openjdk-"):
 		return true
 	default:
-		return pkg.Name == "net-libs/nodejs"
+		return slices.Contains([]string{"bash", "dash", "zsh", "perl", "perl-base", "nodejs"}, pkg.Name)
 	}
 }
 

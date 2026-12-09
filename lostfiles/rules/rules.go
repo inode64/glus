@@ -9,6 +9,8 @@
 //	/var/spool/cron/
 //	[!sys-apps/systemd]                      applies when the package is not installed
 //	[init:openrc]                            applies under this init system
+//	[os:debian]                              applies on this distribution and those that derive from it
+//	[openssh-server]                         applies when this package of dpkg is installed
 //	[*]                                      applies on every system again
 //	/var/log/messages*
 //	/usr/lib*/python3.*/**/__pycache__/
@@ -16,6 +18,10 @@
 //	dir /var/cache                           a directory expected like a recorded one
 //	[dev-lang/python]
 //	/usr/lib/python${MAJOR}.${MINOR}/foo     once for each installed version of the package
+//
+// A package is "category/name" on Gentoo and the name alone on Debian and Ubuntu. An os term holds where os-release
+// names the distribution by its ID or ID_LIKE, as os:debian on Ubuntu; a tree without os-release is taken for the
+// distribution of its package database.
 //
 // A header applies to the patterns below it until the next header. Each pattern component is matched with
 // path.Match, and a "**" component matches any number of components, none included. A pattern that ends in "/"
@@ -45,6 +51,7 @@ import (
 const (
 	anyHeader       = "*"
 	initPrefix      = "init:"
+	osPrefix        = "os:"
 	negation        = "!"
 	globstar        = "**"
 	knownPrefix     = "dir "
@@ -60,8 +67,12 @@ const (
 var ErrSyntax = errors.New("invalid rule")
 
 var (
-	initPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	macroPattern = regexp.MustCompile(`\$\{[^}]*\}`)
+	initPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	// osPattern is an ID of os-release(5): lower-case letters, digits, ".", "_" and "-".
+	osPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	// debianPattern is the name of a package of dpkg, as deb-control(5) allows it.
+	debianPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+$`)
+	macroPattern  = regexp.MustCompile(`\$\{[^}]*\}`)
 )
 
 // File is a parsed rule file.
@@ -105,10 +116,12 @@ type Condition struct {
 
 // Term is one alternative of a header.
 type Term struct {
-	// Package is "category/name" for a package term.
+	// Package is "category/name", or the name of a package of dpkg, for a package term.
 	Package string
 	// Init is the init system of an init term.
-	Init    string
+	Init string
+	// OS is the distribution of an os term.
+	OS      string
 	Negated bool
 }
 
@@ -123,6 +136,9 @@ type Env struct {
 	// Versions are the installed versions of the package "category/name", without their revisions, for the patterns
 	// that use version macros. It may be nil, and then those patterns apply nowhere.
 	Versions func(cp string) []string
+	// OS tells whether the system is the distribution of an ID of os-release, or derives from it, as
+	// distro.Release.Matches does. It may be nil, and then no os term holds.
+	OS func(id string) bool
 	// Init is the init system, such as "openrc" or "systemd", or empty when it is unknown.
 	Init string
 }
@@ -311,13 +327,32 @@ func parseHeader(line string) (Condition, error) {
 
 func parseTerm(text string) (Term, error) {
 	body, negated := strings.CutPrefix(text, negation)
+	term := Term{Package: "", Init: "", OS: "", Negated: negated}
 
 	if name, isInit := strings.CutPrefix(body, initPrefix); isInit {
 		if !initPattern.MatchString(name) {
 			return Term{}, fmt.Errorf("%w: init system %q", ErrSyntax, name)
 		}
 
-		return Term{Package: "", Init: name, Negated: negated}, nil
+		term.Init = name
+
+		return term, nil
+	}
+
+	if id, isOS := strings.CutPrefix(body, osPrefix); isOS {
+		if !osPattern.MatchString(id) {
+			return Term{}, fmt.Errorf("%w: distribution %q", ErrSyntax, id)
+		}
+
+		term.OS = id
+
+		return term, nil
+	}
+
+	if !strings.Contains(body, "/") && debianPattern.MatchString(body) {
+		term.Package = body
+
+		return term, nil
 	}
 
 	_, _, err := atom.ParseCP(body)
@@ -325,7 +360,9 @@ func parseTerm(text string) (Term, error) {
 		return Term{}, fmt.Errorf("%w: %w", ErrSyntax, err)
 	}
 
-	return Term{Package: body, Init: "", Negated: negated}, nil
+	term.Package = body
+
+	return term, nil
 }
 
 // Holds reports whether the condition holds on env.
@@ -359,16 +396,22 @@ func (t Term) String() string {
 		prefix = negation
 	}
 
-	if t.Init != "" {
+	switch {
+	case t.Init != "":
 		return prefix + initPrefix + t.Init
+	case t.OS != "":
+		return prefix + osPrefix + t.OS
+	default:
+		return prefix + t.Package
 	}
-
-	return prefix + t.Package
 }
 
 func (t Term) holds(env Env) bool {
-	if t.Init != "" {
+	switch {
+	case t.Init != "":
 		return (env.Init == t.Init) != t.Negated
+	case t.OS != "":
+		return (env.OS != nil && env.OS(t.OS)) != t.Negated
 	}
 
 	installed := env.Installed != nil && env.Installed(t.Package)

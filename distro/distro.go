@@ -119,6 +119,20 @@ func (r Release) Is(id string) bool {
 	return r.ID == id || slices.Contains(r.Like, id)
 }
 
+// Matches tells whether name, an ID of os-release, names the distribution, as Is does. A tree whose os-release file
+// names none is taken for the one of its family: "debian" for Debian's, and "gentoo" for Gentoo's and for one that
+// glus cannot tell.
+func (r Release) Matches(name string) bool {
+	switch {
+	case r.ID != "":
+		return r.Is(name)
+	case r.Family == Debian:
+		return name == "debian"
+	default:
+		return name == "gentoo"
+	}
+}
+
 // ConfigDir is the directory of glus's configuration: Portage's own on Gentoo, where glus began, and /etc/glus
 // elsewhere.
 func (r Release) ConfigDir() string {
