@@ -135,6 +135,44 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 	}
 }
 
+// gentooSettings are the variables of the settings that only the runs on Gentoo use, with how glus.yml names them.
+func gentooSettings() map[string]string {
+	settings := map[string]string{"EMERGE_OPTS": "EMERGE_OPTS of the environment"}
+
+	for _, key := range []string{
+		// The key that turns glus webapps on is named as the command.
+		"mount", "binary", "exclude", "packages", "go", "modules", "live", "security", webappsCommand, "clients",
+		"clients_clean", "clients_etc", "clients_etc_exclude",
+	} {
+		settings[glusVariable(key)] = key
+	}
+
+	for _, hook := range []string{
+		"before_clients", "client_keeps_etc", "client_prepare", "client_mounted", "client_finish",
+	} {
+		settings[glusVariable(hook)] = hook + " of the hooks"
+	}
+
+	for _, command := range []string{clientsCommand, webappsCommand} {
+		settings[healthchecksVariable(command)] = command + " of the healthchecks"
+	}
+
+	return settings
+}
+
+// ignoreGentooSettings leaves out of conf, read from file, the settings that only the runs on Gentoo use, with a
+// warning for each: the same glus.yml may serve hosts of either distribution.
+func ignoreGentooSettings(conf map[string]string, file string, warn func(string)) {
+	gentoo := gentooSettings()
+
+	for _, variable := range slices.Sorted(maps.Keys(conf)) {
+		if name, found := gentoo[variable]; found {
+			warn(file + ": " + name + " is only for Gentoo, and is ignored")
+			delete(conf, variable)
+		}
+	}
+}
+
 // configuredEnvironment lets diagnostics and maintenance query Portage with the same settings. Notification
 // credentials stay in glus rather than reaching subprocesses.
 func configuredEnvironment(env []string, conf map[string]string) []string {

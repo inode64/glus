@@ -5,9 +5,11 @@ import (
 	"strings"
 )
 
-// helpText is the help that glus.sh had, for "glus update". The words in braces are replaced with the values that the
-// options have when --help is read.
-const helpText = `  Gentoo Linux Utility Suite: maintenance run
+// The help that glus.sh had, for "glus update", is made of these parts: those of Gentoo, those of Debian and Ubuntu,
+// and those that both share. The words in braces are replaced with the values that the options have when --help is
+// read.
+const (
+	gentooHelpHead = `  Gentoo Linux Utility Suite: maintenance run
 
   Usage: glus update [--full|--world|--dry-run|--plan] [OPTION]...
   Keep your gentoo linux up to date, update security problems daily
@@ -142,7 +144,58 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
         (default: {dryRun})
 
 
-  MISC OPTIONS:
+`
+	debianHelpHead = `  Gentoo Linux Utility Suite: maintenance run
+
+  Usage: glus update [--dry-run|--plan] [OPTION]...
+  Keep Debian or Ubuntu up to date with apt: update the package lists,
+  upgrade the packages, keeping the local configuration files, and check
+  that the system is correct.
+
+  APT OPTIONS:
+     -S, --[no-]sync, ${GLUS_SYNC}
+        Update the package lists with apt-get update.
+        (default: {sync})
+
+     -P --[no-]pretend, ${GLUS_PRETEND}
+        Instead of actually upgrading, simply display what apt-get would do.
+        (default: "{pretend}")
+
+     -c --[no-]check, ${GLUS_CHECK}
+        Check the system: configure what dpkg left unconfigured, and check the
+        dependencies with apt-get check.
+        (default: {check})
+
+     --[no-]qcheck, ${GLUS_QCHECK}
+        Check that the files of the installed packages are as dpkg recorded
+        them, with glus qcheck.
+        (default: {qcheck})
+
+     -C --[no-]clean, ${GLUS_CLEAN}
+        Remove the packages that nothing needs, keeping their configuration
+        files, and the package archives that apt downloaded.
+        (default: {clean})
+
+     -f, --[no-]fetch, ${GLUS_FETCH}
+        Only download, no install.
+        (default: {fetch})
+
+
+  SETS:
+     --packages-only <PACKAGES>
+        Upgrade only these installed packages and what they require.
+        Skip sync, hooks and general maintenance.
+
+
+  ACTIONS:
+     --dry-run, --plan
+        Show the planned steps and commands without executing them.
+        Shows commands like --debug and disables --quiet.
+        (default: {dryRun})
+
+
+`
+	miscHelpHead = `  MISC OPTIONS:
      --[no-]debug, ${GLUS_DEBUG}
         Show the commands to run.
         (default: {debug})
@@ -178,12 +231,21 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
      --log-rotations <count>, ${GLUS_LOG_ROTATIONS}
         Keep this many runs, including the current run; 0 disables the limit (default: {logRotations}).
 
-     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
+`
+	gentooMinFree = `     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
         Stop before the builds when the filesystem of PORTAGE_TMPDIR/portage,
         DISTDIR or, with FEATURES=buildpkg or buildsyspkg, PKGDIR has less free
         space; 0 disables the check (default: {minFree}).
 
-     --fetch-attempts <count>, ${GLUS_FETCH_ATTEMPTS}
+`
+	debianMinFree = `     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
+        Stop before the upgrade when the filesystem of /var/cache/apt/archives
+        or that of / has less free space; 0 disables the check
+        (default: {minFree}).
+
+`
+	// miscHelpTail ends with the hooks that every distribution runs.
+	miscHelpTail = `     --fetch-attempts <count>, ${GLUS_FETCH_ATTEMPTS}
         Total fetch attempts (default: {fetchAttempts}).
 
      --fetch-delay <seconds>, ${GLUS_FETCH_DELAY}
@@ -204,18 +266,63 @@ const helpText = `  Gentoo Linux Utility Suite: maintenance run
       GLUS_AFTER_SYNC: "{afterSync}"
       GLUS_BEFORE_COMPILE: "{beforeCompile}"
       GLUS_AFTER_COMPILE: "{afterCompile}"
-      GLUS_BEFORE_CLIENTS: "{beforeClients}"
+`
+	gentooHooks = `      GLUS_BEFORE_CLIENTS: "{beforeClients}"
       GLUS_CLIENT_KEEPS_ETC: "{clientKeepsEtc}"
       GLUS_CLIENT_PREPARE: "{clientPrepare}"
       GLUS_CLIENT_MOUNTED: "{clientMounted}"
       GLUS_CLIENT_FINISH: "{clientFinish}"
-
+`
+	helpFoot = `
     Configuration file: {confFile}
     Report bugs to: <https://github.com/inode64/glus/issues>
 `
+)
+
+// helpText is the help of "glus update" on Gentoo, and debianHelpText on Debian and Ubuntu.
+const (
+	helpText       = gentooHelpHead + miscHelpHead + gentooMinFree + miscHelpTail + gentooHooks + helpFoot
+	debianHelpText = debianHelpHead + miscHelpHead + debianMinFree + miscHelpTail + helpFoot
+)
+
+// manual is the help text of glus update on the distribution of the run.
+func (s *settings) manual() string {
+	if s.debian {
+		return debianHelpText
+	}
+
+	return helpText
+}
 
 // about is what a command besides update does: its usage line and its description.
-func about(command string) (string, string) {
+func (s *settings) about() (string, string) {
+	if s.debian {
+		return debianAbout(s.command)
+	}
+
+	return gentooAbout(s.command)
+}
+
+// debianAbout is what a command besides update does on Debian and Ubuntu: its usage line and its description.
+func debianAbout(command string) (string, string) {
+	switch command {
+	case syncCommand:
+		return "glus sync [--plan] [OPTION]...",
+			"Update apt's package lists as glus update does: between the sync hooks, with\n" +
+				"  its lock, logs and notifications, and only where GLUS_SYNC lets it."
+	case cleanCommand:
+		return "glus clean [--pretend|--plan] [OPTION]...",
+			"Remove the packages that nothing needs, keeping their configuration files,\n" +
+				"  then the package archives that apt downloaded, as glus update --clean does."
+	default:
+		return "glus maintain [--pretend|--plan] [OPTION]...",
+			"Check the system as the end of glus update does: configure what dpkg left\n" +
+				"  unconfigured and check the dependencies, without upgrading packages."
+	}
+}
+
+// gentooAbout is what a command besides update does on Gentoo: its usage line and its description.
+func gentooAbout(command string) (string, string) {
 	switch command {
 	case syncCommand:
 		return "glus sync [--plan] [OPTION]...",
@@ -238,13 +345,13 @@ func about(command string) (string, string) {
 }
 
 // help is the help of the command with the values that the options have now. Besides update, a command describes
-// its options with the paragraphs of helpText that name them.
+// its options with the paragraphs of the manual that name them.
 func (s *settings) help(confFile string) string {
 	if s.command == updateCommand {
-		return s.fill(helpText, confFile)
+		return s.fill(s.manual(), confFile)
 	}
 
-	usage, description := about(s.command)
+	usage, description := s.about()
 	hooks := s.hooks()
 
 	parts := []string{
@@ -267,14 +374,14 @@ func (s *settings) help(confFile string) string {
 	return strings.Join(parts, "")
 }
 
-// optionsHelp are the paragraphs of helpText that describe an option that the command takes, in their order, with
+// optionsHelp are the paragraphs of the manual that describe an option that the command takes, in their order, with
 // those of the version and the help.
 func (s *settings) optionsHelp() []string {
 	options := s.options()
 
 	var paragraphs []string
 
-	for chunk := range strings.SplitSeq(helpText, "\n\n") {
+	for chunk := range strings.SplitSeq(s.manual(), "\n\n") {
 		lines := strings.Split(chunk, "\n")
 		// The first option of a section shares its chunk with the section's heading.
 		for len(lines) > 0 && (strings.TrimSpace(lines[0]) == "" || strings.HasSuffix(lines[0], ":")) {

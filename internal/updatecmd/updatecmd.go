@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
 )
@@ -98,19 +99,24 @@ func configure(command string, args, env []string, stdout, stderr io.Writer, sys
 	env = setenv(env, "LC_ALL", "C")
 
 	vars := variables(env)
+	debian := sys.release.Family == distro.Debian
+	warn := func(text string) { say(stderr, "[WARN] "+text+"\n") }
 
-	conf, file, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, "[WARN] "+text+"\n")
-	})
+	conf, file, err := loadConf(sys.confDir(vars), vars, warn)
 	if err != nil {
 		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.ReplaceAll(err.Error(), "\n", "\n[ERROR] ")+"\n",
 			cli.ExitUsage)
+	}
+
+	if debian {
+		ignoreGentooSettings(conf, file, warn)
 	}
 
 	maps.Copy(vars, conf)
 	env = configuredEnvironment(env, conf)
 
 	set := newSettings(vars)
+	set.debian = debian
 	set.restrict(command)
 
 	err = set.parse(args)

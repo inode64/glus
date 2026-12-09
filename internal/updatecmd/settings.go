@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	yes  = "true"
-	no   = "false" //nolint:varnamelen // The pair of glus.yml's words, yes and no, reads as the settings do.
-	auto = "auto"
+	// deepOption is the option of the runs that emerge takes too.
+	deepOption = "--deep"
+	yes        = "true"
+	no         = "false" //nolint:varnamelen // The pair of glus.yml's words, yes and no, reads as the settings do.
+	auto       = "auto"
 	// never and always are the notification policies besides the default, failures.
 	never  = "never"
 	always = "always"
@@ -93,6 +95,8 @@ type settings struct {
 	retention, rotations, attempts, delay, grace int
 	minFreeGB                                    int
 	packagesOnly, rebuild, dryRun                bool
+	// debian is set on Debian and Ubuntu, where apt keeps the system: the options of Portage are refused there.
+	debian bool
 }
 
 // option is a command-line option: a switch, which gets "true" or "false" from its name, or one with a word.
@@ -132,7 +136,7 @@ func newSettings(vars map[string]string) *settings {
 		deep: no, withBdeps: "",
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
 		clientsEtc: get("GLUS_CLIENTS_ETC", yes), clientsEtcExclude: get("GLUS_CLIENTS_ETC_EXCLUDE", ""),
-		selection: nil, chosen: nil,
+		selection: nil, chosen: nil, debian: false,
 	}
 }
 
@@ -224,7 +228,7 @@ func (s *settings) parse(args []string) error {
 		}
 
 		if !known {
-			parts, err := splitOption(args[0])
+			parts, err := s.splitOption(args[0])
 			if err != nil {
 				return err
 			}
@@ -281,9 +285,11 @@ func (o option) apply(args []string) (int, error) {
 }
 
 // splitOption splits "--name=value" and grouped short options ("-Sq" into "-S" and "-q") that are not options
-// themselves.
-func splitOption(arg string) ([]string, error) {
+// themselves. On Debian and Ubuntu, it refuses the options of Portage.
+func (s *settings) splitOption(arg string) ([]string, error) {
 	switch {
+	case s.debian && slices.Contains(gentooOptions(), arg):
+		return nil, usageError{text: "Option " + arg + " is only for Gentoo"}
 	case strings.HasPrefix(arg, "--") && strings.Contains(arg, "="):
 		name, value, _ := strings.Cut(arg, "=")
 
@@ -333,7 +339,24 @@ func (s *settings) options() map[string]option {
 	add(false, runGroup, func(string) { s.slackWebhook = "" }, "--no-slack")
 	add(false, runGroup, func(string) { s.healthchecks = "" }, "--no-healthchecks")
 
+	if s.debian {
+		for _, name := range gentooOptions() {
+			delete(options, name)
+		}
+	}
+
 	return options
+}
+
+// gentooOptions are the options of the runs that tell Portage what to do, which Debian and Ubuntu do not take.
+func gentooOptions() []string {
+	return []string{
+		"--mount", "--no-mount", "-b", "--binary", "--no-binary", "-e", "-X", "--exclude", "-p", "--packages", "-g",
+		"--go", "--no-go", "-m", "--modules", "--no-modules", "-l", "--live", "--no-live", "-s", "--security",
+		"--no-security", "--system", "--no-system", "--world", "--full", "-D", deepOption, "--no-deep", "--with-bdeps",
+		"--rebuild", "--rebuild-compiler", "--rebuild-packages", "--include-unknown", "--webapps", "--no-webapps",
+		"--clients-clean", "--no-clients-clean",
+	}
 }
 
 // namedSetting is a setting with the names of its options, and the group of commands that take them.
@@ -360,7 +383,7 @@ func (s *settings) switches() []namedSetting {
 		{&s.system, []string{"--system", "--no-system"}, updateOnly},
 		{&s.world, []string{"--world"}, updateOnly},
 		{&s.full, []string{"--full"}, updateOnly},
-		{&s.deep, []string{"-D", "--deep", "--no-deep"}, updateOnly},
+		{&s.deep, []string{"-D", deepOption, "--no-deep"}, updateOnly},
 		{&s.fetch, []string{"-f", "--fetch", "--no-fetch"}, updateOnly},
 		{&s.debug, []string{"--debug", "--no-debug"}, runGroup},
 		{&s.quiet, []string{"-q", "--quiet", "--no-quiet"}, runGroup},
@@ -441,7 +464,7 @@ func (s *settings) validate(found func(string) bool) []string {
 		{"system", s.system},
 		{"world", s.world},
 		{"full", s.full},
-		{"--deep", s.deep},
+		{deepOption, s.deep},
 	} {
 		check(boolean(value.name, value.value))
 	}
