@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -19,6 +20,9 @@ import (
 
 // settingsName is the file of the defaults of a system for "glus lostfiles", with the other settings of glus.
 const settingsName = "lostfiles.yml"
+
+// configDirMode is the mode of the directory of the settings of glus when it has to be made, that of /etc.
+const configDirMode = 0o755
 
 const (
 	initKey          = "init"
@@ -208,14 +212,37 @@ func addExclusion(root *fsroot.Root, pattern string) (bool, error) {
 	text := withExclusion(string(content), item)
 
 	// Written only when it reads back as the same settings with one more exclusion.
-	updated, err := parseSettings(file, text)
-	if err != nil || updated.init != current.init || updated.acceptOpen != current.acceptOpen ||
-		updated.deleteAtOnce != current.deleteAtOnce || len(updated.excludes) != len(current.excludes)+1 ||
-		!slices.ContainsFunc(updated.excludes, func(p rules.Pattern) bool { return p.Text == pattern }) {
+	if !addsOnly(file, text, current, pattern) {
 		return false, fmt.Errorf("%w: cannot add %q to %s", errSettings, pattern, file)
 	}
 
-	return true, atomicfile.Replace(root.Host(name), []byte(text))
+	err = writeSettings(root.Host(name), text)
+	if err != nil {
+		return false, err
+	}
+
+	return true, nil
+}
+
+// addsOnly tells whether text, the settings file file, reads back as the settings current with the exclusion pattern
+// added.
+func addsOnly(file, text string, current settings, pattern string) bool {
+	updated, err := parseSettings(file, text)
+
+	return err == nil && updated.init == current.init && updated.acceptOpen == current.acceptOpen &&
+		updated.deleteAtOnce == current.deleteAtOnce && len(updated.excludes) == len(current.excludes)+1 &&
+		slices.ContainsFunc(updated.excludes, func(p rules.Pattern) bool { return p.Text == pattern })
+}
+
+// writeSettings writes text over the settings file name of the host. The directory of the settings of glus on Debian
+// and Ubuntu may not be there yet, unlike /etc/portage.
+func writeSettings(name, text string) error {
+	err := os.MkdirAll(path.Dir(name), configDirMode)
+	if err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+
+	return atomicfile.Replace(name, []byte(text))
 }
 
 // yamlItem writes pattern as a list item of file, the settings file of the system at root: plain when it reads back

@@ -492,3 +492,23 @@ func TestSettingsFileFollowsTheDistribution(t *testing.T) {
 		t.Errorf("%s = %q, %v", debianSettings, content, err)
 	}
 }
+
+// Debian has no /etc/glus until something puts it there.
+func TestAddExclusionMakesTheDirectoryOfTheSettings(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=debian\n")
+
+	root := vdbtest.Root(t, dir)
+
+	added, err := addExclusion(root, "/srv/x")
+	if err != nil || !added {
+		t.Fatalf("addExclusion() = %t, %v", added, err)
+	}
+
+	content, err := root.ReadFile("/etc/glus/lostfiles.yml")
+	if err != nil || string(content) != "exclude:\n  - /srv/x\n" {
+		t.Errorf("/etc/glus/lostfiles.yml = %q, %v", content, err)
+	}
+}
