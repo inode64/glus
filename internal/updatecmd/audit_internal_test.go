@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -830,4 +831,24 @@ func TestAuditWords(t *testing.T) {
 			t.Errorf("weakHash(%q) = %q; want %q", hash, got, want)
 		}
 	}
+}
+
+func TestAuditOnDebian(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n", 0o644)
+	dpkgtest.Install(t, tree.dir, dpkgtest.New("login", "1:4.16.0-2+really2.41-5"), "/usr/bin/su")
+	tree.file("/usr/bin/su", "su changed\n", fs.ModeSetuid|0o755)
+	tree.file("/etc/apt/sources.list.d/debian.sources", "Types: deb\n", 0o666)
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  sensitive-files: 1 file\n               /etc/apt/sources.list.d/debian.sources: mode 0666: "+
+			"its group can write, others can write\n",
+		"\n  attention  setuid-files: 1 file; reinstall the package of a changed file; chmod u-s,g-s a file that "+
+			"nothing needs\n               /usr/bin/su: setuid root, which differs from what "+
+			"login=1:4.16.0-2+really2.41-5 installed\n")
+	assertLacks(t, got.stdout, "packaged-accounts", "removed-accounts")
 }

@@ -610,7 +610,7 @@ func (a *audit) changedFiles(ctx context.Context, pkg pkgdb.Package, files []pri
 		wanted[file.name] = file
 	}
 
-	verified, err := pkgdb.NewVerifier(a.database.Source()).Verify(ctx, pkg, pkgdb.VerifyOptions{
+	verified, err := pkgdb.NewVerifier(a.database.Source).Verify(ctx, pkg, pkgdb.VerifyOptions{
 		Skip: func(entry pkgdb.Entry) bool {
 			_, isWanted := wanted[pkgdb.Canonical(a.root, entry.Path)]
 

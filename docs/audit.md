@@ -132,7 +132,8 @@ in (`shells`, `login.defs`, `securetty`, `pam.d`, `security`, `nsswitch.conf`,
 `/etc/ssh`) and what root runs (`crontab`, `cron.d` and the `cron.*` scripts,
 `init.d`, `conf.d`, `local.d`, `profile`, `profile.d`, `bash/bashrc`,
 `environment`, `ld.so.conf`, `ld.so.preload`, `fstab`, `make.conf` and the
-`bashrc` of Portage). Their group may be any but for `shadow` and `gshadow`,
+`bashrc` of Portage, and on Debian and Ubuntu `bash.bashrc` and the sources,
+keys, preferences and settings of apt in `/etc/apt`). Their group may be any but for `shadow` and `gshadow`,
 `root` or `shadow`. A crontab of `/var/spool/cron/crontabs` may belong to the
 account of its name. A link is no file of its own: the file it points to counts
 where a rule names it.
@@ -241,6 +242,16 @@ on a file system mounted `nosuid`, and those are only counted.
 
 When a path could not be read, the checks of the walk say how many, and those
 that found nothing are `unknown`.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus audit` reads the packages of dpkg: `listening`
+names the package of each program, as `dpkg -S` would, and `setuid-files` and
+`capabilities` compare each file with the checksum of its package's `md5sums`.
+`sensitive-files` also checks the files of `/etc/apt`, from which apt takes the
+packages that root installs and the keys that it trusts them with.
+`packaged-accounts` and `removed-accounts` are left out: they read the
+`acct-user` and `acct-group` packages, which only Gentoo has.
 
 ## Output and exit status
 

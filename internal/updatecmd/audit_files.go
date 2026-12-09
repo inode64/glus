@@ -94,6 +94,11 @@ func rootFiles() []string {
 		"/etc/profile.d", "/etc/profile.d/*", "/etc/bash/bashrc", "/etc/environment", "/etc/ld.so.conf",
 		"/etc/ld.so.conf.d", "/etc/ld.so.conf.d/*", "/etc/ld.so.preload", "/etc/fstab",
 		"/etc/portage/make.conf", "/etc/portage/bashrc",
+		// Debian's: where apt takes its packages from and the keys it trusts them with, and what it runs.
+		"/etc/bash.bashrc", "/etc/apt/sources.list", "/etc/apt/sources.list.d", "/etc/apt/sources.list.d/*",
+		"/etc/apt/trusted.gpg", "/etc/apt/trusted.gpg.d", "/etc/apt/trusted.gpg.d/*", "/etc/apt/keyrings",
+		"/etc/apt/keyrings/*", "/etc/apt/apt.conf.d", "/etc/apt/apt.conf.d/*", "/etc/apt/preferences.d",
+		"/etc/apt/preferences.d/*",
 	}
 }
 

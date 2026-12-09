@@ -212,6 +212,11 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
+	portage := a.database.Portage
+	if portage == nil {
+		return found(name, stateSkipped, "no database of Portage", "", nil)
+	}
+
 	var problems []string
 
 	count := 0
@@ -230,9 +235,9 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 		}
 
 		if category == "acct-user" {
-			problem = a.packagedUser(index, position, pkg)
+			problem = a.packagedUser(portage, index, position, pkg)
 		} else {
-			problem = a.packagedGroup(pkg)
+			problem = a.packagedGroup(portage, pkg)
 		}
 
 		count++
@@ -246,8 +251,8 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 // packagedUser are the differences between the account of the acct-user package pkg, at position in index, and
 // that of the system.
-func (a *audit) packagedUser(index *pkgdb.Index, position int, pkg vdb.Package) []string {
-	env, err := a.database.Environment(pkg, acctUserName, acctUserHome, acctUserShell, acctUserGroups,
+func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package) []string {
+	env, err := portage.Environment(pkg, acctUserName, acctUserHome, acctUserShell, acctUserGroups,
 		acctUserHomeOwner, acctUserHomePerms, acctUserNoModify)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return []string{err.Error()}
@@ -385,8 +390,8 @@ func (a *audit) homeOwner(user account, spec string) (string, string) {
 
 // packagedGroup tells whether the group of the acct-group package pkg exists: the one its environment names, or
 // the package's name.
-func (a *audit) packagedGroup(pkg vdb.Package) []string {
-	env, err := a.database.Environment(pkg, acctGroupName)
+func (a *audit) packagedGroup(portage *vdb.DB, pkg vdb.Package) []string {
+	env, err := portage.Environment(pkg, acctGroupName)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return []string{err.Error()}
 	}

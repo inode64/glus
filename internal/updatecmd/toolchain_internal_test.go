@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	installed      = "installed"
+	installedState = "installed"
 	selectorUpdate = "eselect python update --python3"
 )
 
@@ -94,7 +94,7 @@ func TestEachToolchainFailureStopsIt(t *testing.T) {
 func TestThePythonSelectorIsOptional(t *testing.T) {
 	t.Parallel()
 
-	for _, available := range []string{installed, "missing-module", "missing-command"} {
+	for _, available := range []string{installedState, "missing-module", "missing-command"} {
 		fix := newFixture(t, "")
 		if available != "missing-command" {
 			fix.fake(t, "eselect")
@@ -113,12 +113,12 @@ func TestThePythonSelectorIsOptional(t *testing.T) {
 		assertContains(t, calls, "etc-update --automode -5 /etc/python-exec")
 
 		updates := strings.Count(calls, selectorUpdate)
-		if updates != counted(available == installed, 2) {
+		if updates != counted(available == installedState, 2) {
 			t.Errorf("%s: %d updates", available, updates)
 		}
 
 		skipped := strings.Contains(out.String(), "Skipping Python selector update")
-		if skipped != (available != installed) {
+		if skipped != (available != installedState) {
 			t.Errorf("%s: %q", available, out.String())
 		}
 	}

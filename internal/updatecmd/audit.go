@@ -10,10 +10,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/installed"
 	"github.com/inode64/glus/pkgdb"
-	"github.com/inode64/glus/portage/vdb"
 )
 
 const auditUsage = `usage: glus audit [--json] [--quick]
@@ -30,6 +31,9 @@ Checks the security of the system, without changing anything:
   - walking the local file systems, the files whose user or group has no account, the setuid and setgid files and
     those with capabilities that no package installed or that changed since, and the files that everyone can
     write.
+
+On Debian and Ubuntu, the packages are those of dpkg, the sources and keys of apt are among the files that only
+root may change, and the checks of acct-user packages, which only Gentoo has, are left out.
 
 Options:
   --json    write one JSON object: the host, how many checks need attention, and each check
@@ -89,8 +93,7 @@ type audit struct {
 	// accounts are those of the system, or nil when /etc/passwd cannot be read, and accountsErr why.
 	accounts    *accounts
 	accountsErr error
-	// database is the installed-package database, or nil, and databaseErr why.
-	database    *vdb.DB
+	// databaseErr tells why the installed-package database could not be read.
 	databaseErr error
 	// index records the paths of the installed packages, once built: indexErr tells why there is none.
 	index    *pkgdb.Index
@@ -99,7 +102,9 @@ type audit struct {
 	walked  *walk
 	env     []string
 	exclude []string
-	indexed bool
+	// database is the installed-package database, without a Source when it cannot be read.
+	database installed.Database
+	indexed  bool
 }
 
 // pathRule is what a path of the system must be: owned by root or by one of owners, in one of groups when there are
@@ -161,23 +166,44 @@ func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 	}
 
 	examined := &audit{
-		root: root, sys: sys, env: env, exclude: exclude, walked: nil, index: nil, indexErr: nil, indexed: false,
-		accounts: nil, accountsErr: nil, database: nil, databaseErr: nil,
+		root:        root,
+		sys:         sys,
+		env:         env,
+		exclude:     exclude,
+		walked:      nil,
+		index:       nil,
+		indexErr:    nil,
+		indexed:     false,
+		accounts:    nil,
+		accountsErr: nil,
+		database: installed.Database{Source: nil, Portage: nil, Release: distro.Release{
+			ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: distro.Unknown,
+		}},
+		databaseErr: nil,
 	}
 	examined.accounts, examined.accountsErr = readAccounts(root)
-	examined.database, examined.databaseErr = vdb.Open(root)
+	examined.database, examined.databaseErr = installed.Open(root)
 
 	return examined, ""
 }
 
 // checks are the checks of the system, in the order that the report gives them.
 func (a *audit) checks(ctx context.Context) []finding {
-	return []finding{
-		a.baseLayout(), a.sensitiveFiles(), a.preload(), a.sysctl(), a.passwd(), a.groups(), a.shadow(),
-		a.superusers(), a.primaryGroups(), a.packagedAccounts(ctx), a.removedAccounts(ctx), a.homes(), a.passwords(),
-		a.loginShells(), a.sshFiles(), a.sshd(ctx), a.listening(ctx), a.unownedFiles(), a.setuidFiles(ctx),
-		a.capabilities(ctx), a.worldWritable(),
+	accounts := []finding{a.passwd(), a.groups(), a.shadow(), a.superusers(), a.primaryGroups()}
+
+	// The acct-user and acct-group packages, and the eclass that locks the account of a removed one, are Gentoo's.
+	if a.database.Release.Family != distro.Debian {
+		accounts = append(accounts, a.packagedAccounts(ctx), a.removedAccounts(ctx))
 	}
+
+	return slices.Concat(
+		[]finding{a.baseLayout(), a.sensitiveFiles(), a.preload(), a.sysctl()},
+		accounts,
+		[]finding{
+			a.homes(), a.passwords(), a.loginShells(), a.sshFiles(), a.sshd(ctx), a.listening(ctx), a.unownedFiles(),
+			a.setuidFiles(ctx), a.capabilities(ctx), a.worldWritable(),
+		},
+	)
 }
 
 // packageIndex is the index of the installed packages, built on its first use.
@@ -185,10 +211,10 @@ func (a *audit) packageIndex(ctx context.Context) (*pkgdb.Index, error) {
 	if !a.indexed {
 		a.indexed = true
 
-		if a.database == nil {
+		if a.databaseErr != nil {
 			a.indexErr = a.databaseErr
 		} else {
-			a.index, a.indexErr = pkgdb.BuildIndex(ctx, a.database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
+			a.index, a.indexErr = pkgdb.BuildIndex(ctx, a.database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
 		}
 	}
 

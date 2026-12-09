@@ -84,7 +84,8 @@ const gentooUsage = usageHead +
 `
 
 const debianUsage = usageHead +
-	`  clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
+	`  audit         check the accounts, the logins and the permissions of the files, without changing anything
+  clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
   doctor        tell what the system needs, without changing anything
   etc-update    review and merge the configuration updates that dpkg and ucf set aside
   history       tell what dpkg installed, upgraded and removed, from dpkg.log
