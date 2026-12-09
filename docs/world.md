@@ -7,6 +7,8 @@ starting `emaint` or Python:
 glus world                 # check, without writing
 glus world --check --json  # findings and incomplete checks
 glus world --fix           # repair invalid or uninstalled selections
+glus world --redundant     # also tell the entries that other packages need
+glus world --fix --redundant --keep '^app-admin/'
 glus world --root /mnt/system
 ```
 
@@ -35,11 +37,66 @@ ownership, and retain comments and the order of the remaining lines. Symbolic
 links are read during a check but never replaced during repair. No repair is
 made when the scan is cancelled.
 
+## Redundant entries
+
+An entry of `world` is redundant when its package, the highest installed
+version that the entry matches (the one that `emerge --depclean` keeps), stays
+needed without it: something that `@system`, `@profile`, the sets of
+`world_sets` or the rest of `world` pulls in needs it at run time. Such an entry
+holds back nothing today, but it keeps the package after the packages that
+need it are gone, and its line of the report hides the reason it was added.
+`glus world --redundant` tells them, with what needs each one:
+
+```text
+/var/lib/portage/world:19: sys-block/parted: redundant: needed by app-emulation/libvirt, sys-fs/udisks
+/var/lib/portage/world:5: net-misc/chrony: redundant, kept: the service chronyd starts at boot; needed by virtual/base
+```
+
+The dependencies come from `/var/db/pkg`, reduced with the USE flags the
+package was built with. As Portage's dynamic dependencies, those of the ebuild
+of the same version in the repository the package came from replace them while
+its metadata cache entry is current. Only the run-time dependencies count:
+`RDEPEND`, `PDEPEND` and `IDEPEND`. `emerge --depclean` also keeps the build
+dependencies, but `emerge -uD @world` does not update them, so a package that
+only they need would age without its entry. An any-of group pulls in its
+alternative only when one alone is installed: with several, the one that Portage
+keeps depends on the order it walks its graph. Blockers keep nothing.
+
+The entries are taken out one at a time, in the order of the file, each with
+those before it already out, so that two entries whose packages only need each
+other do not both go. An entry stays, and is told as kept, when its package
+starts a service at boot (a link of `/etc/runlevels` or of the `.wants` and
+`.requires` directories of `/etc/systemd/system` leads to one of its files), or
+when a regular expression of `--keep`, which can be repeated, or of `world_keep`
+in `glus.yml` matches it:
+
+```yaml
+world_keep:
+  - ^app-admin/
+  - ^sys-kernel/gentoo-kernel
+```
+
+`glus world --fix --redundant` removes them, as root and only on the running
+system (`--root /`). Before it writes, it runs `emerge --pretend --depclean`
+twice: with `world` as it is, and with `world` without the redundant entries,
+bind-mounted over it in a mount namespace of its own, so that no other process
+sees the change. When the second selects a package that the first does not,
+the redundant entries stay, the command says why, and the other repairs go on.
+A copy of `world` is kept first, as
+`/var/lib/portage/world.before-redundant-YYYYMMDD-HHMMSS`.
+
+## Use by other commands
+
 `glus update` and `glus maintain` use `glus world --fix`; their pretend mode uses
 `glus world --check`. Selections retained for review make them warn, and not
 fail, as `emaint world` never failed them; an incomplete check or a failed
 repair still fails them.
 
+## Exit status
+
 Exit statuses are **0** for a clean or fully repaired selection, **1** when
 entries still need review, **2** for usage errors, and **3** for an incomplete
-check or a failed repair. JSON findings distinguish `removable` from `removed`.
+check or a failed repair. JSON findings distinguish `removable` from `removed`,
+and mark the redundant entries with `redundant`, and those kept with `kept`; a
+kept entry does not need review. The JSON report also holds the `warnings` of
+dependencies that could not be read, and the `backup` copy of `world`.

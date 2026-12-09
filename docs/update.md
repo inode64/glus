@@ -80,6 +80,7 @@ environment:
 | `fetch_attempts`, `fetch_delay`, `cancel_grace`, `lock_file` | `GLUS_FETCH_ATTEMPTS` … `GLUS_LOCK_FILE` |
 | `min_free_gb`: the GiB that the builds want free, 0 for no check | `GLUS_MIN_FREE_GB` |
 | `audit_exclude`: the directories that `glus audit` does not walk | [docs/audit.md](audit.md#the-walk) |
+| `world_keep`: the entries of world that `glus world --redundant` keeps | [docs/world.md](world.md#redundant-entries) |
 | `quiet`, `debug`, `color` | `GLUS_QUIET`, `GLUS_DEBUG`, `GLUS_COLOR` |
 | `environment`: `NAME: value` | `NAME`, for the commands of the run |
 

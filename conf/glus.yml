@@ -185,6 +185,12 @@
 # audit_exclude:
 #   - /srv/chroot
 
+# The regular expressions of the entries of world that glus world --redundant
+# keeps although other packages need them; those whose package starts a
+# service at boot are kept anyway.
+# world_keep:
+#   - ^app-admin/
+
 # Fetch attempts in all, and the seconds between them. Invalid arguments,
 # missing programs and signals are not retried.
 # fetch_attempts: 3

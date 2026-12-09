@@ -25,12 +25,36 @@ type Finding struct {
 	Line      int    `json:"line"`
 	Removable bool   `json:"removable"`
 	Removed   bool   `json:"removed"`
+	// Redundant marks an entry whose package other selections need at run time, and Kept one that stays selected
+	// all the same, as the options or a service of its package ask.
+	Redundant bool `json:"redundant"`
+	Kept      bool `json:"kept"`
 }
 
 // Report distinguishes findings from incomplete reads, which prevent any repair.
 type Report struct {
+	// Backup is the copy of the world file made before redundant entries were removed.
+	Backup   string    `json:"backup"`
 	Findings []Finding `json:"findings"`
 	Problems []string  `json:"problems"`
+	// Warnings are the dependencies that the search for redundant entries could not read: what only they need stays.
+	Warnings []string `json:"warnings"`
+}
+
+// Options select what ReviewWith does besides the checks of Review.
+type Options struct {
+	// Keep tells why an entry of world stays selected although it is redundant, or nothing.
+	Keep func(entry string) string
+	// Verify is given the world file as Fix would write it without redundant entries, and fails when
+	// emerge --depclean would remove more with it than without them. Without it, Fix removes no redundant entry.
+	Verify func(ctx context.Context, world string) error
+	// Backup is where Fix copies the world file before it removes redundant entries, when it is set.
+	Backup string
+	// Fix removes the entries that can be repaired.
+	Fix bool
+	// Redundant looks for the entries of the world file whose packages other selections need at run time:
+	// emerge --depclean keeps them without the entry.
+	Redundant bool
 }
 
 type checker struct {
@@ -43,9 +67,15 @@ type checker struct {
 // Review checks world and world_sets. Fix removes only invalid atoms and entries without an installed match.
 // Installed packages with missing or masked ebuilds, and unsupported dynamic sets, are retained.
 func Review(ctx context.Context, root *fsroot.Root, fix bool) (Report, error) {
+	return ReviewWith(ctx, root, Options{Keep: nil, Verify: nil, Backup: "", Fix: fix, Redundant: false})
+}
+
+// ReviewWith checks world and world_sets as Review does, and looks for redundant entries when opts ask for it.
+// A redundant entry is removed only when it is not kept, and opts.Verify accepts world without it.
+func ReviewWith(ctx context.Context, root *fsroot.Root, opts Options) (Report, error) {
 	var report Report
 
-	unlock, err := lockWorld(root, fix)
+	unlock, err := lockWorld(root, opts.Fix)
 	if err != nil {
 		return report, err
 	}
@@ -74,8 +104,20 @@ func Review(ctx context.Context, root *fsroot.Root, fix bool) (Report, error) {
 		check.checkLines(ctx, name, lines)
 	}
 
-	if fix && len(check.report.Problems) == 0 {
-		err = repair(ctx, root, files, &check.report)
+	if opts.Redundant && len(check.report.Problems) == 0 {
+		keep := opts.Keep
+		if keep == nil {
+			keep = func(string) string { return "" }
+		}
+
+		err = check.redundant(ctx, files[config.WorldFile], files[config.WorldSetsFile], keep)
+		if err != nil {
+			return check.report, err
+		}
+	}
+
+	if opts.Fix && len(check.report.Problems) == 0 {
+		err = repair(ctx, root, files, &check.report, opts)
 	}
 
 	return check.report, err
@@ -138,6 +180,7 @@ func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
 		if reason != "" {
 			c.report.Findings = append(c.report.Findings, Finding{
 				File: name, Line: index + 1, Entry: text, Reason: reason, Removable: removable, Removed: false,
+				Redundant: false, Kept: false,
 			})
 		}
 	}
