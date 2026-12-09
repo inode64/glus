@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/inode64/glus/internal/querycmd"
 )
@@ -41,18 +40,7 @@ func queryCommand(args map[string]string, root string) ([]string, error) {
 		command = append(command, "--type="+value)
 	}
 
-	command = append(command, args[questionParam])
-	if len(targets) > 0 {
-		command = append(command, "--")
-		command = append(command, targets...)
-	}
-
-	err = querycmd.Validate(slices.Concat([]string{"--root=" + root}, command[1:]))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errRequest, err)
-	}
-
-	return command, nil
+	return delegated(append(command, args[questionParam]), targets, root, querycmd.Validate)
 }
 
 func queryTargets(args map[string]string) ([]string, error) {

@@ -2,7 +2,6 @@ package mcpbridge
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/inode64/glus/internal/historycmd"
@@ -86,17 +85,7 @@ func historyCommand(args map[string]string, root string) ([]string, error) {
 		return nil, err
 	}
 
-	if len(packages) > 0 {
-		command = append(command, "--")
-		command = append(command, packages...)
-	}
-
-	err = historycmd.Validate(slices.Concat([]string{"--root=" + root}, command[1:]))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errRequest, err)
-	}
-
-	return command, nil
+	return delegated(command, packages, root, historycmd.Validate)
 }
 
 func runningAliases(args map[string]string) error {

@@ -259,3 +259,18 @@ func planCommand(args map[string]string, root string) ([]string, error) {
 
 	return slices.Concat(command, []string{"--" + cmp.Or(args[scopeParam], securityTool)}), nil
 }
+
+// delegated ends command with targets, after a "--" that no option follows, and checks it with validate, the
+// parser of the command, for the system at root, so that the helper runs only what the command takes.
+func delegated(command, targets []string, root string, validate func([]string) error) ([]string, error) {
+	if len(targets) > 0 {
+		command = slices.Concat(command, []string{"--"}, targets)
+	}
+
+	err := validate(slices.Concat([]string{"--root=" + root}, command[1:]))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errRequest, err)
+	}
+
+	return command, nil
+}
