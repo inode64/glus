@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"path"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -123,9 +124,9 @@ func (v *Verifier) Verify(ctx context.Context, pkg Package, opts VerifyOptions) 
 		return nil
 	})
 	verified.Malformed = malformed
-	verified.Unrecorded = unrecorded(entries, opts)
 
 	checks := v.verifyEntries(ctx, entries, opts)
+	verified.Unrecorded = unrecorded(entries, checks, opts)
 
 	canceled := ctx.Err()
 	if canceled != nil {
@@ -233,16 +234,19 @@ func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, boo
 	return Difference{}, false
 }
 
-// unrecorded counts the regular files whose content Verify compares with no checksum, as none was recorded.
-func unrecorded(entries []Entry, opts VerifyOptions) int {
+// unrecorded counts the regular files that Verify compared with no checksum, as none was recorded. One that the
+// checks did not find, as dpkg's list names an empty directory that is gone, was not compared.
+func unrecorded(entries []Entry, checks []entryCheck, opts VerifyOptions) int {
 	if opts.NoChecksum {
 		return 0
 	}
 
 	files := 0
 
-	for _, entry := range entries {
-		if entry.Type == Obj && entry.MD5 == "" {
+	for index, entry := range entries {
+		check := checks[index]
+		if entry.Type == Obj && entry.MD5 == "" &&
+			(!check.differs || !slices.Contains([]Change{Missing, WrongType, Unreadable}, check.difference.Change)) {
 			files++
 		}
 	}

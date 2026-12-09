@@ -71,7 +71,8 @@ func TestVerifyLeavesAFileWithoutChecksumAsItIs(t *testing.T) {
 		t.Fatalf("Verify() = %q, %d checked; want %q, 3 checked", got, verified.Checked, want)
 	}
 
-	if verified.Unrecorded != 2 {
-		t.Errorf("Verify() counted %d files without a checksum; want 2", verified.Unrecorded)
+	// The file that is gone was not compared.
+	if verified.Unrecorded != 1 {
+		t.Errorf("Verify() counted %d files without a checksum; want 1", verified.Unrecorded)
 	}
 }
