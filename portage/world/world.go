@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -177,23 +178,37 @@ func (c *checker) available(dep atom.Dep) (string, bool, error) {
 		}
 	}
 
-	ebuilds, errs := c.cfg.Repos().MatchingEbuilds(dep)
-	if len(errs) > 0 {
-		return "", false, errors.Join(errs...)
-	}
+	// An ebuild without a current cache entry, as in a repository without md5-cache that only its builds fill,
+	// leaves the visibility of the selection unknown. It does not make the review incomplete: the selection is
+	// installed, so it is retained whatever its visibility, and no repair depends on it.
+	var unknown []string
 
-	if len(ebuilds) == 0 {
-		return "no available ebuilds; installed selection retained", false, nil
+	ebuilds, errs := c.cfg.Repos().MatchingEbuilds(dep)
+	for _, err := range errs {
+		if !errors.Is(err, repo.ErrNoMetadata) {
+			return "", false, errors.Join(errs...)
+		}
+
+		unknown = append(unknown, err.Error())
 	}
 
 	for _, ebuild := range ebuilds {
 		if ebuild.Stale {
-			return "", false, fmt.Errorf("%w: stale metadata for %s", errIncomplete, ebuild.CPV)
+			unknown = append(unknown, "stale metadata for "+ebuild.CPV.String())
+
+			continue
 		}
 
 		if len(c.cfg.EbuildMasks(ebuild)) == 0 {
 			return "", false, nil
 		}
+	}
+
+	switch {
+	case len(unknown) > 0:
+		return "visibility unknown: " + strings.Join(unknown, ", ") + "; installed selection retained", false, nil
+	case len(ebuilds) == 0:
+		return "no available ebuilds; installed selection retained", false, nil
 	}
 
 	return "no visible ebuilds; installed selection retained", false, nil

@@ -19,8 +19,9 @@ const usage = `usage: glus world [--check | --fix] [--root DIR] [--json]
 
 Check selected packages and sets in world and world_sets. The default is --check.
 --fix removes invalid atoms and selections without an installed match, under Portage's locks.
-Installed selections with missing or masked ebuilds are reported and retained. Unknown sets and unreadable
-or stale metadata prevent repairs. Comments and the order of retained lines are preserved.
+Installed selections with missing or masked ebuilds, or whose ebuilds have no current metadata cache entry, are
+reported and retained. Unknown sets and unreadable metadata prevent repairs. Comments and the order of retained
+lines are preserved.
 
 Options:
   --check         report findings without writing anything

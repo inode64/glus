@@ -125,7 +125,7 @@ func assertFile(t *testing.T, tree *portagetest.Tree, want string) {
 func TestIncompleteChecksDoNotRepairAnything(t *testing.T) {
 	t.Parallel()
 
-	for _, problem := range []string{"unknown set", "stale cache", "missing cache", "missing slot", "busy"} {
+	for _, problem := range []string{"unknown set", "missing slot", "busy"} {
 		t.Run(problem, func(t *testing.T) {
 			t.Parallel()
 
@@ -134,10 +134,6 @@ func TestIncompleteChecksDoNotRepairAnything(t *testing.T) {
 			switch problem {
 			case "unknown set":
 				tree.File(config.WorldSetsFile, "@dynamic\n")
-			case "stale cache":
-				tree.Ebuild(portagetest.Main, kept+"-1", map[string]string{"_md5_": portagetest.StaleDigest})
-			case "missing cache":
-				tree.File(portagetest.MainLocation+"/metadata/md5-cache/"+kept+"-1", "")
 			case "missing slot":
 				tree.File("/var/db/pkg/"+kept+"-1/SLOT", "")
 				tree.File(config.WorldSetsFile, kept+":1\n")
@@ -151,6 +147,39 @@ func TestIncompleteChecksDoNotRepairAnything(t *testing.T) {
 			}
 
 			assertFile(t, tree, selected)
+		})
+	}
+}
+
+// An installed selection whose ebuild has no current cache entry is retained whatever its visibility, so the other
+// entries are still repaired.
+func TestMissingMetadataLeavesVisibilityUnknown(t *testing.T) {
+	t.Parallel()
+
+	for _, cache := range []string{"stale", "missing"} {
+		t.Run(cache, func(t *testing.T) {
+			t.Parallel()
+
+			tree := fixture(t)
+			if cache == "stale" {
+				tree.Ebuild(portagetest.Main, kept+"-1", map[string]string{"_md5_": portagetest.StaleDigest})
+			} else {
+				tree.File(portagetest.MainLocation+"/metadata/md5-cache/"+kept+"-1", "")
+			}
+
+			report, err := world.Review(t.Context(), tree.Root(), true)
+			if err != nil || len(report.Problems) != 0 || len(report.Findings) != 5 {
+				t.Fatalf("review: %+v, %v", report, err)
+			}
+
+			unknown := report.Findings[0]
+			if unknown.Entry != kept || unknown.Removable ||
+				!strings.HasPrefix(unknown.Reason, "visibility unknown: ") {
+				t.Errorf("finding of %s: %+v", kept, unknown)
+			}
+
+			want := strings.ReplaceAll(strings.ReplaceAll(selected, "app-misc/uninstalled\n", ""), "not-an-atom\n", "")
+			assertFile(t, tree, want)
 		})
 	}
 }
