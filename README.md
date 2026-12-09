@@ -56,6 +56,11 @@ Debian and Ubuntu:
   USE flags and licenses that apply to no version, the repeated lines and the
   missing files of `package.env`, with their file and line. See
   [docs/config-check.md](docs/config-check.md);
+* `glus ebuild-diff`, which tells how the ebuilds of the installed packages
+  changed in their repositories since Portage merged them, without a new
+  revision, leaving out comments, messages and the assignments of dependencies
+  and metadata, and gives the command that rebuilds them. See
+  [docs/ebuild-diff.md](docs/ebuild-diff.md);
 * `glus query`, which tells what the database of installed packages records,
   as `equery` and `qfile` do: installed versions with their slots and repositories
   (`glus query list`), the packages that record a path, the packages that depend
@@ -222,8 +227,8 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `status`, `logs`, `mcp` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
-`config-check`, `eclean`, `emerge`, `perl-cleaner`, `revdep`, `webapps` and
-`world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
+`config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `revdep`,
+`webapps` and `world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
 list them. The guides of the other commands in [docs](docs) have a section on
 Debian and Ubuntu, and [docs/update.md](docs/update.md#debian-and-ubuntu) tells
 the maintenance run.
@@ -855,10 +860,11 @@ glus update --qcheck
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean`, `glus maintain` and `glus clients`, `glus status` and `glus logs`,
 which follow their runs, and `glus audit`, `glus binpkg-check`,
-`glus config-check`, `glus doctor`, `glus eclean`, `glus emerge`,
-`glus etc-update`, `glus history`, `glus inventory`, `glus kernel`,
-`glus lostfiles`, `glus mcp`, `glus perl-cleaner`, `glus qcheck`, `glus query`,
-`glus revdep`, `glus security` and `glus webapps`. Build it with `make build`;
+`glus config-check`, `glus doctor`, `glus ebuild-diff`, `glus eclean`,
+`glus emerge`, `glus etc-update`, `glus history`, `glus inventory`,
+`glus kernel`, `glus lostfiles`, `glus mcp`, `glus perl-cleaner`,
+`glus qcheck`, `glus query`, `glus revdep`, `glus security` and
+`glus webapps`. Build it with `make build`;
 it lands in `bin/glus`.
 
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the

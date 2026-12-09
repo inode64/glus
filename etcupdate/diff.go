@@ -171,10 +171,34 @@ func (d Diff) Merge(take []bool) []byte {
 	return []byte(strings.Join(append(merged, d.Old[kept:]...), ""))
 }
 
-// Unified is the diff as diff -u shows it, with context lines around each block, and blocks closer than twice that
-// in one hunk.
+// Hunk is a run of blocks with the lines of context around them: Old[OldFrom:OldTo] and New[NewFrom:NewTo].
+type Hunk struct {
+	// Lines are those of the hunk as diff -u shows them after its header.
+	Lines                          []Line
+	OldFrom, OldTo, NewFrom, NewTo int
+}
+
+// Header is the line that begins the hunk in diff -u.
+func (h Hunk) Header() string {
+	return "@@ -" + span(h.OldFrom, h.OldTo) + " +" + span(h.NewFrom, h.NewTo) + " @@"
+}
+
+// Unified is the diff as diff -u shows it: the hunks, each after its header.
 func (d Diff) Unified(context int) []Line {
 	var lines []Line
+
+	for _, hunk := range d.Hunks(context) {
+		lines = append(lines, Line{Text: hunk.Header(), Block: -1, Kind: KindHunk})
+		lines = append(lines, hunk.Lines...)
+	}
+
+	return lines
+}
+
+// Hunks are the hunks of the diff as diff -u groups the blocks: with context lines around each one, and those
+// closer than twice that in one hunk.
+func (d Diff) Hunks(context int) []Hunk {
+	var hunks []Hunk
 
 	for first := 0; first < len(d.Blocks); {
 		last := first
@@ -182,32 +206,34 @@ func (d Diff) Unified(context int) []Line {
 			last++
 		}
 
-		lines = append(lines, d.hunk(first, last, context)...)
+		hunks = append(hunks, d.hunk(first, last, context))
 		first = last + 1
 	}
 
-	return lines
+	return hunks
 }
 
 // hunk is the hunk of the blocks first to last.
-func (d Diff) hunk(first, last, context int) []Line {
+func (d Diff) hunk(first, last, context int) Hunk {
 	start, end := d.Blocks[first], d.Blocks[last]
 	oldFrom, oldTo := max(start.OldStart-context, 0), min(end.OldEnd+context, len(d.Old))
-	newFrom, newTo := start.NewStart-(start.OldStart-oldFrom), end.NewEnd+(oldTo-end.OldEnd)
-
-	header := "@@ -" + span(oldFrom, oldTo) + " +" + span(newFrom, newTo) + " @@"
-	lines := []Line{{Text: header, Block: -1, Kind: KindHunk}}
+	hunk := Hunk{
+		Lines: nil, OldFrom: oldFrom, OldTo: oldTo,
+		NewFrom: start.NewStart - (start.OldStart - oldFrom), NewTo: end.NewEnd + (oldTo - end.OldEnd),
+	}
 	context = oldFrom
 
 	for index := first; index <= last; index++ {
 		block := d.Blocks[index]
-		lines = appendLines(lines, d.Old[context:block.OldStart], KindContext, -1)
-		lines = appendLines(lines, d.Old[block.OldStart:block.OldEnd], KindRemoved, index)
-		lines = appendLines(lines, d.New[block.NewStart:block.NewEnd], KindAdded, index)
+		hunk.Lines = appendLines(hunk.Lines, d.Old[context:block.OldStart], KindContext, -1)
+		hunk.Lines = appendLines(hunk.Lines, d.Old[block.OldStart:block.OldEnd], KindRemoved, index)
+		hunk.Lines = appendLines(hunk.Lines, d.New[block.NewStart:block.NewEnd], KindAdded, index)
 		context = block.OldEnd
 	}
 
-	return appendLines(lines, d.Old[context:oldTo], KindContext, -1)
+	hunk.Lines = appendLines(hunk.Lines, d.Old[context:hunk.OldTo], KindContext, -1)
+
+	return hunk
 }
 
 // span is a range of lines as a hunk header gives it: the first line and the count, which goes when it is one; an

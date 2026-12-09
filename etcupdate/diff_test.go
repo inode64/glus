@@ -89,6 +89,26 @@ func TestUnifiedMatchesDiff(t *testing.T) {
 	}
 }
 
+func TestHunksTellWhereTheyAre(t *testing.T) {
+	t.Parallel()
+
+	hunks := etcupdate.Compare([]byte(twenty()), []byte(itsUpdate())).Hunks(context)
+	if len(hunks) != 3 {
+		t.Fatalf("%d hunks; want 3", len(hunks))
+	}
+
+	got := make([][4]int, 0, len(hunks))
+	for _, hunk := range hunks {
+		got = append(got, [4]int{hunk.OldFrom, hunk.OldTo, hunk.NewFrom, hunk.NewTo})
+	}
+
+	// The lines that the headers of TestUnifiedMatchesDiff tell, from 0.
+	want := [][4]int{{0, 5, 0, 5}, {6, 12, 6, 13}, {14, 20, 15, 20}}
+	if !slices.Equal(got, want) || hunks[1].Header() != "@@ -7,6 +7,7 @@" {
+		t.Fatalf("hunks at %v, the second headed %q; want %v", got, hunks[1].Header(), want)
+	}
+}
+
 func TestMergeTakesTheChosenBlocks(t *testing.T) {
 	t.Parallel()
 

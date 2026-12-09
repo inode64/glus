@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/configcheckcmd"
+	"github.com/inode64/glus/internal/ebuilddiffcmd"
 	"github.com/inode64/glus/internal/ecleancmd"
 	"github.com/inode64/glus/internal/emergecmd"
 	"github.com/inode64/glus/internal/etcupdatecmd"
@@ -60,6 +61,7 @@ const gentooUsage = usageHead +
   clients       install the binary packages of this host on its clients over SSH
   config-check  tell the lines of the package files of /etc/portage that are obsolete, repeated or not needed
   doctor        tell what the system needs, without changing anything
+  ebuild-diff   tell how the ebuilds of the installed packages changed in their repositories since they were merged
   eclean        remove the distfiles or the binary packages that no installed package needs
   emerge        tell which packages emerge --update would update, without running emerge
   etc-update    review and merge the configuration updates that Portage sets aside
@@ -150,6 +152,7 @@ func commands() map[string]command {
 		"clients":      maintenance("clients"),
 		"config-check": configcheckcmd.Run,
 		"doctor":       updatecmd.Doctor,
+		"ebuild-diff":  ebuilddiffcmd.Run,
 		"eclean":       ecleancmd.Run,
 		"emerge":       emergecmd.Run,
 		"etc-update":   etcupdatecmd.Run,
