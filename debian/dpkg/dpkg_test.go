@@ -2,6 +2,8 @@ package dpkg_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,9 @@ import (
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
+
+// nginxConf is the configuration file that nginx-common, removed, left.
+const nginxConf = "/etc/nginx/nginx.conf"
 
 const statusSample = `Package: base-files
 Essential: yes
@@ -175,7 +180,7 @@ func system(t *testing.T) (string, *fsroot.Root, *dpkg.Source) {
 	vdbtest.File(t, dir, "/etc/bash.bashrc", "configured\n")
 	vdbtest.File(t, dir, "/usr/bin/which", "which\n")
 	vdbtest.File(t, dir, "/usr/lib/x86_64-linux-gnu/libc.so.6", "libc\n")
-	vdbtest.File(t, dir, "/etc/nginx/nginx.conf", "left\n")
+	vdbtest.File(t, dir, nginxConf, "left\n")
 
 	bash := dpkgtest.New("bash", "5.2.37-2")
 	bash.Conffiles = []string{"/etc/bash.bashrc"}
@@ -192,8 +197,8 @@ func system(t *testing.T) (string, *fsroot.Root, *dpkg.Source) {
 	dpkgtest.Install(t, dir, libc, "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu/libc.so.6")
 
 	nginx := dpkgtest.New("nginx-common", "1.26.3-3")
-	nginx.Status, nginx.Conffiles = "deinstall ok config-files", []string{"/etc/nginx/nginx.conf"}
-	dpkgtest.Install(t, dir, nginx, "/etc/nginx/nginx.conf")
+	nginx.Status, nginx.Conffiles = "deinstall ok config-files", []string{nginxConf}
+	dpkgtest.Install(t, dir, nginx, nginxConf)
 	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg.d/excludes", "path-exclude=/usr/share/man/*\n")
 
 	root := vdbtest.Root(t, dir)
@@ -224,7 +229,7 @@ func TestIndexKnowsThePathsOfPackages(t *testing.T) {
 		"/etc/bash.bashrc":                    "bash=5.2.37-2 obj",
 		"/usr/bin/which.debianutils":          "debianutils=5.21 obj",
 		"/usr/lib/x86_64-linux-gnu/libc.so.6": "libc6:amd64=2.41-12 obj",
-		"/etc/nginx/nginx.conf":               "nginx-common=1.26.3-3 obj",
+		nginxConf:                             "nginx-common=1.26.3-3 obj",
 	}
 
 	for name, want := range tests {
@@ -263,6 +268,53 @@ func describe(index *pkgdb.Index, owner pkgdb.Owner, found bool) string {
 		return name + " dir"
 	default:
 		return name + " other"
+	}
+}
+
+// A removed package keeps its configuration files, which dpkg also leaves in its list: Contents names each once,
+// and still names them when the list is gone.
+func TestContentsOfARemovedPackage(t *testing.T) {
+	t.Parallel()
+
+	dir, _, source := system(t)
+
+	packages, err := source.Packages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var removed pkgdb.Package
+
+	for _, pkg := range packages {
+		if pkg.Name == "nginx-common" {
+			removed = pkg
+		}
+	}
+
+	want := []string{nginxConf}
+
+	for _, list := range []string{"kept", "lost"} {
+		var got []string
+
+		_, err = source.Contents(removed, func(entry pkgdb.Entry) error {
+			got = append(got, entry.Path)
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("Contents() with the list %s = %q; want %q", list, got, want)
+		}
+
+		if list == "kept" {
+			err = os.Remove(filepath.Join(dir, dpkg.DatabaseDir, "info", "nginx-common.list"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

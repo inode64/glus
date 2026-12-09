@@ -164,7 +164,7 @@ func (db *DB) Fingerprint() (string, error) {
 }
 
 // List reads the paths that pkg installed, as its list file in the info directory records them, without the
-// root directory that every list begins with. A package that left only its configuration files has none.
+// root directory that every list begins with. A package that left only its configuration files may have no list.
 func (db *DB) List(pkg Package) ([]string, error) {
 	var paths []string
 

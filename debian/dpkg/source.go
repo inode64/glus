@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"path"
+	"slices"
 	"sync"
 
 	"github.com/inode64/glus/fsroot"
@@ -102,8 +103,9 @@ func (s *Source) Contents(pkg pkgdb.Package, visit func(pkgdb.Entry) error) (int
 			sums[conffile.Path] = conffile.MD5
 		}
 
-		// A removed package keeps its configuration files, which its list no longer names.
-		if record.State == ConfigFiles {
+		// dpkg rewrites the list of a removed package with the configuration files that it left, but a package
+		// may have lost its list.
+		if record.State == ConfigFiles && !slices.Contains(names, conffile.Path) {
 			names = append(names, conffile.Path)
 		}
 	}

@@ -85,11 +85,13 @@ func Install(tb testing.TB, dir string, pkg Package, paths ...string) {
 		info += ":" + pkg.Architecture
 	}
 
+	vdbtest.File(tb, dir, path.Join(infoDir, info+".list"), strings.Join(append([]string{"/."}, paths...), "\n")+"\n")
+
+	// dpkg rewrites the list of a package that it removed with what it left, and deletes its checksums.
 	if strings.Fields(pkg.Status)[2] == dpkg.ConfigFiles {
 		return
 	}
 
-	vdbtest.File(tb, dir, path.Join(infoDir, info+".list"), strings.Join(append([]string{"/."}, paths...), "\n")+"\n")
 	vdbtest.File(tb, dir, path.Join(infoDir, info+".md5sums"), strings.Join(sums, "\n")+"\n")
 }
 
