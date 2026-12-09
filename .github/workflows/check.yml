@@ -139,6 +139,8 @@ jobs:
             target: FuzzReadContents
           - package: ./debian/dpkg
             target: FuzzReadStatus
+          - package: ./debian/apt
+            target: FuzzParseAction
           - package: ./lostfiles/rules
             target: FuzzParse
           - package: ./lostfiles/rules

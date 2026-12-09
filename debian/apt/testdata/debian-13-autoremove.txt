@@ -1,0 +1,14 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be REMOVED:
+  cowsay libgdbm-compat4t64 libgdbm6t64 libperl5.40 libtext-charwidth-perl
+  perl perl-modules-5.40
+0 upgraded, 0 newly installed, 7 to remove and 7 not upgraded.
+Remv cowsay [3.03+dfsg2-8]
+Remv perl [5.40.1-6+deb13u1]
+Remv libperl5.40 [5.40.1-6+deb13u1]
+Remv libgdbm-compat4t64 [1.24-2]
+Remv libgdbm6t64 [1.24-2]
+Remv libtext-charwidth-perl [0.04-11+b4]
+Remv perl-modules-5.40 [5.40.1-6+deb13u1]
