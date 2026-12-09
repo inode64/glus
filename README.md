@@ -117,6 +117,7 @@ that other projects can use to read a Gentoo system:
 | `github.com/inode64/glus/portage/vdb` | Portage's installed-package database, a source of `pkgdb`, and its metadata |
 | `github.com/inode64/glus/debian/dpkg` | dpkg's installed-package database, a source of `pkgdb`, and its diversions |
 | `github.com/inode64/glus/debian/apt` | What `apt-get -s` would do, with the archive of each version, and its errors |
+| `github.com/inode64/glus/debian/dpkglog` | `dpkg.log` and its rotations: what dpkg installed or removed, and when |
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
 | `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |

@@ -1,0 +1,223 @@
+2026-12-09 14:51:51 startup archives unpack
+2026-12-09 14:51:51 install perl-modules-5.40:all <none> 5.40.1-6+deb13u1
+2026-12-09 14:51:51 status half-installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:51 status unpacked perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:51 install libgdbm6t64:amd64 <none> 1.24-2
+2026-12-09 14:51:51 status triggers-pending libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:51 status half-installed libgdbm6t64:amd64 1.24-2
+2026-12-09 14:51:51 status unpacked libgdbm6t64:amd64 1.24-2
+2026-12-09 14:51:51 install libgdbm-compat4t64:amd64 <none> 1.24-2
+2026-12-09 14:51:51 status half-installed libgdbm-compat4t64:amd64 1.24-2
+2026-12-09 14:51:51 status unpacked libgdbm-compat4t64:amd64 1.24-2
+2026-12-09 14:51:51 install libperl5.40:amd64 <none> 5.40.1-6+deb13u1
+2026-12-09 14:51:51 status half-installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status unpacked libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 install perl:amd64 <none> 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status half-installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status unpacked perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 install libtext-charwidth-perl:amd64 <none> 0.04-11+b4
+2026-12-09 14:51:52 status half-installed libtext-charwidth-perl:amd64 0.04-11+b4
+2026-12-09 14:51:52 status unpacked libtext-charwidth-perl:amd64 0.04-11+b4
+2026-12-09 14:51:52 install cowsay:all <none> 3.03+dfsg2-8
+2026-12-09 14:51:52 status half-installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:52 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:52 startup packages configure
+2026-12-09 14:51:52 configure libtext-charwidth-perl:amd64 0.04-11+b4 <none>
+2026-12-09 14:51:52 status unpacked libtext-charwidth-perl:amd64 0.04-11+b4
+2026-12-09 14:51:52 status half-configured libtext-charwidth-perl:amd64 0.04-11+b4
+2026-12-09 14:51:52 status installed libtext-charwidth-perl:amd64 0.04-11+b4
+2026-12-09 14:51:52 configure libgdbm6t64:amd64 1.24-2 <none>
+2026-12-09 14:51:52 status unpacked libgdbm6t64:amd64 1.24-2
+2026-12-09 14:51:52 status half-configured libgdbm6t64:amd64 1.24-2
+2026-12-09 14:51:52 status installed libgdbm6t64:amd64 1.24-2
+2026-12-09 14:51:52 configure libgdbm-compat4t64:amd64 1.24-2 <none>
+2026-12-09 14:51:52 status unpacked libgdbm-compat4t64:amd64 1.24-2
+2026-12-09 14:51:52 status half-configured libgdbm-compat4t64:amd64 1.24-2
+2026-12-09 14:51:52 status installed libgdbm-compat4t64:amd64 1.24-2
+2026-12-09 14:51:52 configure perl-modules-5.40:all 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:52 status unpacked perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status half-configured perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:52 configure libperl5.40:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:52 status unpacked libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status half-configured libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 configure perl:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:52 status unpacked perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status half-configured perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 status installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:52 configure cowsay:all 3.03+dfsg2-8 <none>
+2026-12-09 14:51:52 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:52 status half-configured cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:52 status installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:52 trigproc libc-bin:amd64 2.41-12+deb13u5 <none>
+2026-12-09 14:51:52 status half-configured libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:52 status installed libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:54 startup archives unpack
+2026-12-09 14:51:54 upgrade libc6:amd64 2.41-12+deb13u5 2.41-12+deb13u6
+2026-12-09 14:51:54 status triggers-pending libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:54 status half-configured libc6:amd64 2.41-12+deb13u5
+2026-12-09 14:51:54 status unpacked libc6:amd64 2.41-12+deb13u5
+2026-12-09 14:51:54 status half-installed libc6:amd64 2.41-12+deb13u5
+2026-12-09 14:51:54 status unpacked libc6:amd64 2.41-12+deb13u6
+2026-12-09 14:51:54 startup packages configure
+2026-12-09 14:51:54 configure libc6:amd64 2.41-12+deb13u6 <none>
+2026-12-09 14:51:54 status unpacked libc6:amd64 2.41-12+deb13u6
+2026-12-09 14:51:54 status half-configured libc6:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 status installed libc6:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 startup archives unpack
+2026-12-09 14:51:55 upgrade libc-bin:amd64 2.41-12+deb13u5 2.41-12+deb13u6
+2026-12-09 14:51:55 status half-configured libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:55 status unpacked libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:55 status half-installed libc-bin:amd64 2.41-12+deb13u5
+2026-12-09 14:51:55 status unpacked libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 startup packages configure
+2026-12-09 14:51:55 configure libc-bin:amd64 2.41-12+deb13u6 <none>
+2026-12-09 14:51:55 status unpacked libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 status half-configured libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 status installed libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 startup archives unpack
+2026-12-09 14:51:55 upgrade openssl-provider-legacy:amd64 3.5.9-1~deb13u1 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status half-configured openssl-provider-legacy:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status unpacked openssl-provider-legacy:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status half-installed openssl-provider-legacy:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status unpacked openssl-provider-legacy:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 startup packages configure
+2026-12-09 14:51:55 configure openssl-provider-legacy:amd64 3.5.10-1~deb13u1 <none>
+2026-12-09 14:51:55 status unpacked openssl-provider-legacy:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status half-configured openssl-provider-legacy:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status installed openssl-provider-legacy:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 startup archives unpack
+2026-12-09 14:51:55 upgrade libzstd1:amd64 1.5.7+dfsg-1 1.5.7+dfsg-1+deb13u1
+2026-12-09 14:51:55 status triggers-pending libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 status half-configured libzstd1:amd64 1.5.7+dfsg-1
+2026-12-09 14:51:55 status unpacked libzstd1:amd64 1.5.7+dfsg-1
+2026-12-09 14:51:55 status half-installed libzstd1:amd64 1.5.7+dfsg-1
+2026-12-09 14:51:55 status unpacked libzstd1:amd64 1.5.7+dfsg-1+deb13u1
+2026-12-09 14:51:55 startup packages configure
+2026-12-09 14:51:55 configure libzstd1:amd64 1.5.7+dfsg-1+deb13u1 <none>
+2026-12-09 14:51:55 status unpacked libzstd1:amd64 1.5.7+dfsg-1+deb13u1
+2026-12-09 14:51:55 status half-configured libzstd1:amd64 1.5.7+dfsg-1+deb13u1
+2026-12-09 14:51:55 status installed libzstd1:amd64 1.5.7+dfsg-1+deb13u1
+2026-12-09 14:51:55 startup archives unpack
+2026-12-09 14:51:55 upgrade libssl3t64:amd64 3.5.9-1~deb13u1 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status half-configured libssl3t64:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status unpacked libssl3t64:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status half-installed libssl3t64:amd64 3.5.9-1~deb13u1
+2026-12-09 14:51:55 status unpacked libssl3t64:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 startup packages configure
+2026-12-09 14:51:55 configure libssl3t64:amd64 3.5.10-1~deb13u1 <none>
+2026-12-09 14:51:55 status unpacked libssl3t64:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status half-configured libssl3t64:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 status installed libssl3t64:amd64 3.5.10-1~deb13u1
+2026-12-09 14:51:55 startup archives unpack
+2026-12-09 14:51:55 upgrade login.defs:all 1:4.17.4-2 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status half-configured login.defs:all 1:4.17.4-2
+2026-12-09 14:51:55 status unpacked login.defs:all 1:4.17.4-2
+2026-12-09 14:51:55 status half-installed login.defs:all 1:4.17.4-2
+2026-12-09 14:51:55 status unpacked login.defs:all 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 upgrade passwd:amd64 1:4.17.4-2 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status half-configured passwd:amd64 1:4.17.4-2
+2026-12-09 14:51:55 status unpacked passwd:amd64 1:4.17.4-2
+2026-12-09 14:51:55 status half-installed passwd:amd64 1:4.17.4-2
+2026-12-09 14:51:55 status unpacked passwd:amd64 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 startup packages configure
+2026-12-09 14:51:55 configure login.defs:all 1:4.17.4-2+deb13u1 <none>
+2026-12-09 14:51:55 status unpacked login.defs:all 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status half-configured login.defs:all 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status installed login.defs:all 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 configure passwd:amd64 1:4.17.4-2+deb13u1 <none>
+2026-12-09 14:51:55 status unpacked passwd:amd64 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status half-configured passwd:amd64 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 status installed passwd:amd64 1:4.17.4-2+deb13u1
+2026-12-09 14:51:55 trigproc libc-bin:amd64 2.41-12+deb13u6 <none>
+2026-12-09 14:51:55 status half-configured libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:55 status installed libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:58 startup packages remove
+2026-12-09 14:51:58 status installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:58 remove cowsay:all 3.03+dfsg2-8 <none>
+2026-12-09 14:51:58 status half-configured cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:58 status half-installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:58 status config-files cowsay:all 3.03+dfsg2-8
+2026-12-09 14:51:58 status not-installed cowsay:all <none>
+2026-12-09 14:51:58 startup packages configure
+2026-12-09 14:51:59 startup packages remove
+2026-12-09 14:51:59 status installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 remove perl:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:59 status half-configured perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status half-installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status config-files perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 remove libperl5.40:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:59 status triggers-pending libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:59 status half-configured libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status half-installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status config-files libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status not-installed libperl5.40:amd64 <none>
+2026-12-09 14:51:59 status installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:59 remove perl-modules-5.40:all 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:59 status half-configured perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status half-installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status config-files perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status not-installed perl-modules-5.40:all <none>
+2026-12-09 14:51:59 startup packages configure
+2026-12-09 14:51:59 trigproc libc-bin:amd64 2.41-12+deb13u6 <none>
+2026-12-09 14:51:59 status half-configured libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:59 status installed libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:51:59 startup packages purge
+2026-12-09 14:51:59 purge perl:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:51:59 status config-files perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:51:59 status not-installed perl:amd64 <none>
+2026-12-09 14:51:59 startup packages configure
+2026-12-09 14:52:01 startup archives unpack
+2026-12-09 14:52:01 install netbase:all <none> 6.5
+2026-12-09 14:52:01 status half-installed netbase:all 6.5
+2026-12-09 14:52:01 status unpacked netbase:all 6.5
+2026-12-09 14:52:01 install perl-modules-5.40:all <none> 5.40.1-6+deb13u1
+2026-12-09 14:52:01 status half-installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status unpacked perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:52:02 install libperl5.40:amd64 <none> 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status triggers-pending libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:52:02 status half-installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status unpacked libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 install perl:amd64 <none> 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status half-installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status unpacked perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 install cowsay:all <none> 3.03+dfsg2-8
+2026-12-09 14:52:02 status half-installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:02 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:02 startup packages configure
+2026-12-09 14:52:02 configure perl-modules-5.40:all 5.40.1-6+deb13u1 <none>
+2026-12-09 14:52:02 status unpacked perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status half-configured perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status installed perl-modules-5.40:all 5.40.1-6+deb13u1
+2026-12-09 14:52:02 configure netbase:all 6.5 <none>
+2026-12-09 14:52:02 status unpacked netbase:all 6.5
+2026-12-09 14:52:02 status half-configured netbase:all 6.5
+2026-12-09 14:52:02 status installed netbase:all 6.5
+2026-12-09 14:52:02 configure libperl5.40:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:52:02 status unpacked libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status half-configured libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status installed libperl5.40:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 configure perl:amd64 5.40.1-6+deb13u1 <none>
+2026-12-09 14:52:02 status unpacked perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status half-configured perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 status installed perl:amd64 5.40.1-6+deb13u1
+2026-12-09 14:52:02 configure cowsay:all 3.03+dfsg2-8 <none>
+2026-12-09 14:52:02 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:02 status half-configured cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:02 status installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:02 trigproc libc-bin:amd64 2.41-12+deb13u6 <none>
+2026-12-09 14:52:02 status half-configured libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:52:02 status installed libc-bin:amd64 2.41-12+deb13u6
+2026-12-09 14:52:04 startup archives unpack
+2026-12-09 14:52:04 upgrade cowsay:all 3.03+dfsg2-8 3.03+dfsg2-8
+2026-12-09 14:52:04 status half-configured cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 status half-installed cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 startup packages configure
+2026-12-09 14:52:04 configure cowsay:all 3.03+dfsg2-8 <none>
+2026-12-09 14:52:04 status unpacked cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 status half-configured cowsay:all 3.03+dfsg2-8
+2026-12-09 14:52:04 status installed cowsay:all 3.03+dfsg2-8

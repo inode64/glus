@@ -1,0 +1,166 @@
+package dpkglog_test
+
+import (
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/debian/dpkglog"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+// sample is the dpkg.log of a Debian 13 container where apt installed cowsay, upgraded the packages with security
+// updates, removed cowsay, purged perl, installed cowsay again and reinstalled it.
+//
+//go:embed testdata/debian-13.log
+var sample string
+
+func describe(actions []dpkglog.Action) []string {
+	described := make([]string, 0, len(actions))
+
+	for _, action := range actions {
+		described = append(described, strings.Join([]string{
+			action.When.Format(time.TimeOnly), string(action.Kind), action.Name + ":" + action.Architecture,
+			action.Previous, action.Version,
+		}, " "))
+	}
+
+	return described
+}
+
+func TestReadTheActionsOfApt(t *testing.T) {
+	t.Parallel()
+
+	log, err := dpkglog.Read(strings.NewReader(sample), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := describe(log.Actions)
+	want := []string{
+		"14:51:51 install perl-modules-5.40:all  5.40.1-6+deb13u1",
+		"14:51:54 upgrade libc6:amd64 2.41-12+deb13u5 2.41-12+deb13u6",
+		"14:51:58 remove cowsay:all 3.03+dfsg2-8 ",
+		"14:51:59 purge perl:amd64 5.40.1-6+deb13u1 ",
+		"14:52:04 upgrade cowsay:all 3.03+dfsg2-8 3.03+dfsg2-8",
+	}
+
+	for _, line := range want {
+		if !slices.Contains(got, line) {
+			t.Errorf("Read() has not %q", line)
+		}
+	}
+
+	if len(got) != 25 || len(log.Unfinished) != 0 {
+		t.Errorf("Read() = %d actions and %q unfinished; want 25 and none", len(got), describe(log.Unfinished))
+	}
+
+	if when := log.Actions[0].When; when.Location() != time.UTC || when.Format(time.DateOnly) != "2026-12-09" {
+		t.Errorf("Read() first action at %v", when)
+	}
+}
+
+func TestReadLeavesUnfinishedWhatDidNotReachItsState(t *testing.T) {
+	t.Parallel()
+
+	log, err := dpkglog.Read(strings.NewReader(`2026-01-02 03:04:05 startup archives unpack
+2026-01-02 03:04:05 upgrade broken:amd64 1.0-1 1.0-2
+2026-01-02 03:04:05 status half-installed broken:amd64 1.0-1
+2026-01-02 03:04:06 upgrade broken:amd64 1.0-1 1.0-2
+2026-01-02 03:04:06 status unpacked broken:amd64 1.0-2
+2026-01-02 03:04:06 upgrade trigger:amd64 2 3
+2026-01-02 03:04:07 status installed trigger:amd64 2
+2026-01-02 03:04:07 status triggers-pending trigger:amd64 3
+2026-01-02 03:04:08 remove gone:all 4 <none>
+2026-01-02 03:04:08 status config-files gone:all 4
+2026-01-02 03:04:09 purge gone:all 4 <none>
+2026-01-02 03:04:09 status config-files gone:all 4
+not a line of dpkg
+2026-01-02 03:04:10 conffile /etc/foo keep
+`), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := []string{"03:04:06 upgrade trigger:amd64 2 3", "03:04:08 remove gone:all 4 "}
+	unfinished := []string{
+		"03:04:05 upgrade broken:amd64 1.0-1 1.0-2", "03:04:06 upgrade broken:amd64 1.0-1 1.0-2",
+		"03:04:09 purge gone:all 4 ",
+	}
+
+	if got := describe(log.Actions); !slices.Equal(got, done) {
+		t.Errorf("Read() actions = %q; want %q", got, done)
+	}
+
+	if got := describe(log.Unfinished); !slices.Equal(got, unfinished) {
+		t.Errorf("Read() unfinished = %q; want %q", got, unfinished)
+	}
+}
+
+func TestReadAllFollowsTheRotations(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	var compressed bytes.Buffer
+
+	writer := gzip.NewWriter(&compressed)
+
+	_, err := writer.Write([]byte("2026-01-01 00:00:00 install old:all <none> 1\n" +
+		"2026-01-01 00:00:00 status installed old:all 1\n"))
+	if err == nil {
+		err = writer.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.File(t, dir, "/var/log/dpkg.log.2.gz", compressed.String())
+	vdbtest.File(t, dir, "/var/log/dpkg.log.1", "2026-02-01 00:00:00 upgrade old:all 1 2\n")
+	vdbtest.File(t, dir, "/var/log/dpkg.log", "2026-03-01 00:00:00 status installed old:all 2\n")
+	vdbtest.File(t, dir, "/var/log/dpkg.log.old", "2026-04-01 00:00:00 install other:all <none> 1\n")
+
+	log, err := dpkglog.ReadAll(vdbtest.Root(t, dir), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"00:00:00 install old:all  1", "00:00:00 upgrade old:all 1 2"}
+	if got := describe(log.Actions); !slices.Equal(got, want) || len(log.Unfinished) != 0 {
+		t.Fatalf("ReadAll() = %q, unfinished %q; want %q", got, describe(log.Unfinished), want)
+	}
+}
+
+func TestReadAllReportsACorruptLog(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/var/log/dpkg.log.2.gz", "not gzip")
+
+	_, err := dpkglog.ReadAll(vdbtest.Root(t, dir), time.UTC)
+	if err == nil || !strings.Contains(err.Error(), "dpkg.log.2.gz") {
+		t.Fatalf("ReadAll() error = %v", err)
+	}
+}
+
+func FuzzRead(f *testing.F) {
+	f.Add(sample)
+
+	f.Fuzz(func(t *testing.T, content string) {
+		log, err := dpkglog.Read(strings.NewReader(content), time.UTC)
+		if err != nil {
+			return
+		}
+
+		for _, action := range slices.Concat(log.Actions, log.Unfinished) {
+			if action.Name == "" || action.When.IsZero() {
+				t.Fatalf("Read(%q) = %+v", content, action)
+			}
+		}
+	})
+}
