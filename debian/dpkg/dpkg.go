@@ -20,8 +20,9 @@ import (
 
 // The files of the database within a tree.
 const (
-	DatabaseDir    = "/var/lib/dpkg"
-	statusFile     = "status"
+	DatabaseDir = "/var/lib/dpkg"
+	// StatusFile is the file of DatabaseDir that records every package.
+	StatusFile     = "status"
 	updatesDir     = "updates"
 	infoDir        = "info"
 	diversionsFile = "diversions"
@@ -51,7 +52,7 @@ type Diversion struct {
 func Open(root *fsroot.Root) (*DB, error) {
 	dir, err := root.Realpath(DatabaseDir)
 	if err == nil {
-		_, err = root.Lstat(path.Join(dir, statusFile))
+		_, err = root.Lstat(path.Join(dir, StatusFile))
 	}
 
 	if errors.Is(err, fs.ErrNotExist) {
@@ -83,7 +84,7 @@ func (db *DB) Root() *fsroot.Root {
 // Packages reads the record of every package, sorted by name and architecture, as dpkg-query does: the status
 // file, and over it the records of the updates journal, which dpkg writes before it folds them in.
 func (db *DB) Packages(ctx context.Context) ([]Package, error) {
-	records, err := db.readStatus(path.Join(db.dir, statusFile))
+	records, err := db.readStatus(path.Join(db.dir, StatusFile))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +160,7 @@ func (db *DB) Diversions() ([]Diversion, error) {
 func (db *DB) Fingerprint() (string, error) {
 	hash := sha256.New()
 
-	for _, name := range []string{statusFile, updatesDir, infoDir} {
+	for _, name := range []string{StatusFile, updatesDir, infoDir} {
 		info, err := db.root.Lstat(path.Join(db.dir, name))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue

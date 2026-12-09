@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -35,9 +36,10 @@ func New(name, version string) Package {
 	}
 }
 
+// The files of the database that a tree holds.
 const (
-	statusFile = "/var/lib/dpkg/status"
-	infoDir    = "/var/lib/dpkg/info"
+	statusFile = dpkg.DatabaseDir + "/" + dpkg.StatusFile
+	infoDir    = dpkg.DatabaseDir + "/info"
 )
 
 // Install records pkg in the tree at dir: its record in the status file, the list of paths, and the checksums of
@@ -83,7 +85,7 @@ func Install(tb testing.TB, dir string, pkg Package, paths ...string) {
 		info += ":" + pkg.Architecture
 	}
 
-	if strings.Fields(pkg.Status)[2] == "config-files" {
+	if strings.Fields(pkg.Status)[2] == dpkg.ConfigFiles {
 		return
 	}
 
@@ -95,7 +97,7 @@ func Install(tb testing.TB, dir string, pkg Package, paths ...string) {
 func Divert(tb testing.TB, dir, from, to, by string) {
 	tb.Helper()
 
-	appendFile(tb, dir, "/var/lib/dpkg/diversions", from+"\n"+to+"\n"+by+"\n")
+	appendFile(tb, dir, path.Join(dpkg.DatabaseDir, "diversions"), from+"\n"+to+"\n"+by+"\n")
 }
 
 // checksum is the MD5 checksum of the file name in the tree at dir, and whether it is a regular file.

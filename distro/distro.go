@@ -5,10 +5,13 @@ package distro
 import (
 	"errors"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/vdb"
 )
 
 // Family is the kind of distribution, by its package manager.
@@ -25,10 +28,6 @@ const (
 const (
 	// maxOSRelease bounds the os-release file, a few lines long.
 	maxOSRelease = 64 << 10
-	// portageDB and dpkgStatus are the databases of installed packages that tell the family of a tree without an
-	// os-release file.
-	portageDB  = "/var/db/pkg"
-	dpkgStatus = "/var/lib/dpkg/status"
 )
 
 // Release describes the distribution of a tree.
@@ -188,9 +187,9 @@ func unquote(value string) string {
 // byDatabase tells the family by the database of installed packages that root holds.
 func byDatabase(root *fsroot.Root) Family {
 	switch {
-	case exists(root, portageDB):
+	case exists(root, vdb.DatabaseDir):
 		return Gentoo
-	case exists(root, dpkgStatus):
+	case exists(root, path.Join(dpkg.DatabaseDir, dpkg.StatusFile)):
 		return Debian
 	default:
 		return Unknown
