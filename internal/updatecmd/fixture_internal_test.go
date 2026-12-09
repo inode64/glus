@@ -57,6 +57,7 @@ const (
 	sendmailFn       = "sendmail"
 	worldFlag        = "--world"
 	sshdFn           = "sshd"
+	aptGetFn         = "apt-get"
 )
 
 // fakeDir holds fakeScript, for the tests of this process.
@@ -72,7 +73,7 @@ func fakeProgram() string {
 func fakeNames() []string {
 	return []string{
 		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, etcUpdateFn,
-		"binutils-config", "gcc-config", envUpdateFn, "systemctl", sendmailFn, glusFn,
+		"binutils-config", "gcc-config", envUpdateFn, "systemctl", sendmailFn, glusFn, aptGetFn,
 	}
 }
 
@@ -143,6 +144,7 @@ func fakeSystem(dir, bin string, client *http.Client) *system {
 		sshd:      filepath.Join(bin, sshdFn),
 		mountInfo: filepath.Join(dir, "mountinfo"),
 		release:   distro.Parse(""),
+		aptGet:    filepath.Join(bin, aptGetFn),
 		owner:     fileOwner,
 		// No file has capabilities but those that a test gives.
 		capability: func(string) ([]byte, error) { return nil, nil },

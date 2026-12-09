@@ -307,3 +307,32 @@ omitted, as for category rebuilds. Compiler versions should already be prepared.
 A compiler rebuild records the evidence and exact command in its run log.
 It does not install a global provenance hook or automatically resume a failed
 run: inspect the failure and narrow `--rebuild-packages` for the remaining work.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, as `/etc/os-release` tells, the runs maintain the
+system with apt, and read their settings from `/etc/glus/glus.yml`. The
+options of Portage, such as `--world`, `--binary` or `--exclude`, are a
+mistake on the command line; the settings that only Gentoo uses, such as
+`mount`, `binary`, `packages`, `clients` and its hooks, are ignored with a
+warning, so one `glus.yml` may serve hosts of either distribution.
+
+```sh
+glus sync          # apt-get update, between the sync hooks
+glus clean         # apt-get autoremove, then apt-get clean
+glus clean --pretend
+```
+
+`glus sync` runs `apt-get update` between the `before_sync` and `after_sync`
+hooks, and tries again after a failure, up to `fetch_attempts` times and
+`fetch_delay` seconds apart. `glus clean` removes the packages that nothing
+needs, without `--purge`, so their configuration files stay, and then the
+package archives that apt downloaded; with `--pretend`, it shows what
+`apt-get -s autoremove` would remove.
+
+Every command of apt runs without questions, as `DEBIAN_FRONTEND=noninteractive`
+sets, and keeps the configuration files that the administrator changed.
+needrestart lists the services to restart without restarting them. apt waits up
+to ten minutes for the lock of dpkg that another program, such as
+unattended-upgrades, holds; apt before 1.9, as that of Ubuntu 18.04, does not
+wait, and the run tries again as after a failed fetch.

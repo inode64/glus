@@ -182,13 +182,23 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		job.emergeOpts = append(job.emergeOpts, "--with-bdeps="+set.withBdeps)
 	}
 
-	job.findMounts()
+	if set.debian {
+		runner.env = aptEnvironment(runner.env)
+	} else {
+		job.findMounts()
+	}
 
 	return job
 }
 
 // prepare mounts the shared trees, which the automatic modes need, resolves them and plans the run.
 func (j *job) prepare() int {
+	if j.set.debian {
+		j.planApt()
+
+		return 0
+	}
+
 	status := j.mountPortage()
 	if status != 0 {
 		return status
@@ -203,8 +213,11 @@ func (j *job) prepare() int {
 
 // work is the run proper, once its logs are ready.
 func (j *job) work() int {
-	j.markMessages()
-	j.markNews()
+	// apt keeps no messages or news of its packages for the summary.
+	if !j.set.debian {
+		j.markMessages()
+		j.markNews()
+	}
 
 	status := j.prepare()
 	if status != 0 {
