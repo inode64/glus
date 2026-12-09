@@ -118,7 +118,7 @@ func (d *doctor) tree(ctx context.Context) finding {
 
 	summary := main.Name + " synced " + local.Format(timeOfDayLayout) + ", " + ago(time.Since(synced))
 	if time.Since(synced) > staleAge {
-		hint := "glus sync"
+		hint := syncHint
 
 		// glus update does not sync a shared tree either.
 		args := findmntColumn("FSTYPE", "--first-only", "--target", main.Location)
@@ -161,13 +161,13 @@ func (d *doctor) lastUpdate() finding {
 
 	if success == nil || last != success {
 		return found(name, stateAttention, "the last one, started "+last.localTime()+", ended "+last.state+
-			" (exit "+last.status+")", "glus logs update", nil)
+			" (exit "+last.status+")", logsCommand+" "+updateCommand, nil)
 	}
 
 	switch {
 	case time.Since(success.started) > staleAge:
 		return found(name, stateAttention, "the last one started "+success.localTime()+", "+
-			ago(time.Since(success.started)), "glus update", nil)
+			ago(time.Since(success.started)), updateHint, nil)
 	default:
 		return found(name, stateOK, "the last one succeeded, started "+success.localTime(), "", nil)
 	}

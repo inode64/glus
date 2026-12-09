@@ -121,25 +121,25 @@ func Audit(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func runAudit(ctx context.Context, args, env []string, stdout, stderr io.Writer, sys *system) int {
-	flags := cli.Flags("glus audit")
+	flags := cli.Flags(auditCommand)
 	asJSON := flags.Bool("json", false, "")
 	quick := flags.Bool("quick", false, "")
 
 	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus audit", auditUsage, err)
+		return cli.Usage(stdout, stderr, auditCommand, auditUsage, err)
 	}
 
 	examined, problem := newAudit(env, stderr, sys)
 	if examined == nil {
-		return cli.Write(stderr, "glus audit: "+problem+"\n", cli.ExitUsage)
+		return cli.Write(stderr, auditCommand+": "+problem+"\n", cli.ExitUsage)
 	}
 
 	if !*quick {
 		examined.walked = examined.walk(ctx)
 	}
 
-	return writeReport("audit", examined.checks(ctx), *asJSON, stdout, stderr)
+	return writeReport(auditName, examined.checks(ctx), *asJSON, stdout, stderr)
 }
 
 // newAudit reads glus.yml, the accounts and the package database of the system. Without glus.yml, it tells why.
@@ -147,7 +147,7 @@ func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 	vars := variables(env)
 
 	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, "glus audit: "+text+"\n")
+		say(stderr, auditCommand+": "+text+"\n")
 	})
 	if err != nil {
 		return nil, err.Error()

@@ -140,6 +140,17 @@ const (
 	logsCommand   = "glus logs"
 )
 
+// The commands that check the system, by their names after glus and in full, and those that doctor proposes.
+const (
+	auditName     = "audit"
+	doctorName    = "doctor"
+	auditCommand  = "glus " + auditName
+	doctorCommand = "glus " + doctorName
+	syncHint      = "glus " + syncCommand
+	updateHint    = "glus " + updateCommand
+	maintainHint  = "glus " + maintainCommand
+)
+
 // Status runs "glus status" with args, the arguments after the command name, and returns the exit status.
 func Status(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return showStatus(args, os.Environ(), stdout, stderr, defaultSystem())

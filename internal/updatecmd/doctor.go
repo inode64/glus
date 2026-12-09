@@ -107,21 +107,21 @@ func Doctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer, sys *system) int {
-	flags := cli.Flags("glus doctor")
+	flags := cli.Flags(doctorCommand)
 	asJSON := flags.Bool("json", false, "")
 	logDir := flags.String("log-dir", "", "")
 
 	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
-		return cli.Usage(stdout, stderr, "glus doctor", doctorUsage, err)
+		return cli.Usage(stdout, stderr, doctorCommand, doctorUsage, err)
 	}
 
 	examined, problem := newDoctor(ctx, env, stderr, sys, *logDir)
 	if examined == nil {
-		return cli.Write(stderr, "glus doctor: "+problem+"\n", cli.ExitUsage)
+		return cli.Write(stderr, doctorCommand+": "+problem+"\n", cli.ExitUsage)
 	}
 
-	return writeReport("doctor", examined.checks(ctx), *asJSON, stdout, stderr)
+	return writeReport(doctorName, examined.checks(ctx), *asJSON, stdout, stderr)
 }
 
 // writeReport writes the findings of glus command as text or JSON, and returns the exit status: 1 when a check
@@ -156,7 +156,7 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 	vars := variables(env)
 
 	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, "glus doctor: "+text+"\n")
+		say(stderr, doctorCommand+": "+text+"\n")
 	})
 	if err != nil {
 		return nil, err.Error()

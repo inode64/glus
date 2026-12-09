@@ -103,12 +103,12 @@ func (d *doctor) lists() finding {
 	}
 
 	if updated.IsZero() {
-		return found(name, stateAttention, "apt has no package lists", "glus sync", nil)
+		return found(name, stateAttention, "apt has no package lists", syncHint, nil)
 	}
 
 	summary := "published " + updated.Format(timeOfDayLayout) + ", " + ago(time.Since(updated))
 	if time.Since(updated) > staleAge {
-		return found(name, stateAttention, summary, "glus sync", nil)
+		return found(name, stateAttention, summary, syncHint, nil)
 	}
 
 	return found(name, stateOK, summary, "", nil)
@@ -170,7 +170,7 @@ func upgrades(plan apt.Plan, err error) finding {
 		return found(name, stateOK, summary, "", nil)
 	}
 
-	return found(name, stateAttention, strings.Join(words, ", "), "glus update", items)
+	return found(name, stateAttention, strings.Join(words, ", "), updateHint, items)
 }
 
 // appendCount appends to words the count of what n counts, unless it is 0.
@@ -212,7 +212,7 @@ func securityUpgrades(plan apt.Plan, err error) finding {
 	}
 
 	return found(name, stateAttention, cli.Plural(len(items), "security upgrade waits", "security upgrades wait"),
-		"glus update", items)
+		updateHint, items)
 }
 
 // unfinished tells the packages that dpkg left between two states, as an upgrade that was interrupted does.
@@ -236,7 +236,7 @@ func (d *doctor) unfinished() finding {
 	}
 
 	return found(name, stateAttention, cli.Plural(len(items), "package", "packages")+" left unfinished by dpkg",
-		"glus maintain", items)
+		maintainHint, items)
 }
 
 // dpkgUpdates tells the configuration files with updates that dpkg and ucf set aside.
