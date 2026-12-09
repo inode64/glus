@@ -242,16 +242,13 @@ func parseConffiles(field string) []Conffile {
 			}
 		}
 
-		name, md5, found := strings.Cut(line, " ")
-		if last := strings.LastIndexByte(line, ' '); found {
-			name, md5 = line[:last], line[last+1:]
-		}
-
-		if !found || !strings.HasPrefix(name, "/") {
+		// The path may hold spaces; the checksum, after the last, does not.
+		last := strings.LastIndexByte(line, ' ')
+		if last < 0 || !strings.HasPrefix(line, "/") {
 			continue
 		}
 
-		conffiles = append(conffiles, Conffile{Path: name, MD5: md5, Obsolete: obsolete})
+		conffiles = append(conffiles, Conffile{Path: line[:last], MD5: line[last+1:], Obsolete: obsolete})
 	}
 
 	return conffiles
