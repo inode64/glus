@@ -110,6 +110,31 @@ func Locations(root *fsroot.Root, vars map[string]string) ([]string, error) {
 	return locations, nil
 }
 
+// Location finds a configured repository by its name, including a tree that is not mounted yet.
+// An unknown name returns an empty path. Existing symbolic links resolve within root.
+func Location(root *fsroot.Root, vars map[string]string, name string) (string, error) {
+	read, err := readSections(root, vars)
+	if err != nil {
+		return "", err
+	}
+
+	named, _ := namedSections(root, read.sections, read.order)
+
+	sect := named[name]
+	if sect == nil {
+		return "", nil
+	}
+
+	location := sect.values[locationKey]
+
+	resolved, resolveErr := root.Realpath(location)
+	if resolveErr == nil {
+		location = resolved
+	}
+
+	return location, nil
+}
+
 // Load reads repos.conf within root. PORTDIR and PORTDIR_OVERLAY of make.conf, given in vars, add repositories as
 // Portage still does, and PORTAGE_DEPCACHEDIR moves Portage's metadata cache.
 func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {

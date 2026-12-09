@@ -16,6 +16,7 @@ const (
 	overlay         = "overlay"
 	overlayLocation = "/var/db/repos/overlay"
 	foo             = "app-misc/foo"
+	portdirKey      = "PORTDIR"
 )
 
 func names(repos []*repo.Repo) []string {
@@ -25,6 +26,33 @@ func names(repos []*repo.Repo) []string {
 	}
 
 	return list
+}
+
+func TestLocationIncludesUnmountedRepositories(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/repos.conf/unmounted.conf", "[remote]\nlocation = /not-mounted\n")
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.File(overlayLocation+"/metadata/layout.conf", "repo-name = renamed\n")
+
+	for name, want := range map[string]string{
+		portagetest.Main: portagetest.MainLocation, "remote": "/not-mounted",
+		"renamed": overlayLocation, overlay: "", "absent": "",
+	} {
+		got, err := repo.Location(tree.Root(), nil, name)
+		if err != nil || got != want {
+			t.Errorf("Location(%q) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+
+	tree.File("/legacy/profiles/repo_name", portagetest.Main+"\n")
+	vdbtest.Link(t, tree.Dir, "/linked", "/legacy")
+
+	got, err := repo.Location(tree.Root(), map[string]string{portdirKey: "/linked"}, portagetest.Main)
+	if err != nil || got != "/legacy" {
+		t.Fatalf("legacy location = %q, %v", got, err)
+	}
 }
 
 func TestLoadOrdersByPriority(t *testing.T) {
@@ -144,7 +172,7 @@ func TestPORTDIRMovesTheMainRepository(t *testing.T) {
 	tree := portagetest.New(t)
 	tree.File("/etc/portage/repos.conf/eselect-repo.conf", "[gentoo]\nlocation = /var/db/repos/missing\n")
 
-	set, err := repo.Load(tree.Root(), map[string]string{"PORTDIR": portagetest.MainLocation})
+	set, err := repo.Load(tree.Root(), map[string]string{portdirKey: portagetest.MainLocation})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +187,7 @@ func TestPORTDIRMovesTheMainRepository(t *testing.T) {
 	// A PORTDIR that gives no name is the main repository too.
 	tree.File("/srv/tree/metadata/layout.conf", "masters =\n")
 
-	set, err = repo.Load(tree.Root(), map[string]string{"PORTDIR": "/srv/tree"})
+	set, err = repo.Load(tree.Root(), map[string]string{portdirKey: "/srv/tree"})
 	if err != nil {
 		t.Fatal(err)
 	}

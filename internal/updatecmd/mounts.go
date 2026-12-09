@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	portageconfig "github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
 )
 
 const (
@@ -164,20 +166,44 @@ func (j *job) resolveSync() {
 	}
 
 	j.syncWord = yes
-	root := cmp.Or(j.set.vars["EROOT"], "/")
 
-	repo, status := j.run.output([]string{portageqProgram, "get_repo_path", root, "gentoo"}, io.Discard)
-	if status != 0 || repo == "" {
+	location := j.gentooLocation()
+	if location == "" {
 		j.run.warn("Unable to locate the gentoo repository; GLUS_SYNC=auto keeps the sync")
 
 		return
 	}
 
-	fsType := j.fsType(repo)
+	fsType := j.fsType(location)
 	if networkFS(fsType) {
 		j.syncWord = no
-		j.syncSkip = repo + " is shared over " + fsType + "; its server syncs it"
+		j.syncSkip = location + " is shared over " + fsType + "; its server syncs it"
 	}
+}
+
+func (j *job) gentooLocation() string {
+	root, err := fsroot.New(cmp.Or(j.set.vars["PORTAGE_CONFIGROOT"], j.sys.root))
+	if err != nil {
+		return ""
+	}
+
+	vars, err := portageconfig.Vars(root)
+	if err != nil {
+		return ""
+	}
+
+	for _, name := range []string{"PORTDIR", "PORTDIR_OVERLAY"} {
+		if value, found := j.set.vars[name]; found {
+			vars[name] = value
+		}
+	}
+
+	location, err := repo.Location(root, vars, "gentoo")
+	if err != nil {
+		return ""
+	}
+
+	return location
 }
 
 // fsType is the file system of path. Under a mount of the run that is not there, as when the run only plans, it

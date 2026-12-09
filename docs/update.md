@@ -168,6 +168,8 @@ glus maintain --plan
 * `glus sync` runs `GLUS_BEFORE_SYNC`, `emaint -a sync` and `GLUS_AFTER_SYNC`.
   `GLUS_SYNC` decides as in an update: `false` skips the sync, and `auto` skips
   it when the gentoo repository is on a network file system; `-S` syncs anyway.
+  The location comes directly from `repos.conf` and legacy `PORTDIR` settings,
+  including trees awaiting a mount, without calling `portageq get_repo_path`.
 * `glus clean` runs `emerge --depclean`, unless it would remove a package in
   use (see [docs/clients.md](clients.md#removing-unused-packages)), then
   `glus eclean packages` when the host uses binary packages (`--binary`) or
