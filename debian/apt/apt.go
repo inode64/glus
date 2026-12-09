@@ -50,16 +50,27 @@ type Plan struct {
 	Deferred []string
 }
 
-// Security tells whether one of the archives that offer the new version is a security archive: its suite ends in
-// "-security", such as Debian's "trixie-security" or Ubuntu's "noble-security", or its origin is
-// Debian-Security.
+// Security tells whether one of the archives that offer the new version is a security archive.
 func (a Action) Security() bool {
-	return slices.ContainsFunc(a.Archives, func(archive string) bool {
+	_, found := a.SecurityArchive()
+
+	return found
+}
+
+// SecurityArchive is the first of the archives that offer the new version that is a security archive: its suite
+// ends in "-security", such as Debian's "trixie-security" or Ubuntu's "noble-security", or its origin is
+// Debian-Security.
+func (a Action) SecurityArchive() (string, bool) {
+	for _, archive := range a.Archives {
 		origin, rest, _ := strings.Cut(archive, ":")
 		_, suite, _ := strings.Cut(rest, "/")
 
-		return origin == "Debian-Security" || strings.HasSuffix(suite, "-security")
-	})
+		if origin == "Debian-Security" || strings.HasSuffix(suite, "-security") {
+			return archive, true
+		}
+	}
+
+	return "", false
 }
 
 // Upgrades are the packages that the plan installs, upgrades or downgrades, in its order.

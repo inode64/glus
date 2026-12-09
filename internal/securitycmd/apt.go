@@ -125,7 +125,7 @@ func securityUpgrades(plan apt.Plan, held map[string]bool) aptReport {
 
 		checked.Upgradable++
 
-		archive, found := securityArchive(action)
+		archive, found := action.SecurityArchive()
 		if found {
 			checked.Packages = append(checked.Packages, aptPackage{
 				Package: action.Name, Installed: action.Old, Upgrade: action.New, Archive: archive,
@@ -144,20 +144,6 @@ func securityUpgrades(plan apt.Plan, held map[string]bool) aptReport {
 	}
 
 	return checked
-}
-
-// securityArchive is the first of the archives of action that is a security archive.
-func securityArchive(action apt.Action) (string, bool) {
-	for _, archive := range action.Archives {
-		single := action
-		single.Archives = []string{archive}
-
-		if single.Security() {
-			return archive, true
-		}
-	}
-
-	return "", false
 }
 
 // distribution tells whether origin is an archive of Debian or Ubuntu, which have security archives.
