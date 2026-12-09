@@ -71,7 +71,7 @@ func TestQcheckComparesTheChecksumsOfDpkg(t *testing.T) {
 			status: cli.ExitFound,
 		},
 		{
-			args:   []string{"--protected", "bash"},
+			args:   []string{protectedFlag, "bash"},
 			stdout: "bash=5.2.37-2: /etc/bash.bashrc: content changed\n",
 			stderr: "2 paths of 1 package checked, 1 path of 1 package differs, 1 path of configuration files " +
 				"or filtered out by dpkg left out\n",
@@ -99,6 +99,39 @@ func TestQcheckComparesTheChecksumsOfDpkg(t *testing.T) {
 			stderr.String() != command+": "+strings.TrimPrefix(test.stderr, command+": ") {
 			t.Errorf("glus qcheck %q = %d, %q, %q; want %d, %q, %q", test.args, status, stdout.String(),
 				stderr.String(), test.status, test.stdout, command+": "+test.stderr)
+		}
+	}
+}
+
+// The administrator edited the configuration file of conf1, and then moved it away for one of their own: it stays
+// a configuration file.
+func TestQcheckLeavesOutADivertedConfigurationFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n")
+	vdbtest.File(t, dir, "/etc/conf1/a.conf", "shipped\n")
+
+	conf := dpkgtest.New("conf1", "1.0")
+	conf.Conffiles = []string{"/etc/conf1/a.conf"}
+	dpkgtest.Install(t, dir, conf, "/etc/conf1/a.conf")
+	vdbtest.File(t, dir, "/etc/conf1/a.conf.orig", "edited\n")
+	vdbtest.File(t, dir, "/etc/conf1/a.conf", "local\n")
+	dpkgtest.Divert(t, dir, "/etc/conf1/a.conf", "/etc/conf1/a.conf.orig", ":")
+
+	for _, test := range []struct {
+		stdout string
+		args   []string
+	}{
+		{args: nil, stdout: ""},
+		{args: []string{protectedFlag}, stdout: "conf1=1.0: /etc/conf1/a.conf.orig: content changed\n"},
+	} {
+		var stdout, stderr bytes.Buffer
+
+		Run(t.Context(), append([]string{rootFlag, dir}, test.args...), &stdout, &stderr)
+
+		if stdout.String() != test.stdout {
+			t.Errorf("glus qcheck %q = %q, %q; want %q", test.args, stdout.String(), stderr.String(), test.stdout)
 		}
 	}
 }

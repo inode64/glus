@@ -22,6 +22,7 @@ import (
 
 const (
 	rootFlag      = "--root"
+	protectedFlag = "--protected"
 	gentooLeftOut = "below CONFIG_PROTECT"
 	changedData   = "app-misc/bad-1: /usr/share/bad/data: content changed\n"
 	goneDir       = "app-misc/bad-1: /usr/share/bad/gone: missing, with 2 paths recorded below it\n"
@@ -91,7 +92,7 @@ func TestQcheck(t *testing.T) {
 				"1 changed file that rules expect left out",
 		},
 		{
-			args: []string{"--protected"}, status: cli.ExitFound, out: changedData + goneDir + editedConf + maskedConf,
+			args: []string{protectedFlag}, status: cli.ExitFound, out: changedData + goneDir + editedConf + maskedConf,
 			summary: "10 paths of 2 packages checked, 6 paths of 1 package differ, 1 changed file that rules expect left out",
 		},
 		// Without checksums, the files keep their recorded times.

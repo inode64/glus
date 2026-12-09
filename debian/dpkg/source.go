@@ -148,6 +148,17 @@ func (s *Source) Busy(ctx context.Context) ([]string, error) {
 	return busy, nil
 }
 
+// OnDisk is where the file name that pkg records is, once a diversion of another package or of the administrator
+// moved it.
+func (s *Source) OnDisk(pkg Package, name string) (string, error) {
+	diversions, err := s.divert()
+	if err != nil {
+		return "", err
+	}
+
+	return divertedName(diversions, name, pkg.Name), nil
+}
+
 // entry is the entry of name, recorded by a package with sums and parents, whose file is at onDisk.
 func (s *Source) entry(name string, sums map[string]string, parents map[string]struct{}, onDisk string) pkgdb.Entry {
 	entry := pkgdb.Entry{Path: onDisk, Target: "", MD5: "", MTime: 0, Type: pkgdb.Obj}

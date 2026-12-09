@@ -205,7 +205,13 @@ func openDpkg(ctx context.Context, root *fsroot.Root, opts *options) (database, 
 
 	for _, record := range records {
 		for _, conffile := range record.Conffiles {
-			conffiles[conffile.Path] = !opts.protected
+			// The entries name a file where it is, which a diversion may have moved.
+			onDisk, err := source.OnDisk(record, conffile.Path)
+			if err != nil {
+				return none, cli.ExitIncomplete, err
+			}
+
+			conffiles[onDisk] = !opts.protected
 		}
 	}
 
