@@ -13,7 +13,6 @@ import (
 	"unicode"
 
 	"github.com/inode64/glus/distro"
-	"github.com/inode64/glus/fsroot"
 )
 
 const (
@@ -250,7 +249,7 @@ func ParseArguments(tool string, raw json.RawMessage, root string) (Request, err
 func planCommand(args map[string]string, root string) ([]string, error) {
 	command := []string{updateCommand, "--plan", "--color=false"}
 
-	if release(root).Family == distro.Debian {
+	if distro.DetectDir(root).Family == distro.Debian {
 		if args[scopeParam] != "" {
 			return nil, fmt.Errorf("%w: scope is only for Gentoo", errRequest)
 		}
@@ -259,14 +258,4 @@ func planCommand(args map[string]string, root string) ([]string, error) {
 	}
 
 	return slices.Concat(command, []string{"--" + cmp.Or(args[scopeParam], securityTool)}), nil
-}
-
-// release is the distribution of the system at root; one that cannot be read is none, and the diagnostic tells why.
-func release(root string) distro.Release {
-	tree, err := fsroot.New(root)
-	if err != nil {
-		return distro.Release{ID: "", VersionID: "", Codename: "", PrettyName: "", Like: nil, Family: distro.Unknown}
-	}
-
-	return distro.Detect(tree)
 }

@@ -17,7 +17,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/inode64/glus/distro"
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
 )
 
@@ -113,7 +112,7 @@ func defaultSystem() *system {
 		lockDir:        "/run/lock",
 		glus:           thisProgram(),
 		root:           "/",
-		release:        detectRelease("/"),
+		release:        distro.DetectDir("/"),
 		aptGet:         "/usr/bin/apt-get",
 		dpkg:           "/usr/bin/dpkg",
 		aptConfig:      "/usr/bin/apt-config",
@@ -123,17 +122,6 @@ func defaultSystem() *system {
 		capability:     fileCapability,
 		freeSpace:      freeSpace,
 	}
-}
-
-// detectRelease is the distribution of the tree at dir. A tree that cannot be read is taken for Gentoo's, as one
-// that tells nothing is.
-func detectRelease(dir string) distro.Release {
-	root, err := fsroot.New(dir)
-	if err != nil {
-		return distro.Parse("")
-	}
-
-	return distro.Detect(root)
 }
 
 // confDir is the directory of glus.yml: that of the settings of glus on the distribution of the system, with ETCDIR,

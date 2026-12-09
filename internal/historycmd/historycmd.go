@@ -153,8 +153,7 @@ func Validate(args []string) error {
 	}
 
 	// A root that cannot be read is told when the history runs.
-	root, err := fsroot.New(opts.root)
-	if err == nil && distro.Detect(root).Family == distro.Debian {
+	if distro.DetectDir(opts.root).Family == distro.Debian {
 		return checkDpkg(opts)
 	}
 

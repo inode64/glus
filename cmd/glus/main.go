@@ -12,7 +12,6 @@ import (
 	"syscall"
 
 	"github.com/inode64/glus/distro"
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/binpkgcheckcmd"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
@@ -112,14 +111,7 @@ var errGentooOnly = errors.New("only for Gentoo")
 func main() {
 	// Interrupting a command ends it cleanly: scans report what they saw and exit as incomplete.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	root, err := fsroot.New("/")
-
-	family := distro.Unknown
-	if err == nil {
-		family = distro.Detect(root).Family
-	}
-
-	status := run(ctx, family, commandLine(os.Args), os.Stdout, os.Stderr)
+	status := run(ctx, distro.DetectDir("/").Family, commandLine(os.Args), os.Stdout, os.Stderr)
 
 	stop()
 	os.Exit(status)

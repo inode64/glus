@@ -82,6 +82,17 @@ func Detect(root *fsroot.Root) Release {
 	return release
 }
 
+// DetectDir is the distribution of the tree at dir. A tree that cannot be read tells nothing, as an empty os-release
+// does: its family is Unknown, which the commands take for Gentoo, and they tell why when they read the tree.
+func DetectDir(dir string) Release {
+	root, err := fsroot.New(dir)
+	if err != nil {
+		return Parse("")
+	}
+
+	return Detect(root)
+}
+
 // Parse reads the content of an os-release file.
 func Parse(content string) Release {
 	values := map[string]string{}

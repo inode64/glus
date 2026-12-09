@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/inode64/glus/distro"
 )
 
 const (
@@ -57,7 +59,7 @@ func PolicyPath() string {
 
 // policyPath is the policy of the system at root.
 func policyPath(root string) string {
-	return path.Join(release(root).ConfigDir(), policyName)
+	return path.Join(distro.DetectDir(root).ConfigDir(), policyName)
 }
 
 // LoadPolicy uses conservative defaults without a file for unprivileged use. Elevated use requires a policy

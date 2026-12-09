@@ -145,10 +145,7 @@ func parse(args []string) (*options, error) {
 	opts.question, opts.args = words[0], words[1:]
 
 	// A root that cannot be read is told when the query runs.
-	tree, err := fsroot.New(opts.root)
-	if err == nil {
-		opts.debian = distro.Detect(tree).Family == distro.Debian
-	}
+	opts.debian = distro.DetectDir(opts.root).Family == distro.Debian
 
 	err = opts.check(kinds)
 	if err != nil {
