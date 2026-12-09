@@ -185,7 +185,8 @@ func TestDebianUpdateUpgradesWithApt(t *testing.T) {
 			},
 		},
 		{conf: "clean: true\n", args: []string{pretendFlag}, want: []string{
-			aptCall + "-s dist-upgrade", aptCall + "-s autoremove",
+			dpkgFn + " --no-act --force-confdef --force-confold --configure -a", aptCall + "-s dist-upgrade",
+			aptCall + "-s autoremove",
 		}},
 		{conf: "", args: []string{fetchFlag}, want: []string{aptCall + "update", aptCall + "-d -y dist-upgrade"}},
 		{conf: "", args: []string{"--no-check"}, want: []string{aptCall + "update", dpkg, upgrade + "dist-upgrade"}},
@@ -216,5 +217,35 @@ echo 'dpkg: error: dpkg frontend lock was locked by <unknown> process with pid 1
 
 	if got := fix.calls(t, dpkgFn); len(got) != 2 {
 		t.Fatalf("dpkg ran %q; want twice", got)
+	}
+}
+
+func TestDebianMaintainConfiguresAndChecks(t *testing.T) {
+	t.Parallel()
+
+	const configure = " --force-confdef --force-confold --configure -a"
+
+	for _, test := range []struct {
+		args []string
+		want []string
+	}{
+		{
+			args: nil,
+			want: []string{hookFn + " before", dpkgFn + configure, aptCall + "check", glusFn + " qcheck", hookFn + " after"},
+		},
+		{args: []string{pretendFlag}, want: []string{dpkgFn + " --no-act" + configure}},
+		{args: []string{"--no-check"}, want: []string{hookFn + " before", dpkgFn + configure, hookFn + " after"}},
+	} {
+		// clean is for glus update and glus clean: glus maintain removes nothing.
+		fix := newDebianFixture(t, "clean: true\nqcheck: true\nhooks:\n  before_compile: "+hookFn+" before\n"+
+			"  after_compile: "+hookFn+" after\n")
+		fix.command = maintainCommand
+		fix.fake(t, hookFn)
+
+		assertStatus(t, fix.run(t, append([]string{colorOff, quietFlag}, test.args...)...), cli.ExitOK)
+
+		if got := fix.calls(t, aptGetFn, dpkgFn, hookFn, glusFn, emergeFn); !slices.Equal(got, test.want) {
+			t.Errorf("glus maintain %q ran %q; want %q", test.args, got, test.want)
+		}
 	}
 }

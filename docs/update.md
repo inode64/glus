@@ -324,6 +324,7 @@ glus update --packages-only openssl libssl3t64
 glus sync                         # apt-get update, between the sync hooks
 glus clean                        # apt-get autoremove, then apt-get clean
 glus clean --pretend
+glus maintain                     # dpkg --configure -a, then the checks
 ```
 
 `glus update` updates the package lists as `glus sync` does, runs the
@@ -336,8 +337,9 @@ files of the packages; the `after_compile` hook follows. With `clean`, it
 removes the packages that nothing needs before the checks, and apt's archives
 at the end.
 
-`--pretend` simulates the upgrade with `apt-get -s` and does not update the
-lists; `--fetch` updates them and downloads the upgrade without installing it.
+`--pretend` simulates the upgrade with `apt-get -s`, and what dpkg would
+configure with `dpkg --no-act`, and does not update the lists; `--fetch`
+updates them and downloads the upgrade without installing it.
 `--packages-only` upgrades the packages named, if installed, with
 `apt-get install --only-upgrade`, and nothing else: no sync, hooks or
 maintenance.
@@ -347,7 +349,11 @@ hooks, and tries again after a failure, up to `fetch_attempts` times and
 `fetch_delay` seconds apart. `glus clean` removes the packages that nothing
 needs, without `--purge`, so their configuration files stay, and then the
 package archives that apt downloaded; with `--pretend`, it shows what
-`apt-get -s autoremove` would remove.
+`apt-get -s autoremove` would remove. `glus maintain` runs the end of
+`glus update` without upgrading packages: between the compile hooks, dpkg
+configures what an interrupted upgrade left, and `apt-get check` and
+`glus qcheck` check the system. It does not run `apt-get -f install`, which may
+remove packages to mend broken dependencies.
 
 Every command of apt runs without questions, as `DEBIAN_FRONTEND=noninteractive`
 sets, and keeps the configuration files that the administrator changed

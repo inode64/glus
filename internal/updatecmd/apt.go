@@ -39,6 +39,9 @@ func (j *job) planApt() {
 	case cleanCommand:
 		j.addAutoremove()
 		j.addAptClean()
+	case maintainCommand:
+		j.planAptConfigure()
+		j.planAptMaintenance()
 	default:
 		j.planAptUpdate()
 	}
@@ -60,10 +63,8 @@ func (j *job) planAptUpdate() {
 
 	j.planListsUpdate()
 
-	if set.pretend != yes && set.fetch != yes {
-		j.addHook("Before compile hook", beforeCompile)
-		// An upgrade that was interrupted leaves packages unconfigured, and apt refuses to go on until dpkg ends it.
-		j.add("Configure unfinished packages", j.configurePending)
+	if set.fetch != yes {
+		j.planAptConfigure()
 	}
 
 	j.add("Upgrade packages", func() int { return j.upgrade("dist-upgrade") })
@@ -71,6 +72,16 @@ func (j *job) planAptUpdate() {
 	if set.fetch != yes {
 		j.planAptMaintenance()
 	}
+}
+
+// planAptConfigure runs the hook before the changes and has dpkg end what an interrupted upgrade left, as apt
+// refuses to go on until it does.
+func (j *job) planAptConfigure() {
+	if j.set.pretend != yes {
+		j.addHook("Before compile hook", beforeCompile)
+	}
+
+	j.add("Configure unfinished packages", j.configurePending)
 }
 
 // planAptMaintenance checks the system after an upgrade, and cleans it when the settings ask for it.
@@ -144,10 +155,16 @@ func (j *job) upgrade(args ...string) int {
 	}
 }
 
-// configurePending has dpkg configure the packages that an interrupted upgrade left unpacked or unconfigured.
+// configurePending has dpkg configure the packages that an interrupted upgrade left unpacked or unconfigured. With
+// --pretend, dpkg tells which it would configure, changing nothing.
 func (j *job) configurePending() int {
-	return j.retried(commandFlags{}, j.lockBusy,
-		[]string{j.sys.dpkg, "--force-confdef", "--force-confold", "--configure", "-a"})
+	configure := []string{"--force-confdef", "--force-confold", "--configure", "-a"}
+
+	if j.set.pretend == yes {
+		return j.run.pretendCommand(concat([]string{j.sys.dpkg, "--no-act"}, configure))
+	}
+
+	return j.retried(commandFlags{}, j.lockBusy, concat([]string{j.sys.dpkg}, configure))
 }
 
 // aptGet runs apt-get with args, quietly for the logs and waiting for the lock of dpkg, as retried runs it.
