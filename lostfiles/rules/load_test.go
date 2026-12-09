@@ -179,6 +179,37 @@ func TestShippedRulesExpectTallylogOnlyFromThePAMOfDebian(t *testing.T) {
 	}
 }
 
+// /etc/environment, which the administrator writes, is expected where pam_env or the user manager of systemd reads
+// it, and reported where nothing does.
+func TestShippedRulesExpectTheEnvironmentOfPAMAndSystemd(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		pkg  string
+		want bool
+	}{
+		{pkg: "sys-libs/pam", want: true},
+		{pkg: "sys-apps/systemd", want: true},
+		{pkg: "sys-apps/openrc", want: false},
+	} {
+		set := rules.Compile(files, rules.Env{
+			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
+			OS: func(id string) bool { return id == "gentoo" }, Init: "",
+		})
+
+		if rule, _, found := set.Explain("/etc/environment", false); found != test.want {
+			t.Errorf("with %s, Explain(/etc/environment) = %+v, %v; want %v", test.pkg, rule, found, test.want)
+		}
+	}
+}
+
 func TestShippedRulesParse(t *testing.T) {
 	t.Parallel()
 
