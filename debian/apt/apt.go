@@ -214,9 +214,17 @@ func ListsFailed(output string) bool {
 
 // LockBusy tells whether apt-get failed because another program held the lock of dpkg or of the package lists,
 // as apt's daily jobs and unattended-upgrades do for minutes: the same run succeeds once they end. The dpkg that
-// apt-get runs may tell it too.
+// apt-get runs may tell it too. apt-get tells a lock that it may not take, without root, with the same words, and
+// why it could not.
 func LockBusy(output string) bool {
-	return dpkg.LockBusy(output) || slices.ContainsFunc(Errors(output), func(text string) bool {
+	errs := Errors(output)
+	if slices.ContainsFunc(errs, func(text string) bool {
+		return strings.Contains(text, "Permission denied") || strings.HasSuffix(text, "are you root?")
+	}) {
+		return false
+	}
+
+	return dpkg.LockBusy(output) || slices.ContainsFunc(errs, func(text string) bool {
 		return strings.HasPrefix(text, "Could not get lock") ||
 			strings.HasPrefix(text, "Unable to acquire the dpkg frontend lock") ||
 			strings.HasPrefix(text, "Unable to lock the administration directory") ||

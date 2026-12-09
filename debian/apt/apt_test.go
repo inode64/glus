@@ -162,6 +162,11 @@ func TestLockBusy(t *testing.T) {
 		"dpkg: error: dpkg frontend lock was locked by another process with pid 812": true,
 		"E: Unable to locate package nothere":                                        false,
 		"W: Could not get lock, only a warning":                                      false,
+		// apt-get run without root.
+		"E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\n" +
+			"E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?\n": false,
+		"E: Could not open lock file /var/lib/apt/lists/lock - open (13: Permission denied)\n" +
+			"E: Unable to lock directory /var/lib/apt/lists/\n": false,
 	}
 
 	for output, want := range tests {
