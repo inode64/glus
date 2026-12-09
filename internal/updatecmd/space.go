@@ -106,9 +106,9 @@ func (j *job) buildValues() (map[string]string, bool) {
 	return values, buildsPackages(features)
 }
 
-// bootRoom tells whether /boot has room for a kernel as large as the newest one that it holds, as an upgrade of the
-// kernel writes the new one before it removes any, and one that fills /boot fails midway, leaving dpkg with
-// packages to configure. A container has no /boot of its own to check.
+// bootRoom tells whether /boot has room for a kernel as large as the largest one that it holds, as glus doctor
+// tells: an upgrade of the kernel writes the new one before it removes any, and one that fills /boot fails midway,
+// leaving dpkg with packages to configure. A container has no /boot of its own to check.
 func (j *job) bootRoom() bool {
 	root, err := fsroot.New(j.sys.root)
 	if err != nil || distro.Container(root) {
@@ -120,24 +120,18 @@ func (j *job) bootRoom() bool {
 		j.run.warn("Unable to read the kernels: " + err.Error())
 	}
 
-	// The newest kernel in /boot, as found lists the newest first.
+	var largest kernels.Kernel
+
+	size := int64(0)
+
 	for _, kernel := range found {
-		if len(kernel.Boot) > 0 {
-			return j.roomFor(root, kernel)
+		if kernelSize := bootSize(root, kernel); kernelSize > size {
+			largest, size = kernel, kernelSize
 		}
 	}
 
-	return true
-}
-
-// roomFor tells whether /boot has room for one more kernel as large as kernel.
-func (j *job) roomFor(root *fsroot.Root, kernel kernels.Kernel) bool {
-	var size int64
-
-	for _, name := range kernel.Boot {
-		if !strings.HasSuffix(name, ".old") {
-			size += kernels.Size(root, name)
-		}
+	if size == 0 {
+		return true
 	}
 
 	path := root.Host(kernels.BootDir)
@@ -154,7 +148,7 @@ func (j *job) roomFor(root *fsroot.Root, kernel kernels.Kernel) bool {
 	}
 
 	j.run.error("Not enough free space in " + path + " for a new kernel: " + mebibytes(bytes) + " free, and the " +
-		"kernel " + kernel.Release + " takes " + mebibytes(float64(size)))
+		"kernel " + largest.Release + " takes " + mebibytes(float64(size)))
 
 	return false
 }

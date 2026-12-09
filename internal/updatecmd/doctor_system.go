@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
@@ -38,6 +39,10 @@ func toolchainPackages() []string {
 // the largest kernel there takes, with its initramfs.
 func (d *doctor) boot() finding {
 	const name = "boot"
+
+	if distro.Container(d.root) {
+		return found(name, stateSkipped, "a container has no "+kernels.BootDir+" of its own", "", nil)
+	}
 
 	mount := kernels.BootMount(d.root, d.sys.mountInfo)
 	if mount.Known && mount.Listed && !mount.Mounted {
@@ -67,7 +72,7 @@ func (d *doctor) boot() finding {
 
 	largest := int64(0)
 	for _, kernel := range list {
-		largest = max(largest, d.bootSize(kernel))
+		largest = max(largest, bootSize(d.root, kernel))
 	}
 
 	summary := cli.Human(int64(free)) + " free"
@@ -77,7 +82,13 @@ func (d *doctor) boot() finding {
 
 	summary += ", and a kernel takes " + cli.Human(largest)
 	if free < float64(largest) {
-		return found(name, stateAttention, summary, "glus kernel clean", nil)
+		hint := "glus kernel clean"
+		if d.debian {
+			// It removes the kernels that newer ones replaced.
+			hint = "apt-get autoremove"
+		}
+
+		return found(name, stateAttention, summary, hint, nil)
 	}
 
 	return found(name, stateOK, summary, "", nil)
@@ -85,12 +96,12 @@ func (d *doctor) boot() finding {
 
 // bootSize is how much the files of kernel in /boot take, without the .old copies that make install keeps when it
 // installs a release again: another release takes room for its files once.
-func (d *doctor) bootSize(kernel kernels.Kernel) int64 {
+func bootSize(root *fsroot.Root, kernel kernels.Kernel) int64 {
 	size := int64(0)
 
 	for _, file := range kernel.Boot {
 		if !strings.HasSuffix(file, ".old") {
-			size += kernels.Size(d.root, file)
+			size += kernels.Size(root, file)
 		}
 	}
 

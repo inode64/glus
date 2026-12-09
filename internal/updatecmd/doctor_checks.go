@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/stale"
@@ -464,16 +465,31 @@ func (d *doctor) restart() finding {
 		slices.Concat(services, others))
 }
 
-// kernel tells a newer kernel to boot, and a running kernel whose modules are gone.
+// kernel tells a newer kernel to boot, a running kernel whose modules are gone, and on Debian and Ubuntu, the
+// reboot that packages ask for.
 func (d *doctor) kernel() finding {
 	const name = "kernel"
+
+	var required []string
+	if d.debian {
+		required = rebootRequired(d.root)
+	}
+
+	// A container runs the kernel of its host: only the reboot that its packages ask for, a restart, is its own.
+	if distro.Container(d.root) {
+		if len(required) > 0 {
+			return found(name, stateAttention, strings.Join(required, "; "), "restart the container", nil)
+		}
+
+		return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)
+	}
 
 	kernel := stale.ReadKernel(d.sys.root)
 	if kernel.Running == "" {
 		return found(name, stateUnknown, "the running kernel cannot be read", "", nil)
 	}
 
-	if lines := kernelSummary(kernel); len(lines) > 0 {
+	if lines := append(kernelSummary(kernel), required...); len(lines) > 0 {
 		return found(name, stateAttention, strings.Join(lines, "; "), "reboot", nil)
 	}
 
@@ -488,8 +504,12 @@ func (d *doctor) freeSpace() finding {
 		return found(name, stateSkipped, "min_free_gb is 0", "", nil)
 	}
 
-	free, low, problems := spaceOf(d.sys, buildDirs(), d.portage, buildsPackages(d.portage[featuresVar]),
-		d.set.minFreeGB, d.unmounted)
+	dirs, packages := buildDirs(), buildsPackages(d.portage[featuresVar])
+	if d.debian {
+		dirs = aptDirs()
+	}
+
+	free, low, problems := spaceOf(d.sys, dirs, d.portage, packages, d.set.minFreeGB, d.unmounted)
 
 	switch {
 	case len(low) > 0:

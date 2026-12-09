@@ -2,7 +2,7 @@
 
 `glus doctor` tells what a Gentoo system needs, without changing anything: the
 things that an unattended host lets pile up, each on a line, with what to do
-about it.
+about it. Debian and Ubuntu have [checks of their own](#debian-and-ubuntu).
 
 ```sh
 glus doctor                    # a line for each check
@@ -125,3 +125,48 @@ The text names up to 20 items of each check; `--json` gives them all:
 
 Exit status: 0 nothing needs attention, 1 something does, 2 usage errors, 3
 nothing needs attention but a check could not be done.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus doctor` asks apt and dpkg instead of Portage:
+
+```text
+GLUS doctor on host: 4 checks need attention
+  attention  release: Ubuntu 18.04.6 LTS, past its support since 2023-05-31, but for the paid one until 2028-04-26; …
+  ok         lists: published 2026-12-09 06:25, 3 hours ago
+  ok         update: the last one succeeded, started 2026-12-09 06:25:02 CET
+  attention  upgrades: 3 packages to upgrade or install; glus update
+               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24
+  attention  security: 1 security upgrade waits; glus update
+  ok         unfinished: dpkg left no package unfinished
+  ok         held: no package is held
+  ok         removed: 2 removed packages keep their configuration files; apt-get purge removes them
+  ok         unattended-upgrades: not enabled: only glus update upgrades the system
+  ok         restart: no process runs replaced files
+  attention  kernel: Reboot required by the packages linux-image-4.15.0-213-generic; reboot
+  ok         boot: 512.0M free, and a kernel takes 96.4M
+  ok         free-space: /var/cache/apt/archives (archives): 18.4 GiB, / (installed): 18.4 GiB
+```
+
+| Check | Needs attention when |
+| --- | --- |
+| `release` | the release is past its support, by the dates of `distro-info-data` in `/usr/share/distro-info` |
+| `lists` | the newest `Release` file of the package lists was published more than 7 days ago, or there is none |
+| `update` | as on Gentoo |
+| `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps some back |
+| `security` | some of those upgrades come from the security archive, such as `noble-security` |
+| `unfinished` | dpkg left packages between two states, as an interrupted upgrade does; `glus maintain` ends them |
+| `restart`, `kernel` | as on Gentoo; `kernel` also when packages ask for a reboot in `/run/reboot-required` |
+| `boot`, `free-space` | as on Gentoo, with the free space of `/var/cache/apt/archives` and of `/` |
+
+`held`, `removed` and `unattended-upgrades` tell, without asking for attention,
+the packages held at their versions, those that `glus clean` removed and that
+keep their configuration files, and whether unattended-upgrades upgrades the
+system too, besides `glus update`, which then waits for its lock. apt dates
+each `Release` file as its archive published it, as `timestamp.chk` dates the
+tree of Portage: after `glus sync`, the newest is that of the archive that
+changed last, such as the security archive. The simulation of `upgrades` takes no lock, and runs while apt runs. The support
+of `release` counts Debian LTS and the support of Ubuntu's servers; Ubuntu ESM
+and Debian ELTS, which are subscribed to, are told after it ends. In a
+container, which runs the kernel of its host, `kernel` tells only the reboot
+that packages ask for, a restart of the container, and `boot` is skipped.

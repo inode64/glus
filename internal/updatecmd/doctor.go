@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/debian/dpkg"
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/repo"
@@ -24,13 +26,15 @@ too old, unread news, configuration updates and preserved libraries that wait, i
 repository has any more, that were built with an EAPI that the tree bans or that have no binary package to install
 on the clients, older slots of gcc, Python and LLVM that nothing needs, services that run replaced files, a newer
 kernel to boot, a /boot that is not mounted or has no room for another kernel, and too little free space for the
-builds.
+builds. On Debian and Ubuntu, it tells instead a release past its support, package lists that are too old,
+upgrades and security upgrades that wait, packages that dpkg left unfinished, held or removed with their
+configuration files, whether unattended-upgrades runs, and the reboot that packages ask for.
 
 Options:
   --json          write one JSON object: the host, how many checks need attention, and each check
   --log-dir DIR   the run logs, instead of log_dir of glus.yml or /var/log/glus
 
-Run it as root, who reads every process and every file of Portage.
+Run it as root, who reads every process and every file of the package manager.
 
 Exit status: 0 nothing needs attention, 1 something does, 2 usage errors, 3 nothing needs attention but a check
 could not be done.
@@ -85,10 +89,16 @@ type doctor struct {
 	// away is the shared tree that holds the main repository, which glus update mounts and is not mounted: below it
 	// is no tree, or an old one.
 	away string
-	env  []string
+	// packagesErr tells why packages could not be read.
+	packagesErr error
+	env         []string
 	// unmounted are the shared trees that glus update mounts and are not mounted.
 	unmounted []string
-	locked    bool
+	// packages are those that dpkg knows of on Debian and Ubuntu.
+	packages []dpkg.Package
+	locked   bool
+	// debian is set on Debian and Ubuntu, whose checks are those of apt and dpkg.
+	debian bool
 }
 
 // Doctor runs "glus doctor" with args, the arguments after the command name, and returns the exit status.
@@ -167,14 +177,21 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
-		portage: portageVars(sys.root, env),
-		env:     env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
+		portage: nil, env: env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
+		packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian,
 	}
-
-	examined.main, examined.mainProblem = mainRepository(root)
 
 	holder, err := lockHolder(procLocks, lockPath(sys, vars))
 	examined.locked = err == nil && holder != 0
+
+	if examined.debian {
+		examined.installedDpkg(ctx)
+
+		return examined, ""
+	}
+
+	examined.portage = portageVars(sys.root, env)
+	examined.main, examined.mainProblem = mainRepository(root)
 
 	if set.mount == auto {
 		examined.unmounted = unmountedTrees(ctx, env)
@@ -248,6 +265,10 @@ func runOutput(ctx context.Context, env []string, program string, args ...string
 
 // checks are the checks of the system, in the order that the report gives them.
 func (d *doctor) checks(ctx context.Context) []finding {
+	if d.debian {
+		return d.debianChecks(ctx)
+	}
+
 	return []finding{
 		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
 		d.noEbuild(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.boot(),

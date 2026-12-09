@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/cli"
 )
@@ -391,4 +392,91 @@ func TestDebianSummaryTellsWhyAptFailed(t *testing.T) {
 		assertStatus(t, got, 100)
 		assertContains(t, got.stdout, test.want)
 	}
+}
+
+// debianDoctorFixture is an Ubuntu 18.04 system past its support: openssl has a security upgrade, hello was left
+// unpacked, nano is held, oldpkg was removed with its configuration kept, and unattended-upgrades is enabled.
+func debianDoctorFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	fix := newDebianFixture(t, "")
+	fix.sys.release = distro.Parse("ID=ubuntu\nVERSION_ID=\"18.04\"\nVERSION_CODENAME=bionic\n" +
+		"PRETTY_NAME=\"Ubuntu 18.04.6 LTS\"\n")
+	fix.sys.root = filepath.Join(fix.dir, "root")
+	root := fix.sys.root
+
+	fix.write(t, "root/usr/share/distro-info/ubuntu.csv",
+		"version,codename,series,created,release,eol,eol-server,eol-esm\n"+
+			"18.04 LTS,Bionic Beaver,bionic,2017-10-19,2018-04-26,2023-05-31,2023-05-31,2099-04-26\n")
+	fix.write(t, "root/var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_bionic_InRelease", "")
+	fix.write(t, "root/proc/sys/kernel/osrelease", "4.15.0-213-generic\n")
+	fix.write(t, "root/boot/vmlinuz-4.15.0-213-generic", "")
+	fix.write(t, "root/run/reboot-required", "")
+
+	hello := dpkgtest.New("hello", "2.10-1build3")
+	hello.Status = "install ok unpacked"
+	nano := dpkgtest.New("nano", "2.9.3-2")
+	nano.Status = "hold ok installed"
+	removed := dpkgtest.New("oldpkg", "1.0-1")
+	removed.Status = "deinstall ok config-files"
+
+	for _, pkg := range []dpkgtest.Package{
+		dpkgtest.New("openssl", "1.1.1-1ubuntu2.1~18.04.23"), hello, nano, removed,
+		dpkgtest.New("unattended-upgrades", "1.1ubuntu1.18.04.14"),
+	} {
+		dpkgtest.Install(t, root, pkg)
+	}
+
+	fix.behave(t, aptGetFn, `printf '%s\n' \
+'Inst openssl [1.1.1-1ubuntu2.1~18.04.23] (1.1.1-1ubuntu2.1~18.04.24 Ubuntu:18.04/bionic-security [amd64])' \
+'Inst newlib (2.0-1 Ubuntu:18.04/bionic-updates [amd64])' 'Remv oldlib [1.0-1]' \
+'Conf openssl (1.1.1-1ubuntu2.1~18.04.24 Ubuntu:18.04/bionic-security [amd64])'`)
+	fix.behave(t, aptConfigFn, `echo "ENABLED='1'"`)
+
+	return fix
+}
+
+func TestDebianDoctorChecksAptAndDpkg(t *testing.T) {
+	t.Parallel()
+
+	fix := debianDoctorFixture(t)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"\n  attention  release: Ubuntu 18.04.6 LTS, past its support since 2023-05-31, but for the paid one until "+
+			"2099-04-26; upgrade to a supported release\n",
+		"\n  ok         lists: published ", ", less than an hour ago\n",
+		"\n  attention  upgrades: 2 packages to upgrade or install, 1 to remove; glus update\n"+
+			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n"+
+			"               newlib: 2.0-1, new\n               oldlib: removed\n",
+		"\n  attention  security: 1 security upgrade waits; glus update\n"+
+			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n",
+		"\n  attention  unfinished: 1 package left unfinished by dpkg; glus maintain\n"+
+			"               hello=2.10-1build3: unpacked\n",
+		"\n  ok         held: 1 package is held at its version; apt-mark unhold releases a package\n",
+		"\n  ok         removed: 1 removed package keeps its configuration files; apt-get purge removes them\n"+
+			"               oldpkg\n",
+		"\n  ok         unattended-upgrades: enabled: it upgrades the system too, and glus update waits for its lock\n",
+		"\n  attention  kernel: Reboot required, as /run/reboot-required tells; reboot\n",
+	)
+	assertLacks(t, got.stdout, "profile", "tree", "news", "eapi")
+
+	if calls := fix.calls(t, aptGetFn); !slices.Equal(calls, []string{
+		aptGetFn + " -s -q -o Debug::NoLocking=1 dist-upgrade",
+	}) {
+		t.Errorf("apt-get ran %q", calls)
+	}
+}
+
+func TestDebianDoctorInAContainer(t *testing.T) {
+	t.Parallel()
+
+	fix := debianDoctorFixture(t)
+	fix.write(t, "root/run/systemd/container", "lxc\n")
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  attention  kernel: Reboot required, as /run/reboot-required tells; restart the container\n",
+		"\n  skipped    boot: a container has no /boot of its own\n")
 }

@@ -1,8 +1,11 @@
 package distro_test
 
 import (
+	"errors"
+	"io/fs"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -139,5 +142,63 @@ func TestContainer(t *testing.T) {
 
 	if !distro.Container(vdbtest.Root(t, dir)) {
 		t.Fatal("Container() of a tree marked by systemd = false")
+	}
+}
+
+func TestReadSupport(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/usr/share/distro-info/ubuntu.csv",
+		"version,codename,series,created,release,eol,eol-server,eol-esm,eol-legacy\n"+
+			"4.10,Warty Warthog,warty,2004-03-05,2004-10-20,2006-04-30\n"+
+			"18.04 LTS,Bionic Beaver,bionic,2017-10-19,2018-04-26,2023-05-31,2023-05-31,2028-04-26,2033-04-28\n")
+	vdbtest.File(t, dir, "/usr/share/distro-info/debian.csv",
+		"version,codename,series,created,release,eol,eol-lts,eol-elts\n"+
+			"13,Trixie,trixie,2023-06-10,2025-08-09,2028-08-09,2030-06-30,2035-06-30\n,Sid,sid,1993-08-16\n")
+
+	root := vdbtest.Root(t, dir)
+	date := func(text string) time.Time {
+		parsed, err := time.Parse(time.DateOnly, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return parsed
+	}
+
+	tests := []struct {
+		want    distro.Support
+		release distro.Release
+	}{
+		{
+			release: distro.Parse("ID=ubuntu\nVERSION_CODENAME=bionic\n"),
+			want:    distro.Support{Ends: date("2023-05-31"), Extended: date("2028-04-26")},
+		},
+		{
+			release: distro.Parse("ID=debian\nVERSION_CODENAME=trixie\n"),
+			want:    distro.Support{Ends: date("2030-06-30"), Extended: date("2035-06-30")},
+		},
+		{
+			release: distro.Parse("ID=debian\nVERSION_CODENAME=sid\n"),
+			want:    distro.Support{Ends: time.Time{}, Extended: time.Time{}},
+		},
+	}
+
+	for _, test := range tests {
+		got, err := distro.ReadSupport(root, test.release)
+		if err != nil || !got.Ends.Equal(test.want.Ends) || !got.Extended.Equal(test.want.Extended) {
+			t.Errorf("ReadSupport(%s) = %+v, %v; want %+v", test.release.Codename, got, err, test.want)
+		}
+	}
+
+	_, err := distro.ReadSupport(root, distro.Parse("ID=ubuntu\nVERSION_CODENAME=noble\n"))
+	if !errors.Is(err, distro.ErrUnknownRelease) {
+		t.Errorf("ReadSupport() of a release that is not listed = %v; want %v", err, distro.ErrUnknownRelease)
+	}
+
+	_, err = distro.ReadSupport(root, distro.Parse("ID=linuxmint\nVERSION_CODENAME=wilma\n"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadSupport() without data = %v; want %v", err, fs.ErrNotExist)
 	}
 }
