@@ -8,6 +8,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/config"
 )
 
 // MountInfo is the mount table of the running process.
@@ -48,6 +49,22 @@ func Check(root *fsroot.Root, mountInfo string, dirs ...string) error {
 	}
 
 	return nil
+}
+
+// OpenPortage opens the system at dir for a command that reads the trees of Portage, its repositories and its
+// profile, and fails with ErrNotMounted while one of them is not mounted: what lies there would be empty or stale.
+func OpenPortage(dir string) (*fsroot.Root, error) {
+	root, err := fsroot.New(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	err = Check(root, MountInfo, config.Dirs(root)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return root, nil
 }
 
 // holds tells whether one of dirs is point or a directory below it, as written or through its links: a directory

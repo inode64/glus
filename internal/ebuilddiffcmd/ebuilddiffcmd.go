@@ -119,12 +119,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func compare(ctx context.Context, opts options, stderr io.Writer) (report, int) {
 	out := report{Changes: []change{}, Problems: []string{}, Compared: 0, WithoutEbuild: 0}
 
-	root, err := fsroot.New(opts.root)
-	if err == nil {
-		// A repository that is not mounted would leave every package without its ebuild.
-		err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
-	}
-
+	// A repository that is not mounted would leave every package without its ebuild.
+	root, err := fstab.OpenPortage(opts.root)
 	if err != nil {
 		return out, cli.Fail(stderr, command, err, cli.ExitUsage)
 	}

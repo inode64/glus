@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/atom"
@@ -100,12 +99,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func check(ctx context.Context, opts options, stderr io.Writer) (config.Review, int) {
 	empty := config.Review{Findings: nil, Problems: nil, Lines: 0}
 
-	root, err := fsroot.New(opts.root)
-	if err != nil {
-		return empty, fail(stderr, err, cli.ExitUsage)
-	}
-
-	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
+	root, err := fstab.OpenPortage(opts.root)
 	if err != nil {
 		return empty, fail(stderr, err, cli.ExitUsage)
 	}

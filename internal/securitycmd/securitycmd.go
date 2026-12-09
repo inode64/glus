@@ -116,12 +116,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // load reads the configuration of the system at rootDir, unless its tree is not mounted.
 func load(rootDir string) (*fsroot.Root, *config.Config, error) {
-	root, err := fsroot.New(rootDir)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
+	root, err := fstab.OpenPortage(rootDir)
 	if err != nil {
 		return nil, nil, err
 	}

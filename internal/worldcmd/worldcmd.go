@@ -8,10 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
-	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/world"
 )
 
@@ -66,12 +64,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func review(ctx context.Context, dir string, fix bool) (world.Report, error) {
-	root, err := fsroot.New(dir)
-	if err != nil {
-		return world.Report{}, err
-	}
-
-	err = fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
+	root, err := fstab.OpenPortage(dir)
 	if err != nil {
 		return world.Report{}, err
 	}
