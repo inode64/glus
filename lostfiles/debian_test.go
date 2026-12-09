@@ -132,3 +132,52 @@ func interpreterTree(t *testing.T, pkg, exe string) lostfiles.Config {
 		ReportPruned: false, Force: false, InUse: false, AcceptOpen: true,
 	}
 }
+
+// The rules of apt's configuration leave an update that dpkg set aside, and what a container image adds, to report.
+func TestScanReportsWhatDpkgSetAsideInTheConfigurationOfApt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := func(name, content string) { vdbtest.File(t, dir, name, content) }
+
+	file("/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n")
+	file("/etc/apt/sources.list.d/debian.sources", "Types: deb\n")
+	file("/etc/apt/apt.conf.d/20auto-upgrades", "APT::Periodic::Unattended-Upgrade \"1\";\n")
+	file("/etc/apt/apt.conf.d/50unattended-upgrades", "mine\n")
+	file("/etc/apt/apt.conf.d/50unattended-upgrades.ucf-dist", "theirs\n")
+	file("/etc/apt/apt.conf.d/docker-clean", "image\n")
+	file("/etc/dpkg/dpkg.cfg.d/excludes", "path-exclude=/usr/share/man/*\n")
+	file("/etc/dpkg/dpkg.cfg.d/unsafe.dpkg-dist", "force-unsafe-io\n")
+
+	dpkgtest.Install(t, dir, dpkgtest.New("base-files", "13.8"), "/etc", "/etc/os-release")
+	dpkgtest.Install(t, dir, dpkgtest.New("apt", "3.0.4"), "/etc/apt", "/etc/apt/apt.conf.d",
+		"/etc/apt/sources.list.d")
+	dpkgtest.Install(t, dir, dpkgtest.New("dpkg", "1.22.22"), "/etc/dpkg", "/etc/dpkg/dpkg.cfg.d")
+
+	root := vdbtest.Root(t, dir)
+
+	files, err := rules.Load(root, rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	vdbtest.File(t, filepath.Dir(mountinfo), "/mountinfo", "")
+
+	events, _ := scan(t, lostfiles.Config{
+		Root: root, Rules: files, Init: "", MountInfo: mountinfo, Strict: false, NoStateDirs: false,
+		NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
+		ReportPruned: false, Force: false, InUse: false, AcceptOpen: false,
+	}, "/etc")
+
+	want := []string{
+		"file /etc/apt/apt.conf.d/50unattended-upgrades.ucf-dist [" + lostfiles.HintConfigPending + "]",
+		"file /etc/apt/apt.conf.d/docker-clean",
+		"file /etc/dpkg/dpkg.cfg.d/unsafe.dpkg-dist [" + lostfiles.HintConfigPending + "]",
+	}
+	if !slices.Equal(events.lost, want) {
+		t.Errorf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
