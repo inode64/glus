@@ -306,17 +306,29 @@ func revision(release string) int {
 	return 0
 }
 
+// releaseNumbers are the numbers of the version that a release begins with, as 6.12.50 of 6.12.50-gentoo and of
+// 6.12.50+deb13-amd64, and then the ABI that Debian, Ubuntu and Proxmox name after it, as 15 of 6.1.0-15-amd64 or
+// 100 of 6.8.0-100-generic, which they raise for each new build of one version.
 func releaseNumbers(release string) []int {
 	numbers := []int{}
 
-	version, _, _ := strings.Cut(release, "-")
-	for part := range strings.SplitSeq(version, ".") {
+	rest := strings.TrimLeft(release, "0123456789.")
+	for part := range strings.SplitSeq(release[:len(release)-len(rest)], ".") {
 		number, err := strconv.Atoi(part)
 		if err != nil {
 			break
 		}
 
 		numbers = append(numbers, number)
+	}
+
+	if abi, found := strings.CutPrefix(rest, "-"); found {
+		abi, _, _ = strings.Cut(abi, "-")
+
+		number, err := strconv.Atoi(abi)
+		if err == nil {
+			numbers = append(numbers, number)
+		}
 	}
 
 	return numbers

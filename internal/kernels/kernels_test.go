@@ -46,4 +46,16 @@ func TestCompareOrdersTheReleases(t *testing.T) {
 	if !slices.Equal(releases, want) {
 		t.Errorf("sorted %q, want %q", releases, want)
 	}
+
+	// Debian, Ubuntu and Proxmox raise the ABI after the version for each new build of it.
+	for _, pair := range [][2]string{
+		{"6.1.0-13-amd64", "6.1.0-15-amd64"},
+		{"6.8.0-99-generic", "6.8.0-100-generic"},
+		{"6.12.9+deb13-amd64", "6.12.48+deb13-amd64"},
+		{"6.8.12-4-pve", "6.8.12-10-pve"},
+	} {
+		if kernels.CompareVersions(pair[0], pair[1]) >= 0 {
+			t.Errorf("CompareVersions(%q, %q) >= 0; want the second newer", pair[0], pair[1])
+		}
+	}
 }
