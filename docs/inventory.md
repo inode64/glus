@@ -64,6 +64,48 @@ and the variables, `CHOST` and `ARCH` included, are those of `make.globals` and
 `make.conf`. `CHOST` falls back to the one an installed package was built for
 only when those files leave it empty.
 
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus inventory` tells the distribution and its release,
+from `os-release`, the architecture of the system, that of the package `dpkg`,
+and each installed package with its version and architecture, whether it was
+asked for or apt installed it as a dependency of another, as
+`apt-mark showmanual` tells from `/var/lib/apt/extended_states`, and whether it
+is held. The fields of Portage are left out.
+
+```text
+Host: host
+Kernel: 6.8.0-90-generic
+Distribution: Ubuntu 24.04.3 LTS
+Release: ubuntu 24.04 noble
+Architecture: amd64
+Packages: 412, 38 asked for, 1 held
+  libc6:i386=2.39-0ubuntu8.6
+  nano=7.2-2 [manual held]
+  …
+```
+
+```json
+{
+  "host": "host",
+  "kernel": "6.8.0-90-generic",
+  "distribution": "ubuntu",
+  "version": "24.04",
+  "codename": "noble",
+  "name": "Ubuntu 24.04.3 LTS",
+  "arch": "amd64",
+  "packages": [
+    {"package": "nano", "version": "7.2-2", "architecture": "amd64", "manual": true, "held": true}
+  ]
+}
+```
+
+A package is named as apt names it: with its architecture when it can be
+installed for several, as `libc6:i386`. Those that were removed and keep their
+configuration files are not installed, and are left out. The exit status is 3,
+with the inventory written all the same and every package counted as asked
+for, when `extended_states` could not be read.
+
 The exit status is 0 when done and 2 for usage errors. It is 3, and no
 inventory is written, when the database of installed packages could not be
 read. It is also 3 when the world file or `world_sets` could not be read, as

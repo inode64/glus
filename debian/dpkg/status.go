@@ -121,7 +121,7 @@ func Upstream(version string) string {
 func ReadStatus(r io.Reader) ([]Package, error) {
 	packages := []Package{}
 
-	err := readStanzas(r, func(fields map[string]string) error {
+	err := ReadStanzas(r, func(fields map[string]string) error {
 		pkg, err := parsePackage(fields)
 		if err != nil {
 			return err
@@ -135,9 +135,9 @@ func ReadStatus(r io.Reader) ([]Package, error) {
 	return packages, err
 }
 
-// readStanzas calls visit with the fields of each stanza of a control file, as name and value; the lines that
+// ReadStanzas calls visit with the fields of each stanza of a control file, as name and value; the lines that
 // continue a field are joined to it with a newline, without their leading space.
-func readStanzas(r io.Reader, visit func(map[string]string) error) error {
+func ReadStanzas(r io.Reader, visit func(map[string]string) error) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(nil, maxLineSize)
 

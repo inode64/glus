@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"embed"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/debian/apt"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 // outputs are the outputs of apt-get -s dist-upgrade in the container images of Debian 13, Ubuntu 24.04 and Ubuntu
@@ -188,4 +190,31 @@ func FuzzParseAction(f *testing.F) {
 			t.Fatalf("ParseAction(%q) = %+v", line, action)
 		}
 	})
+}
+
+func TestAutoInstalledReadsTheExtendedStates(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	auto, err := apt.AutoInstalled(vdbtest.Root(t, dir))
+	if err != nil || len(auto) != 0 {
+		t.Errorf("AutoInstalled() without the file = %v, %v", auto, err)
+	}
+
+	vdbtest.File(t, dir, apt.ExtendedStates, "Package: libgdbm6t64\nArchitecture: amd64\nAuto-Installed: 1\n\n"+
+		"Package: nano\nArchitecture: amd64\nAuto-Installed: 0\n\n"+
+		"Package: libc6\nArchitecture: i386\nAuto-Installed: 1\n")
+
+	auto, err = apt.AutoInstalled(vdbtest.Root(t, dir))
+	if want := map[string]bool{"libgdbm6t64:amd64": true, "libc6:i386": true}; err != nil || !maps.Equal(auto, want) {
+		t.Errorf("AutoInstalled() = %v, %v; want %v", auto, err, want)
+	}
+
+	vdbtest.File(t, dir, apt.ExtendedStates, "Package: nano\nnot a field\n")
+
+	_, err = apt.AutoInstalled(vdbtest.Root(t, dir))
+	if err == nil || !strings.Contains(err.Error(), apt.ExtendedStates) {
+		t.Errorf("AutoInstalled() of a malformed file = %v", err)
+	}
 }

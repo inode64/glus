@@ -1,5 +1,5 @@
 // Package apt reads what apt-get tells: the actions of a simulated run, the archive each new version comes from,
-// and the errors of a failed one.
+// and the errors of a failed one; and what apt records: the packages that it installed as dependencies.
 package apt
 
 import (

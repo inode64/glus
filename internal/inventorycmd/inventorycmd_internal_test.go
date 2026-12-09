@@ -9,10 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/debian/apt"
+	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -135,5 +138,61 @@ func TestInventoryArguments(t *testing.T) {
 	if status := Run(t.Context(), []string{"--help"}, &stdout, &stderr); status != cli.ExitOK ||
 		!strings.HasPrefix(stdout.String(), "usage: glus inventory [--json]\n") {
 		t.Errorf("--help: %d %q", status, stdout.String())
+	}
+}
+
+func TestInventoryOnDebian(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\n"+
+		"VERSION_CODENAME=noble\nPRETTY_NAME=\"Ubuntu 24.04.3 LTS\"\n")
+	vdbtest.File(t, dir, kernels.RunningFile, "6.8.0-90-generic\n")
+	vdbtest.File(t, dir, apt.ExtendedStates, "Package: libc6\nArchitecture: i386\nAuto-Installed: 1\n\n"+
+		"Package: tzdata\nArchitecture: amd64\nAuto-Installed: 1\n")
+
+	nano := dpkgtest.New("nano", "7.2-2")
+	nano.Status = "hold ok installed"
+	libc6 := dpkgtest.New("libc6", "2.39-0ubuntu8")
+	libc6.Architecture, libc6.MultiArch = "i386", "same"
+	tzdata := dpkgtest.New("tzdata", "2025b-0ubuntu0.24.04")
+	tzdata.Architecture = "all"
+	removed := dpkgtest.New("oldpkg", "1.0-1")
+	removed.Status = "deinstall ok config-files"
+
+	for _, pkg := range []dpkgtest.Package{dpkgtest.New("dpkg", "1.22.6ubuntu6"), libc6, nano, removed, tzdata} {
+		dpkgtest.Install(t, dir, pkg)
+	}
+
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, stderr := runInventory(t, dir, false)
+	want := "Host: " + host + "\nKernel: 6.8.0-90-generic\nDistribution: Ubuntu 24.04.3 LTS\n" +
+		"Release: ubuntu 24.04 noble\nArchitecture: amd64\nPackages: 4, 2 asked for, 1 held\n" +
+		"  dpkg=1.22.6ubuntu6 [manual]\n  libc6:i386=2.39-0ubuntu8\n  nano=7.2-2 [manual held]\n" +
+		"  tzdata=2025b-0ubuntu0.24.04\n"
+
+	if status != cli.ExitOK || stdout != want || stderr != "" {
+		t.Fatalf("inventory = %d, stderr %q, stdout:\n%s\nwant:\n%s", status, stderr, stdout, want)
+	}
+
+	status, stdout, _ = runInventory(t, dir, true)
+
+	var report dpkgInventory
+
+	err = json.Unmarshal([]byte(stdout), &report)
+	if err != nil || status != cli.ExitOK || report.Codename != "noble" || report.Arch != "amd64" ||
+		len(report.Packages) != 4 || strings.Contains(stdout, `"profile"`) {
+		t.Errorf("inventory --json = %d, %+v, %v", status, report, err)
+	}
+
+	if want := `{"package":"nano","version":"7.2-2","architecture":"amd64","manual":true,"held":true}`; !strings.Contains(
+		stdout,
+		want,
+	) {
+		t.Errorf("inventory --json lacks %s:\n%s", want, stdout)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
@@ -26,6 +27,10 @@ kernel, its profile, the CHOST, ARCH, flags of the compiler and the linker and A
 the packages and the sets of its world file, and each installed package with its slot, its repository, the USE
 flags it was built with and when it was built. Without the repositories, as when they are not mounted, the
 configuration is that of make.globals and make.conf alone.
+
+On Debian and Ubuntu, it tells the distribution and its release, the architecture of the system, and each installed
+package with its version and architecture, whether it was asked for or apt installed it as a dependency of another,
+as apt-mark showmanual tells, and whether it is held.
 
 Options:
   --json  write one JSON object instead of lines
@@ -99,6 +104,10 @@ func run(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
+	if release := distro.Detect(root); release.Family == distro.Debian {
+		return runDpkg(ctx, root, release, opts, stdout, stderr)
+	}
+
 	database, err := vdb.Open(root)
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
@@ -125,18 +134,13 @@ func run(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 
 // describe reads what the system at root is, with the installed packages of database.
 func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inventory {
-	host, err := os.Hostname()
-	if err != nil {
-		host = ""
-	}
-
 	vars, arch, keywords := configuration(root)
 
 	world, worldErr := config.Selected(root, config.WorldFile)
 	sets, setsErr := config.Selected(root, config.WorldSetsFile)
 
 	found := &inventory{
-		Host: host, Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars[chostVar],
+		Host: hostname(), Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars[chostVar],
 		Arch: arch, CFLAGS: vars[cflagsVar], CXXFLAGS: vars[cxxflagsVar], LDFLAGS: vars[ldflagsVar],
 		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, 0, len(packages)),
 		problems: slices.DeleteFunc([]error{worldErr, setsErr}, func(err error) bool { return err == nil }),
@@ -155,6 +159,16 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 	}
 
 	return found
+}
+
+// hostname is the name of the host, or "" when it cannot be told.
+func hostname() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+
+	return host
 }
 
 // configuration are the variables of Portage, the ARCH of the profile and ACCEPT_KEYWORDS: with the profile when
