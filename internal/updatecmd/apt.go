@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/inode64/glus/debian/apt"
-	"github.com/inode64/glus/debian/dpkg"
 )
 
 // The programs of apt and dpkg, as the summary names them.
@@ -210,7 +209,7 @@ func (j *job) lockBusy(status int) bool {
 
 	content, err := os.ReadFile(j.run.lastLog)
 
-	return err == nil && (apt.LockBusy(string(content)) || dpkg.LockBusy(string(content)))
+	return err == nil && apt.LockBusy(string(content))
 }
 
 // transient tells whether a command failed for a cause that may pass, as a mirror that does not answer: any but a
@@ -255,7 +254,7 @@ func readAptFailure(command commandRecord) ([]failure, error) {
 
 	switch {
 	case cause != "":
-	case apt.LockBusy(output) || dpkg.LockBusy(output):
+	case apt.LockBusy(output):
 		cause = "lock held by another program"
 	default:
 		cause = "exit status " + strconv.Itoa(command.status)

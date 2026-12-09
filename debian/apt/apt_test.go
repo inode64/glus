@@ -158,9 +158,10 @@ func TestLockBusy(t *testing.T) {
 		"E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?": true,
 		"E: Could not get lock /var/lib/dpkg/lock - open (11: Resource temporarily unavailable)\n" +
 			"E: Unable to lock the administration directory (/var/lib/dpkg/), is another process using it?": true,
-		"E: Unable to lock directory /var/lib/apt/lists/": true,
-		"E: Unable to locate package nothere":             false,
-		"W: Could not get lock, only a warning":           false,
+		"E: Unable to lock directory /var/lib/apt/lists/":                            true,
+		"dpkg: error: dpkg frontend lock was locked by another process with pid 812": true,
+		"E: Unable to locate package nothere":                                        false,
+		"W: Could not get lock, only a warning":                                      false,
 	}
 
 	for output, want := range tests {

@@ -9,6 +9,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/inode64/glus/debian/dpkg"
 )
 
 // maxLineSize bounds one line of the output of apt-get.
@@ -188,9 +190,10 @@ func Errors(output string) []string {
 }
 
 // LockBusy tells whether apt-get failed because another program held the lock of dpkg or of the package lists,
-// as apt's daily jobs and unattended-upgrades do for minutes: the same run succeeds once they end.
+// as apt's daily jobs and unattended-upgrades do for minutes: the same run succeeds once they end. The dpkg that
+// apt-get runs may tell it too.
 func LockBusy(output string) bool {
-	return slices.ContainsFunc(Errors(output), func(text string) bool {
+	return dpkg.LockBusy(output) || slices.ContainsFunc(Errors(output), func(text string) bool {
 		return strings.HasPrefix(text, "Could not get lock") ||
 			strings.HasPrefix(text, "Unable to acquire the dpkg frontend lock") ||
 			strings.HasPrefix(text, "Unable to lock the administration directory") ||
