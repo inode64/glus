@@ -84,6 +84,9 @@ type Verified struct {
 	Checked   int
 	Skipped   int
 	Malformed int
+	// Unrecorded counts the regular files checked without a checksum, as the package manager recorded none for
+	// them: dpkg records none for the packages built without md5sums.
+	Unrecorded int
 }
 
 // Verifier compares the entries of the packages of a source with the tree.
@@ -120,6 +123,7 @@ func (v *Verifier) Verify(ctx context.Context, pkg Package, opts VerifyOptions) 
 		return nil
 	})
 	verified.Malformed = malformed
+	verified.Unrecorded = unrecorded(entries, opts)
 
 	checks := v.verifyEntries(ctx, entries, opts)
 
@@ -227,6 +231,23 @@ func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, boo
 	}
 
 	return Difference{}, false
+}
+
+// unrecorded counts the regular files whose content Verify compares with no checksum, as none was recorded.
+func unrecorded(entries []Entry, opts VerifyOptions) int {
+	if opts.NoChecksum {
+		return 0
+	}
+
+	files := 0
+
+	for _, entry := range entries {
+		if entry.Type == Obj && entry.MD5 == "" {
+			files++
+		}
+	}
+
+	return files
 }
 
 // verifyFile compares a regular file: a changed content says more than a changed time, so it alone is told. A

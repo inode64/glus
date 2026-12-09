@@ -70,4 +70,8 @@ func TestVerifyLeavesAFileWithoutChecksumAsItIs(t *testing.T) {
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || verified.Checked != 3 {
 		t.Fatalf("Verify() = %q, %d checked; want %q, 3 checked", got, verified.Checked, want)
 	}
+
+	if verified.Unrecorded != 2 {
+		t.Errorf("Verify() counted %d files without a checksum; want 2", verified.Unrecorded)
+	}
 }

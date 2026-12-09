@@ -16,23 +16,33 @@ type reporter struct {
 	out    *bufio.Writer
 	stderr io.Writer
 	// err is the first error writing the report.
-	err                                                          error
+	err error
+	// leftOut tells which paths the skipped ones are.
+	leftOut                                                      string
 	packages, differing, checked, differences, skipped, expected int
-	incomplete, interrupted                                      bool
+	// unrecorded counts the files checked without a checksum, and unrecordedPackages the packages that have them.
+	unrecorded, unrecordedPackages int
+	incomplete, interrupted        bool
 }
 
-func newReporter(out *bufio.Writer, stderr io.Writer, packages int) *reporter {
+func newReporter(out *bufio.Writer, stderr io.Writer, packages int, leftOut string) *reporter {
 	return &reporter{
-		out: out, stderr: stderr, err: nil, packages: packages, differing: 0, checked: 0, differences: 0, skipped: 0,
-		expected: 0, incomplete: false, interrupted: false,
+		out: out, stderr: stderr, err: nil, leftOut: leftOut, packages: packages, differing: 0, checked: 0,
+		differences: 0, skipped: 0, expected: 0, unrecorded: 0, unrecordedPackages: 0, incomplete: false,
+		interrupted: false,
 	}
 }
 
 func (r *reporter) add(checked result) {
-	name := checked.pkg.CPV.String()
+	name := checked.pkg.ID
 	r.checked += checked.verified.Checked
 	r.skipped += checked.verified.Skipped
 	r.expected += checked.expected
+
+	if checked.verified.Unrecorded > 0 {
+		r.unrecorded += checked.verified.Unrecorded
+		r.unrecordedPackages++
+	}
 
 	differs := false
 
@@ -113,7 +123,12 @@ func (r *reporter) finish() int {
 	}
 
 	if r.skipped > 0 {
-		text += ", " + count(r.skipped, "path") + " below CONFIG_PROTECT left out"
+		text += ", " + count(r.skipped, "path") + " " + r.leftOut + " left out"
+	}
+
+	if r.unrecorded > 0 {
+		text += ", " + count(r.unrecorded, "file") + " of " + count(r.unrecordedPackages, "package") +
+			" without a recorded checksum"
 	}
 
 	if r.expected > 0 {

@@ -21,15 +21,16 @@ import (
 )
 
 const (
-	rootFlag    = "--root"
-	changedData = "app-misc/bad-1: /usr/share/bad/data: content changed\n"
-	goneDir     = "app-misc/bad-1: /usr/share/bad/gone: missing, with 2 paths recorded below it\n"
-	maskedConf  = "app-misc/bad-1: /etc/env.d/50bad: content changed\n"
-	editedConf  = "app-misc/bad-1: /etc/bad.conf: content changed\n"
-	rebuilt     = "app-misc/bad-1: /usr/share/bad/cache-1: content changed\n"
-	rulesDir    = "/etc/portage/lostfiles.rules/app-misc/bad.conf"
-	goodData    = "/usr/share/good/data"
-	goodName    = "good"
+	rootFlag      = "--root"
+	gentooLeftOut = "below CONFIG_PROTECT"
+	changedData   = "app-misc/bad-1: /usr/share/bad/data: content changed\n"
+	goneDir       = "app-misc/bad-1: /usr/share/bad/gone: missing, with 2 paths recorded below it\n"
+	maskedConf    = "app-misc/bad-1: /etc/env.d/50bad: content changed\n"
+	editedConf    = "app-misc/bad-1: /etc/bad.conf: content changed\n"
+	rebuilt       = "app-misc/bad-1: /usr/share/bad/cache-1: content changed\n"
+	rulesDir      = "/etc/portage/lostfiles.rules/app-misc/bad.conf"
+	goodData      = "/usr/share/good/data"
+	goodName      = "good"
 )
 
 // stamp is the modification time of the recorded files.
@@ -185,7 +186,7 @@ func TestQcheckTellsAnInterruptionOnce(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	report := newReporter(bufio.NewWriter(&stdout), &stderr, 2)
+	report := newReporter(bufio.NewWriter(&stdout), &stderr, 2, gentooLeftOut)
 
 	for _, name := range []string{"app-misc/a-1", "app-misc/b-1"} {
 		cpv, err := atom.ParseCPV(name)
@@ -194,8 +195,9 @@ func TestQcheckTellsAnInterruptionOnce(t *testing.T) {
 		}
 
 		report.add(result{
-			err: fmt.Errorf("verify %s: %w", name, context.Canceled),
-			pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}, verified: pkgdb.Verified{},
+			err:      fmt.Errorf("verify %s: %w", name, context.Canceled),
+			pkg:      vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}.Neutral(),
+			verified: pkgdb.Verified{},
 			expected: 0,
 		})
 	}
@@ -217,15 +219,15 @@ func TestQcheckSummaryOfOneDifference(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	report := newReporter(bufio.NewWriter(&stdout), &stderr, 1)
+	report := newReporter(bufio.NewWriter(&stdout), &stderr, 1, gentooLeftOut)
 	report.add(result{
-		err: nil, pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""},
+		err: nil, pkg: vdb.Package{CPV: cpv, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}.Neutral(),
 		verified: pkgdb.Verified{
 			Differences: []pkgdb.Difference{{
 				Found: "", Entry: pkgdb.Entry{Path: "/a", Target: "", MD5: "", MTime: 1, Type: pkgdb.Obj}, Below: 0,
 				Change: pkgdb.MTime,
 			}},
-			Checked: 1, Skipped: 0, Malformed: 0,
+			Checked: 1, Skipped: 0, Malformed: 0, Unrecorded: 0,
 		},
 		expected: 0,
 	})

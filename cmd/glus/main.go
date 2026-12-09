@@ -86,6 +86,7 @@ const gentooUsage = usageHead +
 const debianUsage = usageHead +
 	`  clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
   logs          list the runs of update, sync, clean and maintain, with their summaries and logs
+  qcheck        check that the files of the installed packages are as dpkg recorded them
   status        tell whether a run is in progress and at which step, or how the last one ended
   sync          update apt's package lists as the maintenance run does, with its hooks, lock and logs
   update        the maintenance run: update apt's package lists, upgrade the system and check it

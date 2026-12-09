@@ -91,10 +91,46 @@ that name in any category, also with a version, as `>=portage-3.0`.
 
 ## In the maintenance run
 
-`glus update` and `glus maintain` run `glus qcheck` after `glus revdep` when
+`glus update` and `glus maintain` run `glus qcheck` after `glus revdep`, or
+`apt-get check` on Debian and Ubuntu, when
 `--qcheck` or `qcheck: true` is set and `--check` is on, which is the default,
 and not while pretending. `--no-check` or `check: false` leaves it out even
 with `qcheck: true`. A difference fails the step, as `qcheck -B -P` did before.
+
+## Debian and Ubuntu
+
+On Debian and Ubuntu, as `/etc/os-release` tells, `glus qcheck` compares the
+files with what dpkg recorded, as `dpkg --verify` does: the list of the paths
+of each package and the MD5 checksums of its `md5sums` file, below
+`/var/lib/dpkg/info`. dpkg records no modification times, sizes or owners, so
+only the kind of each path, the content of each file and the target of each link
+are compared.
+
+```sh
+glus qcheck                      # every installed package
+glus qcheck openssh-server 'linux-image-*' libc6:i386
+glus qcheck --protected bash     # also its configuration files
+```
+
+The configuration files of the packages, their `Conffiles`, are left out, as
+`CONFIG_PROTECT` is on Gentoo; `--protected` checks them. The paths that the
+`path-exclude` filters of `/etc/dpkg/dpkg.cfg.d` kept from being installed,
+such as the manuals in Ubuntu's container images, are always left out: dpkg
+never installed them. The files that a diversion moved are checked where they
+went.
+
+```text
+glus qcheck: 41390 paths of 512 packages checked, 1206 paths of configuration files or filtered out by dpkg left out
+```
+
+Some packages have no `md5sums`, and their files are checked by their kind
+alone; the summary then ends with how many, as in
+`12 files of 2 packages without a recorded checksum`.
+
+`PACKAGE` is a package name, which may hold the wildcards of the shell and end
+in `:ARCH`, as `libc6:i386`, to choose the package of one architecture.
+A difference reads as on Gentoo, with the package as apt names it, followed by
+`=` and its version: `coreutils=9.7-3: /usr/bin/ls: content changed`.
 
 ## Differences from qcheck
 
