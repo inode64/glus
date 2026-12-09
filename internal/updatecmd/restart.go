@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/stale"
 )
 
@@ -13,7 +15,7 @@ import (
 const staleProcesses = 10
 
 // staleSummary words what still runs the old code after a run that merges: the services to restart, the other
-// processes, and a newer kernel to reboot into.
+// processes, the reboot that the packages of Debian and Ubuntu ask for, and a newer kernel to reboot into.
 func (j *job) staleSummary() []string {
 	if j.set.command != updateCommand && j.set.command != maintainCommand {
 		return nil
@@ -36,7 +38,52 @@ func (j *job) staleSummary() []string {
 		lines = append(lines, line)
 	}
 
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		return append(lines, kernelSummary(stale.ReadKernel(j.sys.root))...)
+	}
+
+	if j.set.debian {
+		lines = append(lines, rebootRequired(root)...)
+	}
+
+	// A container runs the kernel of its host, and has neither its image nor its modules.
+	if distro.Container(root) {
+		return lines
+	}
+
 	return append(lines, kernelSummary(stale.ReadKernel(j.sys.root))...)
+}
+
+// rebootRequired words the reboot that the packages of Debian and Ubuntu asked for in /run/reboot-required, with
+// the packages that reboot-required.pkgs names, each once.
+func rebootRequired(root *fsroot.Root) []string {
+	_, err := root.Lstat("/run/reboot-required")
+	if err != nil {
+		return nil
+	}
+
+	required := []string{"Reboot required, as /run/reboot-required tells"}
+
+	// The packages are a detail: without them, the reboot is still told.
+	content, err := root.ReadFile("/run/reboot-required.pkgs")
+	if err != nil {
+		return required
+	}
+
+	var packages []string
+
+	for name := range strings.FieldsSeq(string(content)) {
+		if !slices.Contains(packages, name) {
+			packages = append(packages, name)
+		}
+	}
+
+	if len(packages) == 0 {
+		return required
+	}
+
+	return []string{"Reboot required by the packages " + strings.Join(packages, ", ")}
 }
 
 // staleWords name the services of the system at root that run replaced files, with their commands, and the other

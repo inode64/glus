@@ -240,8 +240,8 @@ const (
 `
 	debianMinFree = `     --min-free-gb <GiB>, ${GLUS_MIN_FREE_GB}
         Stop before the upgrade when the filesystem of /var/cache/apt/archives
-        or that of / has less free space; 0 disables the check
-        (default: {minFree}).
+        or that of / has less free space, or /boot has no room for a kernel as
+        large as the newest; 0 disables the check (default: {minFree}).
 
 `
 	// miscHelpTail ends with the hooks that every distribution runs.

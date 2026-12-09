@@ -1,7 +1,9 @@
 package updatecmd
 
 import (
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/distro"
@@ -247,5 +249,146 @@ func TestDebianMaintainConfiguresAndChecks(t *testing.T) {
 		if got := fix.calls(t, aptGetFn, dpkgFn, hookFn, glusFn, emergeFn); !slices.Equal(got, test.want) {
 			t.Errorf("glus maintain %q ran %q; want %q", test.args, got, test.want)
 		}
+	}
+}
+
+func TestDebianSummaryTellsTheRebootThatPackagesAsk(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		files map[string]string
+		want  []string
+		lacks []string
+	}{
+		{
+			files: map[string]string{
+				"run/reboot-required":      "*** System restart required ***\n",
+				"run/reboot-required.pkgs": "libc6\nlinux-image-6.12.10-amd64\nlibc6\n",
+			},
+			want: []string{
+				"\nReboot required by the packages libc6, linux-image-6.12.10-amd64\n",
+				"Reboot pending: the kernel 6.12.9-gentoo runs",
+			},
+			lacks: nil,
+		},
+		{
+			files: map[string]string{"run/reboot-required": ""},
+			want:  []string{"\nReboot required, as /run/reboot-required tells\n"},
+			lacks: nil,
+		},
+		{
+			// The kernel of the host is not the container's to install or reboot into.
+			files: map[string]string{"run/systemd/container": "lxc\n"},
+			want:  []string{"Services that run replaced files, to restart: nginx"},
+			lacks: []string{"Reboot pending", "Reboot required", "modules of the running kernel"},
+		},
+	} {
+		fix := staleFixture(t, updateCommand)
+		fix.sys.release = distro.Parse("ID=ubuntu\nVERSION_ID=\"24.04\"\n")
+
+		for name, content := range test.files {
+			fix.write(t, filepath.Join("root", name), content)
+		}
+
+		got := fix.run(t, colorOff, quietFlag, "--no-sync")
+		assertStatus(t, got, cli.ExitOK)
+		assertContains(t, got.stdout, test.want...)
+		assertLacks(t, got.stdout, test.lacks...)
+	}
+}
+
+func TestDebianUpgradeWaitsForFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	const (
+		boot   = "boot"
+		kernel = boot + "/vmlinuz-6.12.10-amd64"
+	)
+
+	for _, test := range []struct {
+		files map[string]string
+		low   string
+		want  string
+		free  float64
+	}{
+		{
+			files: nil, low: "var/cache/apt/archives", free: 1.5 * gib,
+			want: "Not enough free space for the upgrade, which min_free_gb wants 2 GiB free: ROOT/var/cache/apt/archives " +
+				"(archives): 1.5 GiB\n",
+		},
+		{
+			files: map[string]string{kernel: strings.Repeat("k", 2<<20), "boot/initrd.img-6.12.10-amd64": "i"},
+			low:   boot, free: mib,
+			want: "Not enough free space in ROOT/boot for a new kernel: 1 MiB free, and the kernel 6.12.10-amd64 takes 2 MiB\n",
+		},
+		{
+			// A container has no /boot of its own.
+			files: map[string]string{kernel: strings.Repeat("k", 2<<20), "run/systemd/container": "lxc\n"},
+			low:   boot, want: "", free: mib,
+		},
+	} {
+		fix := newDebianFixture(t, "")
+		fix.sys.root = filepath.Join(fix.dir, "root")
+		fix.write(t, "root/var/cache/apt/archives/lock", "")
+
+		for name, content := range test.files {
+			fix.write(t, filepath.Join("root", name), content)
+		}
+
+		fix.sys.freeSpace = func(path string) (float64, error) {
+			if path == filepath.Join(fix.sys.root, test.low) {
+				return test.free, nil
+			}
+
+			return 100 * gib, nil
+		}
+
+		got := fix.run(t, colorOff, quietFlag, "--no-sync")
+		if test.want == "" {
+			assertStatus(t, got, cli.ExitOK)
+
+			continue
+		}
+
+		assertStatus(t, got, refused)
+		assertContains(t, got.stderr, strings.ReplaceAll(test.want, "ROOT", fix.sys.root))
+
+		if calls := fix.calls(t, aptGetFn); len(calls) != 0 {
+			t.Errorf("apt-get ran %q without the space for the upgrade", calls)
+		}
+	}
+}
+
+func TestDebianSummaryTellsWhyAptFailed(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		output string
+		want   string
+	}{
+		{
+			output: "Setting up hello (2.10-5) ...\n" +
+				"dpkg: error processing package hello (--configure):\n" +
+				" installed hello package post-installation script subprocess returned error exit status 1\n" +
+				"Errors were encountered while processing:\n hello\n" +
+				"E: Sub-process /usr/bin/dpkg returned an error code (1)\n",
+			want: "Failures (the logs of the commands tell the rest):\n  apt-get: exit status 100\n" +
+				"    dpkg: error processing package hello (--configure):\n" +
+				"    installed hello package post-installation script subprocess returned error exit status 1\n" +
+				"    E: Sub-process /usr/bin/dpkg returned an error code (1)\n",
+		},
+		{
+			output: "E: You don't have enough free space in /var/cache/apt/archives/.\n",
+			want: "  apt-get: out of disk space\n" +
+				"    E: You don't have enough free space in /var/cache/apt/archives/.\n",
+		},
+	} {
+		fix := newDebianFixture(t, "")
+		fix.behave(t, aptGetFn, `case "$*" in *dist-upgrade*) printf '%s' "$OUTPUT"; exit 100;; esac`)
+		fix.setenv("OUTPUT", test.output)
+
+		got := fix.run(t, colorOff, quietFlag, "--no-sync")
+		assertStatus(t, got, 100)
+		assertContains(t, got.stdout, test.want)
 	}
 }

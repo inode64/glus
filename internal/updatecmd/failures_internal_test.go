@@ -176,7 +176,9 @@ func TestFailureCauses(t *testing.T) {
 		{phase: "", line: "", want: "build error"},
 		{phase: "postinst", line: "", want: "postinst error"},
 	} {
-		item := failure{pkg: "a/b-1", phase: test.phase, cause: "", log: "", lines: nil, context: []string{test.line}}
+		item := failure{
+			pkg: "a/b-1", program: "", phase: test.phase, cause: "", log: "", lines: nil, context: []string{test.line},
+		}
 		item.classify()
 
 		if item.cause != test.want {
@@ -185,7 +187,12 @@ func TestFailureCauses(t *testing.T) {
 	}
 
 	long := failure{
-		pkg: "a/b-1", phase: "compile", cause: "", log: "", lines: []string{strings.Repeat("x", lineWidth+10)},
+		pkg:     "a/b-1",
+		program: "",
+		phase:   "compile",
+		cause:   "",
+		log:     "",
+		lines:   []string{strings.Repeat("x", lineWidth+10)},
 		context: []string{"make[2]: *** [all] Error 2", "make: *** [all] Error 2"},
 	}
 	if got := long.details(); len(got) != 2 || len(got[0]) != lineWidth+len("…") ||

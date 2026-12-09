@@ -64,12 +64,14 @@ var (
 )
 
 // failure is a failure of emerge that the summary tells: a package, or emerge itself when it stopped before any
-// build, why, and the lines that tell it.
+// build, why, and the lines that tell it. On Debian and Ubuntu, it is one of apt-get or dpkg.
 type failure struct {
 	// pkg is the package, as category/name-version, or empty for emerge itself.
-	pkg   string
-	phase string
-	cause string
+	pkg string
+	// program is the program that failed, apt-get or dpkg, or empty for emerge.
+	program string
+	phase   string
+	cause   string
 	// log is the build log of the package.
 	log string
 	// lines are what die told, and context the lines that the output of emerge had before.
@@ -107,7 +109,9 @@ type resourceCause struct {
 // resourceCauses are the signs of the disk filled, the memory exhausted and the sandbox.
 func resourceCauses() []resourceCause {
 	return []resourceCause{
-		{cause: "out of disk space", signs: []string{"No space left on device", "Disk quota exceeded"}},
+		{cause: "out of disk space", signs: []string{
+			"No space left on device", "Disk quota exceeded", "You don't have enough free space in",
+		}},
 		{cause: "out of memory", signs: []string{
 			"Killed signal terminated program", "virtual memory exhausted", "Cannot allocate memory",
 			"std::bad_alloc", "out of memory",
@@ -157,7 +161,7 @@ func (j *job) failures() []failure {
 			continue
 		}
 
-		items, err := readFailures(command)
+		items, err := j.commandFailures(command)
 		if err != nil {
 			j.run.warn("Unable to read why a command failed: " + err.Error())
 		}
@@ -185,25 +189,33 @@ func (j *job) stepPassed(step string) bool {
 
 // same tells whether other is the same failure: of the same package, or for emerge itself, of the same cause.
 func (f *failure) same(other failure) bool {
-	return f.pkg == other.pkg && (f.pkg != "" || f.cause == other.cause)
+	return f.pkg == other.pkg && f.program == other.program && (f.pkg != "" || f.cause == other.cause)
 }
 
 // readFailures reads the failures that the log of a command tells, line by line: the log of a build can be large.
 func readFailures(command commandRecord) ([]failure, error) {
-	file, err := os.Open(command.log)
-	if err != nil {
-		return nil, fmt.Errorf("open the log: %w", err)
-	}
-
 	parser := failureParser{
 		found: nil, recent: nil, fetchLines: nil, causes: resolverCauses(), current: -1, listed: -1, inDie: false,
 	}
+	err := eachLine(command, parser.read)
+
+	return parser.found, err
+}
+
+// eachLine hands read each line of the log of command, as a terminal leaves it, reading line by line, as the log
+// of a build can be large.
+func eachLine(command commandRecord, read func(string)) error {
+	file, err := os.Open(command.log)
+	if err != nil {
+		return fmt.Errorf("open the log: %w", err)
+	}
+
 	reader := bufio.NewReader(file)
 
 	for {
 		line, readErr := reader.ReadString('\n')
 		if line != "" {
-			parser.read(plainLine(line))
+			read(plainLine(line))
 		}
 
 		if readErr != nil {
@@ -217,7 +229,7 @@ func readFailures(command commandRecord) ([]failure, error) {
 		err = nil
 	}
 
-	return parser.found, errors.Join(err, file.Close())
+	return errors.Join(err, file.Close())
 }
 
 // plainLine is a line of output as a terminal leaves it: without its colors, and only what follows its last
@@ -296,7 +308,7 @@ func (p *failureParser) die(pkg, phase string) {
 	}
 
 	p.found = append(p.found, failure{
-		pkg: pkg, phase: phase, cause: "", log: "", lines: nil, context: slices.Clone(p.recent),
+		pkg: pkg, program: "", phase: phase, cause: "", log: "", lines: nil, context: slices.Clone(p.recent),
 	})
 	p.current, p.inDie = len(p.found)-1, true
 }
@@ -337,7 +349,9 @@ func (p *failureParser) failedList(line string) {
 	}
 
 	// The lines before the list are those of other packages.
-	p.found = append(p.found, failure{pkg: match[1], phase: phase, cause: "", log: "", lines: nil, context: nil})
+	p.found = append(p.found, failure{
+		pkg: match[1], program: "", phase: phase, cause: "", log: "", lines: nil, context: nil,
+	})
 	p.listed = len(p.found) - 1
 }
 
@@ -362,7 +376,8 @@ func (p *failureParser) refusedMerge(line string) {
 	}
 
 	p.found = append(p.found, failure{
-		pkg: match[1], phase: "", cause: cause, log: "", lines: []string{strings.TrimSpace(line)[2:]}, context: nil,
+		pkg: match[1], program: "", phase: "", cause: cause, log: "", lines: []string{strings.TrimSpace(line)[2:]},
+		context: nil,
 	})
 }
 
@@ -386,7 +401,7 @@ func (p *failureParser) download(line string) {
 			}
 
 			p.found = append(p.found, failure{
-				pkg: pkg, phase: fetchPhase, cause: cause, log: "", lines: p.fetchLines, context: nil,
+				pkg: pkg, program: "", phase: fetchPhase, cause: cause, log: "", lines: p.fetchLines, context: nil,
 			})
 		}
 
@@ -403,7 +418,7 @@ func (p *failureParser) resolver(line string) {
 
 		if !slices.ContainsFunc(p.found, func(item failure) bool { return item.cause == known.cause }) {
 			p.found = append(p.found, failure{
-				pkg: "", phase: "", cause: known.cause, log: "", lines: []string{line}, context: nil,
+				pkg: "", program: "", phase: "", cause: known.cause, log: "", lines: []string{line}, context: nil,
 			})
 		}
 
@@ -465,16 +480,9 @@ func (f *failure) classify() {
 		return
 	}
 
-	text := strings.Join(slices.Concat(f.lines, f.context), "\n")
-
-	for _, resource := range resourceCauses() {
-		for _, sign := range resource.signs {
-			if strings.Contains(text, sign) {
-				f.cause = resource.cause
-
-				return
-			}
-		}
+	f.cause = causeOfSigns(slices.Concat(f.lines, f.context))
+	if f.cause != "" {
+		return
 	}
 
 	switch f.phase {
@@ -493,12 +501,24 @@ func (f *failure) classify() {
 	}
 }
 
+// causeOfSigns is the cause that the signs in lines tell of the disk, the memory or the sandbox, or empty.
+func causeOfSigns(lines []string) string {
+	text := strings.Join(lines, "\n")
+
+	for _, resource := range resourceCauses() {
+		for _, sign := range resource.signs {
+			if strings.Contains(text, sign) {
+				return resource.cause
+			}
+		}
+	}
+
+	return ""
+}
+
 // head is the line that names the failure.
 func (f *failure) head() string {
-	name := f.pkg
-	if name == "" {
-		name = emergeProgram
-	}
+	name := cmp.Or(f.pkg, f.program, emergeProgram)
 
 	head := name + ": " + f.cause
 	if f.phase != "" && !strings.HasPrefix(f.cause, f.phase) && f.phase != fetchPhase {

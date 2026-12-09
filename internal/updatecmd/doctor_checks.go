@@ -488,8 +488,8 @@ func (d *doctor) freeSpace() finding {
 		return found(name, stateSkipped, "min_free_gb is 0", "", nil)
 	}
 
-	free, low, problems := spaceOf(d.sys, d.portage, buildsPackages(d.portage[featuresVar]), d.set.minFreeGB,
-		d.unmounted)
+	free, low, problems := spaceOf(d.sys, buildDirs(), d.portage, buildsPackages(d.portage[featuresVar]),
+		d.set.minFreeGB, d.unmounted)
 
 	switch {
 	case len(low) > 0:

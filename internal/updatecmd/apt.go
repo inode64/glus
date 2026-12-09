@@ -3,11 +3,19 @@ package updatecmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/inode64/glus/debian/apt"
 	"github.com/inode64/glus/debian/dpkg"
+)
+
+// The programs of apt and dpkg, as the summary names them.
+const (
+	aptGetProgram = "apt-get"
+	dpkgProgram   = "dpkg"
 )
 
 // aptLockWait is how long, in seconds, apt waits for the lock of dpkg that another program holds, as apt's daily
@@ -65,6 +73,7 @@ func (j *job) planAptUpdate() {
 
 	if set.fetch != yes {
 		j.planAptConfigure()
+		j.addSpaceCheck()
 	}
 
 	j.add("Upgrade packages", func() int { return j.upgrade("dist-upgrade") })
@@ -210,4 +219,51 @@ func (j *job) lockBusy(status int) bool {
 // program that could not run, or a signal.
 func transient(status int) bool {
 	return status != notExecutable && status != notFound && status < signalBase
+}
+
+// commandFailures are the failures that the log of a command that failed tells: on Debian and Ubuntu, those of
+// apt-get and dpkg, and on Gentoo, those of emerge.
+func (j *job) commandFailures(command commandRecord) ([]failure, error) {
+	if !j.set.debian {
+		return readFailures(command)
+	}
+
+	if command.label != aptGetProgram && command.label != dpkgProgram {
+		return nil, nil
+	}
+
+	return readAptFailure(command)
+}
+
+// readAptFailure reads why apt-get or dpkg failed from the log of command: the errors that they reported, each
+// once, with what dpkg tells after each, and the cause that those tell, or else the exit status.
+func readAptFailure(command commandRecord) ([]failure, error) {
+	var lines []string
+
+	// dpkg tells what failed on the lines that follow its error, indented, such as the script of a package.
+	afterDpkg := false
+	err := eachLine(command, func(line string) {
+		told := strings.HasPrefix(line, "E: ") || strings.HasPrefix(line, "dpkg: error") ||
+			afterDpkg && strings.HasPrefix(line, " ")
+		afterDpkg = strings.HasPrefix(line, "dpkg: error") || afterDpkg && told
+
+		if text := strings.TrimSpace(line); told && !slices.Contains(lines, text) {
+			lines = append(lines, text)
+		}
+	})
+
+	output := strings.Join(lines, "\n")
+	cause := causeOfSigns(lines)
+
+	switch {
+	case cause != "":
+	case apt.LockBusy(output) || dpkg.LockBusy(output):
+		cause = "lock held by another program"
+	default:
+		cause = "exit status " + strconv.Itoa(command.status)
+	}
+
+	return []failure{{
+		pkg: "", program: command.label, phase: "", cause: cause, log: "", lines: lines, context: nil,
+	}}, err
 }

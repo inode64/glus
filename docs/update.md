@@ -344,6 +344,16 @@ updates them and downloads the upgrade without installing it.
 `apt-get install --only-upgrade`, and nothing else: no sync, hooks or
 maintenance.
 
+Before the upgrade, the run checks that the filesystems of
+`/var/cache/apt/archives` and `/` have `min_free_gb` free, and that `/boot`, out
+of a container, has room for a kernel as large as the newest one that it holds:
+an upgrade of the kernel writes the new one before it removes any, and fills a
+small `/boot` midway. A failure of apt-get or dpkg is told in the summary with
+the errors that they reported, such as the script of a package that failed.
+The summary also tells the reboot that packages ask for in
+`/run/reboot-required`, with those that asked; in a container, which runs the
+kernel of its host, it tells nothing of the kernel.
+
 `glus sync` runs `apt-get update` between the `before_sync` and `after_sync`
 hooks, and tries again after a failure, up to `fetch_attempts` times and
 `fetch_delay` seconds apart. `glus clean` removes the packages that nothing
