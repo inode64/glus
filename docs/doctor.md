@@ -24,7 +24,7 @@ GLUS doctor on host: 4 checks need attention
   attention  old-slots: 1 older slot that nothing needs; emerge --depclean removes them
                sys-devel/gcc:14 (14.3.1_p20251017): nothing installed needs it
                llvm-core/llvm:22 (22.1.8): needed by dev-lang/rust-1.91.0 and media-libs/mesa-25.3.1
-  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients
+  skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is false
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
   ok         kernel: 6.12.58-gentoo runs, the newest installed
@@ -60,7 +60,7 @@ restricted helper while the MCP server remains unprivileged.
 | `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
 | `eapi` | installed packages were built with an EAPI that the main repository bans in its `metadata/layout.conf` |
 | `old-slots` | an older slot of gcc, Python or LLVM that nothing needs, or `gcc-config` selects an older gcc |
-| `binpkgs` | installed packages have no binary package in `PKGDIR` |
+| `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none for the newest kernel |
@@ -73,8 +73,10 @@ those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`.
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory, `tree` without `metadata/timestamp.chk`,
 `eapi` when the main repository bans and deprecates no EAPI, `boot` without
-`/boot`, `binpkgs` on a system that makes no binary packages, without `buildpkg` or
-`buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, and
+`/boot`, `binpkgs` on a system that neither makes binary packages, without `buildpkg` or
+`buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, nor installs
+them, with `binary: false`, or with `binary: auto` or `autoonly` and no
+`Packages` index in `PKGDIR`, and
 `free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
 such as without a profile.
 
@@ -121,7 +123,12 @@ host that shares it, which syncs it.
 `category/`, or in `category/name/` with their build number, as
 `FEATURES=binpkg-multi-instance` keeps them, as `.gpkg.tar`, `.tbz2` or `.xpak`.
 The packages that `--buildpkg-exclude` of `EMERGE_DEFAULT_OPTS` leaves out make
-no binary package, and do not count. As for emerge, the option takes one word:
+no binary package, and do not count. A host that installs the binary packages
+of another, with `binary` in `glus.yml` and without `buildpkg`, builds itself
+those that `--usepkg-exclude` leaves out, which do not count either, and the
+hint asks the host that makes the binary packages to build the others. Each
+item names the versions that have a binary package, oldest first: an update
+waits to be installed, or the package never had one. As for emerge, the option takes one word:
 quote a list of several atoms, as in
 `--buildpkg-exclude 'virtual/* sys-kernel/*-sources'`. `restart`, `kernel` and `free-space` are
 those that end the summary of `glus update` (see

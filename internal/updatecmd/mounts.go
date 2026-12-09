@@ -246,7 +246,7 @@ func (j *job) resolveBinary() {
 		j.binaryArgs = []string{"-K"}
 	case auto:
 		j.binaryArgs = j.ifPackages("-k")
-	case "autoonly":
+	case autoOnly:
 		j.binaryArgs = j.ifPackages("-K")
 	default:
 		j.binaryArgs = nil
@@ -259,12 +259,21 @@ func (j *job) ifPackages(option string) []string {
 		return nil
 	}
 
-	info, err := os.Stat(filepath.Join(pkgdir, "Packages"))
-	if err != nil || info.Size() == 0 {
+	if !packagesIndexed(pkgdir) {
 		return nil
 	}
 
 	return []string{option}
+}
+
+// packagesIndexed tells whether pkgdir has the index of its binary packages, which binary: auto asks for.
+func packagesIndexed(pkgdir string) bool {
+	info, err := os.Stat(filepath.Join(pkgdir, "Packages"))
+	if err != nil {
+		return false
+	}
+
+	return info.Size() > 0
 }
 
 func networkFS(fsType string) bool {

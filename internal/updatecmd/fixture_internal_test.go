@@ -52,7 +52,6 @@ const (
 	glusFn           = "glus"
 	etcUpdateFn      = "etc-update"
 	summaryTx        = "summary.txt"
-	autoOnly         = "autoonly"
 	ecleanCall       = glusFn + " eclean"
 	sendmailFn       = "sendmail"
 	worldFlag        = "--world"

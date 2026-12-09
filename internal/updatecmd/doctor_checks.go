@@ -335,8 +335,10 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 func (d *doctor) binaryPackages() finding {
 	const name = "binpkgs"
 
-	if !buildsPackages(d.portage[featuresVar]) && d.set.clients == "" {
-		return found(name, stateSkipped, "no binary packages made: no buildpkg in FEATURES, and no clients", "", nil)
+	builds := buildsPackages(d.portage[featuresVar]) || d.set.clients != ""
+	if !builds && d.set.binary == no {
+		return found(name, stateSkipped,
+			"no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is false", "", nil)
 	}
 
 	if result, unready := d.unready(name); unready {
@@ -353,27 +355,77 @@ func (d *doctor) binaryPackages() finding {
 		return notMounted(name, tree)
 	}
 
+	// As glus update, binary: auto uses the binary packages when PKGDIR has its index.
+	if !builds && (d.set.binary == auto || d.set.binary == autoOnly) && !packagesIndexed(pkgdir) {
+		return found(name, stateSkipped, "binary is "+d.set.binary+", and "+pkgdir+" has no index", "", nil)
+	}
+
 	built, err := binaryCPVs(pkgdir)
 	if err != nil {
 		return unknown(name, err)
 	}
 
-	excluded := buildExclusions(d.portage[emergeOptsVar])
+	// A host that only installs them builds itself what --usepkg-exclude leaves out.
+	option, hint := "--buildpkg-exclude", "emerge --oneshot --buildpkg with them"
+	if !builds {
+		option, hint = "--usepkg-exclude", "the host that makes the binary packages builds them"
+	}
+
+	items := d.withoutBinary(built, emergeExclusions(d.portage[emergeOptsVar], option))
+
+	return tally(name, "every installed package has its binary package in "+pkgdir,
+		"package without binary package in "+pkgdir, "packages without binary package in "+pkgdir, hint, items)
+}
+
+// withoutBinary names the installed packages without a binary package among built that no atom of excluded
+// matches, each with the versions that have one.
+func (d *doctor) withoutBinary(built map[string]bool, excluded []atom.Dep) []string {
+	versions := binaryVersions(built)
 
 	var items []string
 
 	for _, pkg := range d.checker.Installed() {
 		match := pkg.Match()
-		if !built[pkg.CPV.String()] && !slices.ContainsFunc(excluded, func(dep atom.Dep) bool {
+		if built[pkg.CPV.String()] || slices.ContainsFunc(excluded, func(dep atom.Dep) bool {
 			return dep.Matches(match)
 		}) {
-			items = append(items, "="+pkg.CPV.String())
+			continue
+		}
+
+		item := "=" + pkg.CPV.String()
+		if others := versions[pkg.CPV.CP()]; len(others) > 0 {
+			item += " (binary packages of " + strings.Join(others, ", ") + ")"
+		}
+
+		items = append(items, item)
+	}
+
+	return items
+}
+
+// binaryVersions are the versions of the binary packages of each package, as category/name, oldest first.
+func binaryVersions(built map[string]bool) map[string][]string {
+	byCP := map[string][]atom.CPV{}
+
+	for name := range built {
+		// The names with the build of binpkg-multi-instance parse as other packages, which nothing asks for.
+		cpv, err := atom.ParseCPV(name)
+		if err == nil {
+			byCP[cpv.CP()] = append(byCP[cpv.CP()], cpv)
 		}
 	}
 
-	return tally(name, "every installed package has its binary package in "+pkgdir,
-		"package without binary package in "+pkgdir, "packages without binary package in "+pkgdir,
-		"emerge --oneshot --buildpkg with them", items)
+	versions := make(map[string][]string, len(byCP))
+
+	for cp, cpvs := range byCP {
+		slices.SortFunc(cpvs, atom.CPV.Compare)
+
+		for _, cpv := range cpvs {
+			versions[cp] = append(versions[cp], cpv.VR())
+		}
+	}
+
+	return versions
 }
 
 // binaryCPVs are the versions of the binary packages in pkgdir, as category/name-version: in category/, or in
@@ -413,11 +465,11 @@ func binaryCPVs(pkgdir string) (map[string]bool, error) {
 	return cpvs, nil
 }
 
-// buildExclusions are the atoms of --buildpkg-exclude in the options of emerge. emerge splits the options as the
-// shell does, gives the option the one word that follows it, or the text after its "=", and splits that on blanks:
-// several atoms are quoted, as in --buildpkg-exclude 'virtual/* sys-kernel/*-sources'. Unbalanced quotes stop
-// emerge, which then excludes nothing.
-func buildExclusions(options string) []atom.Dep {
+// emergeExclusions are the atoms of the option, such as --buildpkg-exclude, in the options of emerge. emerge splits
+// the options as the shell does, gives the option the one word that follows it, or the text after its "=", and
+// splits that on blanks: several atoms are quoted, as in --buildpkg-exclude 'virtual/* sys-kernel/*-sources'.
+// Unbalanced quotes stop emerge, which then excludes nothing.
+func emergeExclusions(options, option string) []atom.Dep {
 	words, err := shellWords(options)
 	if err != nil {
 		return nil
@@ -426,9 +478,9 @@ func buildExclusions(options string) []atom.Dep {
 	var deps []atom.Dep
 
 	for index, word := range words {
-		value, attached := strings.CutPrefix(word, "--buildpkg-exclude=")
+		value, attached := strings.CutPrefix(word, option+"=")
 		if !attached {
-			if word != "--buildpkg-exclude" || index+1 == len(words) {
+			if word != option || index+1 == len(words) {
 				continue
 			}
 

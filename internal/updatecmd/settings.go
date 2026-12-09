@@ -19,6 +19,8 @@ const (
 	yes        = "true"
 	no         = "false" //nolint:varnamelen // The pair of glus.yml's words, yes and no, reads as the settings do.
 	auto       = "auto"
+	// autoOnly installs only binary packages, when PKGDIR has their index.
+	autoOnly = "autoonly"
 	// never and always are the notification policies besides the default, failures.
 	never  = "never"
 	always = "always"
@@ -487,7 +489,7 @@ func (s *settings) validate(found func(string) bool) []string {
 
 	problems = slices.Concat(problems, s.packagesOnlyProblems(), s.rebuildProblems(), s.clientsProblems())
 	problems = append(problems, s.compilerProblems()...)
-	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, "autoonly"))
+	check(choice("GLUS_BINARY", s.binary, no, yes, "only", auto, autoOnly))
 	check(choice("GLUS_COLOR", s.color, yes, no, auto))
 
 	if s.email != "" && !emailPattern.MatchString(s.email) {

@@ -83,7 +83,8 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         no-ebuild: every installed package has its ebuild\n",
 		"\n  skipped    eapi: the layout.conf of gentoo bans and deprecates no EAPI\n",
 		"\n  ok         old-slots: one slot each of gcc, Python and LLVM\n",
-		"\n  skipped    binpkgs: no binary packages made: no buildpkg in FEATURES, and no clients\n",
+		"\n  skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is "+
+			"false\n",
 		"\n  ok         restart: no process runs replaced files\n",
 		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
 		"\n  ok         modules: no package builds kernel modules\n",
@@ -336,6 +337,38 @@ func TestDoctorTellsThePackagesWithoutTheModulesOfTheNewestKernel(t *testing.T) 
 		"emerge @module-rebuild before the reboot\n               =sys-kernel/driver-1 ("+healthyKernel+")\n")
 }
 
+func TestDoctorTellsTheBinaryPackagesThatAClientLacks(t *testing.T) {
+	t.Parallel()
+
+	// A client installs the binary packages of another host, and builds local itself.
+	fix, tree := doctorFixture(t, "binary: only\n")
+	packages := filepath.Join(fix.dir, "packages")
+
+	tree.Installed("app-misc/other-2", "0", nil)
+	tree.Installed("app-misc/local-1", "0", nil)
+	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
+	fix.write(t, "packages/app-misc/other/other-3-1.gpkg.tar", "")
+	fix.write(t, "packages/app-misc/other-2.1.tbz2", "")
+	fix.portageSettings(t, "sandbox\n"+packages+"\n\n\n--usepkg-exclude app-misc/local\n")
+
+	// The versions that have a binary package tell an update to install from a package that never had one.
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  binpkgs: 1 package without binary package in "+packages+
+		"; the host that makes the binary packages builds them\n"+
+		"               =app-misc/other-2 (binary packages of 2.1, 3)\n")
+
+	// binary: auto uses them only with their index, as glus update does.
+	fix.write(t, "etc/portage/"+confFile, "binary: auto\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  skipped    binpkgs: binary is auto, and "+packages+" has no index\n")
+
+	fix.write(t, "packages/Packages", "PACKAGES: 3\n")
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  binpkgs: 1 package without binary package in ")
+}
+
 func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
 	t.Parallel()
 
@@ -407,11 +440,11 @@ func TestBuildExclusionsReadTheOptionsAsEmergeDoes(t *testing.T) {
 		"--buildpkg-exclude 'virtual/* sys-kernel/*-sources --quiet":   false,
 		"--jobs=2 --buildpkg-exclude":                                  false,
 	} {
-		excluded := slices.ContainsFunc(buildExclusions(options), func(dep atom.Dep) bool {
+		excluded := slices.ContainsFunc(emergeExclusions(options, "--buildpkg-exclude"), func(dep atom.Dep) bool {
 			return dep.Matches(kernel)
 		})
 		if excluded != want {
-			t.Errorf("buildExclusions(%q) excludes the kernel sources: %t", options, excluded)
+			t.Errorf("emergeExclusions(%q) excludes the kernel sources: %t", options, excluded)
 		}
 	}
 }
