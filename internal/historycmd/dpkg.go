@@ -50,16 +50,9 @@ func runDpkg(ctx context.Context, root *fsroot.Root, opts options, location *tim
 	actions = arrange(actions, opts)
 	messages, status := unmatchedNotes(opts.names, unmatched, "nothing installed, upgraded or removed matches ")
 
-	var written int
-
-	if opts.asJSON {
-		written = cli.WriteJSON(stdout, stderr, command,
-			map[string][]dpkgReport{"actions": dpkgReports(actions, location)}, status)
-	} else {
-		written = cli.Write(stdout, describeDpkg(actions, nativeArchitecture(ctx, root), location), status)
-	}
-
-	return max(written, cli.Write(stderr, messages, status))
+	// Only the text needs the native architecture, which takes reading the status of dpkg.
+	return answer(stdout, stderr, opts.asJSON, map[string][]dpkgReport{"actions": dpkgReports(actions, location)},
+		func() string { return describeDpkg(actions, nativeArchitecture(ctx, root), location) }, messages, status)
 }
 
 // readDpkg reads the log name of root, or without one, dpkg.log and the older logs that logrotate kept beside it.

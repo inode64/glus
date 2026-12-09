@@ -79,14 +79,15 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 		notes = append(notes, command+": nothing is merging\n")
 	}
 
-	var written int
-	if opts.asJSON {
-		written = cli.WriteJSON(stdout, stderr, command, map[string][]runningReport{"running": reports}, status)
-	} else {
-		written = cli.Write(stdout, describeRunning(reports, candidates, sys.now.Location()), status)
-	}
-
-	return max(written, cli.Write(stderr, strings.Join(notes, ""), status))
+	return answer(
+		stdout,
+		stderr,
+		opts.asJSON,
+		map[string][]runningReport{"running": reports},
+		func() string { return describeRunning(reports, candidates, sys.now.Location()) },
+		strings.Join(notes, ""),
+		status,
+	)
 }
 
 // unfinished are the actions that may be running: the last of each package and kind that began less than staleAfter

@@ -212,22 +212,27 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 	actions = arrange(actions, opts)
 	messages, status := unmatchedNotes(opts.names, unmatched, "nothing merged or unmerged matches ")
 
-	var written int
+	if opts.average {
+		found := averages(actions, location)
 
-	switch {
-	case opts.average && opts.asJSON:
-		written = cli.WriteJSON(stdout, stderr, command,
-			map[string][]averageReport{"packages": averages(actions, location)}, status)
-	case opts.average:
-		written = cli.Write(stdout, describeAverages(averages(actions, location)), status)
-	case opts.asJSON:
-		written = cli.WriteJSON(stdout, stderr, command,
-			map[string][]actionReport{"actions": reports(actions, location)}, status)
-	default:
-		written = cli.Write(stdout, describe(actions, location), status)
+		return answer(stdout, stderr, opts.asJSON, map[string][]averageReport{"packages": found},
+			func() string { return describeAverages(found) }, messages, status)
 	}
 
-	return max(written, cli.Write(stderr, messages, status))
+	return answer(stdout, stderr, opts.asJSON, map[string][]actionReport{"actions": reports(actions, location)},
+		func() string { return describe(actions, location) }, messages, status)
+}
+
+// answer writes value as JSON with asJSON, or else the text that words returns, and then notes on standard error.
+func answer(stdout, stderr io.Writer, asJSON bool, value any, words func() string, notes string, status int) int {
+	var written int
+	if asJSON {
+		written = cli.WriteJSON(stdout, stderr, command, value, status)
+	} else {
+		written = cli.Write(stdout, words(), status)
+	}
+
+	return max(written, cli.Write(stderr, notes, status))
 }
 
 // arrange orders the actions as the options ask: the newest first with --reverse, and at most --limit of them.
