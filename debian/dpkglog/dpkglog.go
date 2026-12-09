@@ -107,14 +107,7 @@ func Read(log io.Reader, location *time.Location) (Log, error) {
 // ReadFile reads the log name of root, compressed with gzip when its name ends in ".gz", whose times are in
 // location.
 func ReadFile(root *fsroot.Root, name string, location *time.Location) (Log, error) {
-	state := newReader(location)
-
-	err := state.readFile(root, name)
-	if err != nil {
-		return Log{Actions: nil, Unfinished: nil}, err
-	}
-
-	return state.log(), nil
+	return readFiles(root, []string{name}, location)
 }
 
 // ReadAll reads LogFile of root and the older logs that logrotate kept beside it, compressed with gzip or not, from
@@ -125,6 +118,11 @@ func ReadAll(root *fsroot.Root, location *time.Location) (Log, error) {
 		return Log{Actions: nil, Unfinished: nil}, err
 	}
 
+	return readFiles(root, names, location)
+}
+
+// readFiles reads the logs names of root in their order, as one log.
+func readFiles(root *fsroot.Root, names []string, location *time.Location) (Log, error) {
 	state := newReader(location)
 
 	for _, name := range names {
