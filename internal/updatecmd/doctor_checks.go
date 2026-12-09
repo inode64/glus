@@ -195,7 +195,12 @@ func (d *doctor) etcUpdates(ctx context.Context) finding {
 
 	cfg := d.checker.Config()
 
-	updates, err := etcupdate.New(d.root, cfg.ConfigProtect(), cfg.ConfigProtectMask()).Find(ctx, nil)
+	return pendingUpdates(ctx, name, etcupdate.New(d.root, cfg.ConfigProtect(), cfg.ConfigProtectMask()))
+}
+
+// pendingUpdates tells the configuration files with the updates that updater finds.
+func pendingUpdates(ctx context.Context, name string, updater *etcupdate.Updater) finding {
+	updates, err := updater.Find(ctx, nil)
 	if err != nil && len(updates) == 0 {
 		// Each directory that could not be read has its line.
 		unread := strings.Split(err.Error(), "\n")

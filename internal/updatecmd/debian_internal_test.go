@@ -412,6 +412,9 @@ func debianDoctorFixture(t *testing.T) *fixture {
 	fix.write(t, "root/proc/sys/kernel/osrelease", "4.15.0-213-generic\n")
 	fix.write(t, "root/boot/vmlinuz-4.15.0-213-generic", "")
 	fix.write(t, "root/run/reboot-required", "")
+	// What dpkg unpacked for hello, which it has not configured, is not an update to review.
+	fix.write(t, "root/etc/ssh/sshd_config.ucf-dist", "Port 22\n")
+	fix.write(t, "root/etc/hello.conf.dpkg-new", "hello\n")
 
 	hello := dpkgtest.New("hello", "2.10-1build3")
 	hello.Status = "install ok unpacked"
@@ -443,10 +446,13 @@ func TestDebianDoctorChecksAptAndDpkg(t *testing.T) {
 
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitFound)
-	assertContains(t, got.stdout,
+	assertContains(
+		t,
+		got.stdout,
 		"\n  attention  release: Ubuntu 18.04.6 LTS, past its support since 2023-05-31, but for the paid one until "+
 			"2099-04-26; upgrade to a supported release\n",
-		"\n  ok         lists: published ", ", less than an hour ago\n",
+		"\n  ok         lists: published ",
+		", less than an hour ago\n",
 		"\n  attention  upgrades: 2 packages to upgrade or install, 1 to remove; glus update\n"+
 			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n"+
 			"               newlib: 2.0-1, new\n               oldlib: removed\n",
@@ -454,6 +460,7 @@ func TestDebianDoctorChecksAptAndDpkg(t *testing.T) {
 			"               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24\n",
 		"\n  attention  unfinished: 1 package left unfinished by dpkg; glus maintain\n"+
 			"               hello=2.10-1build3: unpacked\n",
+		"\n  attention  etc-update: 1 file with updates pending; glus etc-update\n               /etc/ssh/sshd_config\n",
 		"\n  ok         held: 1 package is held at its version; apt-mark unhold releases a package\n",
 		"\n  ok         removed: 1 removed package keeps its configuration files; apt-get purge removes them\n"+
 			"               oldpkg\n",

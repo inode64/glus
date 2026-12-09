@@ -139,6 +139,7 @@ GLUS doctor on host: 4 checks need attention
                openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24
   attention  security: 1 security upgrade waits; glus update
   ok         unfinished: dpkg left no package unfinished
+  ok         etc-update: no configuration updates pending
   ok         held: no package is held
   ok         removed: 2 removed packages keep their configuration files; apt-get purge removes them
   ok         unattended-upgrades: not enabled: only glus update upgrades the system
@@ -156,6 +157,7 @@ GLUS doctor on host: 4 checks need attention
 | `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps some back |
 | `security` | some of those upgrades come from the security archive, such as `noble-security` |
 | `unfinished` | dpkg left packages between two states, as an interrupted upgrade does; `glus maintain` ends them |
+| `etc-update` | dpkg or ucf left new versions of edited configuration files in `/etc`; `glus etc-update` |
 | `restart`, `kernel` | as on Gentoo; `kernel` also when packages ask for a reboot in `/run/reboot-required` |
 | `boot`, `free-space` | as on Gentoo, with the free space of `/var/cache/apt/archives` and of `/` |
 

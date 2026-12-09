@@ -1,6 +1,7 @@
 // Package etcupdate merges the configuration updates that Portage sets aside, as etc-update does. Below a path of
 // CONFIG_PROTECT, Portage does not install a new version of a file over it: it puts it next to it, as
-// ._cfg0000_NAME, and leaves it there to be reviewed.
+// ._cfg0000_NAME, and leaves it there to be reviewed. dpkg and ucf do the same on Debian and Ubuntu, with
+// NAME.dpkg-dist and NAME.ucf-dist.
 package etcupdate
 
 import (
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/portage/config"
@@ -20,6 +22,9 @@ import (
 
 // nameStart is where the name of the file starts in that of its update, after "._cfg0000_".
 const nameStart = len("._cfg0000_")
+
+// dpkgUnpacked ends the name of a file that dpkg unpacked and has not put in place yet.
+const dpkgUnpacked = ".dpkg-new"
 
 // ErrNotFile reports an update that is neither a file nor a symbolic link, which Portage never installs.
 var ErrNotFile = errors.New("not a file or a symbolic link")
@@ -32,7 +37,7 @@ type Update struct {
 	NewInfo fs.FileInfo
 	// Live is the current file, within the tree.
 	Live string
-	// New is the newest update, ._cfgNNNN_NAME next to Live.
+	// New is the newest update next to Live: ._cfgNNNN_NAME, or the last by name of those of dpkg and ucf.
 	New string
 	// Older are the updates that New supersedes, which go with it.
 	Older []string
@@ -43,19 +48,41 @@ type Update struct {
 // Updater finds and merges the updates of a tree.
 type Updater struct {
 	root    *fsroot.Root
+	updates func(name string) (string, bool)
 	protect []string
 	mask    []string
 }
 
 // New returns an Updater for the tree at root, whose CONFIG_PROTECT and CONFIG_PROTECT_MASK are protect and mask.
 func New(root *fsroot.Root, protect, mask []string) *Updater {
-	return &Updater{root: root, protect: protect, mask: mask}
+	return &Updater{root: root, updates: liveName, protect: protect, mask: mask}
 }
 
-// Find lists the updates below paths, or below CONFIG_PROTECT when paths is empty, sorted by file. A path that is
-// not a directory, or does not exist, is a protected file: its updates are next to it. As etc-update, Find does not
-// enter hidden directories, such as those of version control, and skips editor backups of updates, NAME~ and
-// NAME.bak. It lists what it found even when some directory could not be read, which the error tells.
+// NewDpkg returns an Updater for the tree at root of Debian or Ubuntu, whose packages are those that dpkg knows of.
+// Below /etc, where Debian keeps every configuration file of a package, it finds NAME.dpkg-dist and NAME.ucf-dist,
+// the new version of a file that the administrator changed, which dpkg and ucf leave next to it, and NAME.ucf-new.
+// While no package is unfinished, NAME.dpkg-new too: dpkg unpacks a file there and puts it in place as it
+// configures the package, so one that it left behind is an update that was never reviewed.
+func NewDpkg(root *fsroot.Root, packages []dpkg.Package) *Updater {
+	unpacked := !slices.ContainsFunc(packages, dpkg.Package.Unfinished)
+
+	return &Updater{
+		root: root, protect: []string{"/etc"}, mask: nil,
+		updates: func(name string) (string, bool) {
+			if !rules.PendingDpkgUpdate(name) || !unpacked && strings.HasSuffix(name, dpkgUnpacked) {
+				return "", false
+			}
+
+			return name[:strings.LastIndexByte(name, '.')], true
+		},
+	}
+}
+
+// Find lists the updates below paths, or below CONFIG_PROTECT when paths is empty (/etc for dpkg), sorted by file.
+// A path that is not a directory, or does not exist, is a protected file: its updates are next to it. As
+// etc-update, Find does not enter hidden directories, such as those of version control, and skips editor backups of
+// updates, NAME~ and NAME.bak. It lists what it found even when some directory could not be read, which the error
+// tells.
 func (u *Updater) Find(ctx context.Context, paths []string) ([]Update, error) {
 	if len(paths) == 0 {
 		paths = u.protect
@@ -120,7 +147,7 @@ func (u *Updater) search(ctx context.Context, start string, pending map[string][
 	}
 
 	for _, entry := range entries {
-		live, isUpdate := liveName(entry.Name())
+		live, isUpdate := u.updates(entry.Name())
 		if isUpdate && live == path.Base(start) && !entry.IsDir() {
 			add(pending, path.Join(dir, live), path.Join(dir, entry.Name()))
 		}
@@ -151,7 +178,7 @@ func (u *Updater) walk(ctx context.Context, dir string, pending map[string][]str
 			continue
 		}
 
-		if live, isUpdate := liveName(name); isUpdate {
+		if live, isUpdate := u.updates(name); isUpdate {
 			add(pending, path.Join(dir, live), path.Join(dir, name))
 		}
 	}

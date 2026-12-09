@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/debian/apt"
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
 )
 
@@ -28,7 +29,8 @@ func (d *doctor) debianChecks(ctx context.Context) []finding {
 
 	return []finding{
 		d.support(), d.lists(), d.lastUpdate(), upgrades(plan, err), securityUpgrades(plan, err),
-		d.unfinished(), d.held(), d.removedConfig(), d.unattended(ctx), d.restart(), d.kernel(), d.boot(),
+		d.unfinished(), d.dpkgUpdates(ctx), d.held(), d.removedConfig(), d.unattended(ctx), d.restart(), d.kernel(),
+		d.boot(),
 		d.freeSpace(),
 	}
 }
@@ -235,6 +237,17 @@ func (d *doctor) unfinished() finding {
 
 	return found(name, stateAttention, cli.Plural(len(items), "package", "packages")+" left unfinished by dpkg",
 		"glus maintain", items)
+}
+
+// dpkgUpdates tells the configuration files with updates that dpkg and ucf set aside.
+func (d *doctor) dpkgUpdates(ctx context.Context) finding {
+	const name = "etc-update"
+
+	if d.packagesErr != nil {
+		return unknown(name, d.packagesErr)
+	}
+
+	return pendingUpdates(ctx, name, etcupdate.NewDpkg(d.root, d.packages))
 }
 
 // held tells the packages that the administrator holds at their versions, which no upgrade changes.

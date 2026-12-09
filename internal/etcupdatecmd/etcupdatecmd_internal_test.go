@@ -11,11 +11,13 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -28,6 +30,10 @@ const (
 	mUpdate    = "/etc/._cfg0000_m.conf"
 	newUpdate  = "/etc/sub/._cfg0000_new.conf"
 	maskedConf = "/etc/env.d/99x"
+	aConf      = "/etc/a.conf"
+	aLine      = "a=1\n"
+	aComment   = "# a comment\na=1\n"
+	newLine    = "new\n"
 )
 
 func numbered(from, to int) string {
@@ -58,10 +64,10 @@ func system(t *testing.T) *portagetest.Tree {
 	tree.File("/usr/share/portage/config/make.globals", "CONFIG_PROTECT=\"/etc\"\nCONFIG_PROTECT_MASK=\"/etc/env.d\"\n")
 
 	for name, content := range map[string]string{
-		"/etc/a.conf": "a=1\n", "/etc/._cfg0000_a.conf": "# a comment\na=1\n",
+		aConf: aLine, "/etc/._cfg0000_a.conf": aComment,
 		maskedConf: "X=1\n", "/etc/env.d/._cfg0000_99x": "X=2\n",
 		mConf: twenty(), mUpdate: itsUpdate(),
-		newUpdate: "new\n",
+		newUpdate: newLine,
 	} {
 		tree.File(name, content)
 	}
@@ -311,5 +317,41 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "the full-screen list needs a terminal") ||
 		!exists(tree, "/etc/._cfg0000_a.conf") {
 		t.Errorf("run = %d, stderr %q; want a usage error before any merge", status, stderr.String())
+	}
+}
+
+func TestDebianMergesTheUpdatesOfDpkg(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for name, content := range map[string]string{
+		"/etc/os-release": "ID=debian\n",
+		aConf:             aLine, aConf + ".dpkg-dist": aComment,
+		mConf: twenty(), mConf + ".ucf-dist": itsUpdate(),
+		"/etc/n.conf.dpkg-new": newLine,
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	unpacked := dpkgtest.New("nano", "7.2-2")
+	unpacked.Status = "install ok unpacked"
+	dpkgtest.Install(t, dir, unpacked)
+
+	var stdout, stderr bytes.Buffer
+
+	// What dpkg unpacked for a package that it has not configured is its own.
+	status := Run(t.Context(), []string{rootFlag, dir, "-p"}, &stdout, &stderr)
+	if status != cli.ExitOK ||
+		stdout.String() != "merged /etc/a.conf without review: only comments and blank lines change\n" ||
+		stderr.String() != "glus etc-update: 1 update needs a review: glus etc-update\n" {
+		t.Errorf("--preen = %d\n%s\nstderr %q", status, stdout.String(), stderr.String())
+	}
+
+	root := vdbtest.Root(t, dir)
+
+	content, err := root.ReadFile(aConf)
+	if err != nil || string(content) != aComment {
+		t.Errorf("%s = %q, %v", aConf, content, err)
 	}
 }

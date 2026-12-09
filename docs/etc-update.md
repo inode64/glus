@@ -126,6 +126,29 @@ directory.
 A directory that cannot be read is reported and makes the run incomplete; what
 was found elsewhere is still listed.
 
+## Debian and Ubuntu
+
+On Debian and Ubuntu, `glus etc-update` merges the updates that dpkg and ucf
+set aside below `/etc`, where Debian keeps every configuration file of a
+package. When an upgrade brings a new version of a configuration file that was
+edited, `glus update` keeps the edited one, as `--force-confold` tells dpkg, and
+dpkg leaves the new version next to it:
+
+* `NAME.dpkg-dist`, from dpkg, and `NAME.ucf-dist` or `NAME.ucf-new`, from ucf,
+  which the scripts of some packages use for files that they generate, such as
+  the `sshd_config` of openssh-server;
+* `NAME.dpkg-new`, which dpkg unpacks and puts in place as it configures the
+  package. While dpkg leaves a package unfinished, it is dpkg's own and is not
+  listed; once dpkg is done, one that is left is an update that was never
+  reviewed.
+
+There is no `CONFIG_PROTECT_MASK`; the rest works as on Gentoo. dpkg records
+the checksum of the version that the package shipped, not that of the file it
+kept: once the update is accepted, the next upgrades of the file install
+themselves, as for a file that was never edited. `NAME.dpkg-old` and `NAME.ucf-old`, the copies of a file that
+an update replaced, are not updates: [`glus lostfiles`](lostfiles.md) reports
+them with the hint `config_backup`.
+
 ## Options
 
 | Option | Effect |

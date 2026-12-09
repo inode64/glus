@@ -10,6 +10,8 @@ import (
 	"io"
 	"path"
 
+	"github.com/inode64/glus/debian/dpkg"
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -36,6 +38,10 @@ Options:
   -p, --preen        merge the updates that need no review and quit, as etc-update --preen
   -l, --list         list the updates and quit, changing nothing
   --no-automerge     show every update on the list, also those that need no review
+
+On Debian and Ubuntu it merges the updates that dpkg and ucf set aside below /etc: NAME.dpkg-dist and
+NAME.ucf-dist, the new version of a file that was edited, NAME.ucf-new, and NAME.dpkg-new while no package is left
+unfinished.
 
 Keys of the list: ↑↓ PgUp PgDn Home End move, Enter reviews the update, a accepts it, d discards it, q quits.
 Keys of a review: ↑↓ PgUp PgDn scroll, n and p go to the next and previous block, Space takes or keeps the current
@@ -123,12 +129,11 @@ func run(ctx context.Context, opts *options, out, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	cfg, err := config.Load(root)
+	updater, err := newUpdater(ctx, root)
 	if err != nil {
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	updater := etcupdate.New(root, cfg.ConfigProtect(), cfg.ConfigProtectMask())
 	report := &reporter{out: out, stderr: stderr, names: tui.ReadOwners(root), problems: 0, automerged: 0}
 
 	if opts.list || opts.preen {
@@ -161,6 +166,31 @@ func run(ctx context.Context, opts *options, out, stderr io.Writer) int {
 		entries: entries, lines: nil, starts: nil, cursor: 0, offset: 0, scroll: 0, block: 0,
 		automerged: report.automerged, replaced: 0, merged: 0, discarded: 0,
 	}, term)
+}
+
+// newUpdater finds the updates that the package manager of the tree sets aside: Portage below CONFIG_PROTECT, dpkg
+// and ucf below /etc.
+func newUpdater(ctx context.Context, root *fsroot.Root) (*etcupdate.Updater, error) {
+	if distro.Detect(root).Family == distro.Debian {
+		database, err := dpkg.Open(root)
+		if err != nil {
+			return nil, err
+		}
+
+		packages, err := database.Packages(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return etcupdate.NewDpkg(root, packages), nil
+	}
+
+	cfg, err := config.Load(root)
+	if err != nil {
+		return nil, err
+	}
+
+	return etcupdate.New(root, cfg.ConfigProtect(), cfg.ConfigProtectMask()), nil
 }
 
 // reporter writes what happens: merges to standard output, problems to standard error.

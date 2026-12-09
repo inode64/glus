@@ -2,13 +2,16 @@ package etcupdate_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -24,6 +27,8 @@ const (
 	masked  = "/etc/env.d/99x"
 	link    = "/etc/link"
 	appRC   = "/usr/lib64/app/apprc"
+	sshd    = "/etc/ssh/sshd_config"
+	rConf   = "/etc/r.conf"
 	// oneConf is masked and protected alike, keptConf protected below a masked directory.
 	oneConf  = "/etc/one.conf"
 	keptDir  = "/etc/env.d/keep"
@@ -508,5 +513,49 @@ func TestUnchangedLooksAtTimeModeAndContent(t *testing.T) {
 
 	if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, oneConf) != "1\n" {
 		t.Errorf("Replace() of a file with a new mode = %v; want ErrChanged", err)
+	}
+}
+
+func TestFindTheUpdatesOfDpkg(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for name, content := range map[string]string{
+		aConf: aLine, aConf + ".dpkg-dist": "a=2\n",
+		sshd: "Port 22\n", sshd + ".ucf-dist": "Port 2222\n",
+		rConf + ".ucf-new": newLine, "/etc/n.conf.dpkg-new": newLine,
+		// What is not an update to merge: copies of replaced files, a hidden directory, a path outside /etc.
+		"/etc/o.conf.dpkg-old": "o\n", "/etc/o.conf.ucf-old": "o\n", "/etc/.git/x.dpkg-dist": "x\n",
+		"/usr/share/x.dpkg-dist": "x\n", "/etc/.dpkg-dist": "x\n",
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	root := vdbtest.Root(t, dir)
+
+	const installed = "Package: openssh-server\nStatus: install ok installed\n\n"
+
+	for _, test := range []struct {
+		status string
+		want   []string
+	}{
+		{status: installed, want: []string{aConf, "/etc/n.conf", rConf, sshd}},
+		// While dpkg has not configured a package, what it unpacked is its own.
+		{status: installed + "Package: nano\nStatus: install ok unpacked\n", want: []string{aConf, rConf, sshd}},
+	} {
+		packages, err := dpkg.ReadStatus(strings.NewReader(test.status))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		updates := find(t, etcupdate.NewDpkg(root, packages))
+		if got := slices.Sorted(maps.Keys(updates)); !slices.Equal(got, test.want) {
+			t.Errorf("Find() = %q; want %q", got, test.want)
+		}
+
+		if update := updates[aConf]; update.New != aConf+".dpkg-dist" || update.Masked || update.LiveInfo == nil {
+			t.Errorf("update of %s = %+v", aConf, update)
+		}
 	}
 }
