@@ -72,20 +72,20 @@ func selectedProviders(results []Result) map[string][]atom.Match {
 // check incomplete. Broken dependency strings are relevant only when they mention a selected provider.
 func (c *Checker) hasChangedProvider(pkg vdb.Package, view rebuildView, withBdeps bool) bool {
 	problem := func(key string, err error) {
-		if !withBdeps && buildDependency(key) {
+		if !followed(key, withBdeps) {
 			return
 		}
 
 		for cp := range view.providers {
 			if strings.Contains(c.db.Var(pkg, key), cp) {
-				c.Problems = append(c.Problems, pkg.CPV.String()+": "+key+": "+err.Error())
+				c.Problems = append(c.Problems, dependencyProblem(pkg, key, err))
 
 				return
 			}
 		}
 	}
 	for key, tree := range c.db.Dependencies(pkg, problem) {
-		if !withBdeps && buildDependency(key) {
+		if !followed(key, withBdeps) {
 			continue
 		}
 

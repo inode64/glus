@@ -83,14 +83,14 @@ func (c *Checker) rebuildReasons(result Result, view rebuildView, withBdeps bool
 	pkg := *result.Installed
 	use := strings.Fields(c.db.Var(pkg, "USE"))
 	problem := func(key string, err error) {
-		message := pkg.CPV.String() + ": " + key + ": " + err.Error()
+		message := dependencyProblem(pkg, key, err)
 		if !slices.Contains(c.Problems, message) {
 			c.Problems = append(c.Problems, message)
 		}
 	}
 
 	for key, recorded := range c.db.Dependencies(pkg, problem) {
-		if (!withBdeps && buildDependency(key)) || !slices.ContainsFunc(recorded.Leaves(), builtSubSlot) {
+		if !followed(key, withBdeps) || !slices.ContainsFunc(recorded.Leaves(), builtSubSlot) {
 			continue
 		}
 
@@ -144,7 +144,7 @@ func (v rebuildView) bindingProviders(text string) []atom.Match {
 		return nil
 	}
 
-	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
+	dep, err := parseLeaf(text)
 	if err != nil || dep.Blocker || slices.ContainsFunc(v.packages[dep.CP()], dep.Matches) {
 		return nil
 	}
@@ -172,7 +172,7 @@ func subscribesTo(node atom.Node, provider atom.Match) bool {
 			continue
 		}
 
-		dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
+		dep, err := parseLeaf(text)
 		if err == nil && !dep.Blocker && dep.Matches(provider) {
 			return true
 		}
@@ -183,7 +183,7 @@ func subscribesTo(node atom.Node, provider atom.Match) bool {
 
 func satisfiedBy(node atom.Node, packages map[string][]atom.Match) bool {
 	if node.Leaf != "" {
-		dep, err := atom.ParseDep(node.Leaf, atom.DepOptions{Wildcards: false, Blockers: true})
+		dep, err := parseLeaf(node.Leaf)
 		if err != nil {
 			return false
 		}

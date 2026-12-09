@@ -86,12 +86,12 @@ func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []vdb.Package {
 	var found []vdb.Package
 
 	problem := func(key string, err error) {
-		c.Problems = append(c.Problems, pkg.CPV.String()+": "+key+": "+err.Error())
+		c.Problems = append(c.Problems, dependencyProblem(pkg, key, err))
 	}
 
 	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
 	for key, tree := range c.db.Dependencies(pkg, problem) {
-		if !withBdeps && buildDependency(key) {
+		if !followed(key, withBdeps) {
 			continue
 		}
 
@@ -101,8 +101,19 @@ func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []vdb.Package {
 	return found
 }
 
-func buildDependency(key string) bool {
-	return key == "DEPEND" || key == "BDEPEND"
+// followed tells whether emerge follows the dependency variable key: those of the build only with --with-bdeps.
+func followed(key string, withBdeps bool) bool {
+	return withBdeps || key != "DEPEND" && key != "BDEPEND"
+}
+
+// dependencyProblem words why the dependency variable key of pkg could not be read.
+func dependencyProblem(pkg vdb.Package, key string, err error) string {
+	return pkg.CPV.String() + ": " + key + ": " + err.Error()
+}
+
+// parseLeaf parses an atom of a dependency, which may be a blocker.
+func parseLeaf(text string) (atom.Dep, error) {
+	return atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 }
 
 // satisfying are the installed packages that a dependency group pulls in: every member's of an all-of group,
@@ -130,7 +141,7 @@ func (c *Checker) satisfying(node atom.Node) []vdb.Package {
 // version. emerge satisfies a dependency with one package, and leaves alone another slot kept installed, such as
 // an older compiler. A blocker matches none.
 func (c *Checker) matchLeaf(text string) []vdb.Package {
-	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
+	dep, err := parseLeaf(text)
 	if err != nil || dep.Blocker {
 		return nil
 	}
