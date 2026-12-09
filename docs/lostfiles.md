@@ -228,7 +228,11 @@ These hide paths that are expected but that no rule could describe in general.
   package records, run without a controlling terminal: an editor or a `tail`
   started from a shell would otherwise vouch for the lost file it shows. An
   interpreter (a package of `app-shells`, `dev-java` or `dev-lang`, or
-  `net-libs/nodejs`) is the service of the package that records the script
+  `net-libs/nodejs`; on Debian and Ubuntu, a shell such as `bash`, `dash` or
+  `busybox`, `perl`, `nodejs`, or a package whose name begins with that of
+  its language, such as `python3.13-minimal`, `ruby3.3`, `php8.4-cli`,
+  `lua5.4`, `tcl8.6` or `openjdk-21-jre-headless`) is the service of the
+  package that records the script
   it runs, of none when an argument names a file that no package records, as
   a script copied by hand, and else of its own package; a relative argument
   names a file of the working directory of the process. What counts is what

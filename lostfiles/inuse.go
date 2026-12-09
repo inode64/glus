@@ -422,10 +422,47 @@ func interpreter(pkg pkgdb.Package) bool {
 		return true
 	case pkg.Name == "net-libs/nodejs":
 		return true
-	case strings.HasPrefix(pkg.Name, "python3") || strings.HasPrefix(pkg.Name, "openjdk-"):
+	case slices.ContainsFunc(debianInterpreters(), func(language string) bool {
+		return strings.HasPrefix(pkg.Name, language)
+	}):
 		return true
 	default:
-		return slices.Contains([]string{"bash", "dash", "zsh", "perl", "perl-base", "nodejs"}, pkg.Name)
+		return slices.Contains([]string{
+			"bash",
+			"dash",
+			"zsh",
+			"ksh",
+			"mksh",
+			"tcsh",
+			"csh",
+			"fish",
+			"busybox",
+			"busybox-static",
+			"perl",
+			"perl-base",
+			"nodejs",
+		}, pkg.Name)
+	}
+}
+
+// debianInterpreters begin the names of the packages of Debian and Ubuntu whose programs run code, by the version of
+// their language: python3.13-minimal, ruby3.3, php8.4-cli, lua5.4, tcl8.6. Taking a package for one asks more of the
+// files that its programs keep open, never less.
+func debianInterpreters() []string {
+	return []string{
+		"python",
+		"pypy",
+		"ruby",
+		"jruby",
+		"php",
+		"lua",
+		"tcl",
+		"erlang-base",
+		"openjdk-",
+		"mono-runtime",
+		"r-base-core",
+		"guile-",
+		"elixir",
 	}
 }
 

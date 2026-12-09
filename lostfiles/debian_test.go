@@ -69,3 +69,66 @@ func TestScanOnDebian(t *testing.T) {
 		t.Errorf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// A daemon that an interpreter runs from a script copied by hand writes a log that no package records: the
+// interpreter does not vouch for it, as dev-lang/ruby does not on Gentoo.
+func TestAcceptOpenDoesNotTakeWhatADebianInterpreterWritesAsRecorded(t *testing.T) {
+	t.Parallel()
+
+	for pkg, exe := range map[string]string{
+		"bash": "/usr/bin/bash", "python3.13-minimal": "/usr/bin/python3.13", "ruby3.3": "/usr/bin/ruby3.3",
+		"php8.4-cli": "/usr/bin/php8.4", "lua5.4": "/usr/bin/lua5.4", "tcl8.6": "/usr/bin/tclsh8.6",
+		"python2.7-minimal": "/usr/bin/python2.7", "busybox": "/usr/bin/busybox", "mksh": "/usr/bin/mksh",
+	} {
+		events, _ := scan(t, interpreterTree(t, pkg, exe), "/var/log")
+		if want := []string{"file /var/log/tool.log"}; !slices.Equal(events.lost, want) {
+			t.Errorf("with %s: lost %q; want %q", pkg, events.lost, want)
+		}
+	}
+}
+
+// interpreterTree is a Debian where exe of pkg runs /root/tool, which no package records, with no terminal, and
+// keeps /var/log/tool.log open to write.
+func interpreterTree(t *testing.T, pkg, exe string) lostfiles.Config {
+	t.Helper()
+
+	dir := t.TempDir()
+	file := func(name, content string) { vdbtest.File(t, dir, name, content) }
+
+	file("/etc/os-release", "ID=debian\nVERSION_ID=\"13\"\n")
+	file(exe, "elf")
+	file("/root/tool", "#!script copied by hand\n")
+	file("/var/log/tool.log", "log\n")
+	dpkgtest.Install(t, dir, dpkgtest.New("base-files", "13"), "/etc", "/usr", "/usr/bin", "/var", "/var/log", "/root")
+	dpkgtest.Install(t, dir, dpkgtest.New(pkg, "1.0-1"), exe)
+
+	for name, target := range map[string]string{
+		"/proc/self": "600", "/proc/600/ns/mnt": "mnt:[1]", "/proc/900/ns/mnt": "mnt:[1]", "/proc/900/exe": exe,
+		"/proc/900/fd/3": "/var/log/tool.log",
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	file("/proc/900/fdinfo/3", "pos:\t0\nflags:\t0102001\n")
+	file("/proc/900/stat", "900 (tool) S 1 1 1 0 -1")
+	file("/proc/900/cmdline", filepath.Base(exe)+"\x00/root/tool\x00")
+	file("/proc/600/stat", "600 (glus) S 1 1 1 0 -1")
+
+	root := vdbtest.Root(t, dir)
+
+	files, err := rules.Load(root, rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	vdbtest.File(t, filepath.Dir(mountinfo), "/mountinfo", "")
+
+	return lostfiles.Config{
+		Root: root, Rules: files, Init: "", MountInfo: mountinfo, Strict: false, NoStateDirs: false,
+		NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
+		ReportPruned: false, Force: false, InUse: false, AcceptOpen: true,
+	}
+}
