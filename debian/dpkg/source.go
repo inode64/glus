@@ -49,6 +49,12 @@ func (s *Source) Packages(ctx context.Context) ([]pkgdb.Package, error) {
 		return nil, err
 	}
 
+	return s.Load(records), nil
+}
+
+// Load takes records, which the database read, for the packages whose contents the source finds, and lists those
+// whose files are on disk, as Packages does.
+func (s *Source) Load(records []Package) []pkgdb.Package {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -61,7 +67,7 @@ func (s *Source) Packages(ctx context.Context) ([]pkgdb.Package, error) {
 		}
 	}
 
-	return packages, nil
+	return packages
 }
 
 // Contents calls visit for every path that pkg installed. dpkg records the checksums of its files and of its

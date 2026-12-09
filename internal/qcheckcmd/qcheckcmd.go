@@ -194,11 +194,7 @@ func openDpkg(ctx context.Context, root *fsroot.Root, opts *options) (database, 
 	}
 
 	source := status.Source()
-
-	installed, err := source.Packages(ctx)
-	if err != nil {
-		return none, cli.ExitIncomplete, err
-	}
+	installed := source.Load(records)
 
 	chosen, err := chooseDpkg(records, opts.packages)
 	if err != nil {

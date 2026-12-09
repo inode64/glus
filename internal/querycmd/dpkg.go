@@ -32,16 +32,14 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	}
 
 	records, err := database.Packages(ctx)
-	if err == nil {
-		// The source finds the contents of the packages that it read.
-		_, err = source.Packages(ctx)
-	}
-
 	if err != nil {
 		o.problem(err.Error(), cli.ExitIncomplete)
 
 		return
 	}
+
+	// The source finds the contents of the packages that it took.
+	source.Load(records)
 
 	chosen, unmatched, err := dpkg.Select(records, opts.args)
 	if err != nil {
