@@ -70,10 +70,7 @@ func (d *doctor) boot() finding {
 		return unknown(name, err)
 	}
 
-	largest := int64(0)
-	for _, kernel := range list {
-		largest = max(largest, bootSize(d.root, kernel))
-	}
+	_, largest := largestKernel(d.root, list)
 
 	summary := cli.Human(int64(free)) + " free"
 	if largest == 0 {
@@ -92,6 +89,21 @@ func (d *doctor) boot() finding {
 	}
 
 	return found(name, stateOK, summary, "", nil)
+}
+
+// largestKernel is the kernel of list whose files take the most room in /boot, and how much, or none and 0.
+func largestKernel(root *fsroot.Root, list []kernels.Kernel) (kernels.Kernel, int64) {
+	var largest kernels.Kernel
+
+	size := int64(0)
+
+	for _, kernel := range list {
+		if kernelSize := bootSize(root, kernel); kernelSize > size {
+			largest, size = kernel, kernelSize
+		}
+	}
+
+	return largest, size
 }
 
 // bootSize is how much the files of kernel in /boot take, without the .old copies that make install keeps when it

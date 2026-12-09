@@ -120,16 +120,7 @@ func (j *job) bootRoom() bool {
 		j.run.warn("Unable to read the kernels: " + err.Error())
 	}
 
-	var largest kernels.Kernel
-
-	size := int64(0)
-
-	for _, kernel := range found {
-		if kernelSize := bootSize(root, kernel); kernelSize > size {
-			largest, size = kernel, kernelSize
-		}
-	}
-
+	largest, size := largestKernel(root, found)
 	if size == 0 {
 		return true
 	}
