@@ -16,7 +16,8 @@ glus security --json  # as one JSON object
 glus security: 2 of 3872 advisories affect the system
 ```
 
-Run after an update, it tells what the update left pending.
+Run after an update, it tells what the update left pending. Debian and Ubuntu
+have [their own source](#debian-and-ubuntu).
 
 ## What it tells
 
@@ -94,3 +95,32 @@ not checked.
 | 1 | Some advisories affect the system. |
 | 2 | Usage or configuration errors, such as a system without a main repository or a tree that is not mounted. |
 | 3 | Incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system. |
+
+## Debian and Ubuntu
+
+Debian and Ubuntu publish their security fixes in archives of their own, such
+as `trixie-security` and `noble-security`. On them, `glus security` tells the
+installed packages that one of those archives offers an upgrade of, as
+`apt-get -s dist-upgrade` tells them from the package lists that `glus sync`
+last updated: it needs no network, takes no lock and changes nothing. It names
+no advisory, DSA or USN, which the package lists do not hold.
+
+```text
+openssl: 3.0.13-0ubuntu3.4: upgrade to 3.0.13-0ubuntu3.5 of Ubuntu:24.04/noble-security
+nano: 7.2-2build1: upgrade to 7.2-2ubuntu0.1 of Ubuntu:24.04/noble-security; held at its version, which glus update keeps
+glus security: 2 of 4 upgradable packages have security upgrades
+glus security: the archives of Proxmox tell no security upgrades: glus update installs theirs with the rest
+```
+
+The packages held with `apt-mark hold`, which `glus update` leaves at their
+versions, are told too, and so are the upgrades that Ubuntu phases in. A
+package that the upgrade would install anew, such as the kernel of a new ABI,
+comes with the upgrade of another package, which is told. The archives of
+others than Debian and Ubuntu, such as those of Proxmox VE, have no security
+archive: their upgrades are not told, and the summary names them.
+
+`--json` writes the packages, with their installed version, their upgrade, the
+security archive and whether they are held, the origins of the other archives,
+and how many installed packages have upgrades. `--root` is only for Gentoo:
+apt-get tells the upgrades of the running system. Exit status 3 tells that
+apt-get failed, with its error.

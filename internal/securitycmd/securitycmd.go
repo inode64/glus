@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
@@ -30,15 +32,22 @@ as glsa-check -t all of Portage does, and the version that fixes each package: t
 in its slot, of those the advisory names unaffected. Run after an update, it tells what is still pending. The
 advisories that glsa-check --inject marked as applied are left out.
 
+On Debian and Ubuntu, it tells instead the installed packages that a security archive offers upgrades of, such as
+trixie-security or noble-security, as apt-get -s dist-upgrade tells them from the package lists that glus sync
+updated, without advisory ids. A held package is told too, as glus update does not upgrade it. The archives
+without security archives, such as Proxmox VE's, tell no security upgrades.
+
 Options:
-  --root DIR    check the system mounted at DIR instead of /
-  --json        write one JSON object: the advisories that affect the system, with their packages
+  --root DIR    check the system mounted at DIR instead of /, on Gentoo
+  --json        write one JSON object: the advisories that affect the system, with their packages, or the
+                security upgrades
 
 Each affected package is a line: the advisory, the installed version, the title of the advisory and what fixes
-it; a summary follows on standard error.
+it, or on Debian and Ubuntu, the package, its version and its upgrade; a summary follows on standard error.
 
 Exit status: 0 no advisory affects the system, 1 some advisories affect it, 2 usage or configuration errors,
-3 incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system.
+3 incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system, or
+apt-get failed.
 `
 
 // errNoAdvisories reports a system whose main repository holds no advisories.
@@ -76,6 +85,19 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
+	}
+
+	tree, err := fsroot.New(*root)
+	if err != nil {
+		return cli.Fail(stderr, command, err, cli.ExitUsage)
+	}
+
+	if distro.Detect(tree).Family == distro.Debian {
+		if filepath.Clean(*root) != "/" {
+			return cli.Fail(stderr, command, errRootOnDebian, cli.ExitUsage)
+		}
+
+		return runApt(ctx, tree, *asJSON, stdout, stderr)
 	}
 
 	checked, err := check(ctx, *root)
