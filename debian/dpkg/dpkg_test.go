@@ -3,6 +3,7 @@ package dpkg_test
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ Version: 13.8+deb13u8
 Conffiles:
  /etc/debian_version 5083b062d604e11d8d155d0a1b80fe49
  /etc/old name with spaces 0123456789abcdef0123456789abcdef obsolete
+ /etc/gone.conf 72cfd272ace172fa35026445fbef9b03 obsolete remove-on-upgrade
 Description: Debian base system miscellaneous files
  This package contains the basic filesystem hierarchy of a Debian system.
  .
@@ -75,8 +77,12 @@ func checkBaseFiles(t *testing.T, base dpkg.Package) {
 	t.Helper()
 
 	want := []dpkg.Conffile{
-		{Path: "/etc/debian_version", MD5: "5083b062d604e11d8d155d0a1b80fe49", Obsolete: false},
-		{Path: "/etc/old name with spaces", MD5: "0123456789abcdef0123456789abcdef", Obsolete: true},
+		{Path: "/etc/debian_version", MD5: "5083b062d604e11d8d155d0a1b80fe49", Obsolete: false, RemoveOnUpgrade: false},
+		{
+			Path: "/etc/old name with spaces", MD5: "0123456789abcdef0123456789abcdef", Obsolete: true,
+			RemoveOnUpgrade: false,
+		},
+		{Path: "/etc/gone.conf", MD5: "72cfd272ace172fa35026445fbef9b03", Obsolete: true, RemoveOnUpgrade: true},
 	}
 	if base.Name != "base-files" || base.InstalledSize != 500 || !slices.Equal(base.Conffiles, want) ||
 		base.ID() != "base-files=13.8+deb13u8" || base.Unfinished() || base.Held() {
@@ -314,6 +320,59 @@ func TestContentsOfARemovedPackage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+// dpkg removed the file of a removed package that it was to remove on upgrade, but keeps it in the record.
+func TestContentsLeavesOutWhatDpkgRemovedOnUpgrade(t *testing.T) {
+	t.Parallel()
+
+	const list = dpkg.DatabaseDir + "/info/rou.list"
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, path.Join(dpkg.DatabaseDir, dpkg.StatusFile), "Package: rou\n"+
+		"Status: deinstall ok config-files\nArchitecture: all\nVersion: 2.0\nConffiles:\n"+
+		" /etc/rou/keep.conf ccc87e7257869ad33a6a0bd9e28a4ae4\n"+
+		" /etc/rou/rou.conf 72cfd272ace172fa35026445fbef9b03 remove-on-upgrade\n"+
+		" /etc/rou/obs.conf e73af36376314c7c0022cb1d204f76b3 obsolete\n\n")
+	vdbtest.File(t, dir, list, "/.\n/etc\n/etc/rou\n/etc/rou/keep.conf\n/etc/rou/obs.conf\n")
+
+	database, err := dpkg.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := database.Source()
+
+	packages, err := source.Packages(t.Context())
+	if err != nil || len(packages) != 1 {
+		t.Fatalf("Packages() = %v, %v; want rou", packages, err)
+	}
+
+	for _, want := range [][]string{
+		{"/etc", "/etc/rou", "/etc/rou/keep.conf", "/etc/rou/obs.conf"},
+		// Without the list, the record tells what is left.
+		{"/etc/rou/keep.conf", "/etc/rou/obs.conf"},
+	} {
+		var got []string
+
+		_, err = source.Contents(packages[0], func(entry pkgdb.Entry) error {
+			got = append(got, entry.Path)
+
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("Contents() = %q; want %q", got, want)
+		}
+
+		err = os.RemoveAll(filepath.Join(dir, list))
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

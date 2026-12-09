@@ -104,8 +104,8 @@ func (s *Source) Contents(pkg pkgdb.Package, visit func(pkgdb.Entry) error) (int
 		}
 
 		// dpkg rewrites the list of a removed package with the configuration files that it left, but a package
-		// may have lost its list.
-		if record.State == ConfigFiles && !slices.Contains(names, conffile.Path) {
+		// may have lost its list. Those to remove on upgrade it removed already.
+		if record.State == ConfigFiles && !conffile.RemoveOnUpgrade && !slices.Contains(names, conffile.Path) {
 			names = append(names, conffile.Path)
 		}
 	}

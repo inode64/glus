@@ -61,8 +61,9 @@ type Conffile struct {
 	Path string
 	// MD5 is the checksum of the file as the package shipped it, or "newconffile" while dpkg installs it.
 	MD5 string
-	// Obsolete tells that the package no longer ships the file, which stays.
-	Obsolete bool
+	// Obsolete tells that the package no longer ships the file, which stays, and RemoveOnUpgrade that dpkg removed
+	// it, or removes it on the next upgrade.
+	Obsolete, RemoveOnUpgrade bool
 }
 
 // Present tells whether the files of the package are on disk: every state but not-installed.
@@ -233,13 +234,17 @@ func parseConffiles(field string) []Conffile {
 
 	for line := range strings.SplitSeq(field, "\n") {
 		line = strings.TrimSpace(line)
+		conffile := Conffile{Path: "", MD5: "", Obsolete: false, RemoveOnUpgrade: false}
 
-		obsolete := false
+		// The flags follow the checksum, in either order.
+		for trimmed := true; trimmed; {
+			var obsolete, remove bool
 
-		for _, flag := range []string{" obsolete", " remove-on-upgrade"} {
-			if trimmed, found := strings.CutSuffix(line, flag); found {
-				line, obsolete = trimmed, true
-			}
+			line, obsolete = strings.CutSuffix(line, " obsolete")
+			line, remove = strings.CutSuffix(line, " remove-on-upgrade")
+			conffile.Obsolete = conffile.Obsolete || obsolete
+			conffile.RemoveOnUpgrade = conffile.RemoveOnUpgrade || remove
+			trimmed = obsolete || remove
 		}
 
 		// The path may hold spaces; the checksum, after the last, does not.
@@ -248,7 +253,8 @@ func parseConffiles(field string) []Conffile {
 			continue
 		}
 
-		conffiles = append(conffiles, Conffile{Path: line[:last], MD5: line[last+1:], Obsolete: obsolete})
+		conffile.Path, conffile.MD5 = line[:last], line[last+1:]
+		conffiles = append(conffiles, conffile)
 	}
 
 	return conffiles
