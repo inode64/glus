@@ -398,7 +398,7 @@ func TestRulesTestTakesVersions(t *testing.T) {
 		"/usr/lib/python3.14/x/__pycache__/m.cpython-38.pyc"
 
 	for list, want := range map[string]string{
-		"dev-lang/python-3.14.10_p1\n": "covered  " + current + "  # dev-lang/python.conf:9: ",
+		"dev-lang/python-3.14.10_p1\n": "covered  " + current + "  # dev-lang/python.conf:10: ",
 		"dev-lang/python\n":            "visible  " + current + "\n",
 	} {
 		installed := filepath.Join(t.TempDir(), "installed")

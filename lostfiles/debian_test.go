@@ -181,3 +181,52 @@ func TestScanReportsWhatDpkgSetAsideInTheConfigurationOfApt(t *testing.T) {
 		t.Errorf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// Ubuntu 18.04 has Python 3.6 by default, and 3.8 beside it: the bytecode of both is expected, and not that of a
+// removed 3.7.
+func TestScanExpectsTheBytecodeOfEachPythonOfDebian(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := func(name, content string) { vdbtest.File(t, dir, name, content) }
+
+	file("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\n")
+	file("/usr/bin/python3.6", "elf")
+	file("/usr/bin/python3.8", "elf")
+	file("/usr/lib/python3/dist-packages/foo.py", "foo")
+
+	for _, version := range []string{"36", "37", "38"} {
+		file("/usr/lib/python3/dist-packages/__pycache__/foo.cpython-"+version+".pyc", "bytecode")
+	}
+
+	dpkgtest.Install(t, dir, dpkgtest.New("base-files", "10.1ubuntu2"), "/etc", "/etc/os-release", "/usr",
+		"/usr/lib", "/usr/bin")
+	dpkgtest.Install(t, dir, dpkgtest.New("python3-minimal", "3.6.7-1~18.04"))
+	dpkgtest.Install(t, dir, dpkgtest.New("python3.6-minimal", "3.6.9-1~18.04ubuntu1"), "/usr/bin/python3.6")
+	dpkgtest.Install(t, dir, dpkgtest.New("python3.8-minimal", "3.8.0-3ubuntu1~18.04.2"), "/usr/bin/python3.8")
+	dpkgtest.Install(t, dir, dpkgtest.New("python3-foo", "1"), "/usr/lib/python3", "/usr/lib/python3/dist-packages",
+		"/usr/lib/python3/dist-packages/foo.py")
+
+	root := vdbtest.Root(t, dir)
+
+	files, err := rules.Load(root, rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+	vdbtest.File(t, filepath.Dir(mountinfo), "/mountinfo", "")
+
+	events, _ := scan(t, lostfiles.Config{
+		Root: root, Rules: files, Init: "", MountInfo: mountinfo, Strict: false, NoStateDirs: false,
+		NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
+		ReportPruned: false, Force: false, InUse: false, AcceptOpen: false,
+	}, "/usr")
+
+	want := []string{"file /usr/lib/python3/dist-packages/__pycache__/foo.cpython-37.pyc"}
+	if !slices.Equal(events.lost, want) {
+		t.Errorf("lost %q; want %q", events.lost, want)
+	}
+}
