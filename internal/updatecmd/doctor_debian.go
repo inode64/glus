@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -207,12 +206,8 @@ func securityUpgrades(plan apt.Plan, err error) finding {
 		}
 	}
 
-	if len(items) == 0 {
-		return found(name, stateOK, "no security upgrade waits", "", nil)
-	}
-
-	return found(name, stateAttention, cli.Plural(len(items), "security upgrade waits", "security upgrades wait"),
-		updateHint, items)
+	return tally(name, "no security upgrade waits", "security upgrade waits", "security upgrades wait", updateHint,
+		items)
 }
 
 // unfinished tells the packages that dpkg left between two states, as an upgrade that was interrupted does.
@@ -231,12 +226,8 @@ func (d *doctor) unfinished() finding {
 		}
 	}
 
-	if len(items) == 0 {
-		return found(name, stateOK, "dpkg left no package unfinished", "", nil)
-	}
-
-	return found(name, stateAttention, cli.Plural(len(items), "package", "packages")+" left unfinished by dpkg",
-		maintainHint, items)
+	return tally(name, "dpkg left no package unfinished", "package left unfinished by dpkg",
+		"packages left unfinished by dpkg", maintainHint, items)
 }
 
 // dpkgUpdates tells the configuration files with updates that dpkg and ucf set aside.
@@ -270,10 +261,7 @@ func (d *doctor) held() finding {
 		return found(name, stateOK, "no package is held", "", nil)
 	}
 
-	summary := "1 package is held at its version"
-	if len(items) > 1 {
-		summary = strconv.Itoa(len(items)) + " packages are held at their versions"
-	}
+	summary := cli.Plural(len(items), "package is held at its version", "packages are held at their versions")
 
 	return found(name, stateOK, summary, "apt-mark unhold releases a package", items)
 }
@@ -299,10 +287,8 @@ func (d *doctor) removedConfig() finding {
 		return found(name, stateOK, "no removed package keeps its configuration", "", nil)
 	}
 
-	summary := "1 removed package keeps its configuration files"
-	if len(items) > 1 {
-		summary = strconv.Itoa(len(items)) + " removed packages keep their configuration files"
-	}
+	summary := cli.Plural(len(items), "removed package keeps its configuration files",
+		"removed packages keep their configuration files")
 
 	return found(name, stateOK, summary, "apt-get purge removes them", items)
 }
