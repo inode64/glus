@@ -11,7 +11,7 @@ var (
 	// implementations that an ebuild supports, such as PYTHON_COMPAT, are USE flags of its metadata: a change of
 	// those built is a change of USE, which emerge --changed-use rebuilds.
 	unneeded = regexp.MustCompile(`^[ \t]*(?:(?:elog|einfo|ewarn)(?:[ \t]|$)|ruby_add_[a-z]*depend(?:[ \t]|$)|` +
-		`(?:[A-Z_]*DEPEND|[A-Z_]*_COMPAT|[A-Z_]*_REQ_USE|USE_RUBY|KEYWORDS|DESCRIPTION|HOMEPAGE|LICENSE|IUSE|` +
+		`(?:[A-Z0-9_]*DEPEND|[A-Z0-9_]*_COMPAT|[A-Z0-9_]*_REQ_USE|USE_RUBY|KEYWORDS|DESCRIPTION|HOMEPAGE|LICENSE|IUSE|` +
 		`REQUIRED_USE|RESTRICT|PROPERTIES|SRC_URI)\+?=)`)
 	// keywords is a KEYWORDS assignment, on one line or more.
 	keywords = regexp.MustCompile(`(?m)^[ \t]*KEYWORDS="([^"]*)"`)

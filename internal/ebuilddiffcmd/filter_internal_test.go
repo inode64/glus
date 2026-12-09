@@ -22,6 +22,7 @@ RDEPEND="
 ruby_add_rdepend "
 	dev-ruby/b
 "
+X86_FIRMWARE_DEPEND="sys-firmware/seabios"
 PATCHES=( "${FILESDIR}"/fix.patch )
 
 pkg_postinst() {
@@ -37,10 +38,10 @@ pkg_postinst() {
 	want := []line{
 		{text: eapi, number: 2},
 		{text: "inherit python-r1", number: 5},
-		{text: `PATCHES=( "${FILESDIR}"/fix.patch )`, number: 15},
-		{text: "pkg_postinst() {", number: 17},
-		{text: "\telog_extra", number: 23},
-		{text: "}", number: 24},
+		{text: `PATCHES=( "${FILESDIR}"/fix.patch )`, number: 16},
+		{text: "pkg_postinst() {", number: 18},
+		{text: "\telog_extra", number: 24},
+		{text: "}", number: 25},
 	}
 
 	got := meaningful(ebuild)
