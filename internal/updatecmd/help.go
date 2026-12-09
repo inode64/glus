@@ -148,9 +148,10 @@ const (
 	debianHelpHead = `  Gentoo Linux Utility Suite: maintenance run
 
   Usage: glus update [--dry-run|--plan] [OPTION]...
-  Keep Debian or Ubuntu up to date with apt: update the package lists,
-  upgrade the packages, keeping the local configuration files, and check
-  that the system is correct.
+  Keep Debian or Ubuntu up to date with apt: update the package lists, have
+  dpkg finish what an interrupted upgrade left, upgrade the packages,
+  keeping the local configuration files, and check that the system is
+  correct.
 
   APT OPTIONS:
      -S, --[no-]sync, ${GLUS_SYNC}
@@ -162,8 +163,7 @@ const (
         (default: "{pretend}")
 
      -c --[no-]check, ${GLUS_CHECK}
-        Check the system: configure what dpkg left unconfigured, and check the
-        dependencies with apt-get check.
+        Check the dependencies with apt-get check.
         (default: {check})
 
      --[no-]qcheck, ${GLUS_QCHECK}

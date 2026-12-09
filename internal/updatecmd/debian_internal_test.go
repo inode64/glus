@@ -77,6 +77,19 @@ func TestDebianDescribesTheCommandsOfApt(t *testing.T) {
 	}
 }
 
+func TestDebianMaintainTakesNoFreeSpace(t *testing.T) {
+	t.Parallel()
+
+	fix := newDebianFixture(t, "")
+	fix.command = maintainCommand
+
+	got := fix.run(t, "--help")
+	assertStatus(t, got, cli.ExitOK)
+	assertLacks(t, got.stdout, "--min-free-gb")
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag, "--min-free-gb", "1"), cli.ExitUsage)
+}
+
 // aptCall is how the runs call apt-get, before its arguments.
 const aptCall = aptGetFn + " -q -o DPkg::Lock::Timeout=600 "
 

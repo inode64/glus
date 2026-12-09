@@ -356,6 +356,11 @@ func (s *settings) options() map[string]option {
 		}
 	}
 
+	// glus maintain checks no free space on Debian and Ubuntu, where it builds and downloads nothing.
+	if s.debian && s.command == maintainCommand {
+		delete(options, "--min-free-gb")
+	}
+
 	return options
 }
 
