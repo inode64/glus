@@ -63,7 +63,7 @@ func Review(ctx context.Context, root *fsroot.Root, fix bool) (Report, error) {
 	check := checker{root: root, cfg: cfg, installed: vdb.ByCP(packages), report: report}
 	files := map[string][]string{}
 
-	for _, name := range []string{config.WorldFile, config.WorldSetsFile} {
+	for _, name := range worldFiles() {
 		lines, readErr := readWorld(root, name)
 		if readErr != nil {
 			return check.report, readErr
@@ -197,4 +197,9 @@ func (c *checker) available(dep atom.Dep) (string, bool, error) {
 	}
 
 	return "no visible ebuilds; installed selection retained", false, nil
+}
+
+// worldFiles are the files of the world set: the packages, and the sets.
+func worldFiles() []string {
+	return []string{config.WorldFile, config.WorldSetsFile}
 }

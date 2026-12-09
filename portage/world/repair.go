@@ -31,7 +31,7 @@ func lockWorld(root *fsroot.Root, fix bool) (func(), error) {
 		return unlock, err
 	}
 
-	for _, file := range []string{config.WorldFile, config.WorldSetsFile} {
+	for _, file := range worldFiles() {
 		lock, lockErr := portagelock.Lock(root.Host(path.Join(dir, path.Base(file))))
 		if lockErr != nil {
 			unlock()
@@ -46,7 +46,7 @@ func lockWorld(root *fsroot.Root, fix bool) (func(), error) {
 }
 
 func repair(ctx context.Context, root *fsroot.Root, files map[string][]string, report *Report) error {
-	for _, name := range []string{config.WorldFile, config.WorldSetsFile} {
+	for _, name := range worldFiles() {
 		remove := map[int]bool{}
 
 		for _, finding := range report.Findings {
