@@ -127,7 +127,7 @@ func TestChangesShowInTheColoursOfDiff(t *testing.T) {
 	screen := list.View(rows, columns)
 
 	want := []string{
-		tui.Reverse + "app-misc/foo-1::gentoo  rebuild  1 line added; keyword ~amd64 -> amd64  package 2 of 2" + tui.Plain,
+		tui.Reverse + "rebuild  app-misc/foo-1::gentoo  1 line added; keyword ~amd64 -> amd64  2 of 2" + tui.Plain,
 		tui.Yellow + "keyword ~amd64 -> amd64" + tui.Plain,
 		tui.Bold + "--- /var/db/pkg/app-misc/foo-1/foo-1.ebuild" + tui.Plain,
 		tui.Bold + "+++ /var/db/repos/gentoo/app-misc/foo/foo-1.ebuild" + tui.Plain,
@@ -150,15 +150,16 @@ func TestChangesShowInTheColoursOfDiff(t *testing.T) {
 	press(t, list, "p")
 	screen = list.View(rows, columns)
 
-	if !strings.HasSuffix(plain(screen[0]), "package 1 of 2") || screen[5] != tui.Red+"-src_install() {"+tui.Plain {
+	if !strings.HasSuffix(plain(screen[0]), "  1 of 2") || screen[5] != tui.Red+"-src_install() {"+tui.Plain {
 		t.Fatalf("p did not show baz: %q", screen)
 	}
 
 	// No package before the first: p stays on it, and q goes back to the list with the cursor on it.
 	press(t, list, "p", "q")
 
-	if list.open != -1 || list.cursor != 0 || !strings.HasPrefix(list.View(rows, columns)[1], tui.Reverse) {
-		t.Fatalf("q left open %d, cursor %d", list.open, list.cursor)
+	if screen = list.View(rows, columns); !strings.HasPrefix(plain(screen[0]), "glus ebuild-diff ") ||
+		!strings.HasPrefix(screen[1], tui.Reverse) {
+		t.Fatalf("q did not go back to the list with the cursor on baz: %q", screen)
 	}
 
 	if !list.Handle(t.Context(), "q", rows, func() {}) {
@@ -171,7 +172,7 @@ func TestChangesScroll(t *testing.T) {
 
 	list := screenOf(t, changed(t))
 	// The two lines of the body show the keyword and the name of the installed ebuild of foo, out of its 11 lines.
-	small := headerLines + 2 + footerLines
+	const small = 5
 
 	for _, key := range []string{"j", tui.KeyEnter, tui.KeyDown} {
 		if list.Handle(t.Context(), key, small, func() {}) {
@@ -274,15 +275,15 @@ func TestERebuildsAtOnce(t *testing.T) {
 	list := screenOf(t, changed(t))
 	press(t, list, tui.KeyEnter)
 
-	if !list.Handle(t.Context(), "e", rows, func() {}) || !list.emerge {
+	if !list.Handle(t.Context(), "e", rows, func() {}) || !list.Acted {
 		t.Fatal("e did not close the list to rebuild")
 	}
 
 	list = screenOf(t, changed(t))
 	press(t, list, " ", "j", " ", "e")
 
-	if list.emerge || list.status != "nothing to rebuild: every package is left out" {
-		t.Fatalf("e with every package left out: emerge %t, status %q", list.emerge, list.status)
+	if list.Acted || list.Status != "nothing to rebuild: every package is left out" {
+		t.Fatalf("e with every package left out: emerge %t, status %q", list.Acted, list.Status)
 	}
 }
 

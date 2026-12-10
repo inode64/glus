@@ -1,0 +1,282 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"unicode/utf8"
+)
+
+// pickerChrome are the lines of a Picker around its rows: the header, the status and the keys.
+const pickerChrome = 3
+
+// Choice is an item of a Picker, in or out of its action.
+type Choice struct {
+	// Name is how the status line names it; Row what the list shows of it, after its state.
+	Name string
+	Row  string
+	// Locked is the state of a choice that stays out of the action whatever the keys, such as "kept", and Why tells
+	// why on the status line, such as "running"; Locked is empty for a choice that the keys take in and out.
+	Locked string
+	Why    string
+	// Out tells that it is left out of the action.
+	Out bool
+}
+
+// Line is a line of the details of a choice, with the escape sequence of its colour or none.
+type Line struct {
+	Style string
+	Text  string
+}
+
+// Picker is a full-screen list of choices, each in or out of an action that one key runs, with the details of one
+// on a page of their own. Space or x takes the choice under the cursor in or out, Enter shows its details, n and p
+// the next and previous, and the key of the action closes the list, after a question when it asks one; q closes it
+// without the action.
+type Picker struct {
+	// Header is the first line of the list, drawn again after each key, so that it can count the choices in.
+	Header func() string
+	// Details are the lines that tell more of the choice at index; without them Enter does nothing.
+	Details func(index int) []Line
+	// Check tells why the action does not run now, such as nothing being in it, or is empty when it runs.
+	Check func() string
+	// Confirm is the question that the action asks before it runs, answered with y; without it, it runs at once.
+	Confirm func() string
+	// In and Out are the states of the choices in and out of the action, as the rows tell them, and InNote and
+	// OutNote what the status line says when a choice goes in or out, after its name.
+	In, Out         string
+	InNote, OutNote string
+	// ActKey is the key of the action. ListKeys and DetailKeys tell the keys at the foot of the list and of the
+	// details.
+	ActKey     string
+	ListKeys   string
+	DetailKeys string
+	Status     string
+	Choices    []Choice
+	// details are the lines of the choice open, or -1 on the list.
+	details []Line
+	open    int
+	cursor  int
+	offset  int
+	scroll  int
+	// asking tells that the next key answers the question of the action.
+	asking bool
+	// Acted tells that the list closed to run the action.
+	Acted bool
+}
+
+// NewPicker is a picker of choices, all of them in the action but the locked ones and those already out, with no
+// details open. The caller sets the rest.
+func NewPicker(choices []Choice) *Picker {
+	return &Picker{
+		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, In: "", Out: "", InNote: "",
+		OutNote: "", ActKey: "", ListKeys: "", DetailKeys: "", Status: "", Choices: choices, details: nil, open: -1,
+		cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
+	}
+}
+
+// Handle acts on a key. It reports whether the list closes: with q on the list, Ctrl-C anywhere, or the action.
+func (p *Picker) Handle(_ context.Context, key string, rows int, _ func()) bool {
+	page := max(rows-pickerChrome, 1)
+
+	switch {
+	case p.asking:
+		p.asking = false
+		p.Acted = key == "y" || key == "Y"
+
+		if !p.Acted {
+			p.Status = "not done"
+		}
+
+		return p.Acted
+	case key == KeyInterrupt:
+		return true
+	case key == p.ActKey && p.ActKey != "":
+		return p.act()
+	case p.open >= 0:
+		p.handleDetails(key, page)
+
+		return false
+	}
+
+	switch key {
+	case "q", KeyEscape:
+		return true
+	case KeyEnter, KeyRight, "l":
+		p.show(p.cursor)
+	case " ", "x":
+		p.Toggle(p.cursor)
+	default:
+		p.cursor, _ = Move(key, p.cursor, len(p.Choices), page)
+	}
+
+	return false
+}
+
+// View draws the list or the details of a choice, rows lines of at most columns characters.
+func (p *Picker) View(rows, columns int) []string {
+	body := max(rows-pickerChrome, 1)
+
+	if p.open >= 0 {
+		return p.viewDetails(body, columns)
+	}
+
+	p.offset = Follow(p.cursor, p.offset, body, len(p.Choices))
+	width := p.stateWidth()
+	lines := []string{Header(p.Header(), columns)}
+
+	for row := range body {
+		index := p.offset + row
+
+		switch {
+		case index >= len(p.Choices):
+			lines = append(lines, "")
+		case index == p.cursor:
+			lines = append(lines, Highlight("", p.row(index, width), columns))
+		default:
+			lines = append(lines, Fit(p.row(index, width), columns))
+		}
+	}
+
+	return append(lines, Fit(p.Status, columns), Fit(p.ListKeys, columns))
+}
+
+// Chosen are the indexes of the choices in the action.
+func (p *Picker) Chosen() []int {
+	chosen := make([]int, 0, len(p.Choices))
+
+	for index, choice := range p.Choices {
+		if !choice.Out && choice.Locked == "" {
+			chosen = append(chosen, index)
+		}
+	}
+
+	return chosen
+}
+
+// Toggle takes the choice at index in or out of the action, unless it is locked, and tells it on the status line.
+func (p *Picker) Toggle(index int) {
+	if index < 0 || index >= len(p.Choices) {
+		return
+	}
+
+	choice := &p.Choices[index]
+
+	switch {
+	case choice.Locked != "":
+		p.Status = choice.Name + ": " + choice.Locked
+		if choice.Why != "" {
+			p.Status += ": " + choice.Why
+		}
+	case choice.Out:
+		choice.Out = false
+		p.Status = choice.Name + " " + p.InNote
+	default:
+		choice.Out = true
+		p.Status = choice.Name + " " + p.OutNote
+	}
+}
+
+// act reports whether the list closes to run the action, at once or after its question. Else it tells why not.
+func (p *Picker) act() bool {
+	if p.Check != nil {
+		if why := p.Check(); why != "" {
+			p.Status = why
+
+			return false
+		}
+	}
+
+	if p.Confirm != nil {
+		p.asking = true
+		p.Status = p.Confirm() + " y/N"
+
+		return false
+	}
+
+	p.Acted = true
+
+	return true
+}
+
+func (p *Picker) handleDetails(key string, page int) {
+	switch key {
+	case "q", KeyEscape, KeyLeft, "h":
+		p.open = -1
+	case " ", "x":
+		p.Toggle(p.open)
+	case "n", KeyTab:
+		p.show(p.open + 1)
+	case "p", KeyBacktab:
+		p.show(p.open - 1)
+	default:
+		// The last position shows the last page of the details.
+		p.scroll, _ = Move(key, p.scroll, len(p.details)-page+1, page)
+	}
+}
+
+// show opens the details of the choice at index, when there is one and the picker has details, and puts the cursor
+// of the list on it.
+func (p *Picker) show(index int) {
+	if p.Details == nil || index < 0 || index >= len(p.Choices) {
+		return
+	}
+
+	p.open, p.cursor, p.scroll = index, index, 0
+	p.details = p.Details(index)
+}
+
+// viewDetails draws the details of the open choice, from the line scrolled to.
+func (p *Picker) viewDetails(body, columns int) []string {
+	header := fmt.Sprintf("%s  %s  %d of %d", p.state(p.open), p.Choices[p.open].Row, p.open+1, len(p.Choices))
+	lines := []string{Header(header, columns)}
+
+	for row := range body {
+		index := p.scroll + row
+		if index >= len(p.details) {
+			lines = append(lines, "")
+
+			continue
+		}
+
+		line := p.details[index]
+
+		text := Fit(line.Text, columns)
+		if line.Style != "" {
+			text = line.Style + text + Plain
+		}
+
+		lines = append(lines, text)
+	}
+
+	return append(lines, Fit(p.Status, columns), Fit(p.DetailKeys, columns))
+}
+
+// row is the line of the choice at index on the list: its state, in a column width wide, and its row.
+func (p *Picker) row(index, width int) string {
+	return fmt.Sprintf("%-"+strconv.Itoa(width)+"s  %s", p.state(index), p.Choices[index].Row)
+}
+
+func (p *Picker) state(index int) string {
+	choice := p.Choices[index]
+
+	switch {
+	case choice.Locked != "":
+		return choice.Locked
+	case choice.Out:
+		return p.Out
+	default:
+		return p.In
+	}
+}
+
+// stateWidth is the width of the column of the states: that of the longest.
+func (p *Picker) stateWidth() int {
+	width := max(utf8.RuneCountInString(p.In), utf8.RuneCountInString(p.Out))
+
+	for _, choice := range p.Choices {
+		width = max(width, utf8.RuneCountInString(choice.Locked))
+	}
+
+	return width
+}

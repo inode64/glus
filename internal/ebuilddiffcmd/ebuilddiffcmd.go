@@ -185,7 +185,7 @@ func browse(ctx context.Context, opts options, out report, status int, stdout, s
 		status = cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}
 
-	if err != nil || !list.emerge {
+	if err != nil || !list.Acted {
 		return cli.Write(stderr, notes(out, list.rebuild()), status)
 	}
 
