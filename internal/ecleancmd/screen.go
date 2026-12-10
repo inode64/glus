@@ -259,7 +259,14 @@ func (s *screen) addExclusion(line string) (string, error) {
 		content = append(content, '\n')
 	}
 
-	return name, atomicfile.Write(host, append(content, line+"\n"...), info)
+	content = append(content, line+"\n"...)
+
+	// A line "!category/name" cleans the package all the same, whatever comes after it.
+	if s.opts.what == whatPackages && !eclean.ParseExclusions(string(content)).Keeps(line) {
+		return "", fmt.Errorf("%s: !%s: %w", name, line, errCleaned)
+	}
+
+	return name, atomicfile.Write(host, content, info)
 }
 
 // chosen are the files in the removal, in the order of their paths, as the cleaning tells them.

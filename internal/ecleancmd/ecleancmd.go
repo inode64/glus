@@ -54,6 +54,8 @@ var (
 	errInteractive = errors.New("-i and -p do not go together: -i removes nothing until r")
 	// errEmaint reports that emaint could not bring the index of the binary packages up to date.
 	errEmaint = errors.New("emaint binhost --fix failed; the index of the binary packages may name removed ones")
+	// errCleaned refuses to keep a package that a line with ! of the exclusion file cleans all the same.
+	errCleaned = errors.New("the exclusion file cleans the package all the same: drop that line first")
 )
 
 // exitFailed tells that something could not be removed, or that emaint failed.

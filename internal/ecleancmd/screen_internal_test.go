@@ -157,6 +157,22 @@ func TestAKeepsAFileForGood(t *testing.T) {
 	}
 }
 
+func TestADoesNotKeepAPackageThatALineWithBangCleans(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	exclusions := "/etc/eclean/packages.exclude"
+	fix.tree.File(exclusions, "!app-misc/foo\n")
+
+	console := tuitest.New(rows, columns, "a", "q")
+
+	got := fix.interactive(t, console, packagesArg)
+	if got.status != cli.ExitOK || fix.read(t, exclusions) != "!app-misc/foo\n" || got.stderr != "" ||
+		!strings.Contains(console.Screen.String(), "not kept: "+exclusions+": !app-misc/foo: "+errCleaned.Error()) {
+		t.Fatalf("glus eclean -i packages, a = %+v", got)
+	}
+}
+
 func TestInteractiveWithoutATerminalRemovesNothing(t *testing.T) {
 	t.Parallel()
 
