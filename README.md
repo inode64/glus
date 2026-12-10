@@ -615,7 +615,7 @@ when the grace time of the check ends.
 
 ## Installation
 
-Building needs Go 1.27.4 or newer. `make build` writes a static binary,
+Building needs Go 1.27.5 or newer. `make build` writes a static binary,
 `bin/glus`, and `make install` installs it as `/usr/sbin/glus` with the link
 `/usr/sbin/glus.sh`, and the default [`conf/glus.yml`](conf/glus.yml) and
 [`conf/lostfiles.yml`](conf/lostfiles.yml) as `/etc/portage/glus.yml` and
