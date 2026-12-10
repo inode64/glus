@@ -8,5 +8,5 @@ ACTIONLINT_VERSION := v1.7.12
 YAMLFMT_VERSION := v0.21.0
 YAMLLINT_VERSION := 1.38.0
 MARKDOWNLINT_VERSION := 0.50.1
-# golang.org/x/perf has no tags: the pseudo-version of its main branch on 2026-11-17.
-BENCHSTAT_VERSION := v0.0.0-20261117185222-4febdb082b2c
+# golang.org/x/perf has no tags: the pseudo-version of its main branch on 2026-12-09.
+BENCHSTAT_VERSION := v0.0.0-20261209194708-331cfee220ce
