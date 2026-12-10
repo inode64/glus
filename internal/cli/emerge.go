@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 // ErrEmergeArguments reports words before -- that are not options.
@@ -28,6 +30,16 @@ func EmergeArgs(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 
 	return rest, nil
+}
+
+// Elsewhere is root when it is the --root of another system than the running one, which emerge does not act on, or
+// empty when it is the running system.
+func Elsewhere(root string) string {
+	if fsroot.Clean(root) == "/" {
+		return ""
+	}
+
+	return root
 }
 
 // Emerge runs emerge for a command of glus.

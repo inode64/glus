@@ -15,9 +15,9 @@ type screen struct {
 	changes []change
 }
 
-// newScreen is the list of what changed in out, all of it in the rebuild, which refusal keeps e from running when it
-// is not empty. The ebuilds that could not be read show on its status line.
-func newScreen(out report, root, refusal string) *screen {
+// newScreen is the list of what changed in out, all of it in the rebuild, which e does not run on the root of
+// another system, elsewhere. The ebuilds that could not be read show on its status line.
+func newScreen(out report, root, elsewhere string) *screen {
 	choices := make([]tui.Choice, 0, len(out.Changes))
 	for _, found := range out.Changes {
 		choices = append(choices, tui.Choice{
@@ -27,7 +27,7 @@ func newScreen(out report, root, refusal string) *screen {
 	}
 
 	list := &screen{Picker: tui.NewEmerge(choices, "rebuild"), changes: out.Changes}
-	list.Opens = "changes"
+	list.Opens, list.Elsewhere = "changes", elsewhere
 	list.Details = func(index int) []tui.Line { return changeLines(out.Changes[index]) }
 
 	list.Header = func() string {
@@ -43,8 +43,6 @@ func newScreen(out report, root, refusal string) *screen {
 	// e runs at once: the list shows what it rebuilds, each package built again as it is.
 	list.Check = func() string {
 		switch {
-		case refusal != "":
-			return refusal
 		case len(list.Chosen()) == 0:
 			return "nothing to rebuild: every package is left out"
 		default:

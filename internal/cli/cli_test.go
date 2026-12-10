@@ -159,3 +159,15 @@ func TestFailIndentsTheOtherLinesOfAnError(t *testing.T) {
 		t.Fatalf("Fail = %d, %q", status, errOut.String())
 	}
 }
+
+func TestElsewhereIsTheRootOfAnotherSystem(t *testing.T) {
+	t.Parallel()
+
+	for root, want := range map[string]string{
+		"": "", "/": "", "//": "", "/.": "", "/mnt/gentoo": "/mnt/gentoo", "/mnt/gentoo/": "/mnt/gentoo/",
+	} {
+		if got := cli.Elsewhere(root); got != want {
+			t.Errorf("Elsewhere(%q) = %q, want %q", root, got, want)
+		}
+	}
+}

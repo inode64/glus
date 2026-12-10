@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -89,9 +88,11 @@ type options struct {
 	// console opens the terminal of the full-screen list; without it, the affected packages are written.
 	console func() (tui.Console, error)
 	root    string
-	// program is the emerge that e runs on the list, empty for another root than the running system.
-	program string
-	asJSON  bool
+	// program is the emerge that e runs on the list, and elsewhere the --root of another system, which emerge
+	// would not upgrade, or empty.
+	program   string
+	elsewhere string
+	asJSON    bool
 }
 
 // Run runs "glus security" with args, the arguments after the command name, and returns the exit status.
@@ -112,17 +113,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if distro.Detect(tree).Family == distro.Debian {
-		if filepath.Clean(*root) != "/" {
+		if cli.Elsewhere(*root) != "" {
 			return cli.Fail(stderr, command, errRootOnDebian, cli.ExitUsage)
 		}
 
 		return runApt(ctx, tree, *asJSON, stdout, stderr)
 	}
 
-	opts := options{console: nil, root: *root, program: "", asJSON: *asJSON}
-	if filepath.Clean(*root) == "/" {
-		opts.program = "emerge"
-	}
+	opts := options{console: nil, root: *root, program: "emerge", elsewhere: cli.Elsewhere(*root), asJSON: *asJSON}
 
 	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the packages written.
 	if !*asJSON && !*noInteractive && tui.IsTerminal(stdout) {

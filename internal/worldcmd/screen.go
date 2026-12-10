@@ -62,7 +62,7 @@ func newScreen(report world.Report, opts options) *tui.Picker {
 	}
 
 	list := tui.NewRemoval(choices, "kept in world")
-	list.Opens = "who needs it"
+	list.Opens, list.Elsewhere = "who needs it", opts.elsewhere
 	list.Details = func(index int) []tui.Line { return details(report.Findings[index]) }
 
 	list.Header = func() string {
@@ -73,14 +73,11 @@ func newScreen(report world.Report, opts options) *tui.Picker {
 	// r runs at once: emerge --pretend --depclean checks world without the redundant entries before any goes, and
 	// a copy of world is kept.
 	list.Check = func() string {
-		switch {
-		case !opts.running:
-			return "r removes entries of the running system alone, not of --root " + opts.dir
-		case len(list.Chosen()) == 0:
+		if len(list.Chosen()) == 0 {
 			return "nothing to remove: every entry is kept"
-		default:
-			return ""
 		}
+
+		return ""
 	}
 
 	if len(report.Warnings) > 0 {

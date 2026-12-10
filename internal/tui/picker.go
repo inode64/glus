@@ -56,8 +56,10 @@ type Picker struct {
 	Toggles  string
 	Opens    string
 	MoreKeys string
-	Status   string
-	Choices  []Choice
+	// Elsewhere is the --root of another system than the running one, where the action does not run, or empty.
+	Elsewhere string
+	Status    string
+	Choices   []Choice
 	// details are the lines of the choice whose index is open, which is -1 on the list.
 	details []Line
 	open    int
@@ -75,7 +77,8 @@ type Picker struct {
 func NewPicker(choices []Choice) *Picker {
 	return &Picker{
 		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, Keys: nil,
-		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "", Status: "",
+		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "",
+		Elsewhere: "", Status: "",
 		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
 }
@@ -220,6 +223,12 @@ func (p *Picker) Toggle(index int) {
 
 // act reports whether the list closes to run the action, at once or after its question. Else it tells why not.
 func (p *Picker) act() bool {
+	if p.Elsewhere != "" {
+		p.Status = p.ActKey + " acts on the running system alone, not on --root " + p.Elsewhere
+
+		return false
+	}
+
 	if p.Check != nil {
 		if why := p.Check(); why != "" {
 			p.Status = why

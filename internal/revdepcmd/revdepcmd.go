@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -116,9 +115,7 @@ func parse(args []string) (*options, error) {
 
 	// The list of -i builds another root nothing either: it says so.
 	opts.list = opts.list || opts.root != "" && !opts.interactive
-	if opts.root != "" && filepath.Clean(opts.root) != "/" {
-		opts.elsewhere = opts.root
-	}
+	opts.elsewhere = cli.Elsewhere(opts.root)
 
 	return opts, nil
 }

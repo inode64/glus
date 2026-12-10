@@ -70,9 +70,10 @@ const rebuildOptions = "--oneshot --nodeps"
 type options struct {
 	// console opens the terminal of the full-screen list; without it, the changes are written.
 	console func() (tui.Console, error)
-	// program is the emerge that the list rebuilds with; empty with --root of another system, for which emerge
-	// would not build.
+	// program is the emerge that the list rebuilds with, and elsewhere the --root of another system, which emerge
+	// would not build, or empty.
 	program       string
+	elsewhere     string
 	root          string
 	deps          []atom.Dep
 	names         []string
@@ -109,7 +110,7 @@ type report struct {
 // Run runs "glus ebuild-diff" with args, the arguments after the command name, and returns the exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts := options{
-		console: nil, program: "", root: "/", deps: nil, names: nil, asJSON: false, list: false,
+		console: nil, program: "emerge", elsewhere: "", root: "/", deps: nil, names: nil, asJSON: false, list: false,
 		noInteractive: false,
 	}
 
@@ -129,9 +130,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	if path.Clean(opts.root) == "/" {
-		opts.program = "emerge"
-	}
+	opts.elsewhere = cli.Elsewhere(opts.root)
 
 	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the changes written.
 	if !opts.list && !opts.asJSON && !opts.noInteractive && tui.IsTerminal(stdout) {
@@ -166,12 +165,7 @@ func browse(ctx context.Context, opts options, out report, status int, stdout, s
 		return cli.Report(stdout, stderr, describe(out.Changes, false), notes(out, out.Changes), status)
 	}
 
-	refusal := ""
-	if opts.program == "" {
-		refusal = "e rebuilds the running system alone, not that of --root " + opts.root
-	}
-
-	list := newScreen(out, opts.root, refusal)
+	list := newScreen(out, opts.root, opts.elsewhere)
 
 	err = tui.Session(ctx, list, term)
 	if err != nil {

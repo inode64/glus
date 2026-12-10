@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -74,9 +73,10 @@ type options struct {
 	// verify checks world without the redundant entries against emerge --depclean.
 	verify func(ctx context.Context, after string) error
 	dir    string
-	keep   []*regexp.Regexp
-	// running tells that dir is the running system, the only one whose entries emerge can check.
-	running bool
+	// elsewhere is dir when it is another system than the running one, the only one whose entries emerge can
+	// check, or empty.
+	elsewhere string
+	keep      []*regexp.Regexp
 }
 
 // Run runs glus world with args after its command name.
@@ -114,7 +114,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	opts := options{console: nil, verify: verifyDepclean, dir: dir, keep: keep, running: filepath.Clean(dir) == "/"}
+	opts := options{console: nil, verify: verifyDepclean, dir: dir, elsewhere: cli.Elsewhere(dir), keep: keep}
 
 	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the findings written.
 	if redundant && !fix && !asJSON && !noInteractive && tui.IsTerminal(stdout) {
@@ -131,7 +131,7 @@ func combine(fix, check, redundant, keep bool, dir string) error {
 		return errModes
 	case keep && !redundant:
 		return errKeep
-	case fix && redundant && dir != "/":
+	case fix && redundant && cli.Elsewhere(dir) != "":
 		return errRoot
 	default:
 		return nil

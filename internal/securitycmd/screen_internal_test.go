@@ -39,10 +39,11 @@ func interactive(t *testing.T, status string, elsewhere bool, keys ...string) se
 
 	opts := options{
 		console: console.Opener(), root: tree.Dir,
-		program: fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+called+"\nexit "+status), asJSON: false,
+		program: fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+called+"\nexit "+status), elsewhere: "",
+		asJSON: false,
 	}
 	if elsewhere {
-		opts.program = ""
+		opts.elsewhere = tree.Dir
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -117,7 +118,7 @@ func TestLeavingEverythingOutUpgradesNothing(t *testing.T) {
 
 	got = interactive(t, "0", true, "e", "q")
 	if got.status != cli.ExitFound || got.emerged != "" ||
-		!strings.Contains(got.screen, "e upgrades the running system alone, not that of --root ") {
+		!strings.Contains(got.screen, "e acts on the running system alone, not on --root ") {
 		t.Fatalf("another root: %+v", got)
 	}
 }
@@ -127,8 +128,7 @@ func TestInteractiveWithoutATerminalWritesThePackages(t *testing.T) {
 
 	tree := system(t)
 	opts := options{
-		console: tuitest.NoTerminal(), root: tree.Dir, program: "",
-		asJSON: false,
+		console: tuitest.NoTerminal(), root: tree.Dir, program: "", elsewhere: "", asJSON: false,
 	}
 
 	var stdout, stderr bytes.Buffer

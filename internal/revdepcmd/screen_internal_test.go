@@ -91,7 +91,7 @@ func TestInteractiveRebuildsNoOtherRoot(t *testing.T) {
 	fix.opts.elsewhere = fix.tree.Dir
 
 	if status, _, _ := fix.run(t); status != cli.ExitFound || fix.emerged(t) != "" ||
-		!strings.Contains(console.Screen.String(), "e rebuilds the running system alone, not that of --root") {
+		!strings.Contains(console.Screen.String(), "e acts on the running system alone, not on --root") {
 		t.Fatalf("status %d, emerge %q", status, fix.emerged(t))
 	}
 }

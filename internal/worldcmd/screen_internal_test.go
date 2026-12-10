@@ -39,8 +39,11 @@ func redundant(t *testing.T) *portagetest.Tree {
 // is set, with an emerge --depclean that agrees.
 func optionsOf(tree *portagetest.Tree, console *tuitest.Console, running bool) options {
 	opts := options{
-		console: nil, verify: func(context.Context, string) error { return nil }, dir: tree.Dir, keep: nil,
-		running: running,
+		console: nil, verify: func(context.Context, string) error { return nil }, dir: tree.Dir, elsewhere: "",
+		keep: nil,
+	}
+	if !running {
+		opts.elsewhere = tree.Dir
 	}
 
 	if console != nil {
@@ -156,7 +159,7 @@ func TestRRemovesNothingOfAnotherRoot(t *testing.T) {
 	status, stdout, stderr := interactive(t, optionsOf(tree, console, false))
 
 	if status != cli.ExitFound || stdout != "" || stderr != "glus world: 2 entries to review\n" ||
-		!strings.Contains(console.Screen.String(), "r removes entries of the running system alone, not of --root") ||
+		!strings.Contains(console.Screen.String(), "r acts on the running system alone, not on --root") ||
 		worldFile(t, tree) != "app-misc/top\n"+lib+"\n"+uninstalled+"\n" {
 		t.Fatalf("status %d, stdout %q, stderr %q", status, stdout, stderr)
 	}

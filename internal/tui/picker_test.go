@@ -117,6 +117,15 @@ func TestPickerActsAfterItsQuestion(t *testing.T) {
 	if !pick(t, list, tui.KeyEnter, "r") || !list.Acted {
 		t.Fatal("r did not close the picker")
 	}
+
+	// On the root of another system, the action does not run.
+	list = picker()
+	list.Elsewhere = "/mnt/gentoo"
+
+	if pick(t, list, "r") || list.Acted ||
+		list.Status != "r acts on the running system alone, not on --root /mnt/gentoo" {
+		t.Fatalf("on another root: status %q", list.Status)
+	}
 }
 
 func TestPickerTellsItsKeys(t *testing.T) {

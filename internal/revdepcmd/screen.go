@@ -133,7 +133,7 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 	}
 
 	list := tui.NewEmerge(choices, "rebuild")
-	list.Opens = "broken files"
+	list.Opens, list.Elsewhere = "broken files", opts.elsewhere
 	list.Details = func(index int) []tui.Line { return details(items[index].files) }
 
 	root := cmp.Or(opts.root, "/")
@@ -144,14 +144,11 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 
 	// e runs at once, as glus revdep does without -i: emerge builds each slot again.
 	list.Check = func() string {
-		switch {
-		case opts.elsewhere != "":
-			return "e rebuilds the running system alone, not that of --root " + opts.elsewhere
-		case len(list.Chosen()) == 0:
+		if len(list.Chosen()) == 0 {
 			return "nothing to rebuild: every package is left out"
-		default:
-			return ""
 		}
+
+		return ""
 	}
 
 	return list

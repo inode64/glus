@@ -92,7 +92,7 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 	}
 
 	list := tui.NewEmerge(choices, "upgrade")
-	list.Opens = "advisory"
+	list.Opens, list.Elsewhere = "advisory", opts.elsewhere
 	list.Details = func(index int) []tui.Line { return details(rows[index]) }
 
 	list.Header = func() string {
@@ -102,14 +102,11 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 
 	// e runs at once, as glus ebuild-diff rebuilds: the list shows what each package is upgraded to.
 	list.Check = func() string {
-		switch {
-		case opts.program == "":
-			return "e upgrades the running system alone, not that of --root " + opts.root
-		case len(list.Chosen()) == 0:
+		if len(list.Chosen()) == 0 {
 			return "nothing to upgrade: every package is left out or has no fix"
-		default:
-			return ""
 		}
+
+		return ""
 	}
 
 	if len(checked.Problems) > 0 {

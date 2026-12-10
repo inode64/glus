@@ -47,7 +47,7 @@ func screenOf(t *testing.T, tree *portagetest.Tree) *screen {
 // optionsOf are the options of a comparison of tree on console, or without one when it is nil.
 func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
 	opts := options{
-		console: nil, program: "", root: tree.Dir, deps: nil, names: nil, asJSON: false, list: false,
+		console: nil, program: "", elsewhere: "", root: tree.Dir, deps: nil, names: nil, asJSON: false, list: false,
 		noInteractive: false,
 	}
 
@@ -337,10 +337,15 @@ func TestInteractiveRebuildsNoOtherRoot(t *testing.T) {
 	tree := changed(t)
 	term := tuitest.New(rows, columns, "e", "q")
 
-	// Without program, as Run leaves it for --root of another system.
-	status, _, stderr := interactive(t, tree, term)
-	if status != cli.ExitFound || !strings.Contains(stderr, "to rebuild them: emerge --oneshot --nodeps") ||
-		!strings.Contains(term.Screen.String(), "e rebuilds the running system alone, not that of --root "+tree.Dir) {
-		t.Fatalf("run = %d, stderr %q", status, stderr)
+	// With --root of another system, as Run tells it.
+	opts := optionsOf(tree, term)
+	opts.elsewhere = tree.Dir
+
+	var stdout, stderr bytes.Buffer
+
+	status := execute(t.Context(), opts, &stdout, &stderr)
+	if status != cli.ExitFound || !strings.Contains(stderr.String(), "to rebuild them: emerge --oneshot --nodeps") ||
+		!strings.Contains(term.Screen.String(), "e acts on the running system alone, not on --root "+tree.Dir) {
+		t.Fatalf("run = %d, stderr %q", status, stderr.String())
 	}
 }
