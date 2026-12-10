@@ -128,6 +128,15 @@ func TestPickerActsAfterItsQuestion(t *testing.T) {
 	}
 }
 
+func TestPickerQuitsWithCtrlCAtItsQuestion(t *testing.T) {
+	t.Parallel()
+
+	list := picker()
+	if !pick(t, list, "r", tui.KeyInterrupt) || list.Acted {
+		t.Fatalf("Ctrl-C at the question: acted %t, status %q", list.Acted, list.Status)
+	}
+}
+
 func TestPickerTellsItsKeys(t *testing.T) {
 	t.Parallel()
 

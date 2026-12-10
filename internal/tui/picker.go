@@ -109,6 +109,9 @@ func (p *Picker) Handle(_ context.Context, key string, rows int, _ func()) bool 
 	page := max(rows-pickerChrome, 1)
 
 	switch {
+	case key == KeyInterrupt:
+		// Even at the question of the action, which it does not run.
+		return true
 	case p.asking:
 		p.asking = false
 		p.Acted = key == "y" || key == "Y"
@@ -118,8 +121,6 @@ func (p *Picker) Handle(_ context.Context, key string, rows int, _ func()) bool 
 		}
 
 		return p.Acted
-	case key == KeyInterrupt:
-		return true
 	case key == p.ActKey && p.ActKey != "":
 		return p.act()
 	case p.open >= 0:
