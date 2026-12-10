@@ -16,6 +16,8 @@ const (
 	keywords = "KEYWORDS"
 	stable   = "amd64"
 	unmask   = "/etc/portage/package.unmask"
+	// oneLine is the summary of the review of system.
+	oneLine = "glus config-check: 1 line to review, of 2 lines\n"
 )
 
 // system has a stable and a testing version of a package, the first installed, and a package.accept_keywords line
@@ -53,8 +55,13 @@ func TestConfigCheck(t *testing.T) {
 	want := "/etc/portage/package.accept_keywords:2: =app-misc/foo-1: not needed: each version it matches is " +
 		"accepted without it: 1\n"
 	if status != cli.ExitFound || stdout != want ||
-		stderr != "glus config-check: 1 line to review, of 2 lines\n" {
+		stderr != oneLine {
 		t.Fatalf("config-check = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	// Without a terminal the findings are written all the same; --no-interactive asks for it on one.
+	if again, written, _ := run(t, rootFlag, tree.Dir, "--no-interactive"); again != status || written != stdout {
+		t.Fatalf("config-check --no-interactive = %d, stdout %q", again, written)
 	}
 
 	tree.File("/etc/portage/package.accept_keywords", "app-misc/foo\n")
@@ -62,7 +69,7 @@ func TestConfigCheck(t *testing.T) {
 
 	status, stdout, stderr = run(t, rootFlag, tree.Dir)
 	if status != cli.ExitFound || !strings.HasPrefix(stdout, unmask+":1: app-misc/bar: not needed: ") ||
-		stderr != "glus config-check: 1 line to review, of 2 lines\n" {
+		stderr != oneLine {
 		t.Fatalf("config-check = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 

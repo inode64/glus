@@ -191,6 +191,11 @@
 # world_keep:
 #   - ^app-admin/
 
+# The package files that the list of glus config-check shows but does not
+# change, as shell patterns, such as those that a configuration manager writes.
+# config_readonly:
+#   - /etc/portage/package.use/global
+
 # Fetch attempts in all, and the seconds between them. Invalid arguments,
 # missing programs and signals are not retried.
 # fetch_attempts: 3

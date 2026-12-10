@@ -169,3 +169,25 @@ func TestEditorView(t *testing.T) {
 		t.Fatalf("view %q", view)
 	}
 }
+
+func TestEditorGoesToALine(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		want string
+		line int
+	}{
+		{line: 2, want: "a\nxb\nc"},
+		// Past the end, the last line; before the start, the first.
+		{line: 9, want: "a\nb\nxc"},
+		{line: 0, want: "xa\nb\nc"},
+	} {
+		editor := tui.NewEditor("title", "name", "a\nb\nc", (&saves{fail: false, texts: nil}).save)
+		editor.Goto(test.line)
+		keys(t, editor, "x")
+
+		if editor.Text() != test.want {
+			t.Errorf("Goto(%d), x = %q; want %q", test.line, editor.Text(), test.want)
+		}
+	}
+}

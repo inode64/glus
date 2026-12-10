@@ -7,9 +7,10 @@ that are gone, lines copied twice. It tells each line worth a review, with its
 file and line number:
 
 ```sh
-glus config-check                # the lines to review
-glus config-check --uninstalled  # also those of packages that are not installed
-glus config-check --json         # as one JSON object
+glus config-check                   # on a terminal, the lines to review on a full-screen list
+glus config-check --no-interactive  # the lines to review, written
+glus config-check --uninstalled     # also those of packages that are not installed
+glus config-check --json            # as one JSON object
 ```
 
 ```text
@@ -25,6 +26,51 @@ glus config-check: 5 lines to review, of 527 lines
 ```
 
 Each finding is one line; the first two and the last are wrapped here.
+
+## The full-screen list
+
+When standard output is a terminal, glus shows the lines to review on a
+full-screen list rather than writing them, one finding to a row. Enter opens
+the file of the finding in an editor, at its line; `d` deletes the line from its
+file, at once. After each change glus reviews the files again, which takes a
+fraction of a second, so the list never names a line that has moved:
+
+| Key | On the list |
+| --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move |
+| Enter, → | edit the file at the line of the finding |
+| d, Delete | delete the line |
+| q, Esc, Ctrl-C | quit |
+
+The editor saves with Ctrl-S and goes back to the list with Esc, which asks
+before it drops changes that are not saved. `d` deletes the line only when the
+file still holds the entry there, comments aside: when another hand changed the
+file since the review, glus reviews it again and deletes nothing. A file is
+written in place of the old one, with its mode, owner and group; a file that is
+a link is not changed, as writing in its place would cut the link: the list
+says so, and its target is to be edited by hand. On quitting, the summary names
+each line deleted and each file saved:
+
+```text
+glus config-check: deleted /etc/portage/package.unmask:2: dev-lang/php:7.4
+glus config-check: saved /etc/portage/package.use/local
+glus config-check: 3 lines to review, of 526 lines
+```
+
+The files that a configuration manager writes, and that a change by hand would
+set apart from it, can be shown and not changed: `config_readonly` in
+`glus.yml` lists them as shell patterns, and the list refuses Enter and `d` on
+them with a note. When `glus.yml` cannot be read, it changes no file:
+
+```yaml
+config_readonly:
+  - /etc/portage/package.use/global
+  - /etc/portage/package.accept_keywords/[0-8]*
+```
+
+Through a pipe, from cron or from a script, and with `--no-interactive` or
+`--json`, glus writes the findings, as above. When there is nothing to review
+it shows no list either, only the summary.
 
 ## What it tells
 
@@ -109,6 +155,7 @@ as not needed.
 | `--root DIR` | Review the system mounted at `DIR` instead of `/`. |
 | `--json` | Write one JSON object: the findings, the lines reviewed and the problems. |
 | `--uninstalled` | Also tell the entries that match no installed package, but masks. |
+| `--no-interactive` | Write the findings, as without a terminal, rather than show them on the full-screen list. |
 
 With `--json`, each finding has its `file`, `line`, `entry`, `kind` and
 `reason`; `lines` counts the lines reviewed, and `problems` tells the packages
@@ -132,7 +179,7 @@ are not checked.
 
 | Status | Meaning |
 | --- | --- |
-| 0 | Nothing to review. |
-| 1 | Some lines to review. |
+| 0 | Nothing to review: after the full-screen list, nothing left. |
+| 1 | Some lines to review: after the full-screen list, some left. |
 | 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
 | 3 | Incomplete: the metadata of an ebuild could not be read, and the entries of its package were not judged. |

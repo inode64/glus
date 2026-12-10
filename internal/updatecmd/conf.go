@@ -49,7 +49,9 @@ func scalarKeys() []string {
 
 // listKeys are the keys that hold a list of words, such as atoms or clients, or words separated by spaces.
 func listKeys() []string {
-	return []string{"exclude", "packages", "clients", "clients_etc_exclude", "audit_exclude", "world_keep"}
+	return []string{
+		"exclude", "packages", "clients", "clients_etc_exclude", "audit_exclude", "world_keep", "config_readonly",
+	}
 }
 
 // hookKeys are the keys of the hooks section, one for each hook.
@@ -100,12 +102,24 @@ func HealthchecksURL(dir, command string, env []string, warn func(string)) (stri
 // WorldKeep are the regular expressions of world_keep in glus.yml in dir, or else glus.conf: the entries of world
 // that glus world --redundant keeps. Reading a file that is not valid fails, as it fails the runs.
 func WorldKeep(dir string) ([]string, error) {
+	return listSetting(dir, "world_keep")
+}
+
+// ConfigReadonly are the shell patterns of config_readonly in glus.yml in dir, or else glus.conf: the package files
+// that the list of glus config-check shows but does not change, such as those that a configuration manager writes.
+func ConfigReadonly(dir string) ([]string, error) {
+	return listSetting(dir, "config_readonly")
+}
+
+// listSetting are the values of the list key of glus.yml in dir, or else glus.conf. Reading a file that is not
+// valid fails, as it fails the runs.
+func listSetting(dir, key string) ([]string, error) {
 	conf, _, err := loadConf(dir, map[string]string{}, func(string) {})
 	if err != nil {
 		return nil, err
 	}
 
-	return fields(conf[glusVariable("world_keep")]), nil
+	return fields(conf[glusVariable(key)]), nil
 }
 
 // Paths are the places that the runs of glus update write outside their system's temporary directories.
@@ -162,7 +176,7 @@ func gentooSettings() map[string]string {
 	for _, key := range []string{
 		// The key that turns glus webapps on is named as the command.
 		"mount", "binary", "exclude", "packages", "go", "modules", "live", "security", webappsCommand, "clients",
-		"clients_clean", "clients_etc", "clients_etc_exclude", "world_keep",
+		"clients_clean", "clients_etc", "clients_etc_exclude", "world_keep", "config_readonly",
 	} {
 		settings[glusVariable(key)] = key
 	}

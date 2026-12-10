@@ -47,6 +47,11 @@ func NewEditor(title, name, text string, save func(text string) error) *Editor {
 	}
 }
 
+// Goto puts the cursor at the start of line, counted from 1, or of the nearest line of the text.
+func (e *Editor) Goto(line int) {
+	e.row, e.col = max(min(line-1, len(e.lines)-1), 0), 0
+}
+
 // Text is the text as edited: its lines joined, so that a text read and saved unchanged is the same bytes.
 func (e *Editor) Text() string {
 	parts := make([]string, 0, len(e.lines))
