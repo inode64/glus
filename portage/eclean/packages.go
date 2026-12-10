@@ -85,11 +85,15 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 			warnings = append(warnings, path.Join(pkgdir, file.name)+" kept: "+err.Error())
 		case err != nil:
 			warnings = append(warnings, path.Join(pkgdir, file.name)+" is not a valid binary package: "+err.Error())
-			unneeded = append(unneeded, File{Base: pkgdir, Name: file.name, Size: file.freed, Directory: false})
+			unneeded = append(unneeded, File{
+				Base: pkgdir, Name: file.name, Package: "", Size: file.freed, Directory: false,
+			})
 		case excl.Keeps(found.cpv.CP()):
 		case found.isBuildOf(built):
 		default:
-			unneeded = append(unneeded, File{Base: pkgdir, Name: file.name, Size: file.freed, Directory: false})
+			unneeded = append(unneeded, File{
+				Base: pkgdir, Name: file.name, Package: found.cpv.CP(), Size: file.freed, Directory: false,
+			})
 			unneeded = append(unneeded, s.debugTarball(found)...)
 		}
 	}
@@ -245,5 +249,5 @@ func (s *System) debugTarball(found binpkg) []File {
 		return nil
 	}
 
-	return []File{{Base: debugTarballs, Name: name, Size: freed(info), Directory: false}}
+	return []File{{Base: debugTarballs, Name: name, Package: found.cpv.CP(), Size: freed(info), Directory: false}}
 }

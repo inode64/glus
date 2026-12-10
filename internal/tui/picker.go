@@ -42,6 +42,8 @@ type Picker struct {
 	Check func() string
 	// Confirm is the question that the action asks before it runs, answered with y; without it, it runs at once.
 	Confirm func() string
+	// Keys acts on the keys of the list that the picker does not take itself, such as one that sorts the choices.
+	Keys func(key string)
 	// In and Out are the states of the choices in and out of the action, as the rows tell them, and InNote and
 	// OutNote what the status line says when a choice goes in or out, after its name.
 	In, Out         string
@@ -53,7 +55,7 @@ type Picker struct {
 	DetailKeys string
 	Status     string
 	Choices    []Choice
-	// details are the lines of the choice open, or -1 on the list.
+	// details are the lines of the choice whose index is open, which is -1 on the list.
 	details []Line
 	open    int
 	cursor  int
@@ -69,9 +71,9 @@ type Picker struct {
 // details open. The caller sets the rest.
 func NewPicker(choices []Choice) *Picker {
 	return &Picker{
-		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, In: "", Out: "", InNote: "",
-		OutNote: "", ActKey: "", ListKeys: "", DetailKeys: "", Status: "", Choices: choices, details: nil, open: -1,
-		cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
+		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, Keys: nil,
+		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", ListKeys: "", DetailKeys: "", Status: "",
+		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
 }
 
@@ -107,7 +109,12 @@ func (p *Picker) Handle(_ context.Context, key string, rows int, _ func()) bool 
 	case " ", "x":
 		p.Toggle(p.cursor)
 	default:
-		p.cursor, _ = Move(key, p.cursor, len(p.Choices), page)
+		var moved bool
+
+		p.cursor, moved = Move(key, p.cursor, len(p.Choices), page)
+		if !moved && p.Keys != nil {
+			p.Keys(key)
+		}
 	}
 
 	return false
@@ -139,6 +146,16 @@ func (p *Picker) View(rows, columns int) []string {
 	}
 
 	return append(lines, Fit(p.Status, columns), Fit(p.ListKeys, columns))
+}
+
+// Cursor is the index of the choice under the cursor.
+func (p *Picker) Cursor() int {
+	return p.cursor
+}
+
+// SetCursor puts the cursor on the choice at index, within the list.
+func (p *Picker) SetCursor(index int) {
+	p.cursor = max(min(index, len(p.Choices)-1), 0)
 }
 
 // Chosen are the indexes of the choices in the action.

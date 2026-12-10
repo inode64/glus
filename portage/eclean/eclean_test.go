@@ -213,6 +213,17 @@ func TestPackagesAreThoseThatAreNotTheInstalledBuild(t *testing.T) {
 		t.Errorf("Packages() =\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
+	// The package of each file, as an exclusion file names it: none for a file that is not a valid binary package.
+	packages := make([]string, 0, len(files))
+	for _, file := range files {
+		packages = append(packages, file.Package)
+	}
+
+	foo := appMisc + "/foo"
+	if want := []string{foo, foo, appMisc + "/old", "", devUtil + "/spare"}; !slices.Equal(packages, want) {
+		t.Errorf("packages %q; want %q", packages, want)
+	}
+
 	wantWarnings := []string{
 		pkgdir + "/app-misc/new/new-1-1.gpkg.tar kept: the index does not describe it; emaint binhost --fix adds it",
 		pkgdir + "/app-misc/stale-1.tbz2 is not a valid binary package: no metadata in the xpak format",
@@ -309,8 +320,8 @@ func TestRemoveTakesTheEmptyDirectoryOfAPackageToo(t *testing.T) {
 
 	sys := open(t, tree)
 	for _, file := range []eclean.File{
-		{Base: pkgdir, Name: "app-misc/foo/foo-1-1.xpak", Size: 1, Directory: false},
-		{Base: distdir, Name: "git3-src/old.git", Size: 4, Directory: true},
+		{Base: pkgdir, Name: "app-misc/foo/foo-1-1.xpak", Package: appMisc + "/foo", Size: 1, Directory: false},
+		{Base: distdir, Name: "git3-src/old.git", Package: "", Size: 4, Directory: true},
 	} {
 		err := sys.Remove(file)
 		if err != nil {
@@ -323,7 +334,9 @@ func TestRemoveTakesTheEmptyDirectoryOfAPackageToo(t *testing.T) {
 	assertExists(t, tree.Root(), path.Join(distdir, "git3-src/old.git"), false)
 	assertExists(t, tree.Root(), path.Join(distdir, "git3-src"), true)
 
-	err := sys.Remove(eclean.File{Base: pkgdir, Name: "app-misc/foo/foo-1-2.xpak", Size: 1, Directory: false})
+	err := sys.Remove(eclean.File{
+		Base: pkgdir, Name: "app-misc/foo/foo-1-2.xpak", Package: appMisc + "/foo", Size: 1, Directory: false,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

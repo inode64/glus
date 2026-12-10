@@ -52,7 +52,7 @@ func (s *System) Distfiles(ctx context.Context, excl *Exclusions) ([]File, error
 			continue
 		}
 
-		unneeded = append(unneeded, File{Base: distdir, Name: name, Size: freed(info), Directory: false})
+		unneeded = append(unneeded, File{Base: distdir, Name: name, Package: "", Size: freed(info), Directory: false})
 	}
 
 	return append(unneeded, s.oldCheckouts(distdir)...), nil
@@ -142,7 +142,7 @@ func (s *System) oldCheckouts(distdir string) []File {
 		name := path.Join(gitCheckouts, entry.Name())
 		if _, live := kept[path.Join(distdir, name)]; entry.IsDir() && !live {
 			old = append(old, File{
-				Base: distdir, Name: name, Size: s.treeSize(path.Join(distdir, name)), Directory: true,
+				Base: distdir, Name: name, Package: "", Size: s.treeSize(path.Join(distdir, name)), Directory: true,
 			})
 		}
 	}

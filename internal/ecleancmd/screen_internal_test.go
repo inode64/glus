@@ -1,0 +1,176 @@
+package ecleancmd
+
+import (
+	"bytes"
+	"errors"
+	"path"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
+	"github.com/inode64/glus/internal/tui/tuitest"
+	"github.com/inode64/glus/portage/eclean"
+)
+
+const (
+	rows      = 8
+	columns   = 160
+	distfiles = "distfiles"
+	zap       = "zap-1.tar.gz"
+	abc       = "abc.tar.gz"
+)
+
+// interactive runs glus eclean -i with args on console, or without a terminal when console is nil.
+func (f *fixture) interactive(t *testing.T, console tui.Console, args ...string) result {
+	t.Helper()
+
+	opts, err := parse(append([]string{"-i"}, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts.root, opts.reindex = f.opts.root, f.opts.reindex
+	if console != nil {
+		opts.console = func() (tui.Console, error) { return console, nil }
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), opts, &stdout, &stderr)
+
+	return result{stdout: stdout.String(), stderr: stderr.String(), status: status}
+}
+
+// withDistfiles is the fixture with two more distfiles that nothing fetches: zap, the largest, and abc, the
+// smallest, so that the order by size is zap, foo-2, abc, and that by name the other way.
+func withDistfiles(t *testing.T) *fixture {
+	t.Helper()
+
+	fix := newFixture(t, "0")
+	fix.tree.File(path.Join(distdir, zap), "123")
+	fix.tree.File(path.Join(distdir, abc), "1")
+
+	return fix
+}
+
+func (f *fixture) read(t *testing.T, name string) string {
+	t.Helper()
+
+	data, err := f.tree.Root().ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+func TestListRemovesTheFilesNotKept(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	console := tuitest.New(rows, columns, "j", " ", "r", "y")
+
+	got := fix.interactive(t, console, distfiles)
+
+	want := distdir + "/" + abc + " (1)\n" + distdir + "/" + zap + " (3)\nRemoved 2 files, 4\n"
+	if got.status != cli.ExitOK || got.stdout != want || got.stderr != "" ||
+		!fix.exists(path.Join(distdir, "foo-2.tar.gz")) {
+		t.Fatalf("glus eclean -i distfiles = %+v", got)
+	}
+
+	screen := console.Screen.String()
+	for _, text := range []string{
+		"glus eclean distfiles  3 files, 6  3 to remove, 6  sorted by size  root " + fix.tree.Dir,
+		"remove          3  " + zap, "keep            2  foo-2.tar.gz", "Remove 2 files, 4? y/N",
+	} {
+		if !strings.Contains(screen, text) {
+			t.Errorf("the screen lacks %q", text)
+		}
+	}
+}
+
+func TestRAsksBeforeItRemoves(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+
+	got := fix.interactive(t, tuitest.New(rows, columns, "r", "n", "q"), distfiles)
+	if got.status != cli.ExitOK || got.stdout != "Nothing removed\n" || !fix.exists(path.Join(distdir, abc)) {
+		t.Fatalf("glus eclean -i distfiles, r n q = %+v", got)
+	}
+}
+
+func TestSSortsByName(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	opts := *fix.opts
+	opts.what = distfiles
+
+	system, err := eclean.Open(t.Context(), fix.tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := system.Distfiles(t.Context(), eclean.ParseExclusions(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list := newScreen(&opts, fix.tree.Root(), files)
+	list.Handle(t.Context(), "s", rows, func() {})
+
+	// The cursor stays on zap, the first by size and the last by name.
+	screen := list.View(rows, columns)
+	if !strings.Contains(screen[0], "sorted by name") || !strings.HasSuffix(screen[1], "  "+abc) ||
+		!strings.Contains(screen[3], zap) || list.files[list.Cursor()].Name != zap {
+		t.Fatalf("screen %q", screen)
+	}
+}
+
+func TestAKeepsAFileForGood(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	console := tuitest.New(rows, columns, "a", " ", "q")
+
+	got := fix.interactive(t, console, distfiles)
+
+	exclusions := "/etc/eclean/distfiles.exclude"
+	if got.status != cli.ExitOK || got.stdout != "Nothing removed\n" ||
+		got.stderr != "glus eclean: added zap-1\\.tar\\.gz$ to "+exclusions+"\n" ||
+		fix.read(t, exclusions) != "zap-1\\.tar\\.gz$\n" ||
+		!strings.Contains(console.Screen.String(), zap+": excluded: kept by zap-1\\.tar\\.gz$ of "+exclusions) {
+		t.Fatalf("glus eclean -i distfiles, a = %+v", got)
+	}
+
+	if got = fix.run(t, "-p", distfiles); strings.Contains(got.stdout, zap) {
+		t.Fatalf("the exclusion did not keep zap: %+v", got)
+	}
+
+	// A binary package is kept by its package, after the lines already there.
+	fix.tree.File("/etc/eclean/packages.exclude", "# kept\ndev-libs/kept")
+
+	if got = fix.interactive(t, tuitest.New(rows, columns, "a", "q"), packagesArg); got.status != cli.ExitOK ||
+		fix.read(t, "/etc/eclean/packages.exclude") != "# kept\ndev-libs/kept\napp-misc/foo\n" {
+		t.Fatalf("glus eclean -i packages, a = %+v", got)
+	}
+}
+
+func TestInteractiveWithoutATerminalRemovesNothing(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+
+	got := fix.interactive(t, nil, distfiles)
+	if got.status != cli.ExitOK || !strings.HasSuffix(got.stdout, "Would remove 3 files, 6\n") ||
+		got.stderr != "glus eclean: -i needs a terminal: nothing is removed\n" || !fix.exists(path.Join(distdir, zap)) {
+		t.Fatalf("glus eclean -i distfiles without a terminal = %+v", got)
+	}
+
+	_, err := parse([]string{"-i", "-p", distfiles})
+	if !errors.Is(err, errInteractive) {
+		t.Fatalf("-i -p: %v", err)
+	}
+}

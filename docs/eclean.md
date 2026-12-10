@@ -6,6 +6,7 @@ installed packages no longer need, as `eclean --deep` of gentoolkit does.
 ```sh
 glus eclean distfiles          # remove the distfiles that nothing fetches
 glus eclean -p packages        # list the binary packages it would remove
+glus eclean -i distfiles       # choose on a full-screen list what goes
 glus eclean -e keep packages   # read the exclusions from ./keep instead
 ```
 
@@ -62,12 +63,47 @@ version of a kept package in the repositories stay, and so do those whose
 names look like those of a kept package, as `eclean` keeps them. `-e FILE`
 reads FILE instead of the file of the system.
 
+## The full-screen list
+
+With `-i`, what would be removed shows on a full-screen list, the largest
+first, each file with its size and whether `r` removes it:
+
+```text
+glus eclean distfiles  233 files, 17.6G  231 to remove, 16.4G  sorted by size  root /
+remove       1.1G  PhpStorm-2026.3.0.1.tar.gz
+keep       105.1M  llvm-project-21.1.8.src.tar.xz
+excluded    99.5M  node-v24.12.0.tar.xz
+```
+
+| Key | On the list |
+| --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move |
+| Space, x | keep the file for this run, or take it back into the removal |
+| a | keep it for good: add a line to the exclusion file |
+| s | sort by size or by name |
+| r | remove the files not kept, after a `y` |
+| q, Esc, Ctrl-C | quit, and remove nothing |
+
+`a` adds a line to the exclusion file, or to that of `-e` when it is given,
+and creates `/etc/eclean` when it lacks it: for a distfile, its name as a
+regular expression, such as `PhpStorm-2026\.3\.0\.1\.tar\.gz$`, which keeps it
+alone; for a binary package or its debug tarball, its package, such as
+`app-misc/foo`, which keeps the others of the package too. The checkouts of
+`git3-src`, and the files that are not valid binary packages, have no such
+line. On quitting, glus tells each line it added.
+
+`r` asks before it removes: the files go, each told with its size as without
+`-i`, and `emaint binhost --fix` follows for binary packages. Without a
+terminal, `-i` removes nothing and lists what would go, as `-p` does; `-i`
+and `-p` do not go together.
+
 ## Options
 
 | Option | Meaning |
 | --- | --- |
 | `-p`, `--pretend` | List what would be removed, and remove nothing. |
-| `-e`, `--exclude-file FILE` | Read the exclusions from `FILE` instead. |
+| `-i`, `--interactive` | Choose on a full-screen list what is removed. |
+| `-e`, `--exclude-file FILE` | Read the exclusions from `FILE` instead, and add those of `-i` to it. |
 
 Each file removed is a line with its size, and a last line tells how many and
 how much they freed. Exit status: 0 done; 1 something could not be removed, or

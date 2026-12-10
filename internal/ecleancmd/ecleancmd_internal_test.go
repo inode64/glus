@@ -52,7 +52,8 @@ func newFixture(t *testing.T, emaintStatus string) *fixture {
 	program := fakeprogram.Write(t, dir, "emaint", "echo \"$@\" >"+fix.called+"\nexit "+emaintStatus)
 
 	fix.opts = &options{
-		root: tree.Dir, exclude: "", what: "", reindex: []string{program, "binhost", "--fix"}, pretend: false,
+		console: nil, root: tree.Dir, exclude: "", what: "", reindex: []string{program, "binhost", "--fix"},
+		pretend: false, interactive: false,
 	}
 
 	return fix

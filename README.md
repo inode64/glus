@@ -92,7 +92,8 @@ Debian and Ubuntu:
   checksums, and the files left behind. See
   [docs/binpkg-check.md](docs/binpkg-check.md);
 * `glus eclean`, which removes the distfiles and the binary packages that the
-  installed packages no longer need, as `eclean --deep` does. See
+  installed packages no longer need, as `eclean --deep` does; with `-i`, from
+  a full-screen list where a file can be kept for good. See
   [docs/eclean.md](docs/eclean.md);
 * `glus inventory`, which tells the host, its kernel, profile, flags and world
   file, and each installed package with its slot, repository, USE flags and

@@ -36,6 +36,9 @@ type File struct {
 	// Base is the directory that the cleaning removes it from, such as DISTDIR, and Name its path below Base.
 	Base string
 	Name string
+	// Package is the package, category/name, that a binary package or its debug tarball is a build of, as an
+	// exclusion file names it; empty for a distfile and for a file that is not a valid binary package.
+	Package string
 	// Size is what removing it frees: the size of its files that have no other link.
 	Size int64
 	// Directory is set for a directory.

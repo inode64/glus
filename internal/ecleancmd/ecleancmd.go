@@ -10,10 +10,17 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/eclean"
 )
 
 const command = "glus eclean"
+
+// What glus eclean cleans: the source archives or the binary packages.
+const (
+	whatDistfiles = "distfiles"
+	whatPackages  = "packages"
+)
 
 const usage = `usage: glus eclean [options] distfiles|packages
 
@@ -27,9 +34,14 @@ it names, a line each: a category, category/name, or !category/name for a packag
 cleaned all the same. Any other line is a regular expression that keeps the distfiles whose names it matches from
 their start.
 
+With -i, what would be removed shows on a full-screen list, the largest first: Space keeps a file for this run, a
+keeps it for good with a line of the exclusion file, s sorts by size or by name, and r removes the others after a
+y. Without a terminal, -i removes nothing and lists them, as -p does.
+
 Options:
   -p, --pretend            list what would be removed, and remove nothing
-  -e, --exclude-file FILE  read the exclusions from FILE instead
+  -i, --interactive        choose on a full-screen list what is removed
+  -e, --exclude-file FILE  read the exclusions from FILE instead, and add those of the list to it
 
 Exit status: 0 done; 1 something could not be removed, or emaint failed; 2 usage errors; 3 incomplete: the system
 could not be read.
@@ -38,6 +50,8 @@ could not be read.
 var (
 	// errArguments reports a command line without one of the two things to clean.
 	errArguments = errors.New("clean distfiles or packages")
+	// errInteractive refuses -p with -i, which removes nothing until r anyway.
+	errInteractive = errors.New("-i and -p do not go together: -i removes nothing until r")
 	// errEmaint reports that emaint could not bring the index of the binary packages up to date.
 	errEmaint = errors.New("emaint binhost --fix failed; the index of the binary packages may name removed ones")
 )
@@ -46,13 +60,16 @@ var (
 const exitFailed = 1
 
 type options struct {
+	// console opens the terminal of the full-screen list of -i; without it, -i lists what would be removed.
+	console func() (tui.Console, error)
 	root    string
 	exclude string
 	// what is distfiles or packages.
 	what string
 	// reindex is the command that brings the index of the binary packages up to date.
-	reindex []string
-	pretend bool
+	reindex     []string
+	pretend     bool
+	interactive bool
 }
 
 // Run runs "glus eclean" with args, the arguments after the command name, and returns the exit status.
@@ -60,6 +77,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts, err := parse(args)
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
+	}
+
+	if opts.interactive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
 	}
 
 	return run(ctx, opts, stdout, stderr)
@@ -73,6 +101,8 @@ func parse(args []string) (*options, error) {
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	flags.BoolVar(&opts.interactive, "i", false, "")
+	flags.BoolVar(&opts.interactive, "interactive", false, "")
 	flags.StringVar(&opts.exclude, "e", "", "")
 	flags.StringVar(&opts.exclude, "exclude-file", "", "")
 
@@ -81,8 +111,12 @@ func parse(args []string) (*options, error) {
 		return nil, err //nolint:wrapcheck // The flag package words its errors for the command line.
 	}
 
-	if flags.NArg() != 1 || flags.Arg(0) != "distfiles" && flags.Arg(0) != "packages" {
+	if flags.NArg() != 1 || flags.Arg(0) != whatDistfiles && flags.Arg(0) != whatPackages {
 		return nil, errArguments
+	}
+
+	if opts.interactive && opts.pretend {
+		return nil, errInteractive
 	}
 
 	opts.what = flags.Arg(0)
@@ -111,7 +145,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		warnings []string
 	)
 
-	if opts.what == "distfiles" {
+	if opts.what == whatDistfiles {
 		files, err = system.Distfiles(ctx, excl)
 	} else {
 		files, warnings, err = system.Packages(ctx, excl)
@@ -124,6 +158,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	status := cli.ExitOK
 	for _, warning := range warnings {
 		status = max(status, cli.Write(stderr, command+": "+warning+"\n", cli.ExitOK))
+	}
+
+	if opts.interactive {
+		return max(status, browse(ctx, opts, root, system, files, stdout, stderr))
 	}
 
 	return max(status, clean(ctx, opts, system, files, stdout, stderr))
@@ -166,7 +204,7 @@ func clean(ctx context.Context, opts *options, system *eclean.System, files []ec
 	status = max(status, cli.Write(stdout, verb+cli.Plural(removed, "file", "files")+", "+cli.Human(size)+"\n",
 		cli.ExitOK))
 
-	if opts.what == "packages" && removed > 0 && !opts.pretend {
+	if opts.what == whatPackages && removed > 0 && !opts.pretend {
 		status = max(status, reindex(ctx, opts, stdout, stderr))
 	}
 
