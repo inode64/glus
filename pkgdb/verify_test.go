@@ -2,6 +2,7 @@ package pkgdb_test
 
 import (
 	"context"
+	"io/fs"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -74,5 +75,28 @@ func TestVerifyLeavesAFileWithoutChecksumAsItIs(t *testing.T) {
 	// The file that is gone was not compared.
 	if verified.Unrecorded != 1 {
 		t.Errorf("Verify() counted %d files without a checksum; want 1", verified.Unrecorded)
+	}
+}
+
+// TestTypeOfNamesTheEntryOfEachKindOfFile holds TypeOf to the entry types that package databases record: a socket,
+// which none records, has no type.
+func TestTypeOfNamesTheEntryOfEachKindOfFile(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		mode fs.FileMode
+		want pkgdb.EntryType
+	}{
+		{mode: fs.ModeDir, want: pkgdb.Dir},
+		{mode: 0, want: pkgdb.Obj},
+		{mode: fs.ModeSymlink, want: pkgdb.Sym},
+		{mode: fs.ModeNamedPipe, want: pkgdb.Fif},
+		{mode: fs.ModeDevice, want: pkgdb.Dev},
+		{mode: fs.ModeDevice | fs.ModeCharDevice, want: pkgdb.Dev},
+		{mode: fs.ModeSocket, want: 0},
+	} {
+		if got := pkgdb.TypeOf(test.mode); got != test.want {
+			t.Errorf("TypeOf(%v) = %d; want %d", test.mode, got, test.want)
+		}
 	}
 }

@@ -3,8 +3,10 @@ package compilerplan
 import (
 	"bytes"
 	"embed"
+	"os"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -109,5 +111,33 @@ func TestGoWithUnidentifiedCgoRemainsConservative(t *testing.T) {
 		if record.Unknown != test.unknown || !slices.Equal(record.Compilers, []string{"go"}) {
 			t.Fatalf("%+v: %+v", test, record)
 		}
+	}
+}
+
+// TestGoBuildInformationNamesGo reads the test binary, which Go built: its build information names Go as the
+// compiler, and build information that no longer parses is a problem that leaves the provenance unknown.
+func TestGoBuildInformationNamesGo(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var record Record
+	record.readFile(bytes.NewReader(data), "go-binary", false)
+
+	if record.NativeFiles != 1 || !slices.Contains(record.Compilers, goFamily) || len(record.Problems) > 0 {
+		t.Fatalf("Go binary: %+v", record)
+	}
+
+	// debug/buildinfo looks for this mark at the start of the .go.buildinfo section.
+	data = bytes.ReplaceAll(data, []byte("\xff Go buildinf:"), []byte("\xff Go brokeninf"))
+
+	var broken Record
+	broken.readFile(bytes.NewReader(data), "broken-go-binary", false)
+
+	if !broken.Unknown || len(broken.Problems) != 1 || !strings.Contains(broken.Problems[0], "read Go build info") {
+		t.Fatalf("broken Go binary: %+v", broken)
 	}
 }

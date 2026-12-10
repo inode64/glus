@@ -1,6 +1,8 @@
 package kernelcmd
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -62,5 +64,28 @@ func TestModulesAreOnlyForGentoo(t *testing.T) {
 	got := runKernel(t, debianSystem(t), modulesAction)
 	if got.status != cli.ExitUsage || got.stderr != "glus kernel: modules is only for Gentoo\n" {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+}
+
+func TestModulesWithoutBootTellTheNewestKernelWithModules(t *testing.T) {
+	t.Parallel()
+
+	// /boot is not mounted, and the sources of 6.12.5-gentoo have no modules: the newest kernel is the newest that
+	// /lib/modules holds.
+	dir := newSystem(t)
+	installDriver(t, dir, running)
+
+	for _, name := range []string{"/boot", modules + "6.12.5-gentoo"} {
+		err := os.RemoveAll(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := runKernel(t, dir, modulesAction)
+	if got.status != cli.ExitFound || got.stdout != "=sys-kernel/driver-1: "+running+"; none for 6.12.4-gentoo, "+
+		"the newest kernel\n1 package builds kernel modules; 1 without those of 6.12.4-gentoo: emerge "+
+		"@module-rebuild\n" {
+		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
 	}
 }
