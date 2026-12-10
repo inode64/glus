@@ -10,6 +10,7 @@ packages to apt: see [Debian and Ubuntu](#debian-and-ubuntu).
 glus kernel list          # the kernels, with their paths and what keeps them
 glus kernel clean -p      # tell what clean would remove
 glus kernel clean         # remove the kernels that nothing keeps
+glus kernel clean -i      # choose them on a full-screen list
 glus kernel clean -k 3    # keep the three newest
 glus kernel modules       # the packages that build kernel modules, and for which kernels
 ```
@@ -78,6 +79,42 @@ entries, in `/boot/loader/entries`, `/efi/loader/entries`,
 `/boot/efi`: `kernel-install` installs those kernels and removes them. `list`
 tells which directory and goes on.
 
+## Choosing on a full-screen list
+
+With `-i` on a terminal, `clean` shows the kernels on a full-screen list,
+newest first, rather than remove them at once, with what keeps each one or the
+room that removing it frees:
+
+```text
+glus kernel clean  4 kernels  1 kernel to remove  running 7.3.8-gentoo  root /
+kept    7.3.8-gentoo  running, among the 2 newest, eselect kernel selects its sources
+kept    7.3.7-gentoo  among the 2 newest, eselect kernel selects its sources
+kept    7.3.6-gentoo  eselect kernel selects its sources
+remove  7.2.0-gentoo  72.4M
+```
+
+Enter tells the paths of a kernel, in red those that `clean` removes, with
+their size and the package that installed them; a path that it leaves of a
+kernel it removes says `left`. The kernels that `clean` keeps, and those it
+leaves to a package, stay whatever the keys.
+
+| Key | On the list | On the paths |
+| --- | --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move | scroll |
+| Enter, → | tell the paths | |
+| n, p | | show the next or the previous kernel |
+| Space, x | keep the kernel for this run, or take it back | the same |
+| r | remove the kernels not kept, after a `y` | the same |
+| q, Esc | quit, removing nothing | go back to the list |
+| Ctrl-C | quit | quit |
+
+`r` asks how many kernels it removes and how much room they free, and only `y`
+removes them; a kernel kept on the list keeps as well the paths it shares, as
+a source tree that built two releases, and `clean` tells it as `kept: chosen
+on the list`. Then `clean` goes on as without `-i`. With no kernel to remove,
+it shows no list. Without a terminal, through a pipe or from cron, `-i`
+removes nothing and tells what `clean` would remove, as `-p` does.
+
 ## External modules
 
 `modules` tells the installed packages that build kernel modules out of the
@@ -135,6 +172,7 @@ the boot partitions that Proxmox VE copies the kernels to, or else
 | Option | Meaning |
 | --- | --- |
 | `-p`, `--pretend` | tell what `clean` would remove, and remove nothing |
+| `-i`, `--interactive` | choose on a [full-screen list](#choosing-on-a-full-screen-list) the kernels that `clean` removes |
 | `-k N`, `--keep N` | keep the N newest kernels, 2 by default, besides the running one |
 
 The exit status is 0 when done, 1 when something could not be removed, or

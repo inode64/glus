@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/installed"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/pkgdb"
 )
 
@@ -44,9 +45,14 @@ kernels that no package installed, such as those built by hand. After it removes
 update the menu of the boot loader: update-grub, or proxmox-boot-tool refresh where Proxmox VE copies the kernels
 to the boot partitions.
 
+With -i, clean shows the kernels on a full-screen list: Enter tells their paths, Space keeps one that clean would
+remove, and r removes the others after a y. The kernels that clean keeps stay whatever the keys. Without a
+terminal, -i removes nothing and tells what clean would remove, as -p does.
+
 Options:
-  -p, --pretend  tell what clean would remove, and remove nothing
-  -k, --keep N   keep the N newest kernels, 2 by default, besides the running one
+  -p, --pretend      tell what clean would remove, and remove nothing
+  -i, --interactive  choose on a full-screen list the kernels that clean removes
+  -k, --keep N       keep the N newest kernels, 2 by default, besides the running one
 
 Exit status: 0 done; 1 something could not be removed, or modules found a package without the modules of the
 newest kernel; 2 usage errors; 3 incomplete: the system could not be read,
@@ -70,6 +76,8 @@ const (
 var (
 	errArguments = errors.New("list or clean the kernels, or tell their modules")
 	errKeep      = errors.New("--keep takes a number of kernels, 1 or more")
+	// errInteractive refuses -i but with clean, and with -p: the list removes nothing until r.
+	errInteractive = errors.New("-i goes with clean, without -p")
 	// errNotMounted refuses to clean while /boot is not mounted: its kernels would not count, and their modules
 	// would go.
 	errNotMounted = errors.New("fstab mounts /boot, which is not mounted: mount /boot, so that its kernels count")
@@ -92,12 +100,15 @@ func entryDirs() []string {
 type options struct {
 	// remove removes a path of the host, a file or a tree: tests make it fail.
 	remove func(string) error
-	root   string
+	// console opens the terminal of the full-screen list of -i; without it, -i tells what clean would remove.
+	console func() (tui.Console, error)
+	root    string
 	// mountInfo is the mount table of the running system.
-	mountInfo string
-	action    string
-	keep      int
-	pretend   bool
+	mountInfo   string
+	action      string
+	keep        int
+	pretend     bool
+	interactive bool
 }
 
 // Run runs "glus kernel" with args, the arguments after the command name, and returns the exit status.
@@ -107,17 +118,31 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
+	if opts.interactive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
+	}
+
 	return run(ctx, opts, stdout, stderr)
 }
 
 func parse(args []string) (*options, error) {
 	opts := &options{
-		root: "/", mountInfo: fstab.MountInfo, action: "", remove: os.RemoveAll, keep: defaultKeep, pretend: false,
+		remove: os.RemoveAll, console: nil, root: "/", mountInfo: fstab.MountInfo, action: "", keep: defaultKeep,
+		pretend: false, interactive: false,
 	}
 	flags := cli.Flags(command)
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	flags.BoolVar(&opts.interactive, "i", false, "")
+	flags.BoolVar(&opts.interactive, "interactive", false, "")
 	flags.IntVar(&opts.keep, "k", defaultKeep, "")
 	flags.IntVar(&opts.keep, "keep", defaultKeep, "")
 
@@ -135,6 +160,9 @@ func parse(args []string) (*options, error) {
 	}
 
 	opts.action = words[0]
+	if opts.interactive && (opts.action != cleanAction || opts.pretend) {
+		return nil, errInteractive
+	}
 
 	return opts, nil
 }
@@ -148,6 +176,8 @@ type system struct {
 	// entries is a directory of entries of the boot loader that holds some, or empty.
 	entries string
 	remove  func(string) error
+	// kept are the releases of the kernels that the list of -i keeps, besides those that clean keeps.
+	kept    map[string]bool
 	kernels []kernels.Kernel
 	mount   kernels.Mount
 	// debian tells that the system is a Debian or an Ubuntu, whose apt removes the kernels of its packages.
@@ -172,7 +202,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	sys := &system{
 		root: root, index: nil, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
-		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
+		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove, kept: nil,
 		debian: database.Release.Family == distro.Debian,
 	}
 
@@ -196,6 +226,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	err = sys.refuse()
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
+	}
+
+	if opts.interactive {
+		return sys.browse(ctx, opts, stdout, stderr)
 	}
 
 	return sys.clean(opts, stdout, stderr)
@@ -245,6 +279,10 @@ func (s *system) reasons(item kernels.Kernel, position, keep int) []string {
 
 	if item.Selected {
 		reasons = append(reasons, "eselect kernel selects its sources")
+	}
+
+	if s.kept[item.Release] {
+		reasons = append(reasons, keptOnTheList)
 	}
 
 	return reasons
