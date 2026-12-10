@@ -131,7 +131,7 @@ func (s *screen) header() string {
 
 	return fmt.Sprintf("glus eclean %s  %s, %s  %d to remove, %s  sorted by %s  root %s", s.opts.what,
 		cli.Plural(len(s.files), "file", "files"), cli.Human(size(s.files)), len(chosen), cli.Human(size(chosen)),
-		order, s.opts.root)
+		order, s.root.Dir())
 }
 
 // key sorts the list with s, and keeps the file under the cursor for good with a.

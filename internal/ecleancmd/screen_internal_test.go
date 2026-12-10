@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/eclean"
@@ -89,6 +90,26 @@ func TestListRemovesTheFilesNotKept(t *testing.T) {
 		if !strings.Contains(screen, text) {
 			t.Errorf("the screen lacks %q", text)
 		}
+	}
+}
+
+func TestHeaderNamesTheRunningSystem(t *testing.T) {
+	t.Parallel()
+
+	// glus eclean has no --root: it cleans the running system, which the header names as /.
+	opts, err := parse([]string{"-i", distfiles})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := fsroot.New(opts.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list := newScreen(opts, root, []eclean.File{{Base: distdir, Name: zap, Package: "", Size: 1, Directory: false}})
+	if header := list.Header(); !strings.HasSuffix(header, "  root /") {
+		t.Fatalf("header %q", header)
 	}
 }
 
