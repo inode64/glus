@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -216,29 +217,11 @@ func (s *screen) exclude(index int) {
 	s.Status = "added " + line + " to " + name
 }
 
-// addExclusion adds line to the exclusion file, that of -e or else that of the system, and tells its name. The links
-// of the directory of the system's file resolve within the tree, which gets the directory when it lacks it.
+// addExclusion adds line to the exclusion file, that of -e or else that of the system, and tells its name.
 func (s *screen) addExclusion(line string) (string, error) {
-	name, host := s.opts.exclude, s.opts.exclude
-
-	if name == "" {
-		name = path.Join(eclean.ConfDir, s.opts.what+".exclude")
-
-		resolved, err := s.root.Realpath(name)
-		if errors.Is(err, fs.ErrNotExist) {
-			resolved, err = path.Join(s.root.RealDir(eclean.ConfDir), path.Base(name)), nil
-		}
-
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", name, err)
-		}
-
-		host = s.root.Host(resolved)
-
-		err = os.MkdirAll(path.Dir(host), confMode)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", name, err)
-		}
+	name, host, err := s.exclusionFile()
+	if err != nil {
+		return "", err
 	}
 
 	info, err := os.Stat(host)
@@ -267,6 +250,42 @@ func (s *screen) addExclusion(line string) (string, error) {
 	}
 
 	return name, atomicfile.Write(host, content, info)
+}
+
+// exclusionFile is the name of the exclusion file that a adds to, and its path on the running system. The links of
+// the directory of the system's file resolve within the tree, which gets the directory when it lacks it. The file of
+// -e is written where its links lead, as the cleaning reads it through them: writing in place of a link would cut it.
+// An error names the file.
+func (s *screen) exclusionFile() (string, string, error) {
+	if s.opts.exclude != "" {
+		resolved, err := filepath.EvalSymlinks(s.opts.exclude)
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return s.opts.exclude, s.opts.exclude, nil
+		case err != nil:
+			return s.opts.exclude, "", fmt.Errorf("%s: %w", s.opts.exclude, err)
+		default:
+			return s.opts.exclude, resolved, nil
+		}
+	}
+
+	name := path.Join(eclean.ConfDir, s.opts.what+".exclude")
+
+	resolved, err := s.root.Realpath(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		resolved, err = path.Join(s.root.RealDir(eclean.ConfDir), path.Base(name)), nil
+	}
+
+	if err == nil {
+		err = os.MkdirAll(path.Dir(s.root.Host(resolved)), confMode)
+	}
+
+	if err != nil {
+		return name, "", fmt.Errorf("%s: %w", name, err)
+	}
+
+	return name, s.root.Host(resolved), nil
 }
 
 // chosen are the files in the removal, in the order of their paths, as the cleaning tells them.

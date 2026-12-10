@@ -3,7 +3,10 @@ package ecleancmd
 import (
 	"bytes"
 	"errors"
+	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -154,6 +157,39 @@ func TestAKeepsAFileForGood(t *testing.T) {
 	if got = fix.interactive(t, tuitest.New(rows, columns, "a", "q"), packagesArg); got.status != cli.ExitOK ||
 		fix.read(t, "/etc/eclean/packages.exclude") != "# kept\ndev-libs/kept\napp-misc/foo\n" {
 		t.Fatalf("glus eclean -i packages, a = %+v", got)
+	}
+}
+
+func TestAWritesTheFileThatTheLinkOfELeadsTo(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	dir := t.TempDir()
+	shared, link := filepath.Join(dir, "shared.exclude"), filepath.Join(dir, "link.exclude")
+
+	err := os.WriteFile(shared, []byte("# shared\n"), 0o600)
+	if err == nil {
+		err = os.Symlink("shared.exclude", link)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.interactive(t, tuitest.New(rows, columns, "a", "q"), "-e", link, distfiles)
+
+	data, err := os.ReadFile(shared) //nolint:gosec // The exclusion file of the test, in its directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.status != cli.ExitOK || string(data) != "# shared\nzap-1\\.tar\\.gz$\n" || info.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("glus eclean -i -e LINK distfiles, a = %+v, shared %q, link mode %v", got, data, info.Mode())
 	}
 }
 
