@@ -305,7 +305,8 @@ func (j *job) planMaintenance() {
 // packages whose ebuilds are gone, are a note and not a failure of the run, as they were not for emaint world:
 // glus doctor tells of them too.
 func (j *job) maintainWorld() int {
-	status := j.run.pretendCommand(concat([]string{j.sys.glus, "world"}, j.emaintArgs))
+	status := j.run.command(commandFlags{pretendSafe: true, discard: false, warning: cli.ExitFound},
+		concat([]string{j.sys.glus, "world"}, j.emaintArgs), nil)
 	if status == cli.ExitFound {
 		j.run.warn("glus world retains selections for review: glus world --check lists them")
 
@@ -495,7 +496,7 @@ func (j *job) etcUpdatePortage() int {
 		return 0
 	}
 
-	return j.run.command(commandFlags{pretendSafe: false, discard: true},
+	return j.run.command(commandFlags{pretendSafe: false, discard: true, warning: 0},
 		[]string{j.sys.etcUpdate, "--automode", "-5", "/etc/portage"}, nil)
 }
 
@@ -503,7 +504,7 @@ func (j *job) etcUpdatePortage() int {
 // refreshes the toolchain before and after, and repairs broken merges.
 func (j *job) compile(args ...string) int {
 	set := j.set
-	discard := commandFlags{pretendSafe: false, discard: true}
+	discard := commandFlags{pretendSafe: false, discard: true, warning: 0}
 
 	if !set.selective() {
 		status := j.run.command(discard, []string{"update_devel"}, j.updateDevel)

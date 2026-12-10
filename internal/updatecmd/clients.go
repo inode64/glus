@@ -173,7 +173,7 @@ func (j *job) keepsEtc(host machine) (bool, bool) {
 	hook := host.argv(program, args...)
 	answer := 1
 
-	status := j.run.command(commandFlags{pretendSafe: true, discard: false}, hook, func(out io.Writer) int {
+	status := j.run.command(commandFlags{pretendSafe: true, discard: false, warning: 0}, hook, func(out io.Writer) int {
 		answer = j.run.exec(hook, nil, out, out)
 		if answer == 1 {
 			return 0
@@ -285,7 +285,7 @@ func (j *job) consistent(host machine) bool {
 	var report bytes.Buffer
 
 	args := host.argv("glus", "revdep", "--list")
-	status := j.run.command(commandFlags{pretendSafe: true, discard: false}, args, func(out io.Writer) int {
+	status := j.run.command(commandFlags{pretendSafe: true, discard: false, warning: 0}, args, func(out io.Writer) int {
 		both := io.MultiWriter(out, &report)
 
 		return j.run.exec(args, nil, both, both)
@@ -538,7 +538,7 @@ func choosesClient(name string, pattern *regexp.Regexp, patternErr error, client
 func (j *job) read(args []string, empty int) (string, int) {
 	var out bytes.Buffer
 
-	status := j.run.command(commandFlags{pretendSafe: true, discard: true}, args, func(log io.Writer) int {
+	status := j.run.command(commandFlags{pretendSafe: true, discard: true, warning: 0}, args, func(log io.Writer) int {
 		status := j.run.exec(args, nil, io.MultiWriter(log, &out), log)
 		if empty != 0 && status == empty {
 			return 0

@@ -44,9 +44,11 @@ type palette struct {
 }
 
 // commandFlags change how command runs one: pretendSafe runs it in pretend mode too, discard keeps its output off
-// the terminal, in the log alone.
+// the terminal, in the log alone. warning is an exit status that the caller tells as a warning: command reports it
+// as no failure, and 0 leaves every other status a failure.
 type commandFlags struct {
 	pretendSafe, discard bool
+	warning              int
 }
 
 // The log of a command is command-STEP-RANDOM.log, in the logs of its run, and its .meta file tells the command and
@@ -136,7 +138,7 @@ func (r *runner) tagged(color, label, text string) string {
 
 // pretendCommand runs args, a command that honors the pretend mode of the run itself, in pretend mode too.
 func (r *runner) pretendCommand(args []string) int {
-	return r.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
+	return r.command(commandFlags{pretendSafe: true, discard: false, warning: 0}, args, nil)
 }
 
 // command runs args, or internal when it is set, as glus.sh's "command" did, and returns their exit status. A
@@ -194,12 +196,23 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	}
 
 	r.finish(log.Name(), args, status, int(time.Since(started).Seconds()))
-
-	if status != 0 && (r.quiet || flags.discard) {
-		r.tail(log.Name())
-	}
+	r.reportFailure(flags, status, text, log.Name())
 
 	return status
+}
+
+// reportFailure tells that a command ended with status, unless that is 0 or the warning that its caller tells; in a
+// quiet run, or with discard, with the end of its log.
+func (r *runner) reportFailure(flags commandFlags, status int, text, log string) {
+	if status == 0 || status == flags.warning {
+		return
+	}
+
+	r.error(fmt.Sprintf("Command failed (exit %d): %s", status, text))
+
+	if r.quiet || flags.discard {
+		r.tail(log)
+	}
 }
 
 // capture runs a command with its output to log, and to the terminal too unless it is discarded or the run quiet.
@@ -220,7 +233,7 @@ func (r *runner) capture(flags commandFlags, args []string, internal func(io.Wri
 	return r.exec(args, nil, both, both)
 }
 
-// finish records how a command ended, in its .meta file and in commands.tsv, and reports a failure.
+// finish records how a command ended, in its .meta file and in commands.tsv.
 func (r *runner) finish(log string, args []string, status, seconds int) {
 	text := formatCommand(args)
 	label := commandLabel(args)
@@ -235,10 +248,6 @@ func (r *runner) finish(log string, args []string, status, seconds int) {
 	)
 	if err != nil {
 		r.error("Unable to record the command: " + err.Error())
-	}
-
-	if status != 0 {
-		r.error(fmt.Sprintf("Command failed (exit %d): %s", status, text))
 	}
 }
 

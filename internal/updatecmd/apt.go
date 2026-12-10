@@ -152,7 +152,7 @@ func (j *job) updateLists() int {
 func (j *job) addAutoremove() {
 	j.add("Remove unused packages", func() int {
 		if j.set.pretend == yes {
-			return j.aptGet(commandFlags{pretendSafe: true, discard: false}, j.lockBusy, "-s", "autoremove")
+			return j.aptGet(commandFlags{pretendSafe: true, discard: false, warning: 0}, j.lockBusy, "-s", "autoremove")
 		}
 
 		return j.aptGet(commandFlags{}, j.lockBusy, "-y", "autoremove")
@@ -169,7 +169,11 @@ func (j *job) addAptClean() {
 func (j *job) upgrade(args ...string) int {
 	switch {
 	case j.set.pretend == yes:
-		return j.aptGet(commandFlags{pretendSafe: true, discard: false}, j.lockBusy, concat([]string{"-s"}, args)...)
+		return j.aptGet(
+			commandFlags{pretendSafe: true, discard: false, warning: 0},
+			j.lockBusy,
+			concat([]string{"-s"}, args)...,
+		)
 	case j.set.fetch == yes:
 		return j.aptGet(commandFlags{}, transient, concat([]string{"-d", "-y"}, args)...)
 	default:

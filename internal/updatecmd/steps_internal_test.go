@@ -171,22 +171,26 @@ func TestEmaintRepairsOnlyOutsidePretend(t *testing.T) {
 }
 
 // glus world exits 1 when it retains selections for review: a note, as emaint world gave none, and not a failure
-// of the run. Its other failures still fail it.
+// of the run, which tells neither an error nor the end of its output for it. Its other failures still fail it.
 func TestRetainedWorldSelectionsDoNotFailTheRun(t *testing.T) {
 	t.Parallel()
 
+	const retained = "app-misc/gone: no visible ebuilds"
+
 	for _, test := range []struct{ exit, want int }{{1, 0}, {3, 3}} {
 		fix := newFixture(t, "")
-		fix.behave(t, glusFn, `[ "$1" != world ] || exit `+strconv.Itoa(test.exit))
+		fix.behave(t, glusFn, `[ "$1" != world ] || { echo '`+retained+`'; exit `+strconv.Itoa(test.exit)+`; }`)
 
 		got := fix.run(t, noSync, noSec, colorOff, quietFlag)
 		assertStatus(t, got, test.want)
 
 		steps := fix.runFile(t, "steps.tsv")
 		if test.want == 0 {
-			assertContains(t, got.stderr, "glus world retains selections for review")
+			assertContains(t, got.stderr, "[WARN] glus world retains selections for review")
+			assertLacks(t, got.stderr, "[ERROR]", retained)
 			assertLacks(t, steps, "\tfailed\t")
 		} else {
+			assertContains(t, got.stderr, "[ERROR] Command failed (exit 3): ", retained)
 			assertContains(t, steps, "\tfailed\t3\t")
 		}
 	}

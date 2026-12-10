@@ -114,23 +114,28 @@ func TestCommandOutputGoesWhereGlusShSentIt(t *testing.T) {
 	}{
 		{
 			name: "quiet failure", wantOut: nil, wantErr: []string{"[ERROR] Command failed (exit 7): ", diagOut, diagErr},
-			lackErr: nil, status: 7, flags: commandFlags{pretendSafe: false, discard: false}, quiet: true, pretend: false,
+			lackErr: nil, status: 7, flags: commandFlags{pretendSafe: false, discard: false, warning: 0}, quiet: true,
+			pretend: false,
+		},
+		{
+			name: "quiet warning", wantOut: nil, wantErr: nil, lackErr: []string{"Command failed", diagOut, diagErr},
+			status: 7, flags: commandFlags{pretendSafe: false, discard: false, warning: 7}, quiet: true, pretend: false,
 		},
 		{
 			name: "quiet success", wantOut: nil, wantErr: nil, lackErr: nil, status: 0,
-			flags: commandFlags{pretendSafe: false, discard: false}, quiet: true, pretend: false,
+			flags: commandFlags{pretendSafe: false, discard: false, warning: 0}, quiet: true, pretend: false,
 		},
 		{
 			name: "discarded failure", wantOut: []string{"[INFO] bash -c "}, wantErr: []string{diagErr}, lackErr: nil,
-			status: 7, flags: commandFlags{pretendSafe: false, discard: true}, quiet: false, pretend: false,
+			status: 7, flags: commandFlags{pretendSafe: false, discard: true, warning: 0}, quiet: false, pretend: false,
 		},
 		{
 			name: "pretend", wantOut: nil, wantErr: []string{diagErr}, lackErr: nil, status: 7,
-			flags: commandFlags{pretendSafe: true, discard: false}, quiet: true, pretend: true,
+			flags: commandFlags{pretendSafe: true, discard: false, warning: 0}, quiet: true, pretend: true,
 		},
 		{
 			name: "verbose failure", wantOut: []string{diagOut, diagErr}, wantErr: nil, lackErr: []string{diagOut, diagErr},
-			status: 7, flags: commandFlags{pretendSafe: false, discard: false}, quiet: false, pretend: false,
+			status: 7, flags: commandFlags{pretendSafe: false, discard: false, warning: 0}, quiet: false, pretend: false,
 		},
 	} {
 		run, stdout, stderr := testRunner(t)
