@@ -16,9 +16,7 @@ import (
 )
 
 const (
-	listKeys    = "↑↓ PgUp PgDn Home End: move  Enter: broken files  Space x: exclude/include  e: rebuild  q: quit"
-	detailsKeys = "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  Space x: exclude/include  e: rebuild  q: back"
-	leftWord    = "left"
+	leftWord = "left"
 	// fileLines are the lines of the details of a broken file: its path and what it needs.
 	fileLines = 2
 )
@@ -134,10 +132,8 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 		choices = append(choices, choice)
 	}
 
-	list := tui.NewPicker(choices)
-	list.In, list.Out = "rebuild", "excluded"
-	list.InNote, list.OutNote = "back in the rebuild", "left out of the rebuild"
-	list.ActKey, list.ListKeys, list.DetailKeys = "e", listKeys, detailsKeys
+	list := tui.NewEmerge(choices, "rebuild")
+	list.Opens = "broken files"
 	list.Details = func(index int) []tui.Line { return details(items[index].files) }
 
 	root := cmp.Or(opts.root, "/")

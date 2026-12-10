@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -45,16 +46,18 @@ type Picker struct {
 	// Keys acts on the keys of the list that the picker does not take itself, such as one that sorts the choices.
 	Keys func(key string)
 	// In and Out are the states of the choices in and out of the action, as the rows tell them, and InNote and
-	// OutNote what the status line says when a choice goes in or out, after its name.
+	// OutNote what the status line says when a choice goes in or out, after its name. ActKey is the key of the
+	// action, which In names at the foot of the list.
 	In, Out         string
 	InNote, OutNote string
-	// ActKey is the key of the action. ListKeys and DetailKeys tell the keys at the foot of the list and of the
-	// details.
-	ActKey     string
-	ListKeys   string
-	DetailKeys string
-	Status     string
-	Choices    []Choice
+	ActKey          string
+	// Toggles tells at the foot of the list what Space and x do, such as "keep/remove", Opens what Enter shows, such
+	// as "paths", and MoreKeys the keys that Keys takes, such as "s: sort".
+	Toggles  string
+	Opens    string
+	MoreKeys string
+	Status   string
+	Choices  []Choice
 	// details are the lines of the choice whose index is open, which is -1 on the list.
 	details []Line
 	open    int
@@ -72,9 +75,30 @@ type Picker struct {
 func NewPicker(choices []Choice) *Picker {
 	return &Picker{
 		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, Keys: nil,
-		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", ListKeys: "", DetailKeys: "", Status: "",
+		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "", Status: "",
 		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
+}
+
+// NewRemoval is a picker whose action, on r, removes the choices in it; Space keeps one out, which kept tells on the
+// status line, such as "kept for this run".
+func NewRemoval(choices []Choice, kept string) *Picker {
+	picker := NewPicker(choices)
+	picker.In, picker.Out, picker.InNote, picker.OutNote = "remove", "keep", "back in the removal", kept
+	picker.ActKey, picker.Toggles = "r", "keep/remove"
+
+	return picker
+}
+
+// NewEmerge is a picker whose action, on e, runs emerge on the choices in it to verb them, such as "rebuild"; Space
+// leaves one out.
+func NewEmerge(choices []Choice, verb string) *Picker {
+	picker := NewPicker(choices)
+	picker.In, picker.Out, picker.InNote, picker.OutNote = verb, "excluded", "back in the "+verb,
+		"left out of the "+verb
+	picker.ActKey, picker.Toggles = "e", "exclude/include"
+
+	return picker
 }
 
 // Handle acts on a key. It reports whether the list closes: with q on the list, Ctrl-C anywhere, or the action.
@@ -145,7 +169,7 @@ func (p *Picker) View(rows, columns int) []string {
 		}
 	}
 
-	return append(lines, Fit(p.Status, columns), Fit(p.ListKeys, columns))
+	return append(lines, Fit(p.Status, columns), Fit(p.listKeys(), columns))
 }
 
 // Cursor is the index of the choice under the cursor.
@@ -266,7 +290,28 @@ func (p *Picker) viewDetails(body, columns int) []string {
 		lines = append(lines, text)
 	}
 
-	return append(lines, Fit(p.Status, columns), Fit(p.DetailKeys, columns))
+	return append(lines, Fit(p.Status, columns), Fit(p.detailKeys(), columns))
+}
+
+// listKeys are the keys at the foot of the list.
+func (p *Picker) listKeys() string {
+	keys := []string{"↑↓ PgUp PgDn Home End: move"}
+	if p.Details != nil {
+		keys = append(keys, "Enter: "+p.Opens)
+	}
+
+	keys = append(keys, "Space x: "+p.Toggles)
+	if p.MoreKeys != "" {
+		keys = append(keys, p.MoreKeys)
+	}
+
+	return strings.Join(append(keys, p.ActKey+": "+p.In, "q: quit"), "  ")
+}
+
+// detailKeys are the keys at the foot of the details.
+func (p *Picker) detailKeys() string {
+	return "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  Space x: " + p.Toggles + "  " + p.ActKey + ": " + p.In +
+		"  q: back"
 }
 
 // row is the line of the choice at index on the list: its state, in a column width wide, and its row.

@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	listKeys = "↑↓ PgUp PgDn Home End: move  Space x: keep/remove  a: keep for good  s: sort  r: remove  q: quit"
 	// confMode is the mode of the directory of the exclusion files, read by everyone as /etc/portage.
 	confMode = 0o755
 )
@@ -93,12 +92,10 @@ func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
 	}
 
 	list := &screen{
-		Picker: tui.NewPicker(choices), root: root, opts: opts, files: slices.Clone(files), added: nil,
-		byName: false,
+		Picker: tui.NewRemoval(choices, "kept for this run"), root: root, opts: opts, files: slices.Clone(files),
+		added: nil, byName: false,
 	}
-	list.In, list.Out = "remove", "keep"
-	list.InNote, list.OutNote = "back in the removal", "kept for this run"
-	list.ActKey, list.ListKeys = "r", listKeys
+	list.MoreKeys = "a: keep for good  s: sort"
 	list.Header = list.header
 	list.Keys = list.key
 

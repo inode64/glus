@@ -8,14 +8,6 @@ import (
 	"github.com/inode64/glus/internal/tui"
 )
 
-const (
-	rebuildWord = "rebuild"
-	excludeWord = "excluded"
-	listKeys    = "↑↓ PgUp PgDn Home End: move  Enter: changes  Space x: exclude/include  e: rebuild  q: quit"
-	changesKeys = "↑↓ PgUp PgDn Home End: scroll  n p: next/previous package  Space x: exclude/include  " +
-		"e: rebuild  q: back"
-)
-
 // screen is the full-screen list of the packages whose ebuilds changed, and the changes of one of them.
 type screen struct {
 	*tui.Picker
@@ -34,10 +26,8 @@ func newScreen(out report, root, refusal string) *screen {
 		})
 	}
 
-	list := &screen{Picker: tui.NewPicker(choices), changes: out.Changes}
-	list.In, list.Out = rebuildWord, excludeWord
-	list.InNote, list.OutNote = "back in the rebuild", "left out of the rebuild"
-	list.ActKey, list.ListKeys, list.DetailKeys = "e", listKeys, changesKeys
+	list := &screen{Picker: tui.NewEmerge(choices, "rebuild"), changes: out.Changes}
+	list.Opens = "changes"
 	list.Details = func(index int) []tui.Line { return changeLines(out.Changes[index]) }
 
 	list.Header = func() string {

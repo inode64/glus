@@ -11,12 +11,8 @@ import (
 	"github.com/inode64/glus/internal/tui"
 )
 
-const (
-	listKeys    = "↑↓ PgUp PgDn Home End: move  Enter: paths  Space x: keep/remove  r: remove  q: quit"
-	detailsKeys = "↑↓ PgUp PgDn Home End: scroll  n p: next/previous kernel  Space x: keep/remove  r: remove  q: back"
-	// keptOnTheList is why clean keeps a kernel that Space kept on the list of -i.
-	keptOnTheList = "chosen on the list"
-)
+// keptOnTheList is why clean keeps a kernel that Space kept on the list of -i.
+const keptOnTheList = "chosen on the list"
 
 // browse shows the kernels on the full-screen list, and removes those that clean would remove but for those that it
 // kept, when r closed it. Without a terminal, it removes nothing and tells what clean would remove.
@@ -77,10 +73,8 @@ func (s *system) newScreen(opts *options, plans []kernelPlan) *tui.Picker {
 		choices = append(choices, choice)
 	}
 
-	list := tui.NewPicker(choices)
-	list.In, list.Out = "remove", "keep"
-	list.InNote, list.OutNote = "back in the removal", "kept for this run"
-	list.ActKey, list.ListKeys, list.DetailKeys = "r", listKeys, detailsKeys
+	list := tui.NewRemoval(choices, "kept for this run")
+	list.Opens = "paths"
 	list.Details = func(index int) []tui.Line { return details(plans[index]) }
 
 	running := cmp.Or(s.running, "unknown")

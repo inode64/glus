@@ -13,13 +13,12 @@ const pickerRows = 6
 // picker has three choices, the last locked, with details for each, a question before its action, and an action
 // that needs one choice in at least.
 func picker() *tui.Picker {
-	list := tui.NewPicker([]tui.Choice{
+	list := tui.NewRemoval([]tui.Choice{
 		{Name: "a", Row: "first", Locked: "", Why: "", Out: false},
 		{Name: "b", Row: "second", Locked: "", Why: "", Out: true},
 		{Name: "c", Row: "third", Locked: "kept", Why: "running", Out: false},
-	})
-	list.In, list.Out, list.InNote, list.OutNote = "remove", "keep", "back in", "left out"
-	list.ActKey, list.ListKeys, list.DetailKeys = "r", "list keys", "detail keys"
+	}, "left out")
+	list.InNote, list.Opens = "back in", "the lines"
 	list.Header = func() string { return "header" }
 	list.Details = func(index int) []tui.Line {
 		return []tui.Line{{Style: tui.Red, Text: list.Choices[index].Name + " 1"}, {Style: "", Text: "2"}}
@@ -65,7 +64,7 @@ func TestPickerShowsTheStatesOfTheChoices(t *testing.T) {
 		"keep    second",
 		"kept    third",
 		"",
-		"list keys",
+		"↑↓ PgUp PgDn Home End: move  Enter: the…",
 	}
 	if !slices.Equal(screen, want) {
 		t.Fatalf("screen %q", screen)
@@ -120,6 +119,39 @@ func TestPickerActsAfterItsQuestion(t *testing.T) {
 	}
 }
 
+func TestPickerTellsItsKeys(t *testing.T) {
+	t.Parallel()
+
+	list := picker()
+	list.MoreKeys = "s: sort"
+
+	if got := list.View(pickerRows, 200)[pickerRows-1]; got != "↑↓ PgUp PgDn Home End: move  Enter: the lines  "+
+		"Space x: keep/remove  s: sort  r: remove  q: quit" {
+		t.Errorf("list keys %q", got)
+	}
+
+	pick(t, list, tui.KeyEnter)
+
+	if got := list.View(pickerRows, 200)[pickerRows-1]; got != "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  "+
+		"Space x: keep/remove  r: remove  q: back" {
+		t.Errorf("detail keys %q", got)
+	}
+
+	// Without details, Enter shows nothing and the keys do not tell it.
+	emerge := tui.NewEmerge([]tui.Choice{{Name: "a", Row: "first", Locked: "", Why: "", Out: false}}, "rebuild")
+	if got := emerge.View(pickerRows, 200)[pickerRows-1]; got != "↑↓ PgUp PgDn Home End: move  "+
+		"Space x: exclude/include  e: rebuild  q: quit" {
+		t.Errorf("emerge keys %q", got)
+	}
+
+	pick(t, emerge, " ")
+
+	if emerge.Status != "a left out of the rebuild" || emerge.View(pickerRows, 200)[1] != tui.Reverse+"excluded  first"+
+		strings.Repeat(" ", 185)+tui.Plain {
+		t.Errorf("status %q, screen %q", emerge.Status, emerge.View(pickerRows, 200))
+	}
+}
+
 func TestPickerShowsTheDetails(t *testing.T) {
 	t.Parallel()
 
@@ -127,7 +159,8 @@ func TestPickerShowsTheDetails(t *testing.T) {
 	pick(t, list, tui.KeyEnter)
 
 	want := []string{
-		tui.Reverse + "remove  first  1 of 3" + tui.Plain, tui.Red + "a 1" + tui.Plain, "2", "", "detail keys",
+		tui.Reverse + "remove  first  1 of 3" + tui.Plain, tui.Red + "a 1" + tui.Plain, "2", "",
+		"↑↓ PgUp PgDn Home End: scroll  n p: nex…",
 	}
 	if screen := list.View(pickerRows-1, 40); !slices.Equal(screen, want) {
 		t.Fatalf("details %q", screen)

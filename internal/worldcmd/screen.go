@@ -13,11 +13,7 @@ import (
 	"github.com/inode64/glus/portage/world"
 )
 
-const (
-	listKeys    = "↑↓ PgUp PgDn Home End: move  Enter: who needs it  Space x: keep/remove  r: remove  q: quit"
-	detailsKeys = "↑↓ PgUp PgDn Home End: scroll  n p: next/previous entry  Space x: keep/remove  r: remove  q: back"
-	neededBy    = "needed by "
-)
+const neededBy = "needed by "
 
 // browse shows the findings of report on the full-screen list, then removes the entries that it did not keep, when
 // r closed it, as --fix --redundant does. Without a terminal to show them on, it writes them, as it does elsewhere.
@@ -65,10 +61,8 @@ func newScreen(report world.Report, opts options) *tui.Picker {
 		choices = append(choices, choice)
 	}
 
-	list := tui.NewPicker(choices)
-	list.In, list.Out = "remove", "keep"
-	list.InNote, list.OutNote = "back in the removal", "kept in world"
-	list.ActKey, list.ListKeys, list.DetailKeys = "r", listKeys, detailsKeys
+	list := tui.NewRemoval(choices, "kept in world")
+	list.Opens = "who needs it"
 	list.Details = func(index int) []tui.Line { return details(report.Findings[index]) }
 
 	list.Header = func() string {

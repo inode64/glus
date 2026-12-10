@@ -12,8 +12,6 @@ import (
 )
 
 const (
-	listKeys    = "↑↓ PgUp PgDn Home End: move  Enter: advisory  Space x: exclude/include  e: upgrade  q: quit"
-	detailsKeys = "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  Space x: exclude/include  e: upgrade  q: back"
 	// upgradeOptions are those of emerge that e runs: the best version of the slot that the advisory fixes.
 	upgradeOptions = "--oneshot --update"
 	// synopsisWidth is where the synopsis of the details wraps, within the width of any terminal.
@@ -93,10 +91,8 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 		choices = append(choices, choice)
 	}
 
-	list := tui.NewPicker(choices)
-	list.In, list.Out = "upgrade", "excluded"
-	list.InNote, list.OutNote = "back in the upgrade", "left out of the upgrade"
-	list.ActKey, list.ListKeys, list.DetailKeys = "e", listKeys, detailsKeys
+	list := tui.NewEmerge(choices, "upgrade")
+	list.Opens = "advisory"
 	list.Details = func(index int) []tui.Line { return details(rows[index]) }
 
 	list.Header = func() string {
