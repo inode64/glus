@@ -45,6 +45,8 @@ type Report struct {
 type Options struct {
 	// Keep tells why an entry of world stays selected although it is redundant, or nothing.
 	Keep func(entry string) string
+	// Leave tells the findings that Fix leaves in place although it could remove them, as an operator chose.
+	Leave func(finding Finding) bool
 	// Verify is given the world file as Fix would write it without redundant entries, and fails when
 	// emerge --depclean would remove more with it than without them. Without it, Fix removes no redundant entry.
 	Verify func(ctx context.Context, world string) error
@@ -67,7 +69,7 @@ type checker struct {
 // Review checks world and world_sets. Fix removes only invalid atoms and entries without an installed match.
 // Installed packages with missing or masked ebuilds, and unsupported dynamic sets, are retained.
 func Review(ctx context.Context, root *fsroot.Root, fix bool) (Report, error) {
-	return ReviewWith(ctx, root, Options{Keep: nil, Verify: nil, Backup: "", Fix: fix, Redundant: false})
+	return ReviewWith(ctx, root, Options{Keep: nil, Leave: nil, Verify: nil, Backup: "", Fix: fix, Redundant: false})
 }
 
 // ReviewWith checks world and world_sets as Review does, and looks for redundant entries when opts ask for it.
@@ -114,6 +116,10 @@ func ReviewWith(ctx context.Context, root *fsroot.Root, opts Options) (Report, e
 		if err != nil {
 			return check.report, err
 		}
+	}
+
+	if opts.Leave != nil {
+		check.report.leave(opts.Leave)
 	}
 
 	if opts.Fix && len(check.report.Problems) == 0 {

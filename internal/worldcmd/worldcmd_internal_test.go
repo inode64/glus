@@ -91,13 +91,7 @@ func TestUsageAndIncompleteReads(t *testing.T) {
 func TestRedundantEntriesAreToldAndKept(t *testing.T) {
 	t.Parallel()
 
-	const lib = "dev-libs/lib"
-
-	tree := portagetest.New(t)
-	tree.Installed("app-misc/top-1", "0", map[string]string{"RDEPEND": lib})
-	tree.Installed(lib+"-1", "0", nil)
-	tree.Ebuild(portagetest.Main, "app-misc/top-1", map[string]string{"KEYWORDS": "amd64", "RDEPEND": lib})
-	tree.Ebuild(portagetest.Main, lib+"-1", map[string]string{"KEYWORDS": "amd64"})
+	tree := redundant(t)
 	tree.File(config.WorldFile, "app-misc/top\n"+lib+"\n")
 
 	for _, test := range []struct {
@@ -110,6 +104,10 @@ func TestRedundantEntriesAreToldAndKept(t *testing.T) {
 		{
 			conf: "", args: []string{redundantFlag}, want: lib + ": redundant: needed by app-misc/top",
 			status: cli.ExitFound,
+		},
+		{
+			conf: "", args: []string{redundantFlag, "--no-interactive"},
+			want: lib + ": redundant: needed by app-misc/top", status: cli.ExitFound,
 		},
 		{
 			conf: "", args: []string{redundantFlag, keepFlag, "^dev-libs/"},

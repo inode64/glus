@@ -124,6 +124,15 @@ func (r *Report) markRemoved(name string, lines map[int]bool) {
 	}
 }
 
+// leave keeps Fix from removing the findings that leave tells.
+func (r *Report) leave(leave func(Finding) bool) {
+	for index := range r.Findings {
+		if r.Findings[index].Removable && leave(r.Findings[index]) {
+			r.Findings[index].Removable = false
+		}
+	}
+}
+
 // keepRedundant leaves the redundant entries in world.
 func (r *Report) keepRedundant() {
 	for index := range r.Findings {

@@ -173,7 +173,8 @@ the planned operations with `--plan`, run Portage in pretend mode with
 
 * Rebuild preserved packages, repair Portage merge metadata, and check the
   world file with [`glus world`](docs/world.md), which also finds and removes
-  the entries that other packages already need.
+  the entries that other packages already need, on a terminal from a
+  full-screen list.
 
 * Support binary package modes, package exclusions, live package rebuilds,
   kernel module rebuilds, Go package rebuilds, hooks, quiet output, colored

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/depclean"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/world"
@@ -26,6 +28,7 @@ import (
 const command = "glus world"
 
 const usage = `usage: glus world [--check | --fix] [--redundant [--keep REGEX]...] [--root DIR] [--json]
+                  [--no-interactive]
 
 Check selected packages and sets in world and world_sets. The default is --check.
 --fix removes invalid atoms and selections without an installed match, under Portage's locks.
@@ -39,13 +42,18 @@ with world mounted without them in a mount namespace of its own, would remove no
 of world is kept first. An entry stays when its package starts a service at boot, or when a regular expression of --keep
 or of world_keep in glus.yml matches it.
 
+Without --fix, when standard output is a terminal, --redundant shows the findings on a full-screen list: Space keeps
+an entry for this run, Enter tells who needs it, and r removes the others at once, as --fix --redundant does, on the
+running system alone. Elsewhere, and with --no-interactive or --json, it writes them.
+
 Options:
-  --check         report findings without writing anything
-  --fix           remove entries that can be repaired
-  --redundant     tell, and with --fix remove, the entries that other selections need
-  --keep REGEX    keep the entries that the regular expression matches; it can be repeated
-  --root DIR      examine the system mounted at DIR instead of /
-  --json          write findings and incomplete checks as JSON
+  --check           report findings without writing anything
+  --fix             remove entries that can be repaired
+  --redundant       tell, and with --fix remove, the entries that other selections need
+  --keep REGEX      keep the entries that the regular expression matches; it can be repeated
+  --root DIR        examine the system mounted at DIR instead of /
+  --json            write findings and incomplete checks as JSON
+  --no-interactive  write the findings of --redundant, without the full-screen list
 
 Exit status: 0 clean or repaired, 1 entries still need review, 2 usage errors, 3 incomplete or repair failed.
 `
@@ -59,12 +67,24 @@ var (
 	errRoot = errors.New("--fix --redundant checks the running system with emerge: --root must be /")
 )
 
+// options are what the command line asks of glus world, besides the options of the review.
+type options struct {
+	// console opens the terminal of the full-screen list; without it, the findings are written.
+	console func() (tui.Console, error)
+	// verify checks world without the redundant entries against emerge --depclean.
+	verify func(ctx context.Context, after string) error
+	dir    string
+	keep   []*regexp.Regexp
+	// running tells that dir is the running system, the only one whose entries emerge can check.
+	running bool
+}
+
 // Run runs glus world with args after its command name.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
-		fix, check, redundant, asJSON bool
-		dir                           string
-		keep                          []*regexp.Regexp
+		fix, check, redundant, asJSON, noInteractive bool
+		dir                                          string
+		keep                                         []*regexp.Regexp
 	)
 
 	flags := cli.Flags(command)
@@ -72,6 +92,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&check, "check", false, "")
 	flags.BoolVar(&redundant, "redundant", false, "")
 	flags.BoolVar(&asJSON, "json", false, "")
+	flags.BoolVar(&noInteractive, "no-interactive", false, "")
 	flags.StringVar(&dir, "root", "/", "")
 	flags.Func("keep", "", func(value string) error {
 		pattern, err := regexp.Compile(value)
@@ -85,26 +106,57 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	})
 
 	err := cli.ParseNoArgs(flags, args)
-
-	switch {
-	case err != nil:
-	case fix && check:
-		err = errModes
-	case len(keep) > 0 && !redundant:
-		err = errKeep
-	case fix && redundant && dir != "/":
-		err = errRoot
+	if err == nil {
+		err = combine(fix, check, redundant, len(keep) > 0, dir)
 	}
 
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	opts := world.Options{Keep: nil, Verify: verifyDepclean, Backup: "", Fix: fix, Redundant: redundant}
+	opts := options{console: nil, verify: verifyDepclean, dir: dir, keep: keep, running: filepath.Clean(dir) == "/"}
 
-	report, err := review(ctx, dir, opts, keep)
+	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the findings written.
+	if redundant && !fix && !asJSON && !noInteractive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
+	}
+
+	return execute(ctx, opts, fix, redundant, asJSON, stdout, stderr)
+}
+
+// combine refuses the options that do not go together.
+func combine(fix, check, redundant, keep bool, dir string) error {
+	switch {
+	case fix && check:
+		return errModes
+	case keep && !redundant:
+		return errKeep
+	case fix && redundant && dir != "/":
+		return errRoot
+	default:
+		return nil
+	}
+}
+
+// execute reviews world as opts and the modes ask, and shows the findings on the full-screen list when opts has a
+// console and the review is complete.
+func execute(ctx context.Context, opts options, fix, redundant, asJSON bool, stdout, stderr io.Writer) int {
+	report, err := review(ctx, opts.dir, world.Options{
+		Keep: nil, Leave: nil, Verify: opts.verify, Backup: "", Fix: fix, Redundant: redundant,
+	}, opts.keep)
 	if err != nil {
 		report.Problems = append(report.Problems, err.Error())
+	}
+
+	if opts.console != nil && len(report.Findings) > 0 && len(report.Problems) == 0 && ctx.Err() == nil {
+		return browse(ctx, opts, report, stdout, stderr)
 	}
 
 	return output(stdout, stderr, report, asJSON)

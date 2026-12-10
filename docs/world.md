@@ -7,7 +7,7 @@ starting `emaint` or Python:
 glus world                 # check, without writing
 glus world --check --json  # findings and incomplete checks
 glus world --fix           # repair invalid or uninstalled selections
-glus world --redundant     # also tell the entries that other packages need
+glus world --redundant     # also tell the entries that other packages need, on a terminal on a list
 glus world --fix --redundant --keep '^app-admin/'
 glus world --root /mnt/system
 ```
@@ -85,6 +85,47 @@ the redundant entries stay, the command says why, and the other repairs go on.
 A copy of `world` is kept first, as
 `/var/lib/portage/world.before-redundant-YYYYMMDD-HHMMSS`.
 
+## The full-screen list
+
+Without `--fix`, when standard output is a terminal, `glus world --redundant`
+shows the findings on a full-screen list rather than writing them, each with
+whether `r` removes it:
+
+```text
+glus world  3 entries to review  2 to remove  root /
+remove  app-misc/uninstalled  not installed
+remove  dev-libs/lib  redundant: needed by app-misc/top
+kept    net-misc/chrony  redundant, kept: the service chronyd starts at boot; needed by virtual/base
+```
+
+Enter tells where the entry is and who needs its package, one to a line; `n`
+and `p` go to the next and previous entry. Space or `x` keeps an entry, or takes
+it back into the removal, for this run alone: to keep it for good, use `--keep`
+or `world_keep`. The entries that the options or a service keep, and those
+retained for review, stay whatever the keys.
+
+`r` closes the list and removes the others at once, as `--fix --redundant`
+does: the review runs again, `emerge --pretend --depclean` checks `world`
+without the redundant entries before any goes, a copy of `world` is kept, and
+an entry that the list did not show is never removed. It removes entries of the
+running system alone: with another `--root`, the list says so and removes
+nothing.
+
+| Key | On the list | On the details |
+| --- | --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move | scroll |
+| Enter, → | tell who needs the entry | |
+| n, p | | show the next or the previous entry |
+| Space, x | keep the entry, or take it back into the removal | the same |
+| r | remove the entries not kept, at once | the same |
+| q, Esc | quit | go back to the list |
+| Ctrl-C | quit | quit |
+
+Through a pipe, from cron or from a script, and with `--no-interactive` or
+`--json`, glus writes the findings. When there is nothing to tell it shows no
+list either. On quitting without `r`, it tells how many entries are left to
+review.
+
 ## Use by other commands
 
 `glus update` and `glus maintain` use `glus world --fix`; their pretend mode uses
@@ -95,7 +136,7 @@ repair still fails them.
 ## Exit status
 
 Exit statuses are **0** for a clean or fully repaired selection, **1** when
-entries still need review, **2** for usage errors, and **3** for an incomplete
+entries still need review, those kept on the full-screen list among them, **2** for usage errors, and **3** for an incomplete
 check or a failed repair. JSON findings distinguish `removable` from `removed`,
 and mark the redundant entries with `redundant`, and those kept with `kept`; a
 kept entry does not need review. The JSON report also holds the `warnings` of

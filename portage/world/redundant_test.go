@@ -24,7 +24,7 @@ const (
 var errRefused = errors.New("emerge --depclean would also remove dev-libs/lib-1")
 
 func redundantOptions(fix bool, verify func(context.Context, string) error) world.Options {
-	return world.Options{Keep: nil, Verify: verify, Backup: backup, Fix: fix, Redundant: true}
+	return world.Options{Keep: nil, Leave: nil, Verify: verify, Backup: backup, Fix: fix, Redundant: true}
 }
 
 // redundantTree has top, which needs lib at run time, and both in world.
@@ -205,6 +205,37 @@ func TestRedundantEntriesAreRemovedOnceEmergeAgrees(t *testing.T) {
 	copied, err := os.ReadFile(filepath.Join(tree.Dir, backup))
 	if err != nil || string(copied) != before {
 		t.Fatalf("copy: %q, %v", copied, err)
+	}
+}
+
+func TestLeftEntriesStay(t *testing.T) {
+	t.Parallel()
+
+	// lib is redundant and uninstalled has no installed match: Fix removes both unless Leave tells them.
+	for _, test := range []struct {
+		leave string
+		want  string
+	}{
+		{leave: lib, want: top + "\n" + lib + "\n"},
+		{leave: "app-misc/uninstalled", want: top + "\napp-misc/uninstalled\n"},
+		{leave: "", want: top + "\n"},
+	} {
+		tree := redundantTree(t, map[string]string{rdepend: lib}, "app-misc/uninstalled")
+		opts := redundantOptions(true, func(context.Context, string) error { return nil })
+		opts.Leave = func(finding world.Finding) bool { return finding.Entry == test.leave }
+
+		report, err := world.ReviewWith(t.Context(), tree.Root(), opts)
+		if err != nil || len(report.Problems) != 0 {
+			t.Fatalf("leave %s: %+v, %v", test.leave, report, err)
+		}
+
+		for _, finding := range report.Findings {
+			if finding.Entry == test.leave && (finding.Removable || finding.Removed) {
+				t.Errorf("leave %s: %+v", test.leave, finding)
+			}
+		}
+
+		assertFile(t, tree, test.want)
 	}
 }
 
