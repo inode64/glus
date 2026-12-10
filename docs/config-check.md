@@ -1,10 +1,11 @@
 # glus config-check
 
 `glus config-check` reviews the package files of `/etc/portage`, as
-`eix-test-obsolete` does, without changing anything. Lines accumulate there for
-years: keywords for versions that went stable long ago, unmasks of versions
-that are gone, lines copied twice. It tells each line worth a review, with its
-file and line number:
+`eix-test-obsolete` does. Lines accumulate there for years: keywords for
+versions that went stable long ago, unmasks of versions that are gone, lines
+copied twice. It tells each line worth a review, with its file and line number,
+and changes nothing but what its [full-screen list](#the-full-screen-list) is
+told to delete or edit:
 
 ```sh
 glus config-check                   # on a terminal, the lines to review on a full-screen list

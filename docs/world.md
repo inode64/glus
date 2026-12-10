@@ -102,12 +102,14 @@ Enter tells where the entry is and who needs its package, one to a line; `n`
 and `p` go to the next and previous entry. Space or `x` keeps an entry, or takes
 it back into the removal, for this run alone: to keep it for good, use `--keep`
 or `world_keep`. The entries that the options or a service keep, and those
-retained for review, stay whatever the keys.
+retained for review, stay whatever the keys; when the line of one is redundant
+as well, it has a row of its own for that, and `r` removes the line unless that
+row is kept.
 
 `r` closes the list and removes the others at once, as `--fix --redundant`
 does: the review runs again, `emerge --pretend --depclean` checks `world`
-without the redundant entries before any goes, a copy of `world` is kept, and
-an entry that the list did not show is never removed. It removes entries of the
+without the redundant entries before any goes, a copy of `world` is kept when
+one goes, and an entry that the list did not show is never removed. It removes entries of the
 running system alone: with another `--root`, the list says so and removes
 nothing.
 

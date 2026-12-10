@@ -19,15 +19,15 @@ const command = "glus config-check"
 
 const usage = `usage: glus config-check [options]
 
-Reviews the package files of /etc/portage, as eix-test-obsolete does, without changing anything:
+Reviews the package files of /etc/portage, as eix-test-obsolete does:
 package.accept_keywords and package.keywords, package.mask, package.unmask, package.license, package.use and
 package.env. It tells the lines that Portage skips, those whose atoms match no ebuild of the repositories, the
 keywords that accept nothing more than the configuration already does, the unmasks of versions that nothing masks,
 the lines that repeat earlier ones and the files of package.env that /etc/portage/env lacks.
 
 When standard output is a terminal, the findings show on a full-screen list, where a line can be deleted or its
-file edited at that line, and the files are reviewed again after each change. Elsewhere, and with --no-interactive
-or --json, it writes them.
+file edited at that line, and the files are reviewed again after each change: that is all it changes. Elsewhere,
+and with --no-interactive or --json, it writes them and changes nothing.
 
 Options:
   --root DIR          review the system mounted at DIR instead of /
