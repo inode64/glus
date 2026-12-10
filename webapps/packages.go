@@ -100,7 +100,7 @@ func Configured(root *fsroot.Root, pkg string) (State, error) {
 func MarkConfigured(root *fsroot.Root, pkg string, state State) error {
 	name := root.Host(path.Join(StateDir, pkg))
 
-	err := os.MkdirAll(path.Dir(name), stateDirMode)
+	err := os.MkdirAll(path.Dir(name), stateDirMode) //nolint:gosec // Read by everyone, as /var/lib.
 	if err != nil {
 		return fmt.Errorf("configured packages: %w", err)
 	}

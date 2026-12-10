@@ -37,7 +37,7 @@ func Object(tb testing.TB, dir, name string, class elf.Class, soname string, nee
 
 	err := os.MkdirAll(filepath.Dir(file), dirMode)
 	if err == nil {
-		err = os.WriteFile(file, Bytes(class, soname, needed...), mode)
+		err = os.WriteFile(file, Bytes(class, soname, needed...), mode) //nolint:gosec // revdep scans the executables.
 	}
 
 	if err != nil {

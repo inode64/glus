@@ -278,7 +278,7 @@ func (s *screen) exclusionFile() (string, string, error) {
 	}
 
 	if err == nil {
-		err = os.MkdirAll(path.Dir(s.root.Host(resolved)), confMode)
+		err = os.MkdirAll(path.Dir(s.root.Host(resolved)), confMode) //nolint:gosec // Read by everyone, as /etc.
 	}
 
 	if err != nil {

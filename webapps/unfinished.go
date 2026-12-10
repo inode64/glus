@@ -45,7 +45,7 @@ func (i *Install) Unfinished(root *fsroot.Root) (string, error) {
 
 // MarkUnfinished records that the copy at dir is being upgraded from a version to target.
 func MarkUnfinished(root *fsroot.Root, dir, from, target string) error {
-	err := os.MkdirAll(root.Host(UnfinishedDir), stateDirMode)
+	err := os.MkdirAll(root.Host(UnfinishedDir), stateDirMode) //nolint:gosec // Read by everyone, as /var/lib.
 	if err != nil {
 		return fmt.Errorf("unfinished upgrades: %w", err)
 	}

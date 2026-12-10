@@ -237,7 +237,7 @@ func addsOnly(file, text string, current settings, pattern string) bool {
 // writeSettings writes text over the settings file name of the host. The directory of the settings of glus on Debian
 // and Ubuntu may not be there yet, unlike /etc/portage.
 func writeSettings(name, text string) error {
-	err := os.MkdirAll(path.Dir(name), configDirMode)
+	err := os.MkdirAll(path.Dir(name), configDirMode) //nolint:gosec // Read by everyone, as /etc.
 	if err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}

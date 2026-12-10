@@ -25,7 +25,7 @@ func TestReplaceKeepsTheMode(t *testing.T) {
 		t.Fatalf("new file %v, %v; want mode 0644", info, err)
 	}
 
-	err = os.Chmod(name, 0o600|fs.ModeSetgid)
+	err = os.Chmod(name, 0o600|fs.ModeSetgid) //nolint:gosec // The test checks that the setgid bit stays.
 	if err != nil {
 		t.Fatal(err)
 	}
