@@ -29,21 +29,19 @@ type packageSize struct {
 // records in SIZE when it merges a package, or, without it, the size of the files of CONTENTS that are there now,
 // and how many files those are.
 func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package, asJSON bool) {
-	o.writeSizes(measureAll(ctx, o, packages, func(pkg vdb.Package) (packageSize, bool) {
+	o.writeSizes(o.measureAll(ctx, packages, func(pkg vdb.Package) (packageSize, bool) {
 		return o.packageSize(root, database, pkg)
 	}), asJSON)
 }
 
 // measureAll measures each package with measure, and sorts them the largest first.
-func measureAll[P any](
-	ctx context.Context, answer *output, packages []P, measure func(P) (packageSize, bool),
-) sizesReport {
+func (o *output) measureAll[P any](ctx context.Context, packages []P, measure func(P) (packageSize, bool)) sizesReport {
 	report := sizesReport{Packages: make([]packageSize, 0, len(packages)), Size: 0}
 
 	for _, pkg := range packages {
 		err := ctx.Err()
 		if err != nil {
-			answer.problem(fmt.Errorf("measure the packages: %w", err).Error(), cli.ExitIncomplete)
+			o.problem(fmt.Errorf("measure the packages: %w", err).Error(), cli.ExitIncomplete)
 
 			break
 		}

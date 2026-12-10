@@ -56,7 +56,7 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	case listQuestion:
 		o.listDpkg(chosen, opts.asJSON)
 	case sizeQuestion:
-		o.writeSizes(measureAll(ctx, o, chosen, func(pkg dpkg.Package) (packageSize, bool) {
+		o.writeSizes(o.measureAll(ctx, chosen, func(pkg dpkg.Package) (packageSize, bool) {
 			return o.sizeDpkg(root, source, pkg)
 		}), opts.asJSON)
 	case dependsQuestion:
