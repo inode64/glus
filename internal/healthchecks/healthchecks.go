@@ -91,7 +91,8 @@ func (c *Check) Finish(ctx context.Context, status int, summary string) error {
 // ping posts body to the ping URL with path added, retrying when the network or Healthchecks fails. Its errors do
 // not hold the URL, which is a secret: whoever knows it can report to the check.
 func (c *Check) ping(ctx context.Context, path, body string) error {
-	target, err := url.JoinPath(c.url, path)
+	// path is "start" or a status, which escaping leaves as they are: it stays one element of the URL.
+	target, err := url.JoinPath(c.url, url.PathEscape(path))
 	if err != nil {
 		// The error of url names the URL.
 		return errInvalidURL
