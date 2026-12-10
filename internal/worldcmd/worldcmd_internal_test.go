@@ -66,6 +66,8 @@ func TestUsageAndIncompleteReads(t *testing.T) {
 		{args: []string{keepFlag, "dev-libs/"}, status: cli.ExitUsage},
 		{args: []string{redundantFlag, keepFlag, "("}, status: cli.ExitUsage},
 		{args: []string{fixFlag, redundantFlag, rootFlag, t.TempDir()}, status: cli.ExitUsage},
+		// A relative root is that of the working directory, which is not / here.
+		{args: []string{fixFlag, redundantFlag, rootFlag, "."}, status: cli.ExitUsage},
 		{args: []string{"extra"}, status: cli.ExitUsage},
 		{args: []string{rootFlag, t.TempDir()}, status: cli.ExitIncomplete},
 	} {

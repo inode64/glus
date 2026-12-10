@@ -163,8 +163,10 @@ func TestFailIndentsTheOtherLinesOfAnError(t *testing.T) {
 func TestElsewhereIsTheRootOfAnotherSystem(t *testing.T) {
 	t.Parallel()
 
+	// The tests run in the directory of the package, which is not /.
 	for root, want := range map[string]string{
-		"": "", "/": "", "//": "", "/.": "", "/mnt/gentoo": "/mnt/gentoo", "/mnt/gentoo/": "/mnt/gentoo/",
+		"": "", "/": "", "//": "", "/.": "", "/mnt/..": "", "/mnt/gentoo": "/mnt/gentoo", "/mnt/gentoo/": "/mnt/gentoo/",
+		".": ".", "./": "./", "x/..": "x/..",
 	} {
 		if got := cli.Elsewhere(root); got != want {
 			t.Errorf("Elsewhere(%q) = %q, want %q", root, got, want)

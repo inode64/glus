@@ -7,11 +7,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-
-	"github.com/inode64/glus/fsroot"
 )
 
 // ErrEmergeArguments reports words before -- that are not options.
@@ -33,13 +32,19 @@ func EmergeArgs(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 // Elsewhere is root when it is the --root of another system than the running one, which emerge does not act on, or
-// empty when it is the running system.
+// empty when it is the running system. A relative root is that of the working directory, as fsroot.New opens it, so
+// that "." in a mounted system is that system and not /.
 func Elsewhere(root string) string {
-	if fsroot.Clean(root) == "/" {
+	if root == "" {
 		return ""
 	}
 
-	return root
+	abs, err := filepath.Abs(root)
+	if err != nil || abs != "/" {
+		return root
+	}
+
+	return ""
 }
 
 // Emerge runs emerge for a command of glus.
