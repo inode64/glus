@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
 )
 
 // Colors of the messages, as bold ANSI colors.
@@ -150,7 +151,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	}
 
 	_, noColor := set.vars["NO_COLOR"]
-	if set.color == yes || set.color == auto && !noColor && isTerminal(stdout) {
+	if set.color == yes || set.color == auto && !noColor && tui.IsTerminal(stdout) {
 		runner.colors = palette{reset: colorReset, red: colorRed, green: colorGreen, yellow: colorYellow}
 	} else {
 		job.colorArgs = []string{"--color", "n"}

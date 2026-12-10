@@ -2,6 +2,7 @@
 package ebuilddiffcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
@@ -32,28 +34,51 @@ LICENSE, IUSE, REQUIRED_USE, RESTRICT, PROPERTIES, SRC_URI and ruby_add_*depend)
 value that goes on over several lines. It also tells a change of the keyword of the profile's ARCH. PACKAGE, such as
 sys-devel/gcc or gcc, limits it to those packages.
 
+When standard output is a terminal, the packages that changed show on a full-screen list, where the changes of each
+one show in the colours of diff --color, a package can be left out of the rebuild, for this run alone, and the others
+rebuilt at once with emerge. Elsewhere, and with --no-interactive, --list or --json, it writes them.
+
 Options:
-  --root DIR   compare the system mounted at DIR instead of /
-  --list       write only the packages that changed, without their changes
-  --json       write one JSON object: the packages that changed, with their changes, and the problems
+  --root DIR          compare the system mounted at DIR instead of /
+  --list              write only the packages that changed, without their changes
+  --json              write one JSON object: the packages that changed, with their changes, and the problems
+  --no-interactive    write the packages that changed with their changes, without the full-screen list
 
 For each package that changed, a line tells it, with its repository, and what changed; the changes follow as
 diff -u shows them, each hunk headed by the lines of the two ebuilds where it begins. A summary on standard error
-tells the packages compared and the emerge command that rebuilds those that changed.
+tells the packages compared and the emerge command that rebuilds those that changed, but for those left out on the
+list.
+
+Keys of the list: ↑↓ PgUp PgDn Home End move, Enter shows the changes of the package, Space or x leaves it out of
+the rebuild or takes it back, e rebuilds the packages not left out at once, q quits.
+Keys of the changes: ↑↓ PgUp PgDn Home End scroll, n and p go to the next and previous package, Space, x and e as on
+the list, q goes back.
+With e, the list closes and emerge --oneshot --nodeps builds the packages again, each version from its repository;
+it rebuilds the running system alone, so not with --root of another one.
 
 Exit status: 0 no ebuild changed, 1 some changed, 2 usage or configuration errors, 3 incomplete: an ebuild could
-not be read.
+not be read; after e, the status of emerge, or 3 when an ebuild could not be read.
 `
 
 // contextLines are the unchanged lines around each change, as diff -u shows.
 const contextLines = 3
 
+// rebuildOptions rebuild a package as it is installed: the world file stays as it was, and the dependencies, which
+// did not change, are not built again.
+const rebuildOptions = "--oneshot --nodeps"
+
 type options struct {
-	root   string
-	deps   []atom.Dep
-	names  []string
-	asJSON bool
-	list   bool
+	// console opens the terminal of the full-screen list; without it, the changes are written.
+	console func() (tui.Console, error)
+	// program is the emerge that the list rebuilds with; empty with --root of another system, for which emerge
+	// would not build.
+	program       string
+	root          string
+	deps          []atom.Dep
+	names         []string
+	asJSON        bool
+	list          bool
+	noInteractive bool
 }
 
 // change is an installed package whose ebuild changed in its repository.
@@ -83,12 +108,16 @@ type report struct {
 
 // Run runs "glus ebuild-diff" with args, the arguments after the command name, and returns the exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	opts := options{root: "/", deps: nil, names: nil, asJSON: false, list: false}
+	opts := options{
+		console: nil, program: "", root: "/", deps: nil, names: nil, asJSON: false, list: false,
+		noInteractive: false,
+	}
 
 	flags := cli.Flags(command)
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.list, "list", false, "")
 	flags.BoolVar(&opts.asJSON, "json", false, "")
+	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "")
 
 	names, err := cli.ParseWords(flags, args)
 	if err == nil {
@@ -100,16 +129,83 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
+	if path.Clean(opts.root) == "/" {
+		opts.program = "emerge"
+	}
+
+	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the changes written.
+	if !opts.list && !opts.asJSON && !opts.noInteractive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
+	}
+
+	return execute(ctx, opts, stdout, stderr)
+}
+
+// execute compares the ebuilds as opts asks, and shows what changed on the full-screen list when opts has a console.
+func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 	out, status := compare(ctx, opts, stderr)
-	if status == cli.ExitUsage {
+
+	switch {
+	case status == cli.ExitUsage:
 		return status
-	}
-
-	if opts.asJSON {
+	case opts.asJSON:
 		return cli.WriteJSON(stdout, stderr, command, out, status)
+	case opts.console != nil && len(out.Changes) > 0 && ctx.Err() == nil:
+		return browse(ctx, opts, out, status, stdout, stderr)
+	default:
+		return cli.Report(stdout, stderr, describe(out.Changes, opts.list), notes(out, out.Changes), status)
+	}
+}
+
+// browse shows the changes on the full-screen list, then rebuilds the packages not left out there when the list
+// closed for it, or else tells the command that does. Without a terminal to show them on, it writes them, as it does
+// by default elsewhere.
+func browse(ctx context.Context, opts options, out report, status int, stdout, stderr io.Writer) int {
+	term, err := opts.console()
+	if err != nil {
+		return cli.Report(stdout, stderr, describe(out.Changes, false), notes(out, out.Changes), status)
 	}
 
-	return cli.Report(stdout, stderr, describe(out.Changes, opts.list), notes(out), status)
+	refusal := ""
+	if opts.program == "" {
+		refusal = "e rebuilds the running system alone, not that of --root " + opts.root
+	}
+
+	list := newScreen(out, opts.root, refusal)
+
+	err = tui.Session(ctx, list, term)
+	if err != nil {
+		status = cli.Fail(stderr, command, err, cli.ExitIncomplete)
+	}
+
+	if err != nil || !list.emerge {
+		return cli.Write(stderr, notes(out, list.rebuild()), status)
+	}
+
+	return rebuild(ctx, opts, out, list.rebuild(), stdout, stderr)
+}
+
+// rebuild tells the summary and runs emerge on packages, and returns its status, or ExitIncomplete when emerge
+// built them but an ebuild could not be read.
+func rebuild(ctx context.Context, opts options, out report, packages []change, stdout, stderr io.Writer) int {
+	status := cli.Write(stderr, strings.Join(tally(out, packages), ""), cli.ExitOK)
+	emerge := &cli.Emerge{
+		Stdout: stdout, Stderr: stderr, Command: command, Program: opts.program, Env: nil, Pretend: false,
+	}
+
+	status = cmp.Or(emerge.Run(ctx, nil, nil, strings.Fields(rebuildOptions), atoms(packages)), status)
+	if status == cli.ExitOK && len(out.Problems) > 0 {
+		return cli.ExitIncomplete
+	}
+
+	return status
 }
 
 // compare reads the installed packages and compares the ebuild of each one with that of its repository.
@@ -302,10 +398,27 @@ func orNone(word string) string {
 	return word
 }
 
-// notes are the problems, the summary and the command that rebuilds the packages that changed.
-func notes(out report) string {
-	messages := cli.Notes(command, out.Problems)
+// notes are the problems, the summary and the command that rebuilds rebuild, the packages that changed but for
+// those left out of the rebuild on the list.
+func notes(out report, rebuild []change) string {
+	messages := tally(out, rebuild)
 
+	if len(rebuild) > 0 {
+		whom := "them"
+		if len(rebuild) < len(out.Changes) {
+			whom = "the others"
+		}
+
+		messages = append(messages, command+": to rebuild "+whom+": emerge "+rebuildOptions+" "+
+			strings.Join(atoms(rebuild), " ")+"\n")
+	}
+
+	return strings.Join(messages, "")
+}
+
+// tally are the problems, and the line that counts the ebuilds compared, those that changed and those of them left
+// out of rebuild.
+func tally(out report, rebuild []change) []string {
 	total := command + ": " + strconv.Itoa(len(out.Changes)) + " of " +
 		cli.Plural(out.Compared, "ebuild", "ebuilds") + " changed in the repositories since the merge"
 	if out.WithoutEbuild > 0 {
@@ -313,17 +426,19 @@ func notes(out report) string {
 			" without an ebuild of the installed version"
 	}
 
-	messages = append(messages, total+"\n")
-
-	if len(out.Changes) > 0 {
-		atoms := make([]string, 0, len(out.Changes))
-		for _, found := range out.Changes {
-			atoms = append(atoms, "="+found.Package+"::"+found.Repository)
-		}
-
-		messages = append(messages, command+": to rebuild them: emerge --oneshot --nodeps "+
-			strings.Join(atoms, " ")+"\n")
+	if excluded := len(out.Changes) - len(rebuild); excluded > 0 {
+		total += "; " + strconv.Itoa(excluded) + " left out of the rebuild"
 	}
 
-	return strings.Join(messages, "")
+	return append(cli.Notes(command, out.Problems), total+"\n")
+}
+
+// atoms are the atoms of changes for emerge: each version from its repository.
+func atoms(changes []change) []string {
+	atoms := make([]string, 0, len(changes))
+	for _, found := range changes {
+		atoms = append(atoms, "="+found.Package+"::"+found.Repository)
+	}
+
+	return atoms
 }

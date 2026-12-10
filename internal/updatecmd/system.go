@@ -3,7 +3,6 @@ package updatecmd
 import (
 	"cmp"
 	"errors"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -13,8 +12,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/term"
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/lostfiles"
@@ -229,14 +226,4 @@ func lineNumber(text, prefix string) (int, bool) {
 
 func accessible(name string, mode uint32) bool {
 	return syscall.Access(name, mode) == nil
-}
-
-// isTerminal tells whether writer is a terminal, as the shell's -t test does.
-func isTerminal(writer io.Writer) bool {
-	file, isFile := writer.(*os.File)
-	if !isFile {
-		return false
-	}
-
-	return term.IsTerminal(int(file.Fd()))
 }

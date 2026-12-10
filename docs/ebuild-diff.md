@@ -9,14 +9,15 @@ ebuild it merged in `/var/db/pkg`, and glus compares it with the ebuild of the
 same version in the repository that the package came from:
 
 ```sh
-glus ebuild-diff                 # the packages that changed, with their changes
-glus ebuild-diff --list          # only the packages
-glus ebuild-diff gcc nodejs      # only those packages
-glus ebuild-diff --json          # as one JSON object
+glus ebuild-diff                    # on a terminal, the packages that changed on a full-screen list
+glus ebuild-diff --no-interactive   # the packages that changed, with their changes, written
+glus ebuild-diff --list             # only the packages
+glus ebuild-diff gcc nodejs         # only those packages
+glus ebuild-diff --json             # as one JSON object
 ```
 
 ```text
-$ glus ebuild-diff gcc
+$ glus ebuild-diff --no-interactive gcc
 sys-devel/gcc-16.2.1_p20260926::gentoo: 3 lines removed, 4 added
 --- /var/db/pkg/sys-devel/gcc-16.2.1_p20260926/gcc-16.2.1_p20260926.ebuild
 +++ /var/db/repos/gentoo/sys-devel/gcc/gcc-16.2.1_p20260926.ebuild
@@ -45,6 +46,45 @@ glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps =sys-devel/gcc-16.2
 
 A change told is worth a look, not always a rebuild: here the patches moved
 from `eapply` to `PATCHES`, which builds the same.
+
+## The full-screen list
+
+When standard output is a terminal, glus shows the packages that changed on a
+full-screen list rather than writing them, each with whether it goes into the
+rebuild:
+
+```text
+glus ebuild-diff  3 of 120 ebuilds changed  1 to rebuild  root /
+rebuild   dev-libs/glib-2.88.4-r1::gentoo  1 line added
+excluded  media-video/pipewire-1.6.12::gentoo  keyword ~amd64 -> amd64
+excluded  sys-devel/gcc-16.2.1_p20260926::gentoo  3 lines removed, 4 added
+```
+
+Enter shows the changes of a package in the colours of `diff --color`: the
+keyword in yellow, the names of the two ebuilds in bold, the head of each hunk
+in cyan, the lines removed in red and those added in green. Space or `x` leaves
+the package out of the rebuild, or takes it back, for this run alone: glus keeps
+nothing. `e` rebuilds the others at once, below. On quitting, the summary gives
+the command that rebuilds them:
+
+```text
+glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge; 2 left out of the rebuild
+glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps =dev-libs/glib-2.88.4-r1::gentoo
+```
+
+| Key | On the list | On the changes |
+| --- | --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move | scroll |
+| Enter, → | show the changes of the package | |
+| n, p | | show the next or the previous package |
+| Space, x | leave the package out of the rebuild, or take it back | the same |
+| e | rebuild the packages not left out, at once | the same |
+| q, Esc | quit | go back to the list |
+| Ctrl-C | quit | quit |
+
+Through a pipe, from cron or from a script, and with `--no-interactive`,
+`--list` or `--json`, glus writes the changes, as above. When no ebuild changed
+it shows no list either, only the summary.
 
 ## What it leaves out
 
@@ -97,8 +137,9 @@ its ebuild: as `glus emerge` does, glus refuses to run while a repository that
 
 ## Rebuilding
 
-glus changes nothing. The summary gives the command that rebuilds the packages
-that changed, each from its repository and without their dependencies:
+glus changes nothing on its own. The summary gives the command that rebuilds
+the packages that changed, each from its repository and without their
+dependencies, but for those left out on the full-screen list:
 
 ```sh
 emerge --oneshot --nodeps =sys-devel/gcc-16.2.1_p20260926::gentoo
@@ -106,11 +147,28 @@ emerge --oneshot --nodeps =sys-devel/gcc-16.2.1_p20260926::gentoo
 
 `--oneshot` leaves the world file as it was.
 
+On the full-screen list, `e` runs that command itself, at once, as the list
+already shows what it builds: the list gives the terminal back, the summary
+tells what changed, and emerge builds the packages not left out, with its
+output on the terminal:
+
+```text
+glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge; 2 left out of the rebuild
+emerge --oneshot --nodeps -- =dev-libs/glib-2.88.4-r1::gentoo
+```
+
+glus runs `emerge` as the `PATH` finds it, as `glus revdep` does: `glus emerge`
+tells the updates alone, and shows these versions as current. emerge builds for
+the running system alone, so with `--root` of another one `e` refuses, and the
+summary still gives the command.
+
 ## Options
 
 * `--root DIR`: compare the system mounted at `DIR` instead of `/`.
 * `--list`: write only the packages that changed, without their changes.
 * `--json`: write one JSON object, below.
+* `--no-interactive`: write the packages that changed with their changes, as
+  without a terminal, rather than show them on the full-screen list.
 
 `PACKAGE`, such as `sys-devel/gcc` or `gcc`, limits the comparison to the
 installed packages that it matches; one that matches none is an error.
@@ -144,9 +202,13 @@ names. `problems` holds the ebuilds that could not be read.
 ## Exit status
 
 * 0: no ebuild changed.
-* 1: some changed.
+* 1: some changed, even when the full-screen list left them all out of the
+  rebuild.
 * 2: usage or configuration errors.
 * 3: incomplete: an ebuild could not be read.
+
+After `e`, the status of emerge, or 3 when emerge built the packages but an
+ebuild could not be read.
 
 ## Debian and Ubuntu
 

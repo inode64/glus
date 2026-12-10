@@ -59,7 +59,9 @@ Debian and Ubuntu:
 * `glus ebuild-diff`, which tells how the ebuilds of the installed packages
   changed in their repositories since Portage merged them, without a new
   revision, leaving out comments, messages and the assignments of dependencies
-  and metadata, and gives the command that rebuilds them. See
+  and metadata, and gives the command that rebuilds them. On a terminal they
+  show on a full-screen list, with their changes in colour, where a package can
+  be left out of the rebuild and a key rebuilds the others with emerge. See
   [docs/ebuild-diff.md](docs/ebuild-diff.md);
 * `glus query`, which tells what the database of installed packages records,
   as `equery` and `qfile` do: installed versions with their slots and repositories

@@ -113,6 +113,11 @@ func TestEbuildDiff(t *testing.T) {
 		t.Fatalf("ebuild-diff = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 
+	status, stdout, stderr = run(t, rootFlag, tree.Dir, "--no-interactive")
+	if status != cli.ExitFound || stdout != want || stderr != notes {
+		t.Fatalf("ebuild-diff --no-interactive = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
 	status, stdout, _ = run(t, rootFlag, tree.Dir, "--list")
 	if status != cli.ExitFound || stdout != "app-misc/foo-1::gentoo: 1 line added; keyword ~amd64 -> amd64\n" {
 		t.Fatalf("ebuild-diff --list = %d, stdout %q", status, stdout)

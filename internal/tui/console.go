@@ -52,6 +52,16 @@ type TTY struct {
 	saved *term.State
 }
 
+// IsTerminal tells whether writer is a terminal, as the shell's -t test does.
+func IsTerminal(writer io.Writer) bool {
+	file, isFile := writer.(*os.File)
+	if !isFile {
+		return false
+	}
+
+	return term.IsTerminal(int(file.Fd()))
+}
+
 // Open opens the controlling terminal.
 func Open() (*TTY, error) {
 	file, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
