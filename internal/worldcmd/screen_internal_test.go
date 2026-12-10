@@ -134,6 +134,21 @@ func TestKeptEntriesStay(t *testing.T) {
 	}
 }
 
+func TestRKeepsALineOfAnEntryTwiceInWorld(t *testing.T) {
+	t.Parallel()
+
+	tree := redundant(t)
+	tree.File(config.WorldFile, "app-misc/top\n"+lib+"\n"+lib+"\n")
+
+	// The second line is kept, and the first goes; the second is still told.
+	status, stdout, _ := interactive(t, optionsOf(tree, tuitest.New(rows, columns, "G", "x", "r"), true))
+
+	if status != cli.ExitFound || worldFile(t, tree) != "app-misc/top\n"+lib+"\n" ||
+		!strings.Contains(stdout, config.WorldFile+":2: removed: "+lib) || strings.Contains(stdout, ":3: removed") {
+		t.Fatalf("status %d, world %q, stdout %q", status, worldFile(t, tree), stdout)
+	}
+}
+
 func TestRRemovesTheEntriesNotKept(t *testing.T) {
 	t.Parallel()
 

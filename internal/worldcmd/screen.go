@@ -119,15 +119,21 @@ func details(finding world.Finding) []tui.Line {
 	return lines
 }
 
+// line is where a finding is: the review removes lines, and an entry may be on more than one.
+type line struct {
+	file, entry string
+	number      int
+}
+
 // remove removes the entries chosen on the list, the indexes of findings of report, as --fix --redundant does: the
-// review runs again, and leaves the rest in place.
+// review runs again, and leaves the rest in place, a line that moved since the list among them.
 func remove(ctx context.Context, opts options, report world.Report, chosen []int, stdout, stderr io.Writer) int {
-	approved := map[[2]string]bool{}
+	approved := map[line]bool{}
 	checked := ""
 
 	for _, index := range chosen {
 		finding := report.Findings[index]
-		approved[[2]string{finding.File, finding.Entry}] = true
+		approved[line{file: finding.File, entry: finding.Entry, number: finding.Line}] = true
 
 		if finding.Redundant {
 			checked = ", once emerge --pretend --depclean agrees"
@@ -138,7 +144,9 @@ func remove(ctx context.Context, opts options, report world.Report, chosen []int
 		cli.ExitOK)
 
 	after, err := review(ctx, opts.dir, world.Options{
-		Keep: nil, Leave: func(finding world.Finding) bool { return !approved[[2]string{finding.File, finding.Entry}] },
+		Keep: nil, Leave: func(finding world.Finding) bool {
+			return !approved[line{file: finding.File, entry: finding.Entry, number: finding.Line}]
+		},
 		Verify: opts.verify, Backup: "", Fix: true, Redundant: true,
 	}, opts.keep)
 	if err != nil {
