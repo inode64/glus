@@ -73,7 +73,9 @@ func NewDpkg(root *fsroot.Root, packages []dpkg.Package) *Updater {
 				return "", false
 			}
 
-			return name[:strings.LastIndexByte(name, '.')], true
+			live, _, _ := strings.CutLast(name, ".")
+
+			return live, true
 		},
 	}
 }

@@ -104,14 +104,14 @@ func stat(dir string) (string, int) {
 
 	text := string(content)
 
-	start, end := strings.IndexByte(text, '('), strings.LastIndexByte(text, ')')
-	if start < 0 || end < start {
+	_, command, opened := strings.Cut(text, "(")
+	name, rest, closed := strings.CutLast(command, ")")
+
+	if !opened || !closed {
 		return "", 0
 	}
 
-	name := text[start+1 : end]
-
-	fields := strings.Fields(text[end+1:])
+	fields := strings.Fields(rest)
 	if len(fields) <= sessionField {
 		return name, 0
 	}

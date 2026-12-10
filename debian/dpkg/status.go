@@ -110,8 +110,8 @@ func Upstream(version string) string {
 		version = after
 	}
 
-	if last := strings.LastIndexByte(version, '-'); last > 0 {
-		return version[:last]
+	if upstream, _, found := strings.CutLast(version, "-"); found && upstream != "" {
+		return upstream
 	}
 
 	return version
@@ -248,12 +248,12 @@ func parseConffiles(field string) []Conffile {
 		}
 
 		// The path may hold spaces; the checksum, after the last, does not.
-		last := strings.LastIndexByte(line, ' ')
-		if last < 0 || !strings.HasPrefix(line, "/") {
+		name, sum, found := strings.CutLast(line, " ")
+		if !found || !strings.HasPrefix(line, "/") {
 			continue
 		}
 
-		conffile.Path, conffile.MD5 = line[:last], line[last+1:]
+		conffile.Path, conffile.MD5 = name, sum
 		conffiles = append(conffiles, conffile)
 	}
 

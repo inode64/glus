@@ -208,3 +208,21 @@ func TestFailureCauses(t *testing.T) {
 		t.Errorf("details %q", got)
 	}
 }
+
+// TestPlainLineIsWhatTheTerminalShows holds plainLine to what a terminal leaves of a line: what follows its last
+// carriage return, where emerge redraws its status line, without colors and up to lineLimit bytes.
+func TestPlainLineIsWhatTheTerminalShows(t *testing.T) {
+	t.Parallel()
+
+	for line, want := range map[string]string{
+		">>> Emerging (1 of 2) dev-libs/foo-1\r\n": ">>> Emerging (1 of 2) dev-libs/foo-1",
+		" 10%\r 55%\r100% done\n":                  "100% done",
+		"\x1b[32m * \x1b[0mok\r\n":                 " * ok",
+		"\r":                                       "",
+		strings.Repeat("x", lineLimit+1) + "\n":    strings.Repeat("x", lineLimit),
+	} {
+		if got := plainLine(line); got != want {
+			t.Errorf("plainLine(%.40q) = %.40q; want %.40q", line, got, want)
+		}
+	}
+}

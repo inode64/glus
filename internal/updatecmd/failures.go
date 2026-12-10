@@ -236,8 +236,8 @@ func eachLine(command commandRecord, read func(string)) error {
 // carriage return, as emerge redraws its status line.
 func plainLine(line string) string {
 	line = strings.TrimRight(line, "\r\n")
-	if index := strings.LastIndexByte(line, '\r'); index >= 0 {
-		line = line[index+1:]
+	if _, last, found := strings.CutLast(line, "\r"); found {
+		line = last
 	}
 
 	if len(line) > lineLimit {

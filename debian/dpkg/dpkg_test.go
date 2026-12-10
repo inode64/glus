@@ -112,6 +112,8 @@ func TestUpstream(t *testing.T) {
 		"2.39-0ubuntu8.12":  "2.39",
 		"1:2.0~rc1+dfsg-1":  "2.0~rc1+dfsg",
 		"20240101.0ubuntu1": "20240101.0ubuntu1",
+		// A hyphen that leaves nothing before it does not end an upstream version.
+		"1:-1": "-1",
 	}
 
 	for version, want := range tests {

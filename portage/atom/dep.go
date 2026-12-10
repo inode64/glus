@@ -94,15 +94,15 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 	}
 
 	rest, dep.Repo, _ = strings.Cut(rest, "::")
-	if colon := strings.LastIndexByte(rest, ':'); colon >= 0 {
+	if before, slot, found := strings.CutLast(rest, ":"); found {
 		var err error
 
-		dep.Slot, dep.SubSlot, err = parseSlotDep(rest[colon+1:])
+		dep.Slot, dep.SubSlot, err = parseSlotDep(slot)
 		if err != nil {
 			return Dep{}, fmt.Errorf("%w: atom %q", err, text)
 		}
 
-		rest = rest[:colon]
+		rest = before
 	}
 
 	dep.Op, rest = cutOperator(rest)
