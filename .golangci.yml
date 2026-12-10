@@ -110,6 +110,8 @@ linters:
       directives:
         - name: specify-disable-rule
           severity: error
+      # identical-switch-branches stays off: exhaustive asks a case for every constant, even one that does what
+      # default does.
       rules:
         - name: blank-imports
         - name: context-as-argument
@@ -166,6 +168,26 @@ linters:
         - name: marshal-receiver
         - name: multiline-if-init
         - name: use-slices-concat
+        - name: use-slices-sort
+        - name: use-waitgroup-go
+        - name: forbidden-call-in-wg-go
+        - name: use-fmt-print
+        - name: identical-ifelseif-branches
+        - name: identical-ifelseif-conditions
+        - name: identical-switch-conditions
+        - name: time-date
+        - name: useless-fallthrough
+        - name: unnecessary-if
+        - name: inefficient-map-lookup
+        - name: modifies-parameter
+        - name: redundant-build-tag
+        - name: redundant-test-main-exit
+        - name: unexported-naming
+        - name: epoch-naming
+        - name: package-directory-mismatch
+        - name: deep-exit
+        - name: unsecure-url-scheme
+        - name: call-to-gc
   exclusions:
     generated: strict
     presets: []
