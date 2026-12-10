@@ -128,6 +128,30 @@ func TestPickerActsAfterItsQuestion(t *testing.T) {
 	}
 }
 
+func TestLinkedChoicesGoInAndOutTogether(t *testing.T) {
+	t.Parallel()
+
+	list := tui.NewEmerge([]tui.Choice{
+		{Name: "a", Row: "1", Locked: "", Why: "", Out: false},
+		{Name: "b", Row: "2", Locked: "", Why: "", Out: false},
+		{Name: "a", Row: "3", Locked: "", Why: "", Out: false},
+		{Name: "a", Row: "4", Locked: "no fix", Why: "", Out: false},
+	}, "upgrade")
+	list.Linked = true
+
+	pick(t, list, " ")
+
+	if !slices.Equal(list.Chosen(), []int{1}) || list.Status != "a left out of the upgrade" {
+		t.Fatalf("out: chosen %v, status %q", list.Chosen(), list.Status)
+	}
+
+	pick(t, list, "G", "k", " ")
+
+	if !slices.Equal(list.Chosen(), []int{0, 1, 2}) {
+		t.Fatalf("in: chosen %v", list.Chosen())
+	}
+}
+
 func TestPickerQuitsWithCtrlCAtItsQuestion(t *testing.T) {
 	t.Parallel()
 

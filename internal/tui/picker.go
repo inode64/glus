@@ -66,6 +66,9 @@ type Picker struct {
 	cursor  int
 	offset  int
 	scroll  int
+	// Linked takes in and out together the choices that are not locked and share a Name, such as the rows of one
+	// package under several advisories.
+	Linked bool
 	// asking tells that the next key answers the question of the action.
 	asking bool
 	// Acted tells that the list closed to run the action.
@@ -78,7 +81,7 @@ func NewPicker(choices []Choice) *Picker {
 	return &Picker{
 		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, Keys: nil,
 		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "",
-		Elsewhere: "", Status: "",
+		Elsewhere: "", Status: "", Linked: false,
 		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
 }
@@ -214,11 +217,21 @@ func (p *Picker) Toggle(index int) {
 			p.Status += ": " + choice.Why
 		}
 	case choice.Out:
-		choice.Out = false
+		p.set(index, false)
 		p.Status = choice.Name + " " + p.InNote
 	default:
-		choice.Out = true
+		p.set(index, true)
 		p.Status = choice.Name + " " + p.OutNote
+	}
+}
+
+// set takes the choice at index in or out of the action, and with Linked the others of its name that are not locked.
+func (p *Picker) set(index int, out bool) {
+	for other := range p.Choices {
+		linked := p.Linked && p.Choices[other].Locked == "" && p.Choices[other].Name == p.Choices[index].Name
+		if other == index || linked {
+			p.Choices[other].Out = out
+		}
 	}
 }
 

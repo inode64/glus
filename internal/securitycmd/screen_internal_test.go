@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,8 @@ import (
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
+	"github.com/inode64/glus/portage/glsa"
+	"github.com/inode64/glus/portage/portagetest"
 )
 
 const (
@@ -32,7 +35,13 @@ type session struct {
 func interactive(t *testing.T, status string, elsewhere bool, keys ...string) session {
 	t.Helper()
 
-	tree := system(t)
+	return interactiveOn(t, system(t), status, elsewhere, keys...)
+}
+
+// interactiveOn checks tree as interactive does system.
+func interactiveOn(t *testing.T, tree *portagetest.Tree, status string, elsewhere bool, keys ...string) session {
+	t.Helper()
+
 	dir := t.TempDir()
 	called := filepath.Join(dir, "called")
 	console := tuitest.New(rows, columns, keys...)
@@ -104,6 +113,27 @@ func TestDetailsTellTheAdvisory(t *testing.T) {
 		if !strings.Contains(got.screen, text) {
 			t.Errorf("the screen lacks %q", text)
 		}
+	}
+}
+
+func TestSpaceLeavesAPackageOutOfEachAdvisory(t *testing.T) {
+	t.Parallel()
+
+	// foo-1 is under a third advisory, fixed in 2.5.
+	tree := system(t)
+	tree.File(path.Join(portagetest.MainLocation, glsa.Dir, "glsa-202601-06.xml"), advisory("202601-06",
+		"app-misc/foo", "*", `<unaffected range="ge">2.5</unaffected><vulnerable range="lt">2.5</vulnerable>`))
+
+	got := interactiveOn(t, tree, "0", false, "e")
+	if got.emerged != "--oneshot --update -- >=app-misc/foo-2:0 >=app-misc/foo-2.5:0" ||
+		!strings.Contains(got.screen, "  1 package to upgrade  ") {
+		t.Fatalf("%+v", got)
+	}
+
+	got = interactiveOn(t, tree, "0", false, " ", "e", "q")
+	if got.emerged != "" || !strings.Contains(got.screen, "  0 packages to upgrade  ") ||
+		!strings.Contains(got.screen, "nothing to upgrade: every package is left out or has no fix") {
+		t.Fatalf("%+v", got)
 	}
 }
 

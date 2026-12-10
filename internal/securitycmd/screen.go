@@ -91,13 +91,19 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 		choices = append(choices, choice)
 	}
 
+	// A package under several advisories goes in and out of the upgrade as one, as emerge upgrades it once.
 	list := tui.NewEmerge(choices, "upgrade")
-	list.Opens, list.Elsewhere = "advisory", opts.elsewhere
+	list.Opens, list.Elsewhere, list.Linked = "advisory", opts.elsewhere, true
 	list.Details = func(index int) []tui.Line { return details(rows[index]) }
 
 	list.Header = func() string {
-		return "glus security  " + affecting(checked) + "  " + cli.Plural(len(list.Chosen()), "package",
-			"packages") + " to upgrade  root " + opts.root
+		packages := map[string]bool{}
+		for _, index := range list.Chosen() {
+			packages[rows[index].pkg.Package] = true
+		}
+
+		return "glus security  " + affecting(checked) + "  " + cli.Plural(len(packages), "package", "packages") +
+			" to upgrade  root " + opts.root
 	}
 
 	// e runs at once, as glus ebuild-diff rebuilds: the list shows what each package is upgraded to.
