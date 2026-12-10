@@ -96,17 +96,7 @@ func (s *system) newScreen(opts *options, plans []kernelPlan) *tui.Picker {
 		s.keepOut(list, plans)
 		defer func() { s.kept = nil }()
 
-		var (
-			removed int
-			freed   int64
-		)
-
-		for _, plan := range s.plan(opts.keep) {
-			if plan.removes() {
-				removed++
-				freed += plan.freed()
-			}
-		}
+		removed, freed := removal(s.plan(opts.keep))
 
 		return "Remove " + kernelCount(removed) + ", " + cli.Human(freed) + "?"
 	}

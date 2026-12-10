@@ -169,28 +169,37 @@ func (s *system) list(out io.Writer, keep int) int {
 		return cli.Write(out, strings.Join(append(lines, "No kernel found\n"), ""), cli.ExitOK)
 	}
 
-	var (
-		removed int
-		freed   int64
-	)
-
-	for _, plan := range s.plan(keep) {
+	plans := s.plan(keep)
+	for _, plan := range plans {
 		lines = append(lines, plan.release+": "+plan.state()+"\n")
 
 		for _, item := range plan.paths {
 			lines = append(lines, pathLine(item))
 		}
+	}
 
+	removed, freed := removal(plans)
+	lines = append(lines, kernelCount(len(s.kernels))+"; clean would remove "+strconv.Itoa(removed)+" of them, "+
+		cli.Human(freed)+"\n")
+
+	return cli.Write(out, strings.Join(lines, ""), cli.ExitOK)
+}
+
+// removal counts the kernels of plans that clean removes, and the room that they free.
+func removal(plans []kernelPlan) (int, int64) {
+	var (
+		removed int
+		freed   int64
+	)
+
+	for _, plan := range plans {
 		if plan.removes() {
 			removed++
 			freed += plan.freed()
 		}
 	}
 
-	lines = append(lines, kernelCount(len(s.kernels))+"; clean would remove "+strconv.Itoa(removed)+" of them, "+
-		cli.Human(freed)+"\n")
-
-	return cli.Write(out, strings.Join(lines, ""), cli.ExitOK)
+	return removed, freed
 }
 
 // notes tell what keeps list from telling every kernel.
