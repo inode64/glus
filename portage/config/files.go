@@ -55,7 +55,7 @@ func readLines(root *fsroot.Root, name string) []line {
 		for text := range strings.Lines(string(content)) {
 			number++
 
-			if words := withoutComment(text); words != "" {
+			if words := WithoutComment(text); words != "" {
 				lines = append(lines, line{text: words, source: file, number: number})
 			}
 		}
@@ -64,8 +64,9 @@ func readLines(root *fsroot.Root, name string) []line {
 	return lines
 }
 
-// withoutComment are the words of a line up to a comment, joined by single spaces.
-func withoutComment(text string) string {
+// WithoutComment are the words of a line up to a comment, joined by single spaces. As for Portage, a comment is a word
+// that starts with #: a # within a word is part of it.
+func WithoutComment(text string) string {
 	var words []string
 
 	for word := range strings.FieldsSeq(text) {

@@ -282,9 +282,7 @@ func (s *screen) deleteLine() {
 
 // sameEntry tells whether line holds entry, the line of a finding without its comment, word for word.
 func sameEntry(line, entry string) bool {
-	before, _, _ := strings.Cut(line, "#")
-
-	return slices.Equal(strings.Fields(before), strings.Fields(entry))
+	return config.WithoutComment(line) == strings.Join(strings.Fields(entry), " ")
 }
 
 // read reads a package file to change it, with what its replacement keeps: its mode, owner and group, and the path

@@ -17,6 +17,8 @@ const (
 	rows     = 8
 	columns  = 160
 	accepted = "/etc/portage/package.accept_keywords"
+	// left is package.accept_keywords of system once d deleted the line of its finding.
+	left = "app-misc/foo\n"
 	// foundLine is the line of the finding of system.
 	foundLine = accepted + ":2: =app-misc/foo-1: not needed: each version it matches is accepted without it: 1"
 )
@@ -98,7 +100,7 @@ func TestListDeletesTheLine(t *testing.T) {
 	screen = list.View(rows, columns)
 
 	deleted := "deleted " + accepted + ":2: =app-misc/foo-1"
-	if content(t, tree) != "app-misc/foo\n" || len(list.review.Findings) != 0 ||
+	if content(t, tree) != left || len(list.review.Findings) != 0 ||
 		plain(screen[0]) != "glus config-check  0 lines to review, of 1 line  root "+tree.Dir+"  1 change" ||
 		plain(screen[rows-2]) != deleted {
 		t.Fatalf("after d: %q, file %q", screen, content(t, tree))
@@ -109,6 +111,21 @@ func TestListDeletesTheLine(t *testing.T) {
 
 	if len(list.changes) != 1 || list.changes[0] != deleted {
 		t.Fatalf("changes = %q", list.changes)
+	}
+}
+
+func TestDeleteTakesAHashWithinAWordForTheEntry(t *testing.T) {
+	t.Parallel()
+
+	// Portage reads a # within a word as part of it, and so does the review.
+	tree := system(t)
+	tree.File(accepted, "app-misc/foo\n=app-misc/foo-1#old # a comment\n")
+	list := screenOf(t, tree)
+
+	press(t, list, "d")
+
+	if content(t, tree) != left || len(list.changes) != 1 {
+		t.Fatalf("status %q, file %q", list.status, content(t, tree))
 	}
 }
 
@@ -237,7 +254,7 @@ func TestDeleteWritesWithinTheTree(t *testing.T) {
 	press(t, list, "d")
 
 	written, err := tree.Root().ReadFile("/etc/keywords/global")
-	if err != nil || string(written) != "app-misc/foo\n" || len(list.review.Findings) != 0 {
+	if err != nil || string(written) != left || len(list.review.Findings) != 0 {
 		t.Fatalf("status %q, file %q, %v", list.status, written, err)
 	}
 }
@@ -275,7 +292,7 @@ func TestInteractiveWithoutFindingsTakesNoTerminal(t *testing.T) {
 	t.Parallel()
 
 	tree := system(t)
-	tree.File(accepted, "app-misc/foo\n")
+	tree.File(accepted, left)
 
 	console := tuitest.New(rows, columns)
 
