@@ -3,14 +3,17 @@ package revdepcmd
 
 import (
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/revdep"
 	"github.com/inode64/glus/portage/update"
 	"github.com/inode64/glus/portage/vdb"
@@ -31,26 +34,39 @@ library must find every library it needs among those of its class, 32 or 64 bits
 and each libtool archive the libraries of its dependency_libs. SEARCH_DIRS, SEARCH_DIRS_MASK and LD_LIBRARY_MASK in
 the environment add to those of /etc/revdep-rebuild.
 
+With -i, the packages to build again show on a full-screen list: Enter tells their broken files, Space leaves one
+out, and e builds the others at once, on the running system alone. Without a terminal, -i builds nothing and lists
+the broken files, as --list does.
+
 Options:
-  -p, --pretend    show what emerge would build again, with emerge --pretend
-  -l, --list       list the broken files and their packages, and build nothing
-  --root DIR       check the system mounted at DIR instead of /; implies --list
+  -p, --pretend      show what emerge would build again, with emerge --pretend
+  -l, --list         list the broken files and their packages, and build nothing
+  -i, --interactive  choose on a full-screen list what is built again
+  --root DIR         check the system mounted at DIR instead of /; implies --list but with -i
 
 The options after -- go to emerge.
 
 Exit status: 0 nothing is broken, or emerge built again what it can, which --pretend only shows: a file of no package
-or of no installable version is reported and left; 1 with --list, something is broken; 2 usage errors; 3 incomplete:
-the system could not be read; else the status of emerge.
+or of no installable version is reported and left; 1 with --list, or -i left without e, something is broken; 2 usage
+errors; 3 incomplete: the system could not be read; else the status of emerge.
 `
 
+// errInteractive refuses -l with -i, which lists the broken files when it builds nothing.
+var errInteractive = errors.New("-i and -l do not go together")
+
 type options struct {
-	root   string
-	search revdep.Options
+	// console opens the terminal of the full-screen list of -i; without it, -i lists the broken files.
+	console func() (tui.Console, error)
+	root    string
+	// elsewhere is the --root of another system than the running one, whose packages -i does not build.
+	elsewhere string
+	search    revdep.Options
 	// program is the emerge that builds the packages again.
-	program string
-	emerge  []string
-	pretend bool
-	list    bool
+	program     string
+	emerge      []string
+	pretend     bool
+	list        bool
+	interactive bool
 }
 
 // Run runs "glus revdep" with args, the arguments after the command name, and returns the exit status.
@@ -66,6 +82,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		LibraryMask:    os.Getenv("LD_LIBRARY_MASK"),
 	}
 
+	if opts.interactive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
+	}
+
 	return run(ctx, opts, stdout, stderr)
 }
 
@@ -79,6 +106,8 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
 	flags.BoolVar(&opts.list, "l", false, "")
 	flags.BoolVar(&opts.list, "list", false, "")
+	flags.BoolVar(&opts.interactive, "i", false, "")
+	flags.BoolVar(&opts.interactive, "interactive", false, "")
 	flags.StringVar(&opts.root, "root", "", "")
 
 	emerge, err := cli.EmergeArgs(flags, args)
@@ -88,7 +117,15 @@ func parse(args []string) (*options, error) {
 
 	opts.emerge = emerge
 
-	opts.list = opts.list || opts.root != ""
+	if opts.interactive && opts.list {
+		return nil, errInteractive
+	}
+
+	// The list of -i builds another root nothing either: it says so.
+	opts.list = opts.list || opts.root != "" && !opts.interactive
+	if opts.root != "" && filepath.Clean(opts.root) != "/" {
+		opts.elsewhere = opts.root
+	}
 
 	return opts, nil
 }
@@ -123,6 +160,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
+	if opts.interactive {
+		return browse(ctx, opts, root, broken, owners, stdout, stderr)
+	}
+
 	status := cli.Write(stdout, report(broken, owners), cli.ExitOK)
 	if status != cli.ExitOK || opts.list {
 		return max(status, cli.ExitFound)
@@ -133,6 +174,11 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return status
 	}
 
+	return rebuild(ctx, opts, targets, stdout, stderr)
+}
+
+// rebuild builds the slots of targets again with emerge, and returns its status.
+func rebuild(ctx context.Context, opts *options, targets []string, stdout, stderr io.Writer) int {
 	run := &cli.Emerge{
 		Stdout: stdout, Stderr: stderr, Command: command, Program: opts.program, Env: nil, Pretend: opts.pretend,
 	}

@@ -85,7 +85,8 @@ Debian and Ubuntu:
   `emerge --pretend` lists, would take. See [docs/history.md](docs/history.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
-  again. See [docs/revdep.md](docs/revdep.md);
+  again; with `-i`, those chosen on a full-screen list. See
+  [docs/revdep.md](docs/revdep.md);
 * `glus binpkg-check`, which checks the binary packages of `PKGDIR` against
   their index, as `emaint binhost --check` does: the entries whose packages are
   gone, the packages that it does not describe or that changed, their

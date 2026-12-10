@@ -10,6 +10,7 @@ library for them.
 glus revdep                 # find them, and build their packages again
 glus revdep -p              # what emerge would build again: emerge --pretend
 glus revdep -l              # list them, and build nothing
+glus revdep -i              # choose on a full-screen list what is built again
 glus revdep -- --jobs=2 -k  # emerge gets the options after --
 ```
 
@@ -55,17 +56,48 @@ that of a package that no repository has any more, is left out with a warning:
 emerge would refuse it and build nothing. A file of no package is only
 reported. Without broken files, it writes `Your system is consistent`.
 
+## The full-screen list
+
+With `-i`, the slots to build again show on a full-screen list before emerge
+runs, each with how many of its files are broken; those that emerge cannot
+build, and the files of no package, show too, left:
+
+```text
+glus revdep  3 broken files  1 package to rebuild  root /
+rebuild   dev-libs/foo:0  2 broken files
+excluded  app-misc/bar:0  1 broken file
+left      /usr/local/bin/tool  needs libbar.so.1
+```
+
+| Key | On the list | On the broken files |
+| --- | --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move | scroll |
+| Enter, → | show the broken files of the slot, and what they need | |
+| n, p | | show the next or the previous slot |
+| Space, x | leave the slot out of the rebuild, or take it back | the same |
+| e | build the slots not left out again, at once | the same |
+| q, Esc | quit, and build nothing | go back to the list |
+| Ctrl-C | quit, and build nothing | quit |
+
+`e` closes the list and runs emerge at once, as `glus revdep` does without
+`-i`, with the options after `--` and `-p`; the broken files are written first.
+It builds the running system alone: with another `--root`, the list says so.
+On quitting without `e`, glus writes the broken files and builds nothing.
+Without a terminal, `-i` builds nothing and lists them, as `--list` does; `-i`
+and `--list` do not go together.
+
 ## Options
 
 | Option | Meaning |
 | --- | --- |
 | `-p`, `--pretend` | Show what emerge would build again, with `emerge --pretend`. |
 | `-l`, `--list` | List the broken files and their packages, and build nothing. |
-| `--root DIR` | Check the system mounted at `DIR` instead of `/`; implies `--list`. |
+| `-i`, `--interactive` | Choose on a full-screen list what is built again. |
+| `--root DIR` | Check the system mounted at `DIR` instead of `/`; implies `--list`, but with `-i`. |
 
 Exit status: 0 nothing is broken, or emerge built again what it can, which
 `--pretend` only shows: a file of no package, or of no installable version, is
-reported and left; 1 with `--list`, something is broken; 2 usage errors; 3
+reported and left; 1 with `--list`, or `-i` left without `e`, something is broken; 2 usage errors; 3
 incomplete: the system could not be read; otherwise, the status of emerge.
 
 ## Differences from revdep-rebuild

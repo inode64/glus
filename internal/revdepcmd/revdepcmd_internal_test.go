@@ -52,8 +52,9 @@ func newFixture(t *testing.T, status string) *fixture {
 	program := fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+fix.called+"\nexit "+status)
 
 	fix.opts = &options{
-		root: tree.Dir, search: revdep.Options{SearchDirs: "", SearchDirsMask: "", LibraryMask: ""}, program: program,
-		emerge: []string{"-v"}, pretend: false, list: false,
+		console: nil, root: tree.Dir, elsewhere: "",
+		search: revdep.Options{SearchDirs: "", SearchDirsMask: "", LibraryMask: ""}, program: program,
+		emerge: []string{"-v"}, pretend: false, list: false, interactive: false,
 	}
 
 	return fix
@@ -207,6 +208,9 @@ func TestParse(t *testing.T) {
 		{nil, []string{"-p", "--", "-v", "--color", "n"}, []string{"-v", "--color", "n"}, true, false},
 		{nil, []string{"--root", "/mnt"}, []string{}, false, true},
 		{nil, []string{"--list"}, []string{}, false, true},
+		// -i lists nothing itself, of another root either.
+		{nil, []string{"-i", "--root", "/mnt"}, []string{}, false, false},
+		{errInteractive, []string{"-i", "-l"}, nil, false, false},
 		{cli.ErrEmergeArguments, []string{"-p", "app-misc/foo"}, nil, false, false},
 		{flag.ErrHelp, []string{"--help"}, nil, false, false},
 	} {
