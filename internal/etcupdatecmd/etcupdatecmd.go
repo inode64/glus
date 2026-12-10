@@ -70,14 +70,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	opts.console = func() (tui.Console, error) {
-		term, openErr := tui.Open()
-		if openErr != nil {
-			return nil, openErr
-		}
-
-		return term, nil
-	}
+	opts.console = tui.Opener()
 
 	return cli.Buffered(stdout, func(out *bufio.Writer) int { return run(ctx, opts, out, stderr) })
 }

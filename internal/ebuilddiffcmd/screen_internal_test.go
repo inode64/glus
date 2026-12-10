@@ -45,14 +45,14 @@ func screenOf(t *testing.T, tree *portagetest.Tree) *screen {
 }
 
 // optionsOf are the options of a comparison of tree on console, or without one when it is nil.
-func optionsOf(tree *portagetest.Tree, console tui.Console) options {
+func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
 	opts := options{
 		console: nil, program: "", root: tree.Dir, deps: nil, names: nil, asJSON: false, list: false,
 		noInteractive: false,
 	}
 
 	if console != nil {
-		opts.console = func() (tui.Console, error) { return console, nil }
+		opts.console = console.Opener()
 	}
 
 	return opts
@@ -192,7 +192,7 @@ func TestChangesScroll(t *testing.T) {
 }
 
 // interactive compares tree as Run does on a terminal, on term.
-func interactive(t *testing.T, tree *portagetest.Tree, term tui.Console) (int, string, string) {
+func interactive(t *testing.T, tree *portagetest.Tree, term *tuitest.Console) (int, string, string) {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
@@ -255,7 +255,7 @@ func TestInteractiveWithoutATerminalWritesTheChanges(t *testing.T) {
 
 	tree := system(t)
 	opts := optionsOf(tree, nil)
-	opts.console = func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
+	opts.console = tuitest.NoTerminal()
 
 	var stdout, stderr bytes.Buffer
 
@@ -289,7 +289,7 @@ func TestERebuildsAtOnce(t *testing.T) {
 
 // rebuilt compares tree as Run does on a terminal, on term, with a fake emerge that answers status. It returns the
 // exit status, what was written and what emerge got, empty when it did not run.
-func rebuilt(t *testing.T, tree *portagetest.Tree, term tui.Console, status string) (int, string, string, string) {
+func rebuilt(t *testing.T, tree *portagetest.Tree, term *tuitest.Console, status string) (int, string, string, string) {
 	t.Helper()
 
 	dir := t.TempDir()

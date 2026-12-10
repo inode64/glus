@@ -118,14 +118,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the findings written.
 	if redundant && !fix && !asJSON && !noInteractive && tui.IsTerminal(stdout) {
-		opts.console = func() (tui.Console, error) {
-			term, openErr := tui.Open()
-			if openErr != nil {
-				return nil, openErr
-			}
-
-			return term, nil
-		}
+		opts.console = tui.Opener()
 	}
 
 	return execute(ctx, opts, fix, redundant, asJSON, stdout, stderr)

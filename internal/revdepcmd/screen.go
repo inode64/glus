@@ -36,10 +36,15 @@ type item struct {
 func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revdep.Broken,
 	owners map[string][]vdb.Package, stdout, stderr io.Writer,
 ) int {
-	if opts.console == nil {
+	noTerminal := func() int {
 		status := cli.Write(stderr, command+": -i needs a terminal: nothing is built\n", cli.ExitOK)
 
 		return max(status, cli.Write(stdout, report(broken, owners), cli.ExitFound))
+	}
+
+	// Without a terminal it does not look for what emerge can install, which only the list needs.
+	if opts.console == nil {
+		return noTerminal()
 	}
 
 	targets, status := installable(ctx, root, owners, stderr)
@@ -49,9 +54,7 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revd
 
 	term, err := opts.console()
 	if err != nil {
-		status = cli.Write(stderr, command+": -i needs a terminal: nothing is built\n", cli.ExitOK)
-
-		return max(status, cli.Write(stdout, report(broken, owners), cli.ExitFound))
+		return noTerminal()
 	}
 
 	items := slotItems(broken, owners, targets)

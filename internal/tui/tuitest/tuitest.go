@@ -4,6 +4,8 @@ package tuitest
 import (
 	"bytes"
 	"io"
+
+	"github.com/inode64/glus/internal/tui"
 )
 
 // Console is a terminal of a fixed size whose keys come one read at a time, and which keeps what is written.
@@ -17,9 +19,19 @@ type Console struct {
 	Closed  bool
 }
 
+// NoTerminal is the function that a command opens its terminal with where there is none, as under cron.
+func NoTerminal() func() (tui.Console, error) {
+	return func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
+}
+
 // New returns a console of rows and columns that sends reads.
 func New(rows, columns int, reads ...string) *Console {
 	return &Console{Reads: reads, Screen: bytes.Buffer{}, Rows: rows, Columns: columns, Started: false, Closed: false}
+}
+
+// Opener is the function that a command opens its terminal with, which gives this console.
+func (c *Console) Opener() func() (tui.Console, error) {
+	return func() (tui.Console, error) { return c, nil }
 }
 
 func (c *Console) Read(data []byte) (int, error) {

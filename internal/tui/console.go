@@ -62,6 +62,19 @@ func IsTerminal(writer io.Writer) bool {
 	return term.IsTerminal(int(file.Fd()))
 }
 
+// Opener is the function that the commands open their terminal with when they show a list; tests give them one
+// that returns a fake. It returns no TTY when Open fails, for a nil *TTY would make a Console that is not nil.
+func Opener() func() (Console, error) {
+	return func() (Console, error) {
+		tty, err := Open()
+		if err != nil {
+			return nil, err
+		}
+
+		return tty, nil
+	}
+}
+
 // Open opens the controlling terminal.
 func Open() (*TTY, error) {
 	file, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)

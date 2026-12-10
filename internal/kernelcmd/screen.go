@@ -3,7 +3,6 @@ package kernelcmd
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -19,8 +18,6 @@ const (
 	keptOnTheList = "chosen on the list"
 )
 
-var errNoTerminal = errors.New("no terminal")
-
 // browse shows the kernels on the full-screen list, and removes those that clean would remove but for those that it
 // kept, when r closed it. Without a terminal, it removes nothing and tells what clean would remove.
 func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
@@ -29,7 +26,7 @@ func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Wr
 		return s.clean(opts, stdout, stderr)
 	}
 
-	term, err := tui.Console(nil), errNoTerminal
+	term, err := tui.Console(nil), tui.ErrNoTerminal
 	if opts.console != nil {
 		term, err = opts.console()
 	}

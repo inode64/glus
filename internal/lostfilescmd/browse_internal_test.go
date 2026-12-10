@@ -1117,7 +1117,7 @@ func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 	}
 
 	opts.mountInfo = mountinfo
-	opts.console = func() (tui.Console, error) { return term, nil }
+	opts.console = term.Opener()
 
 	root := vdbtest.Root(t, dir)
 
@@ -1171,7 +1171,7 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 	}
 
 	opts.mountInfo = mountinfo
-	opts.console = func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
+	opts.console = tuitest.NoTerminal()
 
 	root := vdbtest.Root(t, dir)
 

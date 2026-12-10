@@ -33,7 +33,7 @@ func interactive(t *testing.T, dir string, keys ...string) (result, string) {
 
 	console := tuitest.New(rows, columns, keys...)
 	opts.root, opts.mountInfo = dir, filepath.Join(dir, mountInfo)
-	opts.console = func() (tui.Console, error) { return console, nil }
+	opts.console = console.Opener()
 
 	var stdout, stderr bytes.Buffer
 

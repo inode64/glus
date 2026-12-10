@@ -34,7 +34,7 @@ func interactive(t *testing.T, keys ...string) (*fixture, *tuitest.Console) {
 
 	fix.opts.interactive = true
 	console := tuitest.New(rows, columns, keys...)
-	fix.opts.console = func() (tui.Console, error) { return console, nil }
+	fix.opts.console = console.Opener()
 
 	return fix, console
 }

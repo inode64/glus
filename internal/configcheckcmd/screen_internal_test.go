@@ -2,7 +2,6 @@ package configcheckcmd
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,14 +21,12 @@ const (
 	foundLine = accepted + ":2: =app-misc/foo-1: not needed: each version it matches is accepted without it: 1"
 )
 
-var errNoTerminal = errors.New("no terminal")
-
 // optionsOf are the options of a review of tree on console, or without one when it is nil.
-func optionsOf(tree *portagetest.Tree, console tui.Console) options {
+func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
 	opts := options{console: nil, root: tree.Dir, asJSON: false, uninstalled: false, noInteractive: false}
 
 	if console != nil {
-		opts.console = func() (tui.Console, error) { return console, nil }
+		opts.console = console.Opener()
 	}
 
 	return opts
@@ -296,7 +293,7 @@ func TestInteractiveWithoutATerminalWritesTheFindings(t *testing.T) {
 
 	tree := system(t)
 	opts := optionsOf(tree, nil)
-	opts.console = func() (tui.Console, error) { return nil, errNoTerminal }
+	opts.console = tuitest.NoTerminal()
 
 	var stdout, stderr bytes.Buffer
 

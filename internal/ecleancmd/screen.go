@@ -27,8 +27,6 @@ const (
 	confMode = 0o755
 )
 
-var errNoTerminal = errors.New("no terminal")
-
 // screen is the full-screen list of what the cleaning would remove.
 type screen struct {
 	*tui.Picker
@@ -51,7 +49,7 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, system *eclea
 		return clean(ctx, opts, system, files, stdout, stderr)
 	}
 
-	term, err := tui.Console(nil), errNoTerminal
+	term, err := tui.Console(nil), tui.ErrNoTerminal
 	if opts.console != nil {
 		term, err = opts.console()
 	}

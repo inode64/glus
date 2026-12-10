@@ -14,7 +14,6 @@ import (
 	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
-	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -219,7 +218,7 @@ func interactive(t *testing.T, tree *portagetest.Tree, term *tuitest.Console, ar
 		t.Fatal(err)
 	}
 
-	opts.console = func() (tui.Console, error) { return term, nil }
+	opts.console = term.Opener()
 
 	var stdout, stderr bytes.Buffer
 
@@ -309,7 +308,7 @@ func TestInteractiveNeedsATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	opts.console = func() (tui.Console, error) { return nil, tui.ErrNoTerminal }
+	opts.console = tuitest.NoTerminal()
 
 	var stdout, stderr bytes.Buffer
 

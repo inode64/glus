@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
-	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/eclean"
 )
@@ -22,7 +21,7 @@ const (
 )
 
 // interactive runs glus eclean -i with args on console, or without a terminal when console is nil.
-func (f *fixture) interactive(t *testing.T, console tui.Console, args ...string) result {
+func (f *fixture) interactive(t *testing.T, console *tuitest.Console, args ...string) result {
 	t.Helper()
 
 	opts, err := parse(append([]string{"-i"}, args...))
@@ -32,7 +31,7 @@ func (f *fixture) interactive(t *testing.T, console tui.Console, args ...string)
 
 	opts.root, opts.reindex = f.opts.root, f.opts.reindex
 	if console != nil {
-		opts.console = func() (tui.Console, error) { return console, nil }
+		opts.console = console.Opener()
 	}
 
 	var stdout, stderr bytes.Buffer

@@ -119,14 +119,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if opts.interactive && tui.IsTerminal(stdout) {
-		opts.console = func() (tui.Console, error) {
-			term, openErr := tui.Open()
-			if openErr != nil {
-				return nil, openErr
-			}
-
-			return term, nil
-		}
+		opts.console = tui.Opener()
 	}
 
 	return run(ctx, opts, stdout, stderr)

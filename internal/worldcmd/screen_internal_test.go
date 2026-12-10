@@ -3,7 +3,6 @@ package worldcmd
 import (
 	"bytes"
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -22,8 +21,6 @@ const (
 	uninstalled = "app-misc/uninstalled"
 )
 
-var errNoTerminal = errors.New("no terminal")
-
 // redundant has top, which needs lib, both in world with an entry without an installed package.
 func redundant(t *testing.T) *portagetest.Tree {
 	t.Helper()
@@ -40,14 +37,14 @@ func redundant(t *testing.T) *portagetest.Tree {
 
 // optionsOf are the options of glus world --redundant on tree, shown on console, on the running system when running
 // is set, with an emerge --depclean that agrees.
-func optionsOf(tree *portagetest.Tree, console tui.Console, running bool) options {
+func optionsOf(tree *portagetest.Tree, console *tuitest.Console, running bool) options {
 	opts := options{
 		console: nil, verify: func(context.Context, string) error { return nil }, dir: tree.Dir, keep: nil,
 		running: running,
 	}
 
 	if console != nil {
-		opts.console = func() (tui.Console, error) { return console, nil }
+		opts.console = console.Opener()
 	}
 
 	return opts
@@ -170,7 +167,7 @@ func TestInteractiveWithoutATerminalWritesTheFindings(t *testing.T) {
 
 	tree := redundant(t)
 	opts := optionsOf(tree, nil, true)
-	opts.console = func() (tui.Console, error) { return nil, errNoTerminal }
+	opts.console = tuitest.NoTerminal()
 
 	status, stdout, _ := interactive(t, opts)
 	if status != cli.ExitFound || !strings.Contains(stdout, lib+": redundant: needed by app-misc/top\n") {

@@ -20,8 +20,6 @@ const (
 	upgraded = "--oneshot --update -- >=app-misc/foo-2:0"
 )
 
-var errNoTerminal = errors.New("no terminal")
-
 // session is what a run on the full-screen list did: its exit status, what it wrote, what emerge got, empty when it
 // did not run, and what the terminal showed.
 type session struct {
@@ -40,7 +38,7 @@ func interactive(t *testing.T, status string, elsewhere bool, keys ...string) se
 	console := tuitest.New(rows, columns, keys...)
 
 	opts := options{
-		console: func() (tui.Console, error) { return console, nil }, root: tree.Dir,
+		console: console.Opener(), root: tree.Dir,
 		program: fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+called+"\nexit "+status), asJSON: false,
 	}
 	if elsewhere {
@@ -129,7 +127,7 @@ func TestInteractiveWithoutATerminalWritesThePackages(t *testing.T) {
 
 	tree := system(t)
 	opts := options{
-		console: func() (tui.Console, error) { return nil, errNoTerminal }, root: tree.Dir, program: "",
+		console: tuitest.NoTerminal(), root: tree.Dir, program: "",
 		asJSON: false,
 	}
 
