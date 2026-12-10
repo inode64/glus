@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/glsa"
 	"github.com/inode64/glus/portage/repo"
@@ -37,17 +38,22 @@ trixie-security or noble-security, as apt-get -s dist-upgrade tells them from th
 updated, without advisory ids. A held package is told too, as glus update does not upgrade it. The archives
 without security archives, such as Proxmox VE's, tell no security upgrades.
 
+On Gentoo, when standard output is a terminal, the affected packages show on a full-screen list: Enter tells the
+advisory, Space leaves a package out, and e upgrades the others at once with emerge --oneshot --update, on the
+running system alone. Elsewhere, and with --no-interactive or --json, it writes them.
+
 Options:
-  --root DIR    check the system mounted at DIR instead of /, on Gentoo
-  --json        write one JSON object: the advisories that affect the system, with their packages, or the
-                security upgrades
+  --root DIR          check the system mounted at DIR instead of /, on Gentoo
+  --json              write one JSON object: the advisories that affect the system, with their packages, or the
+                      security upgrades
+  --no-interactive    write the affected packages, without the full-screen list
 
 Each affected package is a line: the advisory, the installed version, the title of the advisory and what fixes
 it, or on Debian and Ubuntu, the package, its version and its upgrade; a summary follows on standard error.
 
 Exit status: 0 no advisory affects the system, 1 some advisories affect it, 2 usage or configuration errors,
 3 incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system, or
-apt-get failed.
+apt-get failed. After e on the list, the status of emerge.
 `
 
 // errNoAdvisories reports a system whose main repository holds no advisories.
@@ -64,6 +70,8 @@ type advisoryReport struct {
 	ID       string          `json:"id"`
 	Title    string          `json:"title"`
 	Packages []packageReport `json:"packages"`
+	// advisory is the advisory itself, which the full-screen list tells.
+	advisory glsa.Advisory
 }
 
 type packageReport struct {
@@ -76,11 +84,22 @@ type packageReport struct {
 	Unfixed bool `json:"unfixed"`
 }
 
+// options are what the command line asks of glus security.
+type options struct {
+	// console opens the terminal of the full-screen list; without it, the affected packages are written.
+	console func() (tui.Console, error)
+	root    string
+	// program is the emerge that e runs on the list, empty for another root than the running system.
+	program string
+	asJSON  bool
+}
+
 // Run runs "glus security" with args, the arguments after the command name, and returns the exit status.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := cli.Flags(command)
 	root := flags.String("root", "/", "")
 	asJSON := flags.Bool("json", false, "")
+	noInteractive := flags.Bool("no-interactive", false, "")
 
 	err := cli.ParseNoArgs(flags, args)
 	if err != nil {
@@ -100,18 +119,44 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runApt(ctx, tree, *asJSON, stdout, stderr)
 	}
 
-	checked, err := check(ctx, *root)
+	opts := options{console: nil, root: *root, program: "", asJSON: *asJSON}
+	if filepath.Clean(*root) == "/" {
+		opts.program = "emerge"
+	}
+
+	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the packages written.
+	if !*asJSON && !*noInteractive && tui.IsTerminal(stdout) {
+		opts.console = func() (tui.Console, error) {
+			term, openErr := tui.Open()
+			if openErr != nil {
+				return nil, openErr
+			}
+
+			return term, nil
+		}
+	}
+
+	return execute(ctx, opts, stdout, stderr)
+}
+
+// execute finds the advisories that affect the system at opts.root, and shows them on the full-screen list when
+// opts has a console.
+func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
+	checked, err := check(ctx, opts.root)
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
 	status := cli.CheckStatus(len(checked.Problems) > 0, len(checked.Advisories) > 0)
 
-	if *asJSON {
+	switch {
+	case opts.asJSON:
 		return cli.WriteJSON(stdout, stderr, command, checked, status)
+	case opts.console != nil && len(checked.Advisories) > 0 && ctx.Err() == nil:
+		return browse(ctx, opts, checked, status, stdout, stderr)
+	default:
+		return cli.Report(stdout, stderr, describe(checked), summary(checked), status)
 	}
-
-	return cli.Report(stdout, stderr, describe(checked), summary(checked), status)
 }
 
 // load reads the configuration of the system at rootDir, unless its tree is not mounted.
@@ -178,7 +223,7 @@ func check(ctx context.Context, rootDir string) (report, error) {
 		}
 
 		checked.Advisories = append(checked.Advisories, advisoryReport{
-			ID: advisory.ID, Title: advisory.Title, Packages: affected,
+			ID: advisory.ID, Title: advisory.Title, Packages: affected, advisory: advisory,
 		})
 	}
 
@@ -272,33 +317,38 @@ func describe(checked report) string {
 
 	for _, advisory := range checked.Advisories {
 		for _, pkg := range advisory.Packages {
-			remedy := "upgrade to " + pkg.Upgrade
-
-			switch {
-			case pkg.Unfixed:
-				remedy = "no version is fixed"
-			case pkg.Upgrade == "":
-				remedy = "no fixed version of its slot that emerge may install"
-			}
-
-			lines = append(lines, advisory.ID+": "+pkg.Package+": "+advisory.Title+"; "+remedy+"\n")
+			lines = append(lines, advisory.ID+": "+pkg.Package+": "+advisory.Title+"; "+remedy(pkg)+"\n")
 		}
 	}
 
 	return strings.Join(lines, "")
 }
 
-// summary tells the problems, how many advisories were checked and how many affect the system.
-func summary(checked report) string {
-	lines := cli.Notes(command, checked.Problems)
+// remedy tells what fixes an affected package.
+func remedy(pkg packageReport) string {
+	switch {
+	case pkg.Unfixed:
+		return "no version is fixed"
+	case pkg.Upgrade == "":
+		return "no fixed version of its slot that emerge may install"
+	default:
+		return "upgrade to " + pkg.Upgrade
+	}
+}
 
-	verb := " affect the system\n"
+// affecting tells how many of the advisories checked affect the system.
+func affecting(checked report) string {
+	verb := " affect the system"
 	if len(checked.Advisories) == 1 {
-		verb = " affects the system\n"
+		verb = " affects the system"
 	}
 
-	lines = append(lines, command+": "+strconv.Itoa(len(checked.Advisories))+" of "+
-		cli.Plural(checked.Checked, "advisory", "advisories")+verb)
+	return strconv.Itoa(len(checked.Advisories)) + " of " + cli.Plural(checked.Checked, "advisory", "advisories") + verb
+}
+
+// summary tells the problems, how many advisories were checked and how many affect the system.
+func summary(checked report) string {
+	lines := append(cli.Notes(command, checked.Problems), command+": "+affecting(checked)+"\n")
 
 	if len(checked.Applied) > 0 {
 		lines = append(lines, command+": "+cli.Plural(len(checked.Applied), "advisory", "advisories")+

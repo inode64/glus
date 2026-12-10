@@ -3,11 +3,13 @@
 `glus security` tells the Gentoo Linux Security Advisories, the GLSAs, that
 affect the installed packages, as `glsa-check -t all` does, and what fixes each
 package. It reads the advisories that the main repository ships in
-`metadata/glsa`, so `glus sync` keeps them current, and changes nothing:
+`metadata/glsa`, so `glus sync` keeps them current, and changes nothing
+unless `e` on its full-screen list asks for the upgrades:
 
 ```sh
-glus security         # the advisories that affect the system
-glus security --json  # as one JSON object
+glus security                   # on a terminal, the advisories on a full-screen list
+glus security --no-interactive  # the advisories that affect the system, written
+glus security --json            # as one JSON object
 ```
 
 ```text
@@ -18,6 +20,45 @@ glus security: 2 of 3872 advisories affect the system
 
 Run after an update, it tells what the update left pending. Debian and Ubuntu
 have [their own source](#debian-and-ubuntu).
+
+## The full-screen list
+
+On Gentoo, when standard output is a terminal, glus shows the affected
+packages on a full-screen list rather than writing them, one advisory and
+package to a row, with whether `e` upgrades it:
+
+```text
+glus security  2 of 3872 advisories affect the system  1 package to upgrade  root /
+upgrade   202209-09  dev-php/smarty-3.1.48  Smarty: Multiple vulnerabilities; upgrade to dev-php/smarty-5.8.5
+no fix    202508-06  dev-php/composer-2.11.3  Composer: Multiple Vulnerabilities; no version is fixed
+```
+
+Enter tells the advisory: its synopsis, the package and its slot, what fixes
+it and the command that upgrades it, the day it was announced, and the links of
+the advisory and its bugs. A package without a fixed version that emerge may
+install stays whatever the keys.
+
+| Key | On the list | On the advisory |
+| --- | --- | --- |
+| ↑ ↓ PgUp PgDn Home End, j k g G | move | scroll |
+| Enter, → | tell the advisory | |
+| n, p | | show the next or the previous one |
+| Space, x | leave the package out of the upgrade, or take it back | the same |
+| e | upgrade the packages not left out, at once | the same |
+| q, Esc | quit | go back to the list |
+| Ctrl-C | quit | quit |
+
+`e` closes the list and runs emerge at once, as PATH finds it, for the best
+version of each slot from the one that fixes it:
+
+```sh
+emerge --oneshot --update -- '>=dev-php/smarty-5.8.5:0'
+```
+
+It upgrades the running system alone: with another `--root`, the list says so.
+Through a pipe, from cron or from a script, and with `--no-interactive` or
+`--json`, glus writes the advisories, as above; when none affects the system it
+shows no list either. Debian and Ubuntu have no list.
 
 ## What it tells
 
@@ -65,6 +106,7 @@ both propose the same upgrade. `glus security` takes 0.2 seconds where
 | --- | --- |
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`. |
 | `--json` | Write one JSON object. |
+| `--no-interactive` | Write the affected packages rather than show them on the full-screen list. |
 
 With `--json`, `advisories` holds each advisory that affects the system, with
 its `id`, `title` and `packages`; each package has its `package`, `slot`,
@@ -95,6 +137,9 @@ not checked.
 | 1 | Some advisories affect the system. |
 | 2 | Usage or configuration errors, such as a system without a main repository or a tree that is not mounted. |
 | 3 | Incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system. |
+
+After `e` on the full-screen list, the status is that of emerge, or 3 when
+emerge succeeded but some advisories or ebuilds could not be read.
 
 ## Debian and Ubuntu
 

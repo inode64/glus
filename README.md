@@ -75,7 +75,8 @@ Debian and Ubuntu:
   [docs/mcp.md](docs/mcp.md) for the policy, sudo and SSH setup;
 * `glus security`, which tells the security advisories of Gentoo, the GLSAs,
   that affect the installed packages, as `glsa-check -t all` does, and the
-  version that fixes each package. See [docs/security.md](docs/security.md);
+  version that fixes each package; on a terminal, on a full-screen list from
+  which a key upgrades them. See [docs/security.md](docs/security.md);
 * `glus history`, which tells what `emerge` merged and unmerged, and how long
   each package took, from `emerge.log`, with the batch position and previous
   and new versions on one line. `--limit 20 --reverse` shows the 20 most recently

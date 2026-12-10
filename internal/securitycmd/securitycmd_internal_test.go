@@ -17,6 +17,8 @@ const (
 	rootFlag = "--root"
 	keywords = "KEYWORDS"
 	stable   = "amd64"
+	// threeAffect is the summary of the check of system.
+	threeAffect = "glus security: 3 of 5 advisories affect the system\n"
 )
 
 // advisory is a GLSA on name with the given ranges, for the architectures arch.
@@ -83,7 +85,7 @@ func TestSecurity(t *testing.T) {
 		"202601-02: app-misc/bar-1: app-misc/bar: Multiple vulnerabilities; no version is fixed\n" +
 		"202601-04: app-misc/foo-1: app-misc/foo: Multiple vulnerabilities; " +
 		"no fixed version of its slot that emerge may install\n"
-	if status != cli.ExitFound || stdout != want || stderr != "glus security: 3 of 5 advisories affect the system\n" {
+	if status != cli.ExitFound || stdout != want || stderr != threeAffect {
 		t.Fatalf("security = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 

@@ -37,6 +37,11 @@ type Advisory struct {
 	// ID is the number of the advisory, such as "202611-17".
 	ID    string
 	Title string
+	// Synopsis sums up what is vulnerable and what an attacker could do, Announced is the day it was published,
+	// and Bugs are the numbers of its bugs at bugs.gentoo.org.
+	Synopsis  string
+	Announced string
+	Bugs      []string
 	// Packages are the packages it affects, one entry for each set of architectures.
 	Packages []Package
 }
@@ -63,9 +68,12 @@ type Range struct {
 }
 
 type xmlAdvisory struct {
-	ID       string       `xml:"id,attr"`
-	Title    string       `xml:"title"`
-	Packages []xmlPackage `xml:"affected>package"`
+	ID        string       `xml:"id,attr"`
+	Title     string       `xml:"title"`
+	Synopsis  string       `xml:"synopsis"`
+	Announced string       `xml:"announced"`
+	Bugs      []string     `xml:"bug"`
+	Packages  []xmlPackage `xml:"affected>package"`
 }
 
 type xmlPackage struct {
@@ -150,7 +158,14 @@ func Parse(reader io.Reader) (Advisory, error) {
 
 	advisory := Advisory{
 		ID: parsed.ID, Title: strings.Join(strings.Fields(parsed.Title), " "),
-		Packages: make([]Package, 0, len(parsed.Packages)),
+		Synopsis: strings.Join(strings.Fields(parsed.Synopsis), " "), Announced: strings.TrimSpace(parsed.Announced),
+		Bugs: make([]string, 0, len(parsed.Bugs)), Packages: make([]Package, 0, len(parsed.Packages)),
+	}
+
+	for _, bug := range parsed.Bugs {
+		if bug = strings.TrimSpace(bug); bug != "" {
+			advisory.Bugs = append(advisory.Bugs, bug)
+		}
 	}
 
 	for _, item := range parsed.Packages {

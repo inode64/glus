@@ -24,6 +24,11 @@ const advisory = `<?xml version="1.0" encoding="UTF-8"?>
 <glsa id="202601-01">
     <title>Foo:
         Multiple vulnerabilities</title>
+    <synopsis>Multiple vulnerabilities have been found in Foo,
+        the worst of which could result in arbitrary code execution.</synopsis>
+    <announced>2026-01-12</announced>
+    <bug>900001</bug>
+    <bug> 900002 </bug>
     <affected>
         <package name="app-misc/foo" auto="yes" arch="*">
             <unaffected range="ge">2</unaffected>
@@ -74,7 +79,10 @@ func TestParse(t *testing.T) {
 	t.Parallel()
 
 	got := parsed(t)
-	if got.ID != "202601-01" || got.Title != "Foo: Multiple vulnerabilities" || len(got.Packages) != 5 {
+	if got.ID != "202601-01" || got.Title != "Foo: Multiple vulnerabilities" || len(got.Packages) != 5 ||
+		got.Synopsis != "Multiple vulnerabilities have been found in Foo, the worst of which could result in "+
+			"arbitrary code execution." || got.Announced != "2026-01-12" ||
+		strings.Join(got.Bugs, " ") != "900001 900002" {
 		t.Fatalf("Parse() = %+v", got)
 	}
 
