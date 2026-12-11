@@ -42,7 +42,8 @@ func TestNokogiriBuildsAgainWhenItWarns(t *testing.T) {
 	withNokogiri(t, fix, "3")
 
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
-	assertContains(t, fix.runFile(t, "commands.tsv"), nokogiriBuild)
+	// A package that fails leaves the others to be built.
+	assertContains(t, fix.runFile(t, "commands.tsv"), " --keep-going --color n "+nokogiriBuild)
 
 	if row := librariesRow(t, fix); len(row) == 0 || row[1] == stepSkipped {
 		t.Errorf("step %q", row)

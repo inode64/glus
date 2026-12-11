@@ -23,7 +23,7 @@ const (
 	// sourceOptions are options without those of binary packages.
 	sourceOptions = "-v --exclude=app-misc/x"
 	deselect      = "|" + emergeArgs + " --deselect -- perl-core/File-Temp"
-	virtuals      = "|" + emergeArgs + " --update --oneshot -- virtual/perl-File-Temp"
+	virtuals      = "|--keep-going " + emergeArgs + " --update --oneshot -- virtual/perl-File-Temp"
 	rebuild       = " --oneshot --backtrack=200 --selective=n -- dev-perl/Old:0 perl-core/File-Temp:0 " +
 		"virtual/perl-File-Temp:0"
 	// makeConf are the defaults of make.conf; sourceDefaults, those that the rebuild keeps.
@@ -127,7 +127,7 @@ func TestCleanRunsTheEmergesOfPerlCleanerAndRemovesTheKnownLeftovers(t *testing.
 		t.Errorf("glus perl-cleaner = %+v", got)
 	}
 
-	want := []string{deselect, virtuals, sourceDefaults + "|" + sourceOptions + rebuild}
+	want := []string{deselect, virtuals, sourceDefaults + "|--keep-going " + sourceOptions + rebuild}
 	if calls := fix.calls(t); !slices.Equal(calls, want) {
 		t.Errorf("emerge calls %q; want %q", calls, want)
 	}
@@ -192,7 +192,7 @@ func TestTheDefaultsOfTheEnvironmentComeFirst(t *testing.T) {
 
 	calls := fix.calls(t)
 	if len(calls) != 3 || !strings.HasPrefix(calls[0], "-j4k --usepkgonly|") ||
-		!strings.HasPrefix(calls[2], "-j4|--oneshot ") {
+		!strings.HasPrefix(calls[2], "-j4|--keep-going --oneshot ") {
 		t.Errorf("emerge calls %q", calls)
 	}
 }

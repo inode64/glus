@@ -47,11 +47,13 @@ Each broken file is a line, with the packages that record it and what it needs:
 ```text
 /usr/lib64/libfoo.so.3 (dev-libs/foo-3.1) needs libbar.so.1
 /usr/local/bin/tool (no package) needs libbar.so.1
-emerge --oneshot --complete-graph=y -- dev-libs/foo:0
+emerge --keep-going --oneshot --complete-graph=y -- dev-libs/foo:0
 ```
 
 It builds again each slot of those packages with `emerge --oneshot
---complete-graph=y`. A slot without a version that emerge can install, such as
+--complete-graph=y --keep-going`: when one fails, emerge goes on with the
+others. The options after `--` follow `--keep-going`, so `--keep-going=n` there
+turns it off. A slot without a version that emerge can install, such as
 that of a package that no repository has any more, is left out with a warning:
 emerge would refuse it and build nothing. A file of no package is only
 reported. Without broken files, it writes `Your system is consistent`.

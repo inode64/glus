@@ -33,9 +33,10 @@ perl in the PATH, there is nothing to clean.
 Options:
   -p, --pretend    show what emerge would do, with emerge --pretend, and remove nothing
 
-The options after -- go to emerge. The builds leave out the options of binary packages, there and in
-EMERGE_DEFAULT_OPTS: the letters g, G, k and K of the short options, --getbinpkg, --getbinpkgonly, --usepkg and
---usepkgonly.
+The options after -- go to emerge. The update of the virtuals and the builds go on with the other packages when one
+fails: the options follow their --keep-going, so that --keep-going=n there turns it off. The builds leave out the
+options of binary packages, there and in EMERGE_DEFAULT_OPTS: the letters g, G, k and K of the short options,
+--getbinpkg, --getbinpkgonly, --usepkg and --usepkgonly.
 
 Exit status: 0 done; 1 a file could not be removed; 2 usage errors; 3 incomplete: the system or Perl could not be
 read; else the status of the first emerge that failed.
@@ -132,15 +133,18 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		},
 	}
 
+	// Before the options of the user, so that a --keep-going=n of theirs, which comes later, wins.
+	keepGoing := slices.Concat([]string{"--keep-going"}, opts.emerge)
+
 	// perl-cleaner goes on when the deselection or the update of the virtuals fails; glus reports it at the end.
 	status := cleaner.Run(ctx, nil, opts.emerge, []string{"--deselect"}, plan.PerlCore)
-	status = cmp.Or(status, cleaner.Run(ctx, nil, opts.emerge, []string{"--update", "--oneshot"}, plan.Virtuals))
+	status = cmp.Or(status, cleaner.Run(ctx, nil, keepGoing, []string{"--update", "--oneshot"}, plan.Virtuals))
 
 	if len(plan.Rebuild) == 0 {
 		status = cmp.Or(status, cli.Write(stdout, "No package needs to be built again\n", cli.ExitOK))
 	} else {
 		built := cleaner.Run(ctx, []string{defaultsVar + "=" + strings.Join(sourceOnly(defaults), " ")},
-			sourceOnly(opts.emerge), []string{"--oneshot", "--backtrack=200", "--selective=n"}, plan.Rebuild)
+			sourceOnly(keepGoing), []string{"--oneshot", "--backtrack=200", "--selective=n"}, plan.Rebuild)
 		if built != cli.ExitOK {
 			return cmp.Or(status, built)
 		}

@@ -20,7 +20,7 @@ import (
 const (
 	rows     = 12
 	columns  = 160
-	upgraded = "--oneshot --update -- >=app-misc/foo-2:0"
+	upgraded = "--oneshot --update --keep-going -- >=app-misc/foo-2:0"
 )
 
 // session is what a run on the full-screen list did: its exit status, what it wrote, what emerge got, empty when it
@@ -106,7 +106,7 @@ func TestDetailsTellTheAdvisory(t *testing.T) {
 	for _, text := range []string{
 		tui.Bold + "202601-01  app-misc/foo: Multiple vulnerabilities" + tui.Plain,
 		"Package: app-misc/foo-1, slot 0, ::gentoo", tui.Yellow + "Fix: upgrade to app-misc/foo-2" + tui.Plain,
-		"emerge --oneshot --update '>=app-misc/foo-2:0'", "https://security.gentoo.org/glsa/202601-01",
+		"emerge --oneshot --update --keep-going '>=app-misc/foo-2:0'", "https://security.gentoo.org/glsa/202601-01",
 		// A package without a fix stays.
 		"app-misc/bar-1: no fix: no version is fixed",
 	} {
@@ -125,7 +125,7 @@ func TestSpaceLeavesAPackageOutOfEachAdvisory(t *testing.T) {
 		"app-misc/foo", "*", `<unaffected range="ge">2.5</unaffected><vulnerable range="lt">2.5</vulnerable>`))
 
 	got := interactiveOn(t, tree, "0", false, "e")
-	if got.emerged != "--oneshot --update -- >=app-misc/foo-2:0 >=app-misc/foo-2.5:0" ||
+	if got.emerged != "--oneshot --update --keep-going -- >=app-misc/foo-2:0 >=app-misc/foo-2.5:0" ||
 		!strings.Contains(got.screen, "  1 package to upgrade  ") {
 		t.Fatalf("%+v", got)
 	}

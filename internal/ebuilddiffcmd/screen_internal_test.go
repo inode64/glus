@@ -212,7 +212,7 @@ func TestInteractiveRebuildsThePackagesNotLeftOut(t *testing.T) {
 
 	notes := "glus ebuild-diff: 2 of 3 ebuilds changed in the repositories since the merge; 2 packages without an " +
 		"ebuild of the installed version; 1 left out of the rebuild\n" +
-		"glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps =app-misc/baz-3::gentoo\n"
+		"glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps --keep-going =app-misc/baz-3::gentoo\n"
 	if status != cli.ExitFound || !term.Started || !term.Closed || stdout != "" || stderr != notes {
 		t.Fatalf("run = %d, started %t, closed %t, stdout %q, stderr %q", status, term.Started, term.Closed, stdout,
 			stderr)
@@ -317,7 +317,7 @@ func TestInteractiveRebuildsWithEmerge(t *testing.T) {
 
 	status, stdout, stderr, emerged := rebuilt(t, changed(t), term, "0")
 
-	want := "--oneshot --nodeps -- =app-misc/foo-1::gentoo"
+	want := "--oneshot --nodeps --keep-going -- =app-misc/foo-1::gentoo"
 	tally := "glus ebuild-diff: 2 of 3 ebuilds changed in the repositories since the merge; 2 packages without an " +
 		"ebuild of the installed version; 1 left out of the rebuild\n"
 
@@ -344,7 +344,8 @@ func TestInteractiveRebuildsNoOtherRoot(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	status := execute(t.Context(), opts, &stdout, &stderr)
-	if status != cli.ExitFound || !strings.Contains(stderr.String(), "to rebuild them: emerge --oneshot --nodeps") ||
+	if status != cli.ExitFound ||
+		!strings.Contains(stderr.String(), "to rebuild them: emerge --oneshot --nodeps --keep-going") ||
 		!strings.Contains(term.Screen.String(), "e acts on the running system alone, not on --root "+tree.Dir) {
 		t.Fatalf("run = %d, stderr %q", status, stderr.String())
 	}

@@ -22,9 +22,9 @@ the `PATH`, there is nothing to clean, and it says so. Then it:
 
 1. removes the installed `perl-core` packages from the world file with `emerge
    --deselect`: only the Perl virtuals should pull them in;
-2. updates the installed Perl virtuals, `virtual/perl-*`, with `emerge --update
-   --oneshot`;
-3. builds again from source, with `emerge --oneshot --backtrack=200
+2. updates the installed Perl virtuals, `virtual/perl-*`, with `emerge
+   --keep-going --update --oneshot`;
+3. builds again from source, with `emerge --keep-going --oneshot --backtrack=200
    --selective=n`, the slot of each package that installed a Perl module for
    another Perl, or a program or library that needs another `libperl`. A Perl
    module is a file below `/usr/share/perl5` or `/usr/lib*/perl5`; it is for
@@ -44,8 +44,8 @@ Each `emerge` is a line before it runs:
 
 ```text
 emerge -v --deselect -- perl-core/File-Temp
-emerge -v --update --oneshot -- virtual/perl-File-Temp
-emerge -v --oneshot --backtrack=200 --selective=n -- dev-perl/XML-Parser:0
+emerge --keep-going -v --update --oneshot -- virtual/perl-File-Temp
+emerge --keep-going -v --oneshot --backtrack=200 --selective=n -- dev-perl/XML-Parser:0
 Files that remain of other Perls, installed by hand or edited:
   /usr/lib64/perl5/vendor_perl/5.42/Local.pm
   /usr/lib64/perl5/vendor_perl/5.42/asm/ioctl.ph (known, removed)
@@ -76,6 +76,9 @@ first emerge that failed.
   need Perl, and a system without it has nothing to clean.
 * When the deselection or the update of the virtuals fails, it goes on as
   `perl-cleaner` does, but exits with the status of that emerge.
+* The update of the virtuals and the build go on with the other packages when
+  one fails, with `--keep-going`, where `perl-cleaner` stops at the first. The
+  options after `--` follow it, so `--keep-going=n` there turns it off.
 * With `--pretend`, emerge shows what the deselection and the update of the
   virtuals would do, where `perl-cleaner` only prints their commands.
 * The build leaves out the options of binary packages after `--` too, as

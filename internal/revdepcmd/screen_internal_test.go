@@ -18,7 +18,7 @@ const (
 	stray   = "/usr/bin/stray"
 	// other is a package with a broken program, which no repository has any more.
 	other   = "app-misc/other-1"
-	rebuilt = "-v --oneshot --complete-graph=y -- app-misc/broken:0"
+	rebuilt = "--keep-going -v --oneshot --complete-graph=y -- app-misc/broken:0"
 )
 
 // interactive is the fixture with a broken program of broken, another of other, and one of no package, shown on a

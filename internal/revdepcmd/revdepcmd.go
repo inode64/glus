@@ -26,12 +26,13 @@ const Consistent = "Your system is consistent"
 const usage = `usage: glus revdep [options] [-- EMERGE_OPTION...]
 
 Finds the installed programs and libraries that need a library the system no longer has, as revdep-rebuild of
-gentoolkit does, and builds again with emerge --oneshot --complete-graph=y the slots of the packages that installed
-them. It searches /bin, /usr/bin, the PATH and ROOTPATH of /etc/profile.env, the directories of /etc/ld.so.conf and
-the SEARCH_DIRS of /etc/revdep-rebuild, without its SEARCH_DIRS_MASK and the kernel modules. Each ELF program or
-library must find every library it needs among those of its class, 32 or 64 bits, but for those of LD_LIBRARY_MASK,
-and each libtool archive the libraries of its dependency_libs. SEARCH_DIRS, SEARCH_DIRS_MASK and LD_LIBRARY_MASK in
-the environment add to those of /etc/revdep-rebuild.
+gentoolkit does, and builds again with emerge --oneshot --complete-graph=y --keep-going the slots of the packages
+that installed them, going on with the others when one fails. It searches /bin, /usr/bin, the PATH and ROOTPATH of
+/etc/profile.env, the directories of /etc/ld.so.conf and the SEARCH_DIRS of /etc/revdep-rebuild, without its
+SEARCH_DIRS_MASK and the kernel modules. Each ELF program or library must find every library it needs among those of
+its class, 32 or 64 bits, but for those of LD_LIBRARY_MASK, and each libtool archive the libraries of its
+dependency_libs. SEARCH_DIRS, SEARCH_DIRS_MASK and LD_LIBRARY_MASK in the environment add to those of
+/etc/revdep-rebuild.
 
 With -i, the packages to build again show on a full-screen list: Enter tells their broken files, Space leaves one
 out, and e builds the others at once, on the running system alone. Without a terminal, -i builds nothing and lists
@@ -43,7 +44,7 @@ Options:
   -i, --interactive  choose on a full-screen list what is built again
   --root DIR         check the system mounted at DIR instead of /; implies --list but with -i
 
-The options after -- go to emerge.
+The options after -- go to emerge. They follow --keep-going, so that --keep-going=n there turns it off.
 
 Exit status: 0 nothing is broken, or emerge built again what it can, which --pretend only shows: a file of no package
 or of no installable version is reported and left; 1 with --list, or -i left without e, something is broken; 2 usage
@@ -173,7 +174,10 @@ func rebuild(ctx context.Context, opts *options, targets []string, stdout, stder
 		Stdout: stdout, Stderr: stderr, Command: command, Program: opts.program, Env: nil, Pretend: opts.pretend,
 	}
 
-	return run.Run(ctx, nil, opts.emerge, []string{"--oneshot", "--complete-graph=y"}, targets)
+	// Before the options of the user, so that a --keep-going=n of theirs, which comes later, wins.
+	options := slices.Concat([]string{"--keep-going"}, opts.emerge)
+
+	return run.Run(ctx, nil, options, []string{"--oneshot", "--complete-graph=y"}, targets)
 }
 
 // report is a line for each broken file: its packages, and what it misses.

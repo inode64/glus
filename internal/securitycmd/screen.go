@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	// upgradeOptions are those of emerge that e runs: the best version of the slot that the advisory fixes.
-	upgradeOptions = "--oneshot --update"
+	// upgradeOptions are those of emerge that e runs: the best version of the slot that the advisory fixes, and the
+	// others when one fails.
+	upgradeOptions = "--oneshot --update --keep-going"
 	// synopsisWidth is where the synopsis of the details wraps, within the width of any terminal.
 	synopsisWidth = 76
 )

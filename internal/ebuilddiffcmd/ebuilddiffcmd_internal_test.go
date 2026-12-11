@@ -107,7 +107,7 @@ func TestEbuildDiff(t *testing.T) {
 		" }\n"
 	notes := "glus ebuild-diff: 1 of 2 ebuilds changed in the repositories since the merge; 2 packages without an " +
 		"ebuild of the installed version\n" +
-		"glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps =app-misc/foo-1::gentoo\n"
+		"glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --keep-going =app-misc/foo-1::gentoo\n"
 
 	if status != cli.ExitFound || stdout != want || stderr != notes {
 		t.Fatalf("ebuild-diff = %d, stdout %q, stderr %q", status, stdout, stderr)

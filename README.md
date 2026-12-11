@@ -315,11 +315,11 @@ attempted:
     included in the final summary. Modes that allow source builds run
     `glus perl-cleaner`, which builds from source without the binary package
     options of the run or of Portage's configured defaults.
-    Nokogiri warns when the libxml2 or libxslt that it loads is not the
-    version that it was built against, and Portage builds it again only when
-    their subslot changes: when Ruby finds that it would warn, the run builds
-    it again from source, with `emerge --oneshot --usepkg=n --getbinpkg=n`,
-    unless it is binary-only.
+    Nokogiri warns when the libxml2 or libxslt that it loads is not the version
+    that it was built against, and Portage builds it again only when their
+    subslot changes: when Ruby finds that it would warn, the run builds it
+    again from source, with `emerge --keep-going --oneshot --usepkg=n
+    --getbinpkg=n`, unless it is binary-only.
     When `GLUS_QCHECK=true` or `--qcheck` is enabled, and `--check` is on, also
     run `glus qcheck` to verify installed package file integrity. `--no-check`
     leaves both out.

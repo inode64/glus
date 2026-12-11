@@ -38,8 +38,9 @@ updated, without advisory ids. A held package is told too, as glus update does n
 without security archives, such as Proxmox VE's, tell no security upgrades.
 
 On Gentoo, when standard output is a terminal, the affected packages show on a full-screen list: Enter tells the
-advisory, Space leaves a package out, and e upgrades the others at once with emerge --oneshot --update, on the
-running system alone. Elsewhere, and with --no-interactive or --json, it writes them.
+advisory, Space leaves a package out, and e upgrades the others at once with emerge --oneshot --update --keep-going,
+which goes on with the others when one fails, on the running system alone. Elsewhere, and with --no-interactive or
+--json, it writes them.
 
 Options:
   --root DIR          check the system mounted at DIR instead of /, on Gentoo

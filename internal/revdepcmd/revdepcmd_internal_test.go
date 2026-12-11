@@ -113,7 +113,7 @@ func TestTheSlotOfABrokenFileIsBuiltAgain(t *testing.T) {
 
 	status, stdout, stderr := fix.run(t)
 
-	want := "-v --oneshot --complete-graph=y -- app-misc/broken:0"
+	want := "--keep-going -v --oneshot --complete-graph=y -- app-misc/broken:0"
 	if status != cli.ExitOK || fix.emerged(t) != want || stderr != "" {
 		t.Errorf("run() = %d, %q; emerge %q, want %q", status, stderr, fix.emerged(t), want)
 	}
@@ -131,7 +131,7 @@ func TestPretendAsksEmergeToPretend(t *testing.T) {
 	fix.opts.pretend = true
 
 	if status, _, _ := fix.run(t); status != cli.ExitOK ||
-		fix.emerged(t) != "-v --oneshot --complete-graph=y --pretend -- app-misc/broken:0" {
+		fix.emerged(t) != "--keep-going -v --oneshot --complete-graph=y --pretend -- app-misc/broken:0" {
 		t.Errorf("run() = %d; emerge %q", status, fix.emerged(t))
 	}
 }

@@ -49,10 +49,11 @@ install stays whatever the keys.
 | Ctrl-C | quit | quit |
 
 `e` closes the list and runs emerge at once, as PATH finds it, for the best
-version of each slot from the one that fixes it:
+version of each slot from the one that fixes it, going on with the others when
+one fails:
 
 ```sh
-emerge --oneshot --update -- '>=dev-php/smarty-5.8.5:0'
+emerge --oneshot --update --keep-going -- '>=dev-php/smarty-5.8.5:0'
 ```
 
 It upgrades the running system alone: with another `--root`, the list says so.

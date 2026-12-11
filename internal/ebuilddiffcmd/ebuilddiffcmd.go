@@ -53,8 +53,9 @@ Keys of the list: ↑↓ PgUp PgDn Home End move, Enter shows the changes of the
 the rebuild or takes it back, e rebuilds the packages not left out at once, q quits.
 Keys of the changes: ↑↓ PgUp PgDn Home End scroll, n and p go to the next and previous package, Space, x and e as on
 the list, q goes back.
-With e, the list closes and emerge --oneshot --nodeps builds the packages again, each version from its repository;
-it rebuilds the running system alone, so not with --root of another one.
+With e, the list closes and emerge --oneshot --nodeps --keep-going builds the packages again, each version from its
+repository, going on with the others when one fails; it rebuilds the running system alone, so not with --root of
+another one.
 
 Exit status: 0 no ebuild changed, 1 some changed, 2 usage or configuration errors, 3 incomplete: an ebuild could
 not be read; after e, the status of emerge, or 3 when an ebuild could not be read.
@@ -64,8 +65,8 @@ not be read; after e, the status of emerge, or 3 when an ebuild could not be rea
 const contextLines = 3
 
 // rebuildOptions rebuild a package as it is installed: the world file stays as it was, and the dependencies, which
-// did not change, are not built again.
-const rebuildOptions = "--oneshot --nodeps"
+// did not change, are not built again. A package that fails leaves the others to be built.
+const rebuildOptions = "--oneshot --nodeps --keep-going"
 
 type options struct {
 	// console opens the terminal of the full-screen list; without it, the changes are written.

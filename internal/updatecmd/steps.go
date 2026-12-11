@@ -704,13 +704,15 @@ func (j *job) emergeArgs() []string {
 	return concat(j.colorArgs, j.excludeArgs, j.emergeOpts, j.binaryArgs, j.pretendArgs)
 }
 
+// emergeAction runs emerge with args, which build several packages: a package that fails leaves the others to be
+// built, as in compile, unless the options of the run, which come later, say --keep-going=n.
 func (j *job) emergeAction(args ...string) int {
 	emerge, found := j.findEmerge()
 	if !found {
 		return refused
 	}
 
-	return j.run.pretendCommand(concat([]string{emerge}, j.emergeArgs(), args))
+	return j.run.pretendCommand(concat([]string{emerge, "--keep-going"}, j.emergeArgs(), args))
 }
 
 // eclean removes with glus eclean the distfiles, or the binary packages, as args say, that nothing installed needs.
