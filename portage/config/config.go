@@ -31,6 +31,7 @@ const (
 	keyAcceptLicense     = "ACCEPT_LICENSE"
 	keyConfigProtect     = "CONFIG_PROTECT"
 	keyConfigProtectMask = "CONFIG_PROTECT_MASK"
+	keyUse               = "USE"
 	// anyKeyword accepts an ebuild whatever its KEYWORDS, even none.
 	anyKeyword = "**"
 )
@@ -39,6 +40,15 @@ const (
 type Config struct {
 	root  *fsroot.Root
 	repos *repo.Set
+	// use holds what Use computes the USE of a package from.
+	use *useConfig
+	// overrides hold, by file, what a fix would write in package files of /etc/portage and in make.conf, which the
+	// configuration takes in place of what they hold.
+	overrides map[string]string
+	// layers are the variables of each source, which the USE of a package is computed from.
+	layers varLayers
+	// nodes are the directories of the profile, from the base up.
+	nodes []profileNode
 	// Vars are the variables of make.globals, the profile and make.conf, in that order of precedence.
 	Vars           map[string]string
 	licenseGroups  map[string][]string
@@ -69,6 +79,13 @@ type Config struct {
 	useExpandUnprefixed []string
 }
 
+// varLayers are the variables of env.d, make.globals, each directory of the profile and make.conf, each as its own
+// file sets them.
+type varLayers struct {
+	envD, globals, conf map[string]string
+	nodes               []map[string]string
+}
+
 // Load reads the configuration of the system mounted at root.
 func Load(root *fsroot.Root) (*Config, error) {
 	globals, err := readVars(root, makeGlobals, nil)
@@ -96,6 +113,7 @@ func Load(root *fsroot.Root) (*Config, error) {
 		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
 		keywords: nil, acceptLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil, userDefaultKeywords: nil,
 		configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil, useExpandUnprefixed: nil,
+		layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil, overrides: nil, nodes: nodes,
 	}
 
 	err = cfg.loadVars(globals, nodes)
@@ -107,6 +125,7 @@ func Load(root *fsroot.Root) (*Config, error) {
 	cfg.loadMasks(nodes)
 	cfg.loadPackageFiles(nodes)
 	cfg.loadSets(nodes)
+	cfg.loadUse(nodes)
 
 	return cfg, nil
 }
@@ -195,6 +214,45 @@ func readConfAt(root *fsroot.Root, expand map[string]string, prefix string) (map
 	return merge(legacy, conf), nil
 }
 
+// readDefaults reads the make.defaults of each directory of the profile, nodes, into c.layers.nodes, and returns their
+// variables, those of the last directory that sets each winning. As Portage does, a make.defaults sees the variables
+// of those before it but USE, so that a USE="${USE} ..." adds nothing of its parents.
+func (c *Config) readDefaults(globals map[string]string, nodes []profileNode) (map[string]string, error) {
+	defaults := map[string]string{}
+
+	for _, node := range nodes {
+		c.profileDirs = append(c.profileDirs, node.dir)
+
+		expand := merge(globals, defaults)
+		delete(expand, keyUse)
+
+		values, err := readVars(c.root, path.Join(node.dir, "make.defaults"), expand)
+		if err != nil {
+			return nil, err
+		}
+
+		c.layers.nodes = append(c.layers.nodes, values)
+		maps.Copy(defaults, values)
+	}
+
+	return defaults, nil
+}
+
+// confExpand are the variables that make.conf sees: those of make.globals and the profile, with the USE of the last
+// make.defaults alone, if that sets it, as Portage leaves it.
+func confExpand(globals, defaults map[string]string, nodes []map[string]string) map[string]string {
+	expand := merge(globals, defaults)
+	delete(expand, keyUse)
+
+	if len(nodes) > 0 {
+		if use, set := nodes[len(nodes)-1][keyUse]; set {
+			expand[keyUse] = use
+		}
+	}
+
+	return expand
+}
+
 // loadVars stacks make.globals, the make.defaults of the profile and make.conf. ACCEPT_KEYWORDS is incremental
 // across all of them; ACCEPT_LICENSE is incremental between the three layers only, as in Portage. CONFIG_PROTECT
 // and CONFIG_PROTECT_MASK are incremental too, from profile.env up; the environment, which Portage stacks last,
@@ -207,26 +265,22 @@ func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error 
 		return envErr
 	}
 
-	layers := []map[string]string{envD, globals}
-	defaults := map[string]string{}
-
-	for _, node := range nodes {
-		c.profileDirs = append(c.profileDirs, node.dir)
-
-		values, err := readVars(c.root, path.Join(node.dir, "make.defaults"), merge(globals, defaults))
-		if err != nil {
-			return err
-		}
-
-		profileKeywords = append(profileKeywords, strings.Fields(values[keyAcceptKeywords])...)
-		layers = append(layers, values)
-		maps.Copy(defaults, values)
-	}
-
-	conf, err := readConf(c.root, merge(globals, defaults))
+	defaults, err := c.readDefaults(globals, nodes)
 	if err != nil {
 		return err
 	}
+
+	for _, values := range c.layers.nodes {
+		profileKeywords = append(profileKeywords, strings.Fields(values[keyAcceptKeywords])...)
+	}
+
+	conf, err := readConf(c.root, confExpand(globals, defaults, c.layers.nodes))
+	if err != nil {
+		return err
+	}
+
+	layers := slices.Concat([]map[string]string{envD, globals}, c.layers.nodes)
+	c.layers.envD, c.layers.globals, c.layers.conf = envD, globals, conf
 
 	layers = append(layers, conf)
 	c.configProtect = stackVar(keyConfigProtect, layers)
@@ -329,8 +383,8 @@ func (c *Config) loadMasks(nodes []profileNode) {
 		profileUnmasks = append(profileUnmasks, readLines(c.root, path.Join(node.dir, unmaskFile)))
 	}
 
-	userMasks := readLines(c.root, path.Join(userConfigDir, maskFile))
-	userUnmasks := readLines(c.root, path.Join(userConfigDir, unmaskFile))
+	userMasks := c.userLines(maskFile)
+	userUnmasks := c.userLines(unmaskFile)
 
 	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
 	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
@@ -377,12 +431,16 @@ func (c *Config) loadPackageFiles(nodes []profileNode) {
 			newIndex(lines, false, syntax{whole: false, noUse: true, build: false}, c.warn))
 	}
 
-	userKeywords := slices.Concat(readLines(c.root, path.Join(userConfigDir, keywordsFile)),
-		readLines(c.root, path.Join(userConfigDir, keywordsGroup)))
+	userKeywords := slices.Concat(c.userLines(keywordsFile), c.userLines(keywordsGroup))
 
 	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true, build: true}, c.warn)
-	c.packageLicense = newIndex(readLines(c.root, path.Join(userConfigDir, licenseFile)), true,
-		syntax{whole: false, noUse: false, build: false}, c.warn)
+	c.packageLicense = newIndex(c.userLines(licenseFile), true, syntax{whole: false, noUse: false, build: false},
+		c.warn)
+}
+
+// userLines are the lines of the package file or directory name of /etc/portage.
+func (c *Config) userLines(name string) []line {
+	return readLinesWith(c.root, path.Join(userConfigDir, name), c.overrides)
 }
 
 // warn records a skipped line once, however many times the sets that hold it are resolved.

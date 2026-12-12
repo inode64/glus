@@ -73,8 +73,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Compare versions and atoms with those of Portage
-        run: go test -count=1 -run 'AsPortage$' -v ./portage/atom/
+      - name: Compare versions, atoms and USE with those of Portage
+        run: go test -count=1 -run 'AsPortage$' -v ./portage/atom/ ./portage/config/
 
   dpkg:
     name: Compare with dpkg (${{ matrix.release }})

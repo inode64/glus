@@ -38,6 +38,11 @@ type depIndex struct {
 // readLines reads a list file, or the files of a directory, as Portage's grabfile does: words up to a comment,
 // joined by single spaces, without empty lines. A missing file has no lines, nor one that cannot be read.
 func readLines(root *fsroot.Root, name string) []line {
+	return readLinesWith(root, name, nil)
+}
+
+// readLinesWith is readLines with the content of a file in overrides, by its name, in place of what it holds.
+func readLinesWith(root *fsroot.Root, name string, overrides map[string]string) []line {
 	var lines []line
 
 	for file, err := range conffile.Files(root, name) {
@@ -45,19 +50,33 @@ func readLines(root *fsroot.Root, name string) []line {
 			continue
 		}
 
-		content, readErr := root.ReadFile(file)
-		if readErr != nil {
-			continue
+		content, found := overrides[file]
+		if !found {
+			read, readErr := root.ReadFile(file)
+			if readErr != nil {
+				continue
+			}
+
+			content = string(read)
 		}
 
-		number := 0
+		lines = append(lines, contentLines(file, content)...)
+	}
 
-		for text := range strings.Lines(string(content)) {
-			number++
+	return lines
+}
 
-			if words := WithoutComment(text); words != "" {
-				lines = append(lines, line{text: words, source: file, number: number})
-			}
+// contentLines are the lines of content, the file source, as readLines reads them.
+func contentLines(source, content string) []line {
+	var lines []line
+
+	number := 0
+
+	for text := range strings.Lines(content) {
+		number++
+
+		if words := WithoutComment(text); words != "" {
+			lines = append(lines, line{text: words, source: source, number: number})
 		}
 	}
 
@@ -338,18 +357,42 @@ func closerVersion(pkg atom.Match, first, second atom.Dep) int {
 	}
 }
 
-// incremental applies tokens as an incremental variable: "-*" clears, "-token" removes, "token" adds.
+// incremental applies tokens as an incremental variable: "-*" clears, "-token" removes, "token" adds. What it keeps
+// is in the order it was last added.
 func incremental(tokens []string) []string {
-	var result []string
+	start := 0
 
-	for _, token := range tokens {
-		switch {
-		case token == "-*":
-			result = nil
-		case strings.HasPrefix(token, "-"):
-			result = deleteString(result, token[1:])
-		default:
-			result = append(deleteString(result, token), token)
+	for index, token := range slices.Backward(tokens) {
+		if token == "-*" {
+			start = index + 1
+
+			break
+		}
+	}
+
+	added := map[string]int{}
+
+	for index, token := range tokens {
+		if index < start {
+			continue
+		}
+
+		if name, minus := strings.CutPrefix(token, "-"); minus {
+			delete(added, name)
+		} else {
+			added[token] = index
+		}
+	}
+
+	if len(added) == 0 {
+		return nil
+	}
+
+	result := make([]string, 0, len(added))
+
+	for index, token := range tokens {
+		if at, kept := added[token]; kept && at == index {
+			result = append(result, token)
 		}
 	}
 

@@ -31,9 +31,12 @@ var errNotDirectory = errors.New("not a directory")
 
 // profileNode is one directory of the profile stack.
 type profileNode struct {
-	dir     string
+	dir string
+	// eapi is that of the eapi file of the directory; that of the profile of the user is empty without one, as
+	// Portage reads it then with the syntax of /etc/portage: wildcards and "NAME:" in its package.use files.
 	eapi    string
 	formats []string
+	user    bool
 }
 
 // loadProfile lists the profile directories from the most general to make.profile, then /etc/portage/profile.
@@ -57,7 +60,9 @@ func loadProfileAt(root *fsroot.Root, repos *repo.Set, prefix string) ([]profile
 	user, err := root.Realpath(path.Join(prefix, userProfile))
 	if err == nil {
 		// Portage gives the profile of the user the profile-set format: its packages file adds to @profile.
-		loader.nodes = append(loader.nodes, profileNode{dir: user, eapi: "0", formats: []string{profileSetFormat}})
+		loader.nodes = append(loader.nodes, profileNode{
+			dir: user, eapi: firstWord(root, path.Join(user, "eapi")), formats: []string{profileSetFormat}, user: true,
+		})
 	}
 
 	return loader.nodes, nil
@@ -172,7 +177,7 @@ func (l *profileLoader) add(dir string, depth int) error {
 	}
 
 	owner := l.repoOf(dir)
-	node := profileNode{dir: dir, eapi: "0", formats: nil}
+	node := profileNode{dir: dir, eapi: "0", formats: nil, user: false}
 
 	if owner != nil {
 		node.formats = owner.ProfileFormats
