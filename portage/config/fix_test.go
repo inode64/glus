@@ -63,33 +63,75 @@ func TestFixMakeConf(t *testing.T) {
 	}
 }
 
-// TestFixMakeConfWithoutMetadata holds Fix to the flags of make.conf when it cannot read the flags of every ebuild,
-// one of which could declare any flag: it judges none, and says why.
+// TestFixMakeConfWithoutMetadata holds Fix to the flags of make.conf when it cannot read the flags of an ebuild: it
+// leaves those that the code of the ebuild or of its eclasses names, but in a comment, and judges the others; when
+// it cannot tell that code, or the packages of the repositories, it judges none. It says which it leaves, and why.
 func TestFixMakeConfWithoutMetadata(t *testing.T) {
 	t.Parallel()
 
-	for name, change := range map[string]func(*portagetest.Tree){
-		"an ebuild without metadata": func(tree *portagetest.Tree) {
-			tree.Ebuild(portagetest.Main, "app-misc/nometa-1", nil)
+	const (
+		ebuild   = portagetest.MainLocation + "/app-misc/nometa/nometa-1.ebuild"
+		unjudged = "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc gone ssl static\"\nexport L10N=\"en es\"\n" +
+			"USE=\"${USE} ${EXTRA}\"\n"
+		none = "its flags are not judged"
+	)
+
+	for name, test := range map[string]struct {
+		change      func(*portagetest.Tree)
+		after, note string
+	}{
+		"an ebuild whose code names no flag": {
+			change: func(*portagetest.Tree) {},
+			after: "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc static\"\nexport L10N=\"\"\n" +
+				"USE=\"${USE} ${EXTRA}\"\n",
+			note: "",
 		},
-		"no category": func(tree *portagetest.Tree) {
-			tree.File(path.Join(portagetest.MainLocation, "profiles", "categories"), "")
+		"an ebuild and an eclass that name flags": {
+			change: func(tree *portagetest.Tree) {
+				// ssl is in a comment and inside another word, which name no flag.
+				tree.File(ebuild, "EAPI=8\n# ssl\ninherit \\\n\tmeta\nIUSE=\"static\"\nDEPEND=\"dev-libs/openssl\"\n")
+				tree.File(portagetest.MainLocation+"/eclass/meta.eclass",
+					"IUSE+=\" gone\"\nfor lang in en; do IUSE+=\" l10n_${lang}\"; done\n")
+			},
+			after: "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc gone static\"\nexport L10N=\"en es\"\n" +
+				"USE=\"${USE} ${EXTRA}\"\n",
+			note: "the flags gone, static, l10n_en and 1 more are not judged",
+		},
+		"an eclass that is gone": {
+			change: func(tree *portagetest.Tree) { tree.File(ebuild, "EAPI=8\ninherit gone\n") },
+			after:  unjudged, note: none,
+		},
+		"an eclass named with an expansion": {
+			change: func(tree *portagetest.Tree) { tree.File(ebuild, "EAPI=8\n[[ ${PV} ]] && inherit ${ECLASS}\n") },
+			after:  unjudged, note: none,
+		},
+		"no category": {
+			change: func(tree *portagetest.Tree) {
+				tree.File(path.Join(portagetest.MainLocation, "profiles", "categories"), "")
+			},
+			after: unjudged, note: none,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			tree := makeConfTree(t)
-			change(tree)
+			tree.Ebuild(portagetest.Main, "app-misc/nometa-1", nil)
+			test.change(tree)
 
 			fixes := fix(t, tree, false)
-			assertFixed(t, fixes, makeConfFile, "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc gone ssl static\"\n"+
-				"export L10N=\"en es\"\nUSE=\"${USE} ${EXTRA}\"\n")
-
-			if len(fixes[0].Notes) != 2 || !strings.HasPrefix(fixes[0].Notes[1], "its flags are not judged") {
-				t.Errorf("notes %q, want one that tells the flags are not judged", fixes[0].Notes)
-			}
+			assertFixed(t, fixes, makeConfFile, test.after)
+			assertNote(t, fixes[0].Notes[1:], test.note)
 		})
+	}
+}
+
+// assertNote holds notes to one that starts with want, or to none without it.
+func assertNote(t *testing.T, notes []string, want string) {
+	t.Helper()
+
+	if want == "" && len(notes) > 0 || want != "" && (len(notes) != 1 || !strings.HasPrefix(notes[0], want)) {
+		t.Errorf("notes %q, want one that starts with %q", notes, want)
 	}
 }
 

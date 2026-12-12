@@ -300,3 +300,48 @@ func TestPackagesListsTheNamedCategories(t *testing.T) {
 		t.Errorf("packages %q; want %q", got, want)
 	}
 }
+
+// TestCodeReadsTheEbuildAndItsEclasses holds Code to the code that decides the metadata of an ebuild: the ebuild and
+// the eclasses it inherits, with those that they inherit, from its repository and from its masters, without the
+// lines that are comments. An eclass that is nowhere leaves the code incomplete.
+func TestCodeReadsTheEbuildAndItsEclasses(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.Ebuild(overlay, foo+"-1", nil)
+	tree.File(overlayLocation+"/app-misc/foo/foo-1.ebuild", "EAPI=8\n# note\ninherit one \\\n\ttwo\n")
+	tree.File(overlayLocation+"/eclass/one.eclass", "[[ ${EAPI} ]] && inherit three\nIUSE=\"a\"\n")
+	tree.File(portagetest.MainLocation+"/eclass/two.eclass", "IUSE=\"b\"\n")
+	tree.File(portagetest.MainLocation+"/eclass/three.eclass", "\t# c\nIUSE=\"d\"\n")
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, errs := set.Ebuilds(foo)
+	if len(errs) != 1 || !errors.Is(errs[0], repo.ErrNoMetadata) {
+		t.Fatalf("errors %v; want one of an ebuild without metadata", errs)
+	}
+
+	unread, is := errors.AsType[*repo.EbuildError](errs[0])
+	if !is || unread.Error() != "app-misc/foo-1::overlay: "+repo.ErrNoMetadata.Error() {
+		t.Fatalf("error %v; want that of app-misc/foo-1::overlay", errs[0])
+	}
+
+	// The files come by path: the eclasses of the main repository, then the ebuild and the eclass of the overlay.
+	want := []string{
+		"IUSE=\"d\"\n", "IUSE=\"b\"\n", "EAPI=8\ninherit one \\\n\ttwo\n",
+		"[[ ${EAPI} ]] && inherit three\nIUSE=\"a\"\n",
+	}
+	if code, whole := set.Code([]*repo.EbuildError{unread}); !whole || !slices.Equal(code, want) {
+		t.Errorf("code %q, whole %v; want %q, whole", code, whole, want)
+	}
+
+	tree.File(portagetest.MainLocation+"/eclass/three.eclass", "inherit four\n")
+
+	if _, whole := set.Code([]*repo.EbuildError{unread}); whole {
+		t.Error("the code is whole, though no repository holds the eclass four")
+	}
+}

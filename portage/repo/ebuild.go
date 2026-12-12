@@ -95,7 +95,7 @@ func (s *Set) MatchingEbuilds(dep atom.Dep) ([]Ebuild, []error) {
 		for _, cpv := range versions {
 			ebuild, metaErr := s.ebuild(repo, cpv)
 			if metaErr != nil {
-				errs = append(errs, fmt.Errorf("%s::%s: %w", cpv, repo.Name, metaErr))
+				errs = append(errs, &EbuildError{Repo: repo, Err: metaErr, CPV: cpv})
 
 				continue
 			}

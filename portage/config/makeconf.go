@@ -53,8 +53,9 @@ type makeConfFile struct {
 	lists []*flagList
 	// notes tell what a fix leaves in the file, and why.
 	notes []string
-	// flags are the USE flags that the lists set, before a fix.
-	flags []string
+	// flags are the USE flags that the lists set, before a fix, and unjudged those that a fix leaves as an ebuild
+	// whose metadata it cannot read may declare them.
+	flags, unjudged []string
 }
 
 // listValue is the value of a list of make.conf: its words, where each starts in the value as written, and whether
@@ -71,7 +72,7 @@ type listValue struct {
 func parseMakeConf(file, content string, spans []varSpan, names []string) *makeConfFile {
 	conf := &makeConfFile{
 		doc:  &document{source: file, kind: useFile, header: nil, rules: nil, trailer: nil, findings: nil},
-		text: []rune(content), lists: nil, notes: nil, flags: nil,
+		text: []rune(content), lists: nil, notes: nil, flags: nil, unjudged: nil,
 	}
 
 	expanded := expandedNames(spans)
@@ -387,7 +388,10 @@ func (f *fixer) makeConfAgain(ctx context.Context, fix *FileFix, fixedConf *fixe
 	f.baseline = map[int]string{}
 
 	fixedConf.judged = f.changes
-	if f.judgeMakeConf(ctx, conf) != "" || len(conf.doc.findings) == found {
+
+	// What it leaves unjudged, the first fix told.
+	_ = f.judgeMakeConf(ctx, conf)
+	if len(conf.doc.findings) == found {
 		return false
 	}
 
@@ -410,8 +414,9 @@ func (f *fixer) makeConfAgain(ctx context.Context, fix *FileFix, fixedConf *fixe
 }
 
 // judgeMakeConf takes away from the lists of conf the flags that no ebuild declares, and those that leave the USE
-// of every version that declares them as it is: one at a time, as in package.use. Without the metadata of every
-// ebuild it takes away none, and tells why.
+// of every version that declares them as it is: one at a time, as in package.use. It leaves the flags that an
+// ebuild without metadata may declare, those that its code or that of its eclasses names, and all of them when it
+// cannot read that code; it tells which, and why.
 func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
 	if len(conf.lists) == 0 {
 		return ""
@@ -422,10 +427,12 @@ func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
 	switch {
 	case err != nil:
 		return "its flags are not judged: " + err.Error()
-	case len(unread) > 0:
+	case f.ebuilds.opaque:
 		return fmt.Sprintf("its flags are not judged, as glus cannot read the USE flags of %d ebuilds: %s",
 			len(unread), shortList(unread, "; "))
 	}
+
+	conf.unjudged = nil
 
 	for _, list := range conf.lists {
 		for position := 0; position < len(list.words); {
@@ -435,7 +442,12 @@ func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
 		}
 	}
 
-	return ""
+	if len(conf.unjudged) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("the flags %s are not judged, as the code of %d ebuilds whose USE flags glus cannot read "+
+		"names them: %s", shortList(conf.unjudged, ", "), len(unread), shortList(unread, "; "))
 }
 
 // dropFlag takes away the word at position of list if no ebuild declares its flag, or it changes no USE.
@@ -445,6 +457,14 @@ func (f *fixer) dropFlag(ctx context.Context, conf *makeConfFile, list *flagList
 	flag := listFlag(list.name, word)
 	if !judged(token{group: "", value: flag, number: 0}) || keptGroup(strings.ToLower(list.name)) ||
 		f.cfg.implicitFlag(flag) || slices.Contains(f.cfg.use.effective, flag) {
+		return false
+	}
+
+	if f.ebuilds.mayDeclare(flag, expandOf(flag, f.cfg.use.expand)) {
+		if !slices.Contains(conf.unjudged, flag) {
+			conf.unjudged = append(conf.unjudged, flag)
+		}
+
 		return false
 	}
 
@@ -579,13 +599,71 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 
 	e.every, e.whole = slices.Concat(found...), true
 
+	var ebuilds []*repo.EbuildError
+
 	for index, name := range packages {
 		e.versions[name], e.unread[name] = found[index], len(errs[index]) > 0
 
 		for _, unread := range errs[index] {
 			e.errs = append(e.errs, unread.Error())
+
+			// Of what is not an ebuild without metadata, there is no code to read.
+			if ebuild, is := errors.AsType[*repo.EbuildError](unread); is {
+				ebuilds = append(ebuilds, ebuild)
+			} else {
+				e.opaque = true
+			}
 		}
 	}
 
+	code, whole := repos.Code(ebuilds)
+	e.code, e.opaque = code, e.opaque || !whole
+
+	for _, text := range code {
+		e.lower = append(e.lower, strings.ToLower(text))
+	}
+
 	return nil
+}
+
+// mayDeclare tells whether an ebuild that could not be read may declare flag, of the USE_EXPAND variable, if any:
+// its code or that of its eclasses names the flag, or the variable in any case, as they name it to make the flags
+// of its values.
+func (e *Ebuilds) mayDeclare(flag, variable string) bool {
+	prefix := strings.ToLower(variable)
+
+	for index, text := range e.code {
+		if namesFlag(text, flag) || prefix != "" && strings.Contains(e.lower[index], prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// namesFlag tells whether code names flag as a word of its own, as IUSE holds it: after no character of a flag but
+// the sign of a default, and before none.
+func namesFlag(code, flag string) bool {
+	for start := 0; start < len(code); {
+		found := strings.Index(code[start:], flag)
+		if found < 0 {
+			return false
+		}
+
+		found += start
+		end := found + len(flag)
+
+		if (found == 0 || !flagChar(code[found-1], false)) && (end == len(code) || !flagChar(code[end], true)) {
+			return true
+		}
+
+		start = found + 1
+	}
+
+	return false
+}
+
+// flagChar tells whether char may be part of the name of a USE flag; the signs "+" and "-" only inside one.
+func flagChar(char byte, signs bool) bool {
+	return isAlnum(char) || char == '_' || char == '@' || signs && (char == '+' || char == '-')
 }

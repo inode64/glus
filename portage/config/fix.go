@@ -37,12 +37,20 @@ type Ebuilds struct {
 	// could not read.
 	every []Version
 	errs  []string
-	whole bool
+	// code is the code of the ebuilds that could not be read, and of their eclasses, as written and in lower case:
+	// a flag that it does not name is none of theirs. opaque tells that not all of it was found, so that one of
+	// those ebuilds may declare any flag.
+	code, lower []string
+	whole       bool
+	opaque      bool
 }
 
 // NewEbuilds keeps the ebuilds that Fix reads.
 func NewEbuilds() *Ebuilds {
-	return &Ebuilds{versions: map[string][]Version{}, unread: map[string]bool{}, every: nil, errs: nil, whole: false}
+	return &Ebuilds{
+		versions: map[string][]Version{}, unread: map[string]bool{}, every: nil, errs: nil, code: nil, lower: nil,
+		whole: false, opaque: false,
+	}
 }
 
 // FileFix is a package file of /etc/portage as Fix leaves it.
