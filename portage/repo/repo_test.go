@@ -202,7 +202,9 @@ func TestEbuildsReadTheMetadataCaches(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.Repo(overlay, overlayLocation, portagetest.Main)
-	tree.Ebuild(portagetest.Main, foo+"-1", map[string]string{"SLOT": "1/1.0", "KEYWORDS": "amd64 ~x86"})
+	tree.Ebuild(portagetest.Main, foo+"-1", map[string]string{
+		"SLOT": "1/1.0", "KEYWORDS": "amd64 ~x86", "IUSE": "+ssl -doc static",
+	})
 	tree.Ebuild(portagetest.Main, foo+"-2", map[string]string{"_md5_": portagetest.StaleDigest, "EAPI": ""})
 	tree.Ebuild(portagetest.Main, foo+"-3", nil)
 	tree.Ebuild(overlay, foo+"-1", nil)
@@ -244,6 +246,12 @@ func checkEbuilds(t *testing.T, ebuilds []repo.Ebuild) {
 	if first := got["1::gentoo"]; first.Slot.Main != "1" || first.Slot.Sub != "1.0" || first.Stale ||
 		!slices.Equal(first.Keywords, []string{"amd64", "~x86"}) || first.EAPI != "8" {
 		t.Errorf("foo-1::gentoo = %+v", first)
+	}
+
+	if first := got["1::gentoo"]; !slices.Equal(first.IUSE, []string{"ssl", "doc", "static"}) ||
+		!slices.Equal(first.IUSEDefaults, []string{"+ssl", "-doc"}) {
+		t.Errorf("foo-1::gentoo IUSE %v, defaults %v; want ssl doc static, and +ssl -doc", first.IUSE,
+			first.IUSEDefaults)
 	}
 
 	if second := got["2::gentoo"]; !second.Stale || second.EAPI != "0" {

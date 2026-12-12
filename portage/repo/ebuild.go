@@ -36,6 +36,9 @@ type Ebuild struct {
 	Keywords []string
 	// IUSE are the USE flags that the ebuild and its eclasses declare, without the sign of their default.
 	IUSE []string
+	// IUSEDefaults are the flags of IUSE that carry a default, with its sign, such as "+ssl" and "-doc": what
+	// Portage takes as the lowest of the package's own USE.
+	IUSEDefaults []string
 	// Stale is set when the only cache entry was written for another content of the ebuild.
 	Stale bool
 }
@@ -180,17 +183,32 @@ func newEbuild(repo *Repo, cpv atom.CPV, values map[string]string, stale bool) (
 		eapi = "0"
 	}
 
-	iuse := strings.Fields(values["IUSE"])
-	for index, flag := range iuse {
-		iuse[index] = strings.TrimLeft(flag, "+-")
-	}
+	iuse, defaults := SplitIUSE(values["IUSE"])
 
 	return Ebuild{
 		Repo: repo, Keywords: strings.Fields(values["KEYWORDS"]), EAPI: eapi, License: values["LICENSE"],
-		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"], IUSE: iuse,
+		Slot: slot, CPV: cpv, Stale: stale, SrcURI: values["SRC_URI"], IUSE: iuse, IUSEDefaults: defaults,
 		Dependencies: map[string]string{
 			"DEPEND": values["DEPEND"], "RDEPEND": values["RDEPEND"], "PDEPEND": values["PDEPEND"],
 			"BDEPEND": values["BDEPEND"], "IDEPEND": values["IDEPEND"],
 		},
 	}, nil
+}
+
+// SplitIUSE splits the value of IUSE into its flags, without their signs, and the flags that carry a default, with
+// theirs, as Ebuild.IUSE and Ebuild.IUSEDefaults hold them.
+func SplitIUSE(value string) ([]string, []string) {
+	flags := strings.Fields(value)
+
+	var defaults []string
+
+	for index, flag := range flags {
+		if strings.HasPrefix(flag, "+") || strings.HasPrefix(flag, "-") {
+			defaults = append(defaults, flag)
+		}
+
+		flags[index] = strings.TrimLeft(flag, "+-")
+	}
+
+	return flags, defaults
 }
