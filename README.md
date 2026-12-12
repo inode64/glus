@@ -56,7 +56,11 @@ Debian and Ubuntu:
   USE flags and licenses that apply to no version, the repeated lines and the
   missing files of `package.env`, with their file and line. On a terminal they
   show on a full-screen list, where a line can be deleted or its file edited at
-  that line. See [docs/config-check.md](docs/config-check.md);
+  that line. `--fix` sorts the package files and the USE flags of `make.conf`,
+  and takes away the flags that no ebuild declares and those whose USE the rest
+  of the configuration already gives, after checking that the USE, keywords,
+  masks and licenses stay the same; `--diff` shows it first. See
+  [docs/config-check.md](docs/config-check.md);
 * `glus ebuild-diff`, which tells how the ebuilds of the installed packages
   changed in their repositories since Portage merged them, without a new
   revision, leaving out comments, messages and the assignments of dependencies

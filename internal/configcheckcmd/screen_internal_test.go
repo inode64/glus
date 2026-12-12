@@ -25,7 +25,10 @@ const (
 
 // optionsOf are the options of a review of tree on console, or without one when it is nil.
 func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
-	opts := options{console: nil, root: tree.Dir, asJSON: false, uninstalled: false, noInteractive: false}
+	opts := options{
+		console: nil, root: tree.Dir, asJSON: false, uninstalled: false, noInteractive: false, ebuilds: nil,
+		diff: false, fix: false, keepRedundant: false,
+	}
 
 	if console != nil {
 		opts.console = console.Opener()

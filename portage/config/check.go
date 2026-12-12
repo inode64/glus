@@ -32,6 +32,8 @@ const (
 	FindingUninstalled = "uninstalled"
 	// FindingRedundant is a USE flag of package.use whose USE the rest of the configuration already gives.
 	FindingRedundant = "redundant"
+	// FindingFormat is a file that is not as a fix writes it.
+	FindingFormat = "format"
 )
 
 // The package files of Portage, in a profile and in /etc/portage, and the directory of the profiles of a repository.

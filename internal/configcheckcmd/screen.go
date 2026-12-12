@@ -216,7 +216,7 @@ func (s *screen) edit() {
 		return
 	}
 
-	content, info, host, err := s.read(found.File)
+	content, info, host, err := readFile(s.root, found.File)
 	if err != nil {
 		s.status = "not read: " + err.Error()
 
@@ -252,7 +252,13 @@ func (s *screen) deleteLine() {
 		return
 	}
 
-	content, info, host, err := s.read(found.File)
+	if found.Kind == config.FindingFormat {
+		s.status = "not deleted: glus config-check --fix rewrites the file"
+
+		return
+	}
+
+	content, info, host, err := readFile(s.root, found.File)
 	if err != nil {
 		s.status = "not deleted: " + err.Error()
 
@@ -285,13 +291,13 @@ func sameEntry(line, entry string) bool {
 	return config.WithoutComment(line) == strings.Join(strings.Fields(entry), " ")
 }
 
-// read reads a package file to change it, with what its replacement keeps: its mode, owner and group, and the path
-// of the running system to write it to, its directories resolved within the tree, so that a link of another tree
-// does not lead out of it. A link is refused, as writing a file in its place would cut it.
-func (s *screen) read(name string) ([]byte, fs.FileInfo, string, error) {
+// readFile reads a file of /etc/portage to change it, with what its replacement keeps: its mode, owner and group,
+// and the path of the running system to write it to, its directories resolved within the tree, so that a link of
+// another tree does not lead out of it. A link is refused, as writing a file in its place would cut it.
+func readFile(root *fsroot.Root, name string) ([]byte, fs.FileInfo, string, error) {
 	quoted := cli.Quote(name)
 
-	info, err := s.root.Lstat(name)
+	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("%s: %w", quoted, err)
 	}
@@ -303,12 +309,12 @@ func (s *screen) read(name string) ([]byte, fs.FileInfo, string, error) {
 		return nil, nil, "", fmt.Errorf("%s %w", quoted, errNotRegular)
 	}
 
-	resolved, err := s.root.Realpath(name)
+	resolved, err := root.Realpath(name)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("%s: %w", quoted, err)
 	}
 
-	content, err := s.root.ReadFile(name)
+	content, err := root.ReadFile(name)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("%s: %w", quoted, err)
 	}
@@ -317,7 +323,7 @@ func (s *screen) read(name string) ([]byte, fs.FileInfo, string, error) {
 		return nil, nil, "", fmt.Errorf("%s %w", quoted, errNotText)
 	}
 
-	return content, info, s.root.Host(resolved), nil
+	return content, info, root.Host(resolved), nil
 }
 
 // checkAgain reviews the files again after done, which the status line tells, and keeps the cursor where it was,
