@@ -544,11 +544,21 @@ func emergeExclusions(options, option string) []atom.Dep {
 			value = words[index+1]
 		}
 
-		for name := range strings.FieldsSeq(value) {
-			dep, err := atom.ParseDep(name, atom.DepOptions{Wildcards: true, Blockers: false})
-			if err == nil {
-				deps = append(deps, dep)
-			}
+		deps = append(deps, wildcardAtoms(value)...)
+	}
+
+	return deps
+}
+
+// wildcardAtoms are the atoms of value, which may have wildcards as those that emerge takes to exclude packages;
+// what is not an atom is left out.
+func wildcardAtoms(value string) []atom.Dep {
+	var deps []atom.Dep
+
+	for name := range strings.FieldsSeq(value) {
+		dep, err := atom.ParseDep(name, atom.DepOptions{Wildcards: true, Blockers: false})
+		if err == nil {
+			deps = append(deps, dep)
 		}
 	}
 

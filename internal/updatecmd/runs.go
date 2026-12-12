@@ -18,6 +18,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/stale"
 )
@@ -185,7 +186,7 @@ func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 		return cli.Write(stdout, idleReport(runs), cli.ExitOK)
 	}
 
-	return cli.Write(stdout, activeReport(lockOwner(holder, where.lock), where, runs), cli.ExitFound)
+	return cli.Write(stdout, activeReport(lockOwner(holder, where.lock), where, runs, sys), cli.ExitFound)
 }
 
 func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
@@ -554,7 +555,7 @@ func idleReport(runs []runRecord) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func activeReport(holder int, where *places, runs []runRecord) string {
+func activeReport(holder int, where *places, runs []runRecord, sys *system) string {
 	process := "a process that glus status cannot see; run it as the user that runs glus"
 	if holder > 0 {
 		process = "pid " + strconv.Itoa(holder)
@@ -583,6 +584,11 @@ func activeReport(holder int, where *places, runs []runRecord) string {
 		if running.exit == "" {
 			lines = append(lines, fmt.Sprintf("Running: step %s, for %s: %s", running.step,
 				time.Since(running.ended).Round(time.Second), running.command), "  Log: "+running.log)
+
+			// Only Portage logs each merge as it begins and ends.
+			if sys.release.Family != distro.Debian {
+				lines = append(lines, mergeLines(sys, running)...)
+			}
 
 			break
 		}

@@ -1,0 +1,124 @@
+package updatecmd
+
+import (
+	"cmp"
+	"context"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/historycmd"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/update"
+)
+
+// updateWorld updates world, and a plan tells how long that is expected to take.
+func (j *job) updateWorld() int {
+	status := j.compile("-uDN", "world", "--complete-graph=y", j.set.bdepsOption())
+	j.estimateWorld()
+
+	return status
+}
+
+// estimateWorld tells in a plan how long updating world is expected to take: the merges of the installed packages
+// that have another version to install or a rebuild pending now, by the merges like them that the emerge log
+// keeps. The run may sync first, and emerge adds the new dependencies, which only it tells.
+func (j *job) estimateWorld() {
+	// A run that only downloads merges nothing.
+	if !j.run.dryRun || j.set.fetch != no {
+		return
+	}
+
+	// Below the mount point of a shared tree is no tree, or an old one.
+	if len(j.mounted) > 0 {
+		j.run.info("Duration not estimated: the run mounts " + strings.Join(j.mounted, " ") + " first")
+
+		return
+	}
+
+	forecast, err := j.worldForecast()
+
+	switch {
+	case err != nil:
+		j.run.info("Duration not estimated: " + err.Error())
+	case forecast.Packages == 0:
+		j.run.info("Estimated duration: nothing to merge, by the tree as it is now")
+	default:
+		j.run.info("Estimated duration: " + forecast.String() + ", by the tree as it is now")
+	}
+}
+
+func (j *job) worldForecast() (historycmd.Forecast, error) {
+	var none historycmd.Forecast
+
+	// Reading the packages takes moments: the run stops between its commands, not within them.
+	ctx := context.Background()
+
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		return none, err
+	}
+
+	checker, err := update.New(ctx, root)
+	if err != nil {
+		return none, err
+	}
+
+	results, err := checker.CheckWithOptions(ctx, []string{"@world"}, update.Options{
+		Deep: true, WithBdeps: cmp.Or(j.set.withBdeps, "y") == "y", IgnoreBuiltSlotOperatorDeps: false,
+		IncludeReverseRebuilds: true,
+	})
+	if err != nil {
+		return none, err
+	}
+
+	excluded := wildcardAtoms(j.set.exclude)
+
+	var versions []atom.CPV
+
+	for _, result := range results {
+		if result.Best == nil || !result.Status.Pending() {
+			continue
+		}
+
+		match := result.Best.Match()
+		if !slices.ContainsFunc(excluded, func(dep atom.Dep) bool { return dep.Matches(match) }) {
+			versions = append(versions, result.Best.CPV)
+		}
+	}
+
+	return historycmd.Estimate(root, versions)
+}
+
+// mergeLines tell what emerge merges for running, the command of a run that has not ended, and how long the merges
+// that its log lists and have not begun are expected to take.
+func mergeLines(sys *system, running commandLog) []string {
+	root, err := fsroot.New(sys.root)
+	if err != nil {
+		return nil
+	}
+
+	listed, err := os.Open(running.log)
+	if err != nil {
+		return nil
+	}
+
+	progress, err := historycmd.Follow(root, running.ended, listed)
+	lines := make([]string, 0, len(progress.Running)+1)
+
+	for _, line := range progress.Running {
+		lines = append(lines, "  "+line)
+	}
+
+	closeErr := listed.Close()
+
+	switch {
+	case cmp.Or(err, closeErr) != nil:
+		lines = append(lines, "  Still to merge: unknown: "+cmp.Or(err, closeErr).Error())
+	case progress.Left.Packages > 0:
+		lines = append(lines, "  Still to merge: "+progress.Left.String())
+	}
+
+	return lines
+}

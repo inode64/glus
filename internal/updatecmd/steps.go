@@ -210,9 +210,7 @@ func (j *job) planSets() {
 
 	switch {
 	case set.world == yes:
-		j.add("Update world", func() int {
-			return j.compile("-uDN", "world", "--complete-graph=y", set.bdepsOption())
-		})
+		j.add("Update world", j.updateWorld)
 	case set.full == yes:
 		j.add("Rebuild world", func() int {
 			return j.compile("-ueDN", "world", "--complete-graph=y", set.bdepsOption())

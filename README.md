@@ -19,9 +19,9 @@ Debian and Ubuntu:
   over SSH, as the end of `glus update` does: with the configuration and the
   toolchain of the host, and the trees of the host mounted. See
   [docs/clients.md](docs/clients.md);
-* `glus status` and `glus logs`, which tell whether a run is in progress and at
-  which step, and list the runs with their summaries and the output of their
-  commands. See [docs/update.md](docs/update.md#following-the-runs);
+* `glus status` and `glus logs`, which tell whether a run is in progress, at
+  which step and how long its merges have left, and list the runs with their
+  summaries and the output of their commands. See [docs/update.md](docs/update.md#following-the-runs);
 * `glus doctor`, which tells what the system needs without changing anything:
   a deprecated profile, a tree or an update that is too old, unread news,
   pending configuration updates and preserved libraries, packages without
@@ -152,7 +152,8 @@ packages and downloaded source archives.
 
 It is intended for periodic system maintenance, from small daily security
 updates to larger system, world, or full rebuild runs. The script can also show
-the planned operations with `--plan`, run Portage in pretend mode with
+the planned operations with `--plan`, and how long updating world is expected
+to take, run Portage in pretend mode with
 `--pretend`, and print commands without executing them with `--debug`.
 
 ## Features

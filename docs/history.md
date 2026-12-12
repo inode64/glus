@@ -152,6 +152,10 @@ app-misc/screen-4.9.1-r2: about 10s, the median of its last 3 merges of 4.9.1
 total: about 30m35s for 2 of 3 packages, merged one after another
 ```
 
+[glus update --plan](update.md) estimates an update of world this way, and
+[glus status](update.md#following-the-runs) tells what is left of the command
+that runs.
+
 With `--json`, `--running` writes in `running` each action with its `action`,
 `package`, `started`, `binary`, the `seconds` so far, the `expected_seconds` in
 all, when known, and the `basis` of the estimate. `--predict` writes in

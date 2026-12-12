@@ -159,23 +159,27 @@ func describeRunning(reports []runningReport, actions []emergelog.Action, locati
 	lines := make([]string, 0, len(reports))
 
 	for index, report := range reports {
-		elapsed := time.Duration(report.Seconds) * time.Second
-		line := describeAction(actions[index], report.Seconds, location) + " (running), "
-
-		switch {
-		case report.Expected == nil:
-			line += "how long is left is unknown: " + report.Basis
-		case time.Duration(*report.Expected)*time.Second > elapsed:
-			line += "about " + (time.Duration(*report.Expected)*time.Second - elapsed).String() + " left by " +
-				report.Basis
-		default:
-			line += (elapsed - time.Duration(*report.Expected)*time.Second).String() + " past " + report.Basis
-		}
-
-		lines = append(lines, line+"\n")
+		lines = append(
+			lines,
+			describeAction(actions[index], report.Seconds, location)+" (running), "+report.left()+"\n",
+		)
 	}
 
 	return strings.Join(lines, "")
+}
+
+// left tells how long is left of the action, or how long it is past what it was expected to take.
+func (r runningReport) left() string {
+	elapsed := time.Duration(r.Seconds) * time.Second
+
+	switch {
+	case r.Expected == nil:
+		return "how long is left is unknown: " + r.Basis
+	case time.Duration(*r.Expected)*time.Second > elapsed:
+		return "about " + (time.Duration(*r.Expected)*time.Second - elapsed).String() + " left by " + r.Basis
+	default:
+		return (elapsed - time.Duration(*r.Expected)*time.Second).String() + " past " + r.Basis
+	}
 }
 
 // viewProc reads proc. A process that is not privileged sees the open files of the processes of its own user only:

@@ -147,14 +147,9 @@ func readPretend(input io.Reader) ([]target, error) {
 			continue
 		}
 
-		dep, err := atom.ParseDep(cpv.CP(), atom.DepOptions{Wildcards: false, Blockers: false})
-		if err != nil {
-			continue
+		if wanted, valid := mergeOf(cpv, how); valid {
+			targets = append(targets, wanted)
 		}
-
-		targets = append(targets, target{
-			dep: dep, versions: atom.Dep{}, label: cpv.String(), version: cpv.Version, build: how,
-		})
 	}
 
 	err := scanner.Err()
@@ -163,6 +158,13 @@ func readPretend(input io.Reader) ([]target, error) {
 	}
 
 	return targets, nil
+}
+
+// mergeOf is the merge of cpv to predict, and whether its name is one of a package.
+func mergeOf(cpv atom.CPV, how build) (target, bool) {
+	dep, err := atom.ParseDep(cpv.CP(), atom.DepOptions{Wildcards: false, Blockers: false})
+
+	return target{dep: dep, versions: atom.Dep{}, label: cpv.String(), version: cpv.Version, build: how}, err == nil
 }
 
 // showPredictions writes how long merging each target is expected to take, from actions.
@@ -370,13 +372,12 @@ func describePredictions(report predictionsReport) string {
 	}
 
 	if len(report.Packages) > 1 {
-		counted := strconv.Itoa(len(report.Packages) - report.Unknown)
-		if report.Unknown > 0 {
-			counted += " of " + strconv.Itoa(len(report.Packages))
+		total := Forecast{
+			Total: time.Duration(report.Total) * time.Second, Known: len(report.Packages) - report.Unknown,
+			Packages: len(report.Packages),
 		}
 
-		lines = append(lines, "total: about "+(time.Duration(report.Total)*time.Second).String()+" for "+counted+
-			" packages, merged one after another\n")
+		lines = append(lines, "total: "+total.String()+"\n")
 	}
 
 	return strings.Join(lines, "")

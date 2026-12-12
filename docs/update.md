@@ -26,6 +26,23 @@ glus update --help
 For the same options, `glus update --plan` writes the same plan as
 `glus.sh --plan` did, command for command.
 
+With `--world`, the plan ends the step that updates world with how long its
+merges are expected to take, unless the run only downloads:
+
+```text
+Estimated duration: about 1h12m30s for 11 of 12 packages, merged one after another, by the tree as it is now
+```
+
+The packages are those that [glus emerge](emerge.md) `--deep @world` tells:
+the installed ones with another version to install or a rebuild pending,
+without those that `--exclude` leaves out. Each counts as
+[glus history --predict](history.md#how-long-is-left-and-how-long-it-would-take)
+estimates it, by the last merges like it that the emerge log keeps; a package
+that never merged is not counted, and the line says how many are. The run may
+sync first, emerge adds the new dependencies that only it tells, and with
+`--jobs` the merges take less. On a system whose tree the run mounts, the plan
+says that it is not estimated: below the mount point is no tree, or an old one.
+
 Use `--deep` (`-D`) with selected packages to update their installed
 dependencies too. `--with-bdeps=y` includes build dependencies, so an update
 of Go can rebuild an otherwise current application. These options reach both
@@ -218,7 +235,21 @@ keep the words of `glus.sh`.
 `glus status` tells whether a run of any of these commands is in progress. If
 one is, it shows the process that holds the lock, when the run started, the
 steps that it finished, the command that it runs with its log, and what it
-mounted. If none is, it shows how the last run ended, and the newer runs that
+mounted. Below a command that merges packages, it tells each merge that runs
+with how long is left, as
+[glus history --running](history.md#how-long-is-left-and-how-long-it-would-take)
+does, and how long the merges that the command listed and have not begun are
+expected to take, one after another:
+
+```text
+Running: step 6, for 25m10s: emerge -v -1 --keep-going --fail-clean y -uDN world --complete-graph=y --with-bdeps=y
+  Log: /var/log/glus/run-20261204T020000Z-812/command-6-1823641.log
+  Merge of sys-devel/gcc-14.3.0 (3 of 12), for 10m0s: about 20m25s left by the median of its last 3 merges of 14.3.0
+  Still to merge: about 41m30s for 8 of 9 packages, merged one after another
+```
+
+A merge that failed is not left to merge: with `--keep-going`, emerge goes on
+with the others. If none is, it shows how the last run ended, and the newer runs that
 stopped without a summary. It reads `/proc/locks` and the run logs, and takes no
 lock: a run that starts meanwhile is not delayed or refused. It exits with 1
 while a run is in progress, with 0 when none is, with 2 on a usage error and
