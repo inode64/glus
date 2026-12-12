@@ -21,6 +21,9 @@ const (
 	// gentooRules is the directory of the rule files of a Gentoo tree, and of a tree whose distribution glus cannot
 	// tell.
 	gentooRules = "/etc/portage/lostfiles.rules"
+	// gentoo and debian are IDs of os-release.
+	gentoo = "gentoo"
+	debian = "debian"
 )
 
 func shipped() fstest.MapFS {
@@ -165,8 +168,8 @@ func TestShippedRulesExpectTallylogOnlyFromThePAMOfDebian(t *testing.T) {
 		os, pkg string
 		want    bool
 	}{
-		{os: "gentoo", pkg: "sys-libs/pam", want: false},
-		{os: "debian", pkg: "libpam-modules", want: true},
+		{os: gentoo, pkg: "sys-libs/pam", want: false},
+		{os: debian, pkg: "libpam-modules", want: true},
 	} {
 		set := rules.Compile(files, rules.Env{
 			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
@@ -201,11 +204,45 @@ func TestShippedRulesExpectTheEnvironmentOfPAMAndSystemd(t *testing.T) {
 	} {
 		set := rules.Compile(files, rules.Env{
 			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
-			OS: func(id string) bool { return id == "gentoo" }, Init: "",
+			OS: func(id string) bool { return id == gentoo }, Init: "",
 		})
 
 		if rule, _, found := set.Explain("/etc/environment", false); found != test.want {
 			t.Errorf("with %s, Explain(/etc/environment) = %+v, %v; want %v", test.pkg, rule, found, test.want)
+		}
+	}
+}
+
+// The rules that the administrator writes for polkit are expected where polkitd reads them, and nothing else in
+// their directory is.
+func TestShippedRulesExpectTheRulesOfPolkit(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const local = "/etc/polkit-1/rules.d/60-local.rules"
+
+	for _, test := range []struct {
+		os, pkg, path string
+		want          bool
+	}{
+		{os: gentoo, pkg: "sys-auth/polkit", path: local, want: true},
+		{os: debian, pkg: "polkitd", path: local, want: true},
+		{os: gentoo, pkg: "sys-auth/polkit", path: local + ".bak", want: false},
+		{os: gentoo, pkg: "app-emulation/libvirt", path: local, want: false},
+	} {
+		set := rules.Compile(files, rules.Env{
+			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
+			OS: func(id string) bool { return id == test.os }, Init: "",
+		})
+
+		if rule, _, found := set.Explain(test.path, false); found != test.want {
+			t.Errorf("with %s, Explain(%s) = %+v, %v; want %v", test.pkg, test.path, rule, found, test.want)
 		}
 	}
 }

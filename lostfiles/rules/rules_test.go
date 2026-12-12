@@ -162,7 +162,7 @@ func TestConditionsFollowTheDistribution(t *testing.T) {
 		t.Errorf("headers = %q", headers)
 	}
 
-	ubuntu := func(id string) bool { return id == "ubuntu" || id == "debian" }
+	ubuntu := func(id string) bool { return id == "ubuntu" || id == debian }
 
 	for _, test := range []struct {
 		os   func(string) bool
