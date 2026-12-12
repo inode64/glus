@@ -275,3 +275,28 @@ func md5Of(t *testing.T, tree *portagetest.Tree, name string) string {
 
 	return hex.EncodeToString(sum[:])
 }
+
+// TestPackagesListsTheNamedCategories holds Packages to the categories that the profiles/categories of any
+// repository names, as Portage reads them: a directory of another name is not a category.
+func TestPackagesListsTheNamedCategories(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, overlayLocation, portagetest.Main)
+	tree.File(portagetest.MainLocation+"/profiles/categories", "# Categories.\napp-misc\n")
+	tree.File(overlayLocation+"/profiles/categories", "dev-libs\n")
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", nil)
+	tree.Ebuild(overlay, "app-misc/bar-1", nil)
+	tree.Ebuild(overlay, "dev-libs/baz-1", nil)
+	tree.Ebuild(portagetest.Main, "dev-libs/baz-2", nil)
+	tree.Ebuild(portagetest.Main, "unnamed/qux-1", nil)
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := set.Packages(), []string{"app-misc/bar", "app-misc/foo", "dev-libs/baz"}; !slices.Equal(got, want) {
+		t.Errorf("packages %q; want %q", got, want)
+	}
+}

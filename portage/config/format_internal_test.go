@@ -1,11 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/fsroot"
 )
 
 const formatSource = "/etc/portage/package.use/99_local.conf"
@@ -398,4 +401,137 @@ func fnvHash(text string) uint32 {
 	}
 
 	return sum
+}
+
+// FuzzMakeConf holds a fix of the lists of make.conf to what the file means: whatever the text, what a fix writes
+// reads as the same variables, its lists with the same effect, and a second fix changes nothing.
+func FuzzMakeConf(f *testing.F) {
+	for _, seed := range []string{
+		"USE=\"${USE} b a -a c\"\nL10N=\"es en es\"\n", "export USE=\"a \\\n  b\" # c\nUSE=$USE\nCFLAGS=\"-O2\"\n",
+		"USE='a b'\nL10N=x\nA=1 USE=\"b\"\n", "USE=\"-* x_* -x_y +z\"\n", "USE=\"x_y -x_*\"\nUSE=\"${USE} -*\"\n",
+	} {
+		f.Add(seed)
+	}
+
+	root, err := fsroot.New(f.TempDir())
+	if err != nil {
+		f.Fatal(err)
+	}
+
+	f.Fuzz(func(t *testing.T, content string) {
+		fixed, before, read := fixMakeConf(root, content)
+		if !read {
+			return
+		}
+
+		again, after, read := fixMakeConf(root, fixed)
+		switch {
+		case !read:
+			t.Fatalf("fix of %q cannot be read:\n%s", content, fixed)
+		case again != fixed:
+			t.Fatalf("fix of %q changes again:\n%s\n%s", content, fixed, again)
+		}
+
+		names := maps.Clone(before)
+		maps.Copy(names, after)
+
+		for name := range names {
+			if !sameVariable(name, before[name], after[name]) {
+				t.Fatalf("fix of %q changes %s from %q to %q:\n%s", content, name, before[name], after[name], fixed)
+			}
+		}
+	})
+}
+
+// fixMakeConf is content, a file of make.conf, as a fix rewrites its lists, with no flag judged: USE and L10N, a
+// USE_EXPAND variable. It returns too the variables of content, and whether it can be read.
+func fixMakeConf(root *fsroot.Root, content string) (string, map[string]string, bool) {
+	parser := &varParser{
+		root: root, expand: map[string]string{keyUse: "p q_r"}, values: map[string]string{}, overrides: nil,
+		spans: nil, refs: nil, depth: 0, shell: false,
+	}
+
+	if parser.parse(makeConf, []rune(content)) != nil {
+		return "", nil, false
+	}
+
+	conf := parseMakeConf(makeConf, content, parser.spans, []string{keyUse, "L10N"})
+	conf.resolve()
+
+	return conf.render(), parser.values, true
+}
+
+// sameVariable tells whether two values of the variable name mean the same: for USE, the same flags from any
+// flags before; for L10N, the same set of values; for others, the same text.
+func sameVariable(name, before, after string) bool {
+	switch name {
+	case keyUse:
+		words := slices.Concat(strings.Fields(before), strings.Fields(after), []string{"p", "q_r", "x_y"})
+		iuse := make([]string, 0, len(words))
+
+		for _, word := range words {
+			iuse = append(iuse, strings.TrimLeft(word, "+-"))
+		}
+
+		for _, start := range []bool{false, true} {
+			if !maps.Equal(useEffect(before, iuse, start), useEffect(after, iuse, start)) {
+				return false
+			}
+		}
+
+		return true
+	case "L10N":
+		return slices.Equal(slices.Compact(slices.Sorted(strings.FieldsSeq(before))),
+			slices.Compact(slices.Sorted(strings.FieldsSeq(after))))
+	default:
+		return before == after
+	}
+}
+
+// useEffect is what the tokens of value do as the USE of a layer, to the flags iuse all set or all unset.
+func useEffect(value string, iuse []string, set bool) map[string]bool {
+	flags := map[string]bool{}
+
+	if set {
+		for _, flag := range iuse {
+			flags[flag] = true
+		}
+	}
+
+	for token := range strings.FieldsSeq(value) {
+		applyUseToken(flags, token, iuse)
+	}
+
+	return flags
+}
+
+// TestMakeConfLists holds a fix of the lists of make.conf to their format: ${USE} first, the words sorted without
+// their sign, lines of 130 columns at most that go on with " \" and four blanks, what goes before the name kept; and
+// to the lists it leaves: one that shares its line, one that holds more than words, and one whose variable another
+// assignment expands.
+func TestMakeConfLists(t *testing.T) {
+	t.Parallel()
+
+	// The first line of this list takes 130 columns with its " \\", and z goes to the next.
+	words := make([]string, 0, 24)
+	for index := range 24 {
+		words = append(words, fmt.Sprintf("w%03d", index))
+	}
+
+	long := strings.Join(words, " ")
+
+	for content, want := range map[string]string{
+		"export USE=\"${USE} b -a\"\n":     "export USE=\"${USE} -a b\"\n",
+		"  L10N=es\n":                      "  L10N=\"es\"\n",
+		"USE=\"z y x " + long + "\"\n":     "USE=\"" + long + " x y \\\n    z\"\n",
+		"USE=\"b a\" # c\n":                "USE=\"b a\" # c\n",
+		"USE=\"b a\"\nA=\"x${USE}\"\n":     "USE=\"b a\"\nA=\"x${USE}\"\n",
+		"USE=\"b a\"\nUSE=\"$USE +c\"\n":   "USE=\"a b\"\nUSE=\"$USE +c\"\n",
+		"USE=\"b a\"\nUSE=\"${USE} ${X}\"": "USE=\"a b\"\nUSE=\"${USE} ${X}\"",
+	} {
+		fixed, _, read := fixMakeConf(nil, content)
+		if !read || fixed != want {
+			t.Errorf("fix of %q:\n%s\nwant:\n%s", content, fixed, want)
+		}
+	}
 }

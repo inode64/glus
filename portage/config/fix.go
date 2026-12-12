@@ -22,8 +22,8 @@ type FixOptions struct {
 	Ebuilds *Ebuilds
 	// Installed are the installed packages.
 	Installed []Version
-	// KeepRedundant keeps the flags of package.use that change no USE, but those that no version declares: a
-	// configuration shared by several systems may hold them on purpose.
+	// KeepRedundant keeps the flags of package.use and make.conf that change no USE, but those that no version
+	// declares: a configuration shared by several systems may hold them on purpose.
 	KeepRedundant bool
 }
 
@@ -33,11 +33,16 @@ type Ebuilds struct {
 	// read: their rules are not judged.
 	versions map[string][]Version
 	unread   map[string]bool
+	// every holds every version of the repositories once a fix of make.conf read them, and errs the ebuilds that it
+	// could not read.
+	every []Version
+	errs  []string
+	whole bool
 }
 
 // NewEbuilds keeps the ebuilds that Fix reads.
 func NewEbuilds() *Ebuilds {
-	return &Ebuilds{versions: map[string][]Version{}, unread: map[string]bool{}}
+	return &Ebuilds{versions: map[string][]Version{}, unread: map[string]bool{}, every: nil, errs: nil, whole: false}
 }
 
 // FileFix is a package file of /etc/portage as Fix leaves it.
@@ -52,14 +57,16 @@ type FileFix struct {
 	Notes []string
 }
 
-// fixFiles are the files that Fix rewrites, in /etc/portage, with the kind of file each is.
+// fixFiles are the files that Fix rewrites, in /etc/portage, with the kind of file each is: the package files, then
+// make.conf.
 func fixFiles() [][2]string {
 	files := make([][2]string, 0, len(userFiles()))
 	for _, file := range userFiles() {
 		files = append(files, [2]string{file.name, file.name})
 	}
 
-	return append(files, [2]string{path.Join("profile", providedFile), providedFile})
+	return append(files, [2]string{path.Join("profile", providedFile), providedFile},
+		[2]string{makeConfKind, makeConfKind})
 }
 
 // Fix rewrites the package files of /etc/portage in one format: the lines of an atom joined, the
@@ -74,7 +81,8 @@ func fixFiles() [][2]string {
 // It judges them all again while a flag goes, so that a second Fix finds nothing to take away.
 func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
 	fixer := &fixer{
-		cfg: c, ebuilds: opts.Ebuilds, uses: map[string]*fixedUse{}, changes: 0, opts: opts,
+		cfg: c, ebuilds: opts.Ebuilds, declaring: nil, baseline: nil, all: nil, uses: map[string]*fixedUse{},
+		confs: map[string]*fixedConf{}, changes: 0, opts: opts,
 	}
 	if fixer.ebuilds == nil {
 		fixer.ebuilds = NewEbuilds()
@@ -96,6 +104,8 @@ func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
 			reason, skip := opts.Skip(file)
 
 			switch {
+			case !skip && pair[1] == makeConfKind:
+				fixes = append(fixes, fixer.makeConf(ctx, file))
 			case !skip:
 				fixes = append(fixes, fixer.file(pair[1], file))
 			case reason != "":
@@ -139,9 +149,16 @@ func (c *Config) packageFiles(name string) []string {
 type fixer struct {
 	cfg     *Config
 	ebuilds *Ebuilds
-	// uses are the files of package.use that the fix judged, for another round; changes counts the files that it
-	// changed, as each round judges again those judged before the last change.
+	// declaring are, by USE flag, the indexes of all of the versions that declare it: every version of the
+	// repositories and the installed ones, which universe gathers once.
+	declaring map[string][]int
+	// baseline caches the USE of the versions of all with the configuration as it is.
+	baseline map[int]string
+	// uses and confs are the files of package.use and make.conf that the fix judged, for another round; changes
+	// counts the files that it changed, as each round judges again those judged before the last change.
 	uses    map[string]*fixedUse
+	confs   map[string]*fixedConf
+	all     []Version
 	opts    FixOptions
 	changes int
 }
@@ -161,6 +178,8 @@ func (f *fixer) again(ctx context.Context, fixes []FileFix) error {
 			fix := &fixes[index]
 			if use := f.uses[fix.File]; use != nil && use.judged < f.changes {
 				more = f.useAgain(fix, use) || more
+			} else if conf := f.confs[fix.File]; conf != nil && conf.judged < f.changes {
+				more = f.makeConfAgain(ctx, fix, conf) || more
 			}
 		}
 	}
@@ -262,6 +281,13 @@ func (f *fixer) render(doc *document, file, before string, named []Version) (str
 type fixedUse struct {
 	doc    *document
 	named  []Version
+	judged int
+}
+
+// fixedConf is a file of make.conf as a fix leaves it, and the files that the fix had changed when it last judged
+// it.
+type fixedConf struct {
+	conf   *makeConfFile
 	judged int
 }
 
@@ -543,9 +569,6 @@ func (p *packageUse) lines(index int, replaced []line) []line {
 
 	return slices.Concat(p.before, slices.Concat(parts...), p.after)
 }
-
-// namesShown are the names that a reason tells before it counts the rest.
-const namesShown = 3
 
 // versionList names versions, as Check does.
 func versionList(versions []Version) string {

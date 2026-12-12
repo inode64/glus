@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,9 +13,10 @@ import (
 )
 
 const (
-	globalUse = "/etc/portage/package.use/10_global.conf"
-	localUse  = "/etc/portage/package.use/99_local.conf"
-	fooIUSE   = "ssl doc +zlib static"
+	globalUse    = "/etc/portage/package.use/10_global.conf"
+	localUse     = "/etc/portage/package.use/99_local.conf"
+	makeConfFile = "/etc/portage/make.conf"
+	fooIUSE      = "ssl doc +zlib static"
 )
 
 // TestFixTakesAwayWhatChangesNothing holds Fix to its simplification of package.use: a flag that no version
@@ -34,6 +36,63 @@ func TestFixTakesAwayWhatChangesNothing(t *testing.T) {
 		"unused app-misc/foo gone", "redundant app-misc/foo doc", "redundant app-misc/foo zlib")
 }
 
+// TestFixMakeConf holds Fix to the lists of flags of make.conf: it sorts them and takes away what a later word
+// undoes or repeats, a flag that no ebuild declares and one that the profile already gives; it keeps a flag that
+// changes the USE of a package, any value of a USE_EXPAND variable that one declares, and the lines that hold
+// more than words.
+func TestFixMakeConf(t *testing.T) {
+	t.Parallel()
+
+	tree := makeConfTree(t)
+	tree.Ebuild(
+		portagetest.Main,
+		"app-misc/bar-1",
+		map[string]string{iuseVar: "l10n_en l10n_es", keywordsVar: stableKeywords},
+	)
+
+	fixes := fix(t, tree, false)
+	assertFixed(t, fixes, makeConfFile, "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc static\"\nexport L10N=\"en es\"\n"+
+		"USE=\"${USE} ${EXTRA}\"\n")
+	assertFindings(t, fixes[0].Findings, "duplicate USE doc", "duplicate USE static", "duplicate L10N es",
+		"redundant USE ssl", "unused USE gone")
+
+	if want := []string{"USE on line 5 holds more than words in double quotes: a fix leaves it"}; !slices.Equal(
+		fixes[0].Notes, want,
+	) {
+		t.Errorf("notes %q, want %q", fixes[0].Notes, want)
+	}
+}
+
+// TestFixMakeConfWithoutMetadata holds Fix to the flags of make.conf when it cannot read the flags of every ebuild,
+// one of which could declare any flag: it judges none, and says why.
+func TestFixMakeConfWithoutMetadata(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(*portagetest.Tree){
+		"an ebuild without metadata": func(tree *portagetest.Tree) {
+			tree.Ebuild(portagetest.Main, "app-misc/nometa-1", nil)
+		},
+		"no category": func(tree *portagetest.Tree) {
+			tree.File(path.Join(portagetest.MainLocation, "profiles", "categories"), "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := makeConfTree(t)
+			change(tree)
+
+			fixes := fix(t, tree, false)
+			assertFixed(t, fixes, makeConfFile, "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc gone ssl static\"\n"+
+				"export L10N=\"en es\"\nUSE=\"${USE} ${EXTRA}\"\n")
+
+			if len(fixes[0].Notes) != 2 || !strings.HasPrefix(fixes[0].Notes[1], "its flags are not judged") {
+				t.Errorf("notes %q, want one that tells the flags are not judged", fixes[0].Notes)
+			}
+		})
+	}
+}
+
 // TestFixKeepsRedundantFlags holds Fix to the flags that change nothing when asked to keep them: only those that no
 // version declares go.
 func TestFixKeepsRedundantFlags(t *testing.T) {
@@ -43,6 +102,11 @@ func TestFixKeepsRedundantFlags(t *testing.T) {
 
 	assertFixed(t, fixes, localUse, "app-misc/foo doc zlib\n")
 	assertFixed(t, fixes, globalUse, "# Shared.\napp-misc/foo doc ssl\n")
+
+	// In make.conf too, ssl stays, though the profile gives it, and what no ebuild declares goes: gone, en and es.
+	fixes = fix(t, makeConfTree(t), true)
+	assertFixed(t, fixes, makeConfFile, "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} -doc ssl static\"\n"+
+		"export L10N=\"\"\nUSE=\"${USE} ${EXTRA}\"\n")
 }
 
 // TestFixKeepsTheOrderThatDecides holds Fix to the order of two rules with wildcards that match the same package:
@@ -86,19 +150,22 @@ func TestFixSkips(t *testing.T) {
 }
 
 // TestFixTakesAwayAChain holds Fix to the flags that change nothing only once another went: a local flag that
-// undoes a shared one, which the profile already gives. One Fix takes both away, and a second finds nothing.
+// undoes a shared one, which the profile or the ebuild already give, and a flag of package.use that undoes one of
+// make.conf. One Fix takes them all away, and a second finds nothing.
 func TestFixTakesAwayAChain(t *testing.T) {
 	t.Parallel()
 
-	tree := fixTree(t)
+	tree := makeConfTree(t)
+	tree.File(makeConfFile, "USE=\"${USE} -doc\"\n")
 	tree.File(globalUse, "app-misc/foo -ssl\n")
-	tree.File(localUse, "app-misc/foo ssl\n")
+	tree.File(localUse, "app-misc/foo doc ssl\n")
 
 	fixes := fix(t, tree, false)
 	assertFixed(t, fixes, globalUse, "")
 	assertFixed(t, fixes, localUse, "")
-	assertFindings(t, slices.Concat(fixes[0].Findings, fixes[1].Findings), "redundant app-misc/foo -ssl",
-		"redundant app-misc/foo ssl")
+	assertFixed(t, fixes, makeConfFile, "USE=\"${USE}\"\n")
+	assertFindings(t, slices.Concat(fixes[0].Findings, fixes[1].Findings, fixes[2].Findings),
+		"redundant app-misc/foo -ssl", "redundant app-misc/foo doc", "redundant app-misc/foo ssl", "redundant USE -doc")
 
 	for _, item := range fixes {
 		tree.File(item.File, item.After)
@@ -116,7 +183,7 @@ func TestFixTakesAwayAChain(t *testing.T) {
 func TestFixKeepsTheEbuildsItRead(t *testing.T) {
 	t.Parallel()
 
-	tree := fixTree(t)
+	tree := makeConfTree(t)
 	ebuilds := config.NewEbuilds()
 	first := fixWith(t, tree, ebuilds, false)
 
@@ -149,6 +216,25 @@ func fixTree(t *testing.T) *portagetest.Tree {
 	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{iuseVar: fooIUSE, keywordsVar: stableKeywords})
 	tree.File(globalUse, "# Shared.\napp-misc/foo ssl doc\n")
 	tree.File(localUse, "app-misc/foo doc zlib gone\n")
+
+	return tree
+}
+
+// makeConfTree is a tree whose profile sets ssl and has L10N in USE_EXPAND, with app-misc/foo-1 that declares doc on
+// by default, and a make.conf with lists to fix.
+func makeConfTree(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	tree.File(path.Join(portagetest.MainLocation, "profiles", "categories"), "app-misc\n")
+	tree.File(baseProfile+"/make.defaults", "USE=\"ssl\"\nUSE_EXPAND=\"L10N\"\n")
+	tree.Ebuild(
+		portagetest.Main,
+		"app-misc/foo-1",
+		map[string]string{iuseVar: "ssl +doc static", keywordsVar: stableKeywords},
+	)
+	tree.File(makeConfFile, "# Local.\nCFLAGS=\"-O2\"\nUSE=\"${USE} static ssl gone doc -doc static\"\n"+
+		"export L10N=\"es en es\"\nUSE=\"${USE} ${EXTRA}\"\n")
 
 	return tree
 }

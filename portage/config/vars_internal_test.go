@@ -25,7 +25,14 @@ func FuzzParseVars(f *testing.F) {
 		// reads outside the tree.
 		for _, shell := range []bool{false, true} {
 			parser := &varParser{
-				root: root, expand: map[string]string{"A": "1"}, values: map[string]string{}, depth: 0, shell: shell,
+				root:      root,
+				expand:    map[string]string{"A": "1"},
+				values:    map[string]string{},
+				overrides: nil,
+				spans:     nil,
+				refs:      nil,
+				depth:     0,
+				shell:     shell,
 			}
 
 			err := parser.parse("/etc/portage/make.conf", []rune(text))

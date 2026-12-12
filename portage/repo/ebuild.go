@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -211,4 +212,47 @@ func SplitIUSE(value string) ([]string, []string) {
 	}
 
 	return flags, defaults
+}
+
+// Packages are the packages of the repositories, as "category/name", sorted: the directories of each category that
+// the profiles/categories of any repository names.
+func (s *Set) Packages() []string {
+	packages := map[string]bool{}
+
+	for _, item := range s.repos {
+		for category := range s.categories() {
+			entries, err := s.root.ReadDir(path.Join(item.Location, category))
+			if err != nil {
+				continue
+			}
+
+			for _, entry := range entries {
+				if entry.IsDir() {
+					packages[category+"/"+entry.Name()] = true
+				}
+			}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(packages))
+}
+
+// categories are the categories that the profiles/categories of any repository names, as Portage takes them.
+func (s *Set) categories() map[string]bool {
+	categories := map[string]bool{}
+
+	for _, item := range s.repos {
+		content, err := s.root.ReadFile(path.Join(item.Location, "profiles", "categories"))
+		if err != nil {
+			continue
+		}
+
+		for line := range strings.Lines(string(content)) {
+			if category := strings.TrimSpace(line); category != "" && !strings.HasPrefix(category, "#") {
+				categories[category] = true
+			}
+		}
+	}
+
+	return categories
 }

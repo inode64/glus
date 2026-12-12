@@ -30,10 +30,23 @@ type varParser struct {
 	// expand are the values that references to variables not set in the file expand to.
 	expand map[string]string
 	values map[string]string
-	depth  int
+	// overrides hold, by file, what to read in place of what it holds.
+	overrides map[string]string
+	// spans are the assignments read, in order, and refs the variables that the value being read expands.
+	spans []varSpan
+	refs  []string
+	depth int
 	// shell reads ${VAR-word}, ${VAR:-word}, ${VAR+word} and ${VAR:+word}, and refuses any other expansion in
 	// braces, for files that shells sourced. Portage does not read them in make.conf.
 	shell bool
+}
+
+// varSpan is an assignment of the variable name in file: its value as written, raw, the variables it expands, and
+// where it is, in characters: the name starts at start, the value at value, and the statement ends at end.
+type varSpan struct {
+	file, name, raw   string
+	refs              []string
+	start, value, end int
 }
 
 // ReadVars reads the shell-like assignments of a file that shells used to source, without running anything:
@@ -47,7 +60,10 @@ func ReadVars(root *fsroot.Root, name string, expand map[string]string) (map[str
 // ExpandShell expands value as a shell expands a double-quoted word, with the values of vars: $VAR, ${VAR},
 // ${VAR-word}, ${VAR:-word}, ${VAR+word} and ${VAR:+word}. A backslash escapes $, `, " and \, and a " needs one.
 func ExpandShell(value string, vars map[string]string) (string, error) {
-	parser := &varParser{root: nil, expand: vars, values: map[string]string{}, depth: 0, shell: true}
+	parser := &varParser{
+		root: nil, expand: vars, values: map[string]string{}, overrides: nil, spans: nil, refs: nil, depth: 0,
+		shell: true,
+	}
 
 	text := append([]rune(value), '"')
 
@@ -70,7 +86,10 @@ func readVars(root *fsroot.Root, name string, expand map[string]string) (map[str
 }
 
 func parseVars(root *fsroot.Root, name string, expand map[string]string, shell bool) (map[string]string, error) {
-	parser := &varParser{root: root, expand: expand, values: map[string]string{}, depth: 0, shell: shell}
+	parser := &varParser{
+		root: root, expand: expand, values: map[string]string{}, overrides: nil, spans: nil, refs: nil, depth: 0,
+		shell: shell,
+	}
 
 	err := parser.readPath(name)
 	if err != nil {
@@ -98,12 +117,17 @@ func (p *varParser) readPath(name string) error {
 }
 
 func (p *varParser) readFile(name string) error {
-	content, err := p.root.ReadFile(name)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", name, err)
+	content, overridden := p.overrides[name]
+	if !overridden {
+		read, err := p.root.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+
+		content = string(read)
 	}
 
-	err = p.parse(name, []rune(string(content)))
+	err := p.parse(name, []rune(content))
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -161,12 +185,17 @@ func (p *varParser) statement(name string, text []rune, position int) (int, erro
 		start = skipSpaces(text, start)
 	}
 
+	p.refs = nil
+
 	value, after, err := p.readValue(text, start)
 	if err != nil {
 		return 0, err
 	}
 
 	p.values[word] = value
+	p.spans = append(p.spans, varSpan{
+		file: name, name: word, raw: string(text[start:after]), refs: p.refs, start: position, value: start, end: after,
+	})
 
 	return after, nil
 }
@@ -384,6 +413,8 @@ func (p *varParser) lookup(name string) string {
 
 // find is the value of a variable and whether it is set, by the file or before it.
 func (p *varParser) find(name string) (string, bool) {
+	p.refs = append(p.refs, name)
+
 	if value, found := p.values[name]; found {
 		return value, true
 	}

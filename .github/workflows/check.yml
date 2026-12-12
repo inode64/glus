@@ -166,6 +166,8 @@ jobs:
             target: FuzzParseVars
           - package: ./portage/config
             target: FuzzFormat
+          - package: ./portage/config
+            target: FuzzMakeConf
           - package: ./portage/glsa
             target: FuzzParse
           - package: ./portage/emergelog

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/repo"
@@ -451,6 +452,51 @@ func (c *Config) with(file, content string) *Config {
 	clone.loadUse(c.nodes)
 
 	return &clone
+}
+
+// withMakeConf is the configuration with content in file, a file of make.conf, as a fix would leave it: one that
+// changes only the lists of USE flags there, which nothing but USE reads.
+func (c *Config) withMakeConf(file, content string) (*Config, error) {
+	clone := c.overridden(file, content)
+
+	conf, _, err := clone.makeConf()
+	if err != nil {
+		return nil, err
+	}
+
+	// The files of package.env expand ${USE} with the variables, so they are read again.
+	use := *c.use
+	use.conf = without(conf, stackVar(keyProfileOnly, c.layers.nodes))
+	use.envFiles, use.envLock = map[string]map[string]string{}, &sync.Mutex{}
+	clone.layers.conf, clone.use, clone.Vars = conf, &use, merge(c.Vars, conf)
+
+	return &clone, nil
+}
+
+// makeConf reads make.conf, with the overrides of c, as loadVars does: its variables, and where each file of it
+// assigns them.
+func (c *Config) makeConf() (map[string]string, []varSpan, error) {
+	defaults := map[string]string{}
+	for _, values := range c.layers.nodes {
+		maps.Copy(defaults, values)
+	}
+
+	legacy, err := readVars(c.root, legacyConf, confExpand(c.layers.globals, defaults, c.layers.nodes))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	parser := &varParser{
+		root: c.root, expand: merge(confExpand(c.layers.globals, defaults, c.layers.nodes), legacy),
+		values: map[string]string{}, overrides: c.overrides, spans: nil, refs: nil, depth: 0, shell: false,
+	}
+
+	err = parser.readPath(makeConf)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return merge(legacy, parser.values), parser.spans, nil
 }
 
 // overridden is a copy of c with content in file.
