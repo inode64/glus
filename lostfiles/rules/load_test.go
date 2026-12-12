@@ -247,6 +247,66 @@ func TestShippedRulesExpectTheRulesOfPolkit(t *testing.T) {
 	}
 }
 
+// What the packages of a Debian server make without recording it: a mail server, a kernel with its initramfs, and
+// the indexes of udev and of the MIME types.
+func TestShippedRulesExpectWhatTheMaintainerScriptsOfDebianMake(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		eximBase   = "exim4-base"
+		eximConfig = "exim4-config"
+		linuxBase  = "linux-base"
+		hwdb       = "/usr/lib/udev/hwdb.bin"
+		mimeCache  = "/usr/share/mime/mime.cache"
+	)
+
+	for _, test := range []struct {
+		os, pkg, path string
+		want          bool
+	}{
+		{os: debian, pkg: eximBase, path: "/etc/default/exim4", want: true},
+		{os: debian, pkg: eximBase, path: "/var/spool/exim4/input/1abc-D", want: true},
+		{os: debian, pkg: eximBase, path: "/var/log/exim4/mainlog", want: true},
+		{os: debian, pkg: eximConfig, path: "/etc/exim4/update-exim4.conf.conf", want: true},
+		{os: debian, pkg: eximConfig, path: "/etc/mailname", want: true},
+		{os: debian, pkg: eximConfig, path: "/etc/aliases", want: true},
+		{os: debian, pkg: eximConfig, path: "/etc/exim4/exim.key", want: true},
+		{os: debian, pkg: eximConfig, path: "/etc/exim4/exim4.conf.old", want: false},
+		{os: debian, pkg: eximBase, path: "/etc/mailname", want: false},
+		{os: debian, pkg: linuxBase, path: "/initrd.img", want: true},
+		{os: debian, pkg: linuxBase, path: "/initrd.img.old", want: true},
+		{os: debian, pkg: linuxBase, path: "/initrd.img.bak", want: false},
+		{os: debian, pkg: "initramfs-tools-core", path: "/etc/initramfs-tools/modules", want: true},
+		{os: debian, pkg: "apparmor", path: "/etc/apparmor.d/tunables/home.d/ubuntu", want: true},
+		{os: debian, pkg: "apparmor", path: "/etc/apparmor.d/tunables/xdg-user-dirs.d/site.local", want: true},
+		{os: debian, pkg: "apt-listchanges", path: "/etc/apt/listchanges.conf", want: true},
+		{os: debian, pkg: "chrony", path: "/etc/chrony/chrony.conf", want: true},
+		{os: debian, pkg: "chrony", path: "/etc/chrony/chrony.keys", want: true},
+		{os: debian, pkg: "udev", path: hwdb, want: true},
+		{os: debian, pkg: "systemd", path: hwdb, want: false},
+		{os: gentoo, pkg: "sys-apps/systemd-utils", path: hwdb, want: true},
+		{os: debian, pkg: "shared-mime-info", path: mimeCache, want: true},
+		{os: gentoo, pkg: "x11-misc/shared-mime-info", path: mimeCache, want: true},
+		{os: debian, pkg: "mailcap", path: mimeCache, want: false},
+	} {
+		set := rules.Compile(files, rules.Env{
+			Installed: installed(test.pkg), RealDir: nil, Versions: nil,
+			OS: func(id string) bool { return id == test.os }, Init: "",
+		})
+
+		if rule, _, found := set.Explain(test.path, false); found != test.want {
+			t.Errorf("with %s, Explain(%s) = %+v, %v; want %v", test.pkg, test.path, rule, found, test.want)
+		}
+	}
+}
+
 func TestShippedRulesParse(t *testing.T) {
 	t.Parallel()
 

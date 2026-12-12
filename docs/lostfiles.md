@@ -667,9 +667,15 @@ The shipped rules of `10-dpkg.conf`, under `[os:debian]`, expect the
 configuration of apt and dpkg, the database of dpkg, the lists and archives of
 apt, the state of debconf and ucf, and what dpkg, apt and the installer log.
 Those of `debian/` expect what the scripts of packages make without recording
-it, as `/etc/pam.d/common-*`, which `pam-auth-update` writes, or the
-`sshd_config` that ucf copies; the rules of software that Gentoo has too, such
-as systemd, openssh or Python, name the package of dpkg beside the ebuild.
+it, as `/etc/pam.d/common-*`, which `pam-auth-update` writes, the
+`sshd_config` that ucf copies, the configuration, spool and logs of exim4, or
+the `/initrd.img` links of a kernel; the rules of software that Gentoo has too,
+such as systemd, udev, openssh or Python, name the package of dpkg beside the
+ebuild.
+
+systemd links `/etc/vconsole.conf` to `/etc/default/keyboard`, which
+`keyboard-configuration` writes: on a system without that package the link is a
+[broken link](#broken-links), and is reported as one.
 
 What a container image adds to the distribution, as the `docker-*` files of
 `/etc/apt/apt.conf.d` or `/usr/sbin/policy-rc.d`, is reported: no package
