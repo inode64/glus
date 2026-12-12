@@ -443,6 +443,31 @@ func (c *Config) userLines(name string) []line {
 	return readLinesWith(c.root, path.Join(userConfigDir, name), c.overrides)
 }
 
+// with is the configuration with content in file, a package file of /etc/portage, as a fix would leave it.
+func (c *Config) with(file, content string) *Config {
+	clone := c.overridden(file, content)
+	clone.loadMasks(c.nodes)
+	clone.loadPackageFiles(c.nodes)
+	clone.loadUse(c.nodes)
+
+	return &clone
+}
+
+// overridden is a copy of c with content in file.
+func (c *Config) overridden(file, content string) Config {
+	clone := *c
+	clone.overrides = maps.Clone(c.overrides)
+
+	if clone.overrides == nil {
+		clone.overrides = map[string]string{}
+	}
+
+	clone.overrides[file] = content
+	clone.Warnings = slices.Clone(c.Warnings)
+
+	return clone
+}
+
 // warn records a skipped line once, however many times the sets that hold it are resolved.
 func (c *Config) warn(item line, err error) {
 	warning := item.source + ": " + err.Error()

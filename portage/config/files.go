@@ -363,7 +363,7 @@ func incremental(tokens []string) []string {
 	start := 0
 
 	for index, token := range slices.Backward(tokens) {
-		if token == "-*" {
+		if token == resetToken {
 			start = index + 1
 
 			break
