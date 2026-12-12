@@ -80,6 +80,10 @@ type doctor struct {
 	checker *update.Checker
 	// checkErr tells why there is no checker.
 	checkErr error
+	// compared are the installed packages against the repositories, and compareErr why they could not be compared,
+	// once compare did it.
+	compared   []update.Result
+	compareErr error
 	// portage are the effective build settings, or nil when configuration cannot be read.
 	portage map[string]string
 	// main is the main repository, or nil, and mainProblem why there is none.
@@ -97,6 +101,8 @@ type doctor struct {
 	// packages are those that dpkg knows of on Debian and Ubuntu.
 	packages []dpkg.Package
 	locked   bool
+	// didCompare tells that compare ran.
+	didCompare bool
 	// debian is set on Debian and Ubuntu, whose checks are those of apt and dpkg.
 	debian bool
 }
@@ -178,7 +184,8 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 	examined := &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
 		portage: nil, env: env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
-		packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian,
+		packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian, compared: nil,
+		compareErr: nil, didCompare: false,
 	}
 
 	holder, err := lockHolder(procLocks, lockPath(sys, vars))
@@ -271,8 +278,8 @@ func (d *doctor) checks(ctx context.Context) []finding {
 
 	return []finding{
 		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
-		d.noEbuild(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(), d.modules(ctx),
-		d.boot(), d.freeSpace(),
+		d.noEbuild(ctx), d.masked(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.kernel(),
+		d.modules(ctx), d.boot(), d.freeSpace(),
 	}
 }
 

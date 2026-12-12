@@ -25,7 +25,7 @@ Debian and Ubuntu:
 * `glus doctor`, which tells what the system needs without changing anything:
   a deprecated profile, a tree or an update that is too old, unread news,
   pending configuration updates and preserved libraries, packages without
-  ebuild, of a banned EAPI or without binary package, older slots of gcc,
+  ebuild, masked, of a banned EAPI or without binary package, older slots of gcc,
   Python and LLVM that nothing needs, services to restart, a pending reboot, a
   `/boot` that is not mounted or is full, and too little free space, as text or
   JSON. See [docs/doctor.md](docs/doctor.md);

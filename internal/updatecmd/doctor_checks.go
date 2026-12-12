@@ -22,6 +22,7 @@ import (
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/eclean"
+	"github.com/inode64/glus/portage/update"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -312,7 +313,7 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		return result
 	}
 
-	results, err := d.checker.Check(ctx, nil, false)
+	results, err := d.compare(ctx)
 	if err != nil {
 		return unknown(name, err)
 	}
@@ -328,6 +329,62 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 
 	return tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
 		"packages without ebuild, which nothing updates", "replace or remove them", items)
+}
+
+// compare compares the installed packages with the repositories, once for the checks that tell of them.
+func (d *doctor) compare(ctx context.Context) ([]update.Result, error) {
+	if !d.didCompare {
+		d.compared, d.compareErr = d.checker.Check(ctx, nil, false)
+		d.didCompare = true
+	}
+
+	return d.compared, d.compareErr
+}
+
+// masked tells the installed packages that a package.mask masks, as the repository does with those it is about to
+// remove: emerge installs them no more, and replaces them where another version is visible. A package without
+// ebuild is left to no-ebuild.
+func (d *doctor) masked(ctx context.Context) finding {
+	const name = "masked"
+
+	if result, unready := d.unready(name); unready {
+		return result
+	}
+
+	results, err := d.compare(ctx)
+	if err != nil {
+		return unknown(name, err)
+	}
+
+	var items []string
+
+	for _, result := range results {
+		if result.Installed == nil || result.NoEbuild {
+			continue
+		}
+
+		for _, mask := range result.InstalledMasks {
+			if mask.Kind == portageconfig.MaskPackage {
+				items = append(items, "="+result.Installed.CPV.String()+" "+mask.Detail+maskedEnd(result))
+			}
+		}
+	}
+
+	return tally(name, "no installed package is masked by a package.mask",
+		"installed package masked by a package.mask", "installed packages masked by a package.mask",
+		"glus emerge -v tells why; replace or remove those that no version replaces", items)
+}
+
+// maskedEnd tells what emerge would do with the masked package of result, unless unread metadata may hide it.
+func maskedEnd(result update.Result) string {
+	switch {
+	case result.Unread:
+		return ""
+	case result.Best == nil:
+		return ": no version replaces it"
+	default:
+		return ": emerge installs " + result.Best.CPV.String()
+	}
 }
 
 // binaryPackages tells the installed packages without a binary package, when the system makes them, for itself

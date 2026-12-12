@@ -81,6 +81,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         preserved-libs: none\n",
 		"\n  ok         merges: none interrupted\n",
 		"\n  ok         no-ebuild: every installed package has its ebuild\n",
+		"\n  ok         masked: no installed package is masked by a package.mask\n",
 		"\n  skipped    eapi: the layout.conf of gentoo bans and deprecates no EAPI\n",
 		"\n  ok         old-slots: one slot each of gcc, Python and LLVM\n",
 		"\n  skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is "+
@@ -109,6 +110,15 @@ func TestDoctorUsesTheConfiguredPortageEnvironment(t *testing.T) {
 	assertLacks(t, got.stdout+got.stderr, secret)
 }
 
+// maskInstalled has the repository mask other-2, the only version, and the newer of two versions of leaving.
+func maskInstalled(root *portagetest.Tree) {
+	root.Ebuild(portagetest.Main, "app-misc/leaving-1", keywordsStable)
+	root.Ebuild(portagetest.Main, "app-misc/leaving-2", keywordsStable)
+	root.Installed("app-misc/leaving-2", "0", nil)
+	root.File(filepath.Join(portagetest.MainLocation, "profiles", "package.mask"),
+		"# Removal on 2027-01-01.\napp-misc/other\n>=app-misc/leaving-2\n")
+}
+
 // sick breaks every check of the system of fix.
 func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	t.Helper()
@@ -127,6 +137,7 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	root.Installed("app-misc/other-2", "0", nil)
 	root.Ebuild(portagetest.Main, "virtual/libc-1", keywordsStable)
 	root.Installed("virtual/libc-1", "0", nil)
+	maskInstalled(root)
 	root.File("/proc/120/stat", "120 (nginx) S 1 120 120 0\n")
 	root.File("/proc/120/cgroup", "0::/openrc.nginx\n")
 	root.File(
@@ -151,8 +162,9 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	fix.write(t, filepath.Join(run, marker), "")
 	fix.write(t, filepath.Join(run, summary), "GLUS on host: failed (exit 1)\nDuration: 10s\n")
 
-	// The binary packages of kept-1, and of other-2 with its build; virtual/* makes none.
+	// The binary packages of kept-1 and leaving-2, and of other-2 with its build; virtual/* makes none.
 	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
+	fix.write(t, "packages/app-misc/leaving-2.gpkg.tar", "")
 	fix.write(t, "packages/app-misc/other/other-2-1.gpkg.tar", "")
 	fix.write(t, "packages/Packages", "")
 	fix.portageSettings(t, "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
@@ -177,9 +189,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	fix, root := doctorFixture(t, "")
 	sick(t, fix, root)
 
+	maskFile := filepath.Join(portagetest.MainLocation, "profiles", "package.mask")
+
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitFound)
-	assertContains(t, got.stdout, ": 12 checks need attention\n",
+	assertContains(t, got.stdout, ": 13 checks need attention\n",
 		"\n  attention  profile: "+portagetest.Profile+" is deprecated; eselect profile set default/linux/amd64/23.0\n",
 		"\n  attention  tree: gentoo synced ", ", 10 days ago; glus sync\n",
 		"\n  attention  update: the last one, started ", ", ended failed (exit 1); glus logs update\n",
@@ -191,6 +205,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 			"glus lostfiles --interactive /var/db/pkg\n               app-misc/kept-2, left ", "; 1 installed\n",
 		"\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; replace or remove them\n"+
 			"               app-misc/gone-1\n",
+		"\n  attention  masked: 2 installed packages masked by a package.mask; glus emerge -v tells why; replace or "+
+			"remove those that no version replaces\n"+
+			"               =app-misc/leaving-2 (>=app-misc/leaving-2::gentoo in "+maskFile+"): emerge installs "+
+			"app-misc/leaving-1\n"+
+			"               =app-misc/other-2 (app-misc/other::gentoo in "+maskFile+"): no version replaces it\n",
 		"\n  attention  binpkgs: 1 package without binary package in "+filepath.Join(fix.dir, "packages")+
 			"; emerge --oneshot --buildpkg with them\n               =app-misc/gone-1\n",
 		"\n  attention  restart: 1 service runs replaced files; restart them\n               nginx\n",
@@ -216,11 +235,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	}
 
 	want := []string{
-		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "eapi",
+		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "masked", "eapi",
 		"old-slots", "binpkgs", "restart", "kernel", "modules", "boot", "free-space",
 	}
-	if report.Attention != 12 || report.Host == "" || !slices.Equal(names, want) ||
-		!slices.Equal(report.Checks[10].Items, []string{"=app-misc/gone-1"}) {
+	if report.Attention != 13 || report.Host == "" || !slices.Equal(names, want) ||
+		!slices.Equal(report.Checks[11].Items, []string{"=app-misc/gone-1"}) {
 		t.Errorf("report %+v", report)
 	}
 }
@@ -239,7 +258,8 @@ func TestDoctorSaysWhatItCouldNotCheck(t *testing.T) {
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitIncomplete)
 	assertContains(t, got.stdout, ": nothing needs attention\n", "\n  unknown    profile: invalid profile: ",
-		makeProfile, "\n  unknown    etc-update: ", "\n  unknown    no-ebuild: ", "\n  unknown    binpkgs: ")
+		makeProfile, "\n  unknown    etc-update: ", "\n  unknown    no-ebuild: ", "\n  unknown    masked: ",
+		"\n  unknown    binpkgs: ")
 }
 
 func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {
@@ -279,7 +299,7 @@ esac`)
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitOK)
 
-	for _, name := range []string{"profile", "tree", "etc-update", "no-ebuild"} {
+	for _, name := range []string{"profile", "tree", "etc-update", "no-ebuild", "masked"} {
 		assertContains(t, got.stdout,
 			"\n  skipped    "+name+": "+portagetest.MainLocation+" is not mounted; glus update mounts it\n")
 	}

@@ -20,6 +20,7 @@ GLUS doctor on host: 4 checks need attention
   ok         preserved-libs: none
   ok         merges: none interrupted
   ok         no-ebuild: every installed package has its ebuild
+  ok         masked: no installed package is masked by a package.mask
   ok         eapi: no package with an EAPI that gentoo bans; 106 with a deprecated EAPI (7)
   attention  old-slots: 1 older slot that nothing needs; emerge --depclean removes them
                sys-devel/gcc:14 (14.3.1_p20251017): nothing installed needs it
@@ -58,6 +59,7 @@ restricted helper while the MCP server remains unprivileged.
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
 | `merges` | a merge stopped and left its directory in `/var/db/pkg`, as [glus lostfiles](lostfiles.md#merges-in-progress) tells |
 | `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
+| `masked` | a `package.mask` masks installed packages, as a repository does before it removes them |
 | `eapi` | installed packages were built with an EAPI that the main repository bans in its `metadata/layout.conf` |
 | `old-slots` | an older slot of gcc, Python or LLVM that nothing needs, or `gcc-config` selects an older gcc |
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
@@ -112,11 +114,18 @@ clean](kernel.md) removes the old ones.
 
 On a system whose tree another host shares, listed in fstab for glus update to
 mount while it runs (`mount: auto`), the checks that read the tree, `profile`,
-`tree`, `etc-update`, `no-ebuild`, `eapi` and `binpkgs`, are `skipped` while it is not
+`tree`, `etc-update`, `no-ebuild`, `masked`, `eapi` and `binpkgs`, are `skipped` while it is not
 mounted: below the mount point is no tree, or an old one. So is `binpkgs` while
 a shared tree that holds `PKGDIR` is not mounted. `free-space` leaves
 out the directories below it, and a shared tree that is too old asks for the
 host that shares it, which syncs it.
+
+`masked` tells the installed packages that a `package.mask` masks, of a
+repository, of the profile or of `/etc/portage`: a repository masks a package
+some weeks before it removes it, and says why above its line. Each item names
+the atom of the mask and its file, and what `emerge` would do: install another
+version that is visible, or nothing, as no version replaces it. A package
+without ebuild is left to `no-ebuild`.
 
 `profile` is the one of `/etc/portage/make.profile` or, as Portage still reads it without that,
 `/etc/make.profile`. `binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
