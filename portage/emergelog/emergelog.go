@@ -111,10 +111,8 @@ type reader struct {
 	binary  map[string]bool
 	actions []Action
 	run     int64
-	// open counts the runs that began and have not ended, begun the actions that began, and settled those that had
-	// begun when no run was open last: those that did not finish never will. As in qlop, a log that begins within a
-	// run ends it at its first end.
-	open, begun, settled int
+	// A log that begins within a run ends it at its first termination.
+	open, begun int
 	// boot is when the system booted, or 0 when that is unknown or past.
 	boot int64
 }
@@ -129,7 +127,7 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 	state := reader{
 		merges: map[string][]started{}, unmerges: map[string][]started{}, versions: map[string]atom.CPV{},
 		mergeKeys: map[string][]string{},
-		binary:    map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0, boot: 0,
+		binary:    map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, boot: 0,
 	}
 
 	if !booted.IsZero() {
@@ -186,7 +184,7 @@ func (r *reader) line(line []byte) {
 	case bytes.HasPrefix(text, []byte(runEnd)):
 		r.open = max(r.open-1, 0)
 		if r.open == 0 {
-			r.settled = r.begun
+			r.settle()
 		}
 	case bytes.HasPrefix(text, []byte(mergeStart)):
 		r.beginMerge(when, string(text[len("  >>> "):]))
@@ -209,8 +207,18 @@ func (r *reader) line(line []byte) {
 // their end, and would keep every later run from settling.
 func (r *reader) rebooted(when int64) {
 	if r.boot != 0 && when >= r.boot {
-		r.open, r.settled, r.boot = 0, r.begun, 0
+		r.open, r.boot = 0, 0
+		r.settle()
 	}
+}
+
+// Once no run is open, a later completion cannot belong to any of the abandoned actions.
+func (r *reader) settle() {
+	clear(r.merges)
+	clear(r.mergeKeys)
+	clear(r.unmerges)
+	clear(r.binary)
+	r.run, r.begun = 0, 0
 }
 
 // beginMerge records the merge that key, "emerge (1 of 2) cat/pkg-1 to /", begins.
@@ -389,7 +397,7 @@ func (r *reader) replaced(removed started) {
 		}
 
 		merge := &pending[len(pending)-1]
-		if merge.order <= r.settled || merge.at > removed.at {
+		if merge.order > removed.order || merge.at > removed.at {
 			continue
 		}
 
@@ -421,21 +429,26 @@ func (r *reader) action(begun started) Action {
 // unfinished are the actions that began and did not finish, of the runs that may not have ended, in the order they
 // began.
 func (r *reader) unfinished() []Action {
-	var actions []Action
+	var pending []started
 
 	for _, group := range []map[string][]started{r.merges, r.unmerges} {
-		for _, pending := range group {
-			for _, begun := range pending {
-				if begun.order > r.settled {
-					actions = append(actions, r.action(begun))
-				}
-			}
+		for _, entries := range group {
+			pending = append(pending, entries...)
 		}
 	}
 
-	slices.SortFunc(actions, func(a, b Action) int {
-		return cmp.Or(a.Started.Compare(b.Started), strings.Compare(a.CPV.String(), b.CPV.String()))
-	})
+	// Several actions may begin in the same second, or the clock may go back.
+	slices.SortFunc(pending, func(a, b started) int { return cmp.Compare(a.order, b.order) })
+
+	if len(pending) == 0 {
+		return nil
+	}
+
+	actions := make([]Action, 0, len(pending))
+
+	for _, begun := range pending {
+		actions = append(actions, r.action(begun))
+	}
 
 	return actions
 }
