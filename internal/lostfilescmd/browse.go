@@ -601,6 +601,70 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 	)
 }
 
+// A link may point to a child of a selected directory. Only the selected entry can be scheduled.
+func selectedLinks(events []lostfiles.Event) map[int][]int {
+	selected := make(map[string]int, len(events))
+	for index, event := range events {
+		selected[event.Path] = index
+	}
+
+	links := map[int][]int{}
+
+	for index, event := range events {
+		target := event.Target
+		if target == "" {
+			continue
+		}
+
+		if !path.IsAbs(target) {
+			target = path.Join(path.Dir(event.Path), target)
+		}
+
+		for name := range fsroot.Up(path.Clean(target)) {
+			if dest, found := selected[name]; found {
+				links[dest] = append(links[dest], index)
+
+				break
+			}
+		}
+	}
+
+	return links
+}
+
+// A selected service link can keep another selected path in use. Visit the link first even when it points
+// to another link. The scan only determines the order: each deletion still checks the live tree.
+func removalOrder(events []lostfiles.Event) []lostfiles.Event {
+	links := selectedLinks(events)
+	if len(links) == 0 {
+		return events
+	}
+
+	ordered := make([]lostfiles.Event, 0, len(events))
+	seen := make([]bool, len(events))
+
+	var visit func(int)
+
+	visit = func(index int) {
+		if seen[index] {
+			return
+		}
+
+		// A loop of broken links must never schedule a second attempt.
+		seen[index] = true
+		for _, link := range links[index] {
+			visit(link)
+		}
+
+		ordered = append(ordered, events[index])
+	}
+	for index := range events {
+		visit(index)
+	}
+
+	return ordered
+}
+
 // removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted, why it
 // did not delete the others, and what names the deleted ones in services that do not run. It stops when ctx ends.
 func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []error,
@@ -612,7 +676,7 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 		idle    []idleNames
 	)
 
-	for index, event := range events {
+	for index, event := range removalOrder(events) {
 		if ctx.Err() != nil {
 			break
 		}

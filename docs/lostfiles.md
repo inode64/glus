@@ -471,8 +471,9 @@ keep the order by path, and the cursor stays on its path when the order changes.
 `Shift` with `↑`, `↓`, `PgUp`, `PgDn`, `Home` or `End` selects the paths from
 the one where the cursor was to the one it reaches, and the status line counts
 them and their size. `d` then deletes them all, after one `y` unless the
-question is off, one after the other: each is checked as the deletion of a
-single path, a refused one stays on the list, the status line tells how many
+question is off. A selected link goes before the selected path it points
+to, so a service link can be removed before its script. Each path is checked
+again at deletion time. A refused path stays on the list. The status line tells how many
 went, and a page tells why each refused one did not. Any other key unselects them, as if
 `Shift` were released. The Linux console sends no `Shift` with the arrows, and
 some terminals keep `Shift` with `PgUp` and `PgDn` to scroll their own history.
