@@ -299,9 +299,13 @@ func (a *audit) sshd(ctx context.Context) finding {
 
 	var problems []string
 
+	settings := sshdSettings()
+
 	for _, line := range contentLines(stdout.String()) {
-		if slices.Contains(sshdSettings(), line) {
-			problems = append(problems, line)
+		// sshd -T prints directive names in lower case or mixed case depending on its version.
+		setting := strings.ToLower(strings.Join(strings.Fields(line), " "))
+		if slices.Contains(settings, setting) {
+			problems = append(problems, setting)
 		}
 	}
 
