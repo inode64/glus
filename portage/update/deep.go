@@ -95,7 +95,8 @@ func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []vdb.Package {
 			continue
 		}
 
-		found = append(found, c.satisfying(tree)...)
+		matched, _ := c.satisfying(tree)
+		found = append(found, matched...)
 	}
 
 	return found
@@ -116,34 +117,44 @@ func parseLeaf(text string) (atom.Dep, error) {
 	return atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 }
 
-// satisfying are the installed packages that a dependency group pulls in: every member's of an all-of group,
-// the first satisfied member's of an any-of group.
-func (c *Checker) satisfying(node atom.Node) []vdb.Package {
+// A partial all-of group still has installed dependencies to follow, but cannot win an any-of choice.
+func (c *Checker) satisfying(node atom.Node) ([]vdb.Package, bool) {
 	if node.Leaf != "" {
 		return c.matchLeaf(node.Leaf)
 	}
 
-	var found []vdb.Package
-
-	for _, child := range node.Children {
-		matched := c.satisfying(child)
-		if node.AnyOf && len(matched) > 0 {
-			return matched
+	if node.AnyOf {
+		for _, child := range node.Children {
+			if matched, satisfied := c.satisfying(child); satisfied {
+				return matched, true
+			}
 		}
 
-		found = append(found, matched...)
+		return nil, false
 	}
 
-	return found
+	var found []vdb.Package
+
+	complete := true
+
+	for _, child := range node.Children {
+		matched, satisfied := c.satisfying(child)
+		found = append(found, matched...)
+		complete = complete && satisfied
+	}
+
+	return found, complete
 }
 
-// matchLeaf is the installed package that an atom of a dependency pulls in: of those it matches, the highest
-// version. emerge satisfies a dependency with one package, and leaves alone another slot kept installed, such as
-// an older compiler. A blocker matches none.
-func (c *Checker) matchLeaf(text string) []vdb.Package {
+// A blocker can satisfy an alternative without pulling in a package.
+func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
 	dep, err := parseLeaf(text)
-	if err != nil || dep.Blocker {
-		return nil
+	if err != nil {
+		return nil, false
+	}
+
+	if dep.Blocker {
+		return nil, len(c.installedMatches(dep)) == 0
 	}
 
 	// The sub-slot of "dev-libs/icu:0/77=" is the one that the package was built against, which an update of the
@@ -153,7 +164,12 @@ func (c *Checker) matchLeaf(text string) []vdb.Package {
 		dep.SubSlot = ""
 	}
 
-	return c.chosen(c.installedMatches(dep), &dep)
+	matched := c.installedMatches(dep)
+	if len(matched) == 0 {
+		return nil, false
+	}
+
+	return c.chosen(matched, &dep), true
 }
 
 // builtSubSlot reports whether text, an atom of a recorded dependency, names a sub-slot with the "=" operator.
