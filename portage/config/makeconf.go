@@ -583,7 +583,7 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 	found := make([][]Version, len(packages))
 	errs := make([][]error, len(packages))
 
-	parallel.Each(ctx, runtime.GOMAXPROCS(0), len(packages), func(index int) {
+	parallel.Each(ctx, parallel.Readers, len(packages), func(index int) {
 		ebuilds, unread := repos.Ebuilds(packages[index])
 		for _, ebuild := range ebuilds {
 			found[index] = append(found[index], EbuildVersion(ebuild))

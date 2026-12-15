@@ -3,6 +3,7 @@ package configcheckcmd
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/portage/atom"
@@ -253,16 +255,26 @@ func load(ctx context.Context, opts options) (loadedSystem, int, error) {
 	}
 
 	loaded.root, loaded.cfg = root, cfg
-	loaded.installed = make([]atom.Match, 0, len(packages))
-	loaded.versions = make([]config.Version, 0, len(packages))
+	loaded.installed = make([]atom.Match, len(packages))
+	loaded.versions = make([]config.Version, len(packages))
 
-	for _, pkg := range packages {
+	parallel.Each(ctx, parallel.Readers, len(packages), func(index int) {
+		pkg := packages[index]
 		iuse, defaults := repo.SplitIUSE(database.Var(pkg, "IUSE"))
-		loaded.installed = append(loaded.installed, pkg.Match())
-		loaded.versions = append(loaded.versions, config.Version{
-			Match: pkg.Match(), EAPI: database.Var(pkg, "EAPI"), License: database.Var(pkg, "LICENSE"), IUSE: iuse,
-			IUSEDefaults: defaults, Keywords: strings.Fields(database.Var(pkg, "KEYWORDS")),
-		})
+		loaded.installed[index] = pkg.Match()
+		loaded.versions[index] = config.Version{
+			Match:        loaded.installed[index],
+			EAPI:         database.Var(pkg, "EAPI"),
+			License:      database.Var(pkg, "LICENSE"),
+			IUSE:         iuse,
+			IUSEDefaults: defaults,
+			Keywords:     strings.Fields(database.Var(pkg, "KEYWORDS")),
+		}
+	})
+
+	err = ctx.Err()
+	if err != nil {
+		return loaded, cli.ExitIncomplete, fmt.Errorf("read installed metadata: %w", err)
 	}
 
 	return loaded, cli.ExitOK, nil

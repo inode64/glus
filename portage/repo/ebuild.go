@@ -218,9 +218,10 @@ func SplitIUSE(value string) ([]string, []string) {
 // the profiles/categories of any repository names.
 func (s *Set) Packages() []string {
 	packages := map[string]bool{}
+	categories := s.categories()
 
 	for _, item := range s.repos {
-		for category := range s.categories() {
+		for category := range categories {
 			entries, err := s.root.ReadDir(path.Join(item.Location, category))
 			if err != nil {
 				continue
