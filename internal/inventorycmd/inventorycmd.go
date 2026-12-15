@@ -2,7 +2,6 @@
 package inventorycmd
 
 import (
-	"cmp"
 	"context"
 	"io"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -118,7 +118,12 @@ func run(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}
 
-	found := describe(root, database, packages)
+	found := describe(ctx, root, database, packages)
+
+	err = ctx.Err()
+	if err != nil {
+		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
+	}
 
 	status := cli.ExitOK
 	for _, problem := range found.problems {
@@ -133,7 +138,7 @@ func run(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 }
 
 // describe reads what the system at root is, with the installed packages of database.
-func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inventory {
+func describe(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inventory {
 	vars, arch, keywords := configuration(root)
 
 	world, worldErr := config.Selected(root, config.WorldFile)
@@ -142,21 +147,28 @@ func describe(root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inve
 	found := &inventory{
 		Host: hostname(), Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars[chostVar],
 		Arch: arch, CFLAGS: vars[cflagsVar], CXXFLAGS: vars[cxxflagsVar], LDFLAGS: vars[ldflagsVar],
-		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, 0, len(packages)),
+		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, len(packages)),
 		problems: slices.DeleteFunc([]error{worldErr, setsErr}, func(err error) bool { return err == nil }),
 	}
 
+	// Keep the first recorded CHOST in database order when the profile is out of reach.
 	for _, pkg := range packages {
+		if found.CHOST != "" || ctx.Err() != nil {
+			break
+		}
+
+		found.CHOST = strings.TrimSpace(database.Var(pkg, chostVar))
+	}
+
+	parallel.Each(ctx, parallel.Readers, len(packages), func(index int) {
+		pkg := packages[index]
 		built, _ := database.Number(pkg, "BUILD_TIME")
 
-		found.Packages = append(found.Packages, installed{
+		found.Packages[index] = installed{
 			Package: pkg.CPV.String(), Slot: pkg.Slot.String(), Repository: pkg.Repo, USE: enabledFlags(database, pkg),
 			BuildTime: built,
-		})
-
-		// Each package records the CHOST it was built for, which a profile out of reach does not tell.
-		found.CHOST = cmp.Or(found.CHOST, strings.TrimSpace(database.Var(pkg, chostVar)))
-	}
+		}
+	})
 
 	return found
 }
