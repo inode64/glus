@@ -82,18 +82,32 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 	}
 	rest := text
 
-	if opts.Blockers {
-		trimmed := strings.TrimLeft(rest, "!")
-		dep.Blocker = len(trimmed) < len(rest) && len(rest)-len(trimmed) <= strongBlocker
-		rest = trimmed
+	if trimmed := strings.TrimLeft(rest, "!"); trimmed != rest {
+		if !opts.Blockers || len(rest)-len(trimmed) > strongBlocker {
+			return Dep{}, fmt.Errorf("%w: blocker in atom %q", ErrInvalid, text)
+		}
+
+		dep.Blocker, rest = true, trimmed
 	}
 
-	// USE dependencies close the atom; they do not change which packages match.
-	if open := strings.IndexByte(rest, '['); open >= 0 && strings.HasSuffix(rest, "]") {
-		rest = rest[:open]
+	// USE dependencies close the atom and do not change which packages match.
+	if before, use, found := strings.Cut(rest, "["); found {
+		flags, closed := strings.CutSuffix(use, "]")
+		if !closed || flags == "" || strings.ContainsAny(flags, "[]") {
+			return Dep{}, fmt.Errorf("%w: USE dependencies in atom %q", ErrInvalid, text)
+		}
+
+		rest = before
 	}
 
-	rest, dep.Repo, _ = strings.Cut(rest, "::")
+	if before, repo, found := strings.Cut(rest, "::"); found {
+		if !ValidCategory(repo) {
+			return Dep{}, fmt.Errorf("%w: repository in atom %q", ErrInvalid, text)
+		}
+
+		rest, dep.Repo = before, repo
+	}
+
 	if before, slot, found := strings.CutLast(rest, ":"); found {
 		var err error
 
@@ -110,10 +124,6 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 	dep, err := parsePackage(dep, rest, opts.Wildcards)
 	if err != nil {
 		return Dep{}, fmt.Errorf("%w: atom %q", err, text)
-	}
-
-	if dep.Repo != "" && !ValidCategory(dep.Repo) {
-		return Dep{}, fmt.Errorf("%w: repository in atom %q", ErrInvalid, text)
 	}
 
 	return dep, nil
@@ -191,6 +201,10 @@ func parsePackage(dep Dep, text string, wildcards bool) (Dep, error) {
 }
 
 func checkNames(dep Dep, wildcards bool) (Dep, error) {
+	if dep.Category == "" || dep.Name == "" || strings.Contains(dep.Name, "/") {
+		return dep, ErrInvalid
+	}
+
 	if wildcards && strings.Contains(dep.Category+dep.Name, "*") {
 		dep.Wildcard = true
 
