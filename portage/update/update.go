@@ -477,11 +477,6 @@ func (c *Checker) candidates(name string, keep func(repo.Ebuild) bool) []candida
 	return kept
 }
 
-// readers is how many packages readEbuilds reads at once. Their reads wait on the disk or the network rather than on
-// the processor, so a system with few processors gains from more: over NFS, 16 took a quarter of the time of one,
-// and more took no less.
-const readers = 16
-
 // packageEbuilds are the ebuilds of a package with their masks, and the problems found in reading them.
 type packageEbuilds struct {
 	all      []candidate
@@ -489,8 +484,8 @@ type packageEbuilds struct {
 	unread   bool
 }
 
-// readEbuilds reads the ebuilds of the targets' packages, readers at a time. They are stored in the order of the
-// targets, which keeps the problems in the order that candidates found them in.
+// readEbuilds reads the ebuilds of the targets' packages, parallel.Readers at a time. They are stored in
+// the order of the targets, which keeps the problems in the order that candidates found them in.
 func (c *Checker) readEbuilds(ctx context.Context, targets []target) {
 	var names []string
 
@@ -509,7 +504,7 @@ func (c *Checker) readEbuilds(ctx context.Context, targets []target) {
 
 	read := make([]packageEbuilds, len(names))
 
-	parallel.Each(ctx, readers, len(names), func(index int) {
+	parallel.Each(ctx, parallel.Readers, len(names), func(index int) {
 		read[index] = c.ebuildsOf(names[index])
 	})
 

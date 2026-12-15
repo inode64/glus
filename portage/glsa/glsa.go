@@ -3,6 +3,7 @@
 package glsa
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/portage/atom"
 )
 
@@ -92,7 +94,36 @@ type xmlRange struct {
 // Load reads the advisories of dir, a directory of a tree such as the metadata/glsa of the main repository, sorted
 // by ID, with an error for each file that could not be read.
 func Load(root *fsroot.Root, dir string) ([]Advisory, []error) {
+	return LoadContext(context.Background(), root, dir)
+}
+
+// LoadContext is Load with cancellation. It returns no partial list on cancellation.
+func LoadContext(ctx context.Context, root *fsroot.Root, dir string) ([]Advisory, []error) {
 	entries, err := root.ReadDir(dir)
+	if err != nil {
+		return nil, []error{fmt.Errorf("read advisories: %w", err)}
+	}
+
+	// A shared tree can take a network round trip per file. Keep errors in directory order.
+	type result struct {
+		err      error
+		advisory Advisory
+	}
+
+	results := make([]result, len(entries))
+
+	parallel.Each(ctx, parallel.Readers, len(entries), func(index int) {
+		entry := entries[index]
+
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, filePrefix) || !strings.HasSuffix(name, fileSuffix) {
+			return
+		}
+
+		results[index].advisory, results[index].err = loadFile(root, path.Join(dir, name))
+	})
+
+	err = ctx.Err()
 	if err != nil {
 		return nil, []error{fmt.Errorf("read advisories: %w", err)}
 	}
@@ -102,20 +133,12 @@ func Load(root *fsroot.Root, dir string) ([]Advisory, []error) {
 		errs       []error
 	)
 
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, filePrefix) || !strings.HasSuffix(name, fileSuffix) {
-			continue
+	for _, read := range results {
+		if read.err != nil {
+			errs = append(errs, read.err)
+		} else if read.advisory.ID != "" {
+			advisories = append(advisories, read.advisory)
 		}
-
-		advisory, err := loadFile(root, path.Join(dir, name))
-		if err != nil {
-			errs = append(errs, err)
-
-			continue
-		}
-
-		advisories = append(advisories, advisory)
 	}
 
 	slices.SortFunc(advisories, func(a, b Advisory) int { return strings.Compare(a.ID, b.ID) })

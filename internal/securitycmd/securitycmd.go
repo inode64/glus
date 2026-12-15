@@ -190,7 +190,7 @@ func check(ctx context.Context, rootDir string) (report, error) {
 		return checked, errNoAdvisories
 	}
 
-	advisories, errs := glsa.Load(root, path.Join(main.Location, glsa.Dir))
+	advisories, errs := glsa.LoadContext(ctx, root, path.Join(main.Location, glsa.Dir))
 	for _, err := range errs {
 		checked.Problems = append(checked.Problems, err.Error())
 	}
