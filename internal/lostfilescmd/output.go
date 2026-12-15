@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -37,11 +39,12 @@ const (
 // output writes the events of a scan in one format. Writes go through a mutex, since heartbeats come from
 // another goroutine.
 type output struct {
-	now    time.Time
-	out    *bufio.Writer
-	stderr io.Writer
-	opts   *options
-	mu     sync.Mutex
+	now     time.Time
+	out     *bufio.Writer
+	encoder *jsontext.Encoder
+	stderr  io.Writer
+	opts    *options
+	mu      sync.Mutex
 }
 
 // record is one JSON line.
@@ -100,12 +103,14 @@ type dirRecord struct {
 
 func scan(ctx context.Context, scanner *lostfiles.Scanner, opts *options, out *bufio.Writer, stderr io.Writer) int {
 	start := time.Now()
-	printer := &output{now: start, out: out, stderr: stderr, opts: opts, mu: sync.Mutex{}}
+	printer := &output{now: start, out: out, encoder: nil, stderr: stderr, opts: opts, mu: sync.Mutex{}}
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	if opts.json {
+		printer.encoder = jsontext.NewEncoder(out, json.DefaultOptionsV1())
+
 		err := printer.header(scanner.Info())
 		if err != nil {
 			return cli.ExitIncomplete
@@ -401,15 +406,10 @@ func jsonPath(name string) (string, string) {
 }
 
 func (o *output) writeRecord(entry record, flush bool) error {
-	line, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("encode %s: %w", entry.Type, err)
-	}
-
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	_, err = o.out.Write(append(line, '\n'))
+	err := jsonv2.MarshalEncode(o.encoder, &entry)
 	if err == nil && flush {
 		err = o.out.Flush()
 	}

@@ -165,7 +165,9 @@ func browse(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root, 
 func collect(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root, opts *options, stderr io.Writer,
 ) (*browser, lostfiles.Summary, error) {
 	names := tui.ReadOwners(root)
-	notes := &output{now: time.Now(), out: bufio.NewWriter(io.Discard), stderr: stderr, opts: opts, mu: sync.Mutex{}}
+	notes := &output{
+		now: time.Now(), out: bufio.NewWriter(io.Discard), encoder: nil, stderr: stderr, opts: opts, mu: sync.Mutex{},
+	}
 	// The scan sends the paths in path order, the first order of the list.
 	list := &browser{
 		now:        notes.now,
