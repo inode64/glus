@@ -16,6 +16,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
@@ -216,14 +217,22 @@ func compare(ctx context.Context, opts options, stderr io.Writer) (report, int) 
 		return out, cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
-	for _, pkg := range packages {
-		if ctx.Err() != nil {
-			out.Problems = append(out.Problems, ctx.Err().Error())
+	// Reading a shared repository can be slow. Keep the report in installed-package order.
+	results := make([]report, len(packages))
+	parallel.Each(ctx, parallel.Readers, len(packages), func(index int) {
+		results[index].compare(root, cfg, packages[index])
+	})
 
-			break
-		}
+	for _, result := range results {
+		out.Compared += result.Compared
+		out.WithoutEbuild += result.WithoutEbuild
+		out.Changes = append(out.Changes, result.Changes...)
+		out.Problems = append(out.Problems, result.Problems...)
+	}
 
-		out.compare(root, cfg, pkg)
+	err = ctx.Err()
+	if err != nil {
+		out.Problems = append(out.Problems, err.Error())
 	}
 
 	return out, cli.CheckStatus(len(out.Problems) > 0, len(out.Changes) > 0)
