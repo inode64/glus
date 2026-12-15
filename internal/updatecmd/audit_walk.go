@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/pkgdb"
 )
@@ -83,16 +85,17 @@ func skippedFS(fsType string) bool {
 
 // walk walks the local file systems of the system, and notes the files that the checks of the walk report.
 func (a *audit) walk(ctx context.Context) *walk {
+	leave, inert, later := a.leftOut()
 	walked := &walk{
 		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil, capable: nil,
-		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0, inert: nil, mounts: nil,
+		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0, inert: inert, mounts: nil,
 		inertSetuid: 0, inertCapable: 0,
 	}
 
-	leave, inert, later := a.leftOut()
-	walked.inert = inert
-	start := a.root.Dir()
+	var start string
+
 	visited := map[[2]uint64]bool{}
+	pending := make([]fileRead, 0, batchSize)
 
 	visit := func(host string, entry fs.DirEntry, err error) error {
 		// The walk stays within the tree.
@@ -102,44 +105,112 @@ func (a *audit) walk(ctx context.Context) *walk {
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case err != nil:
-			return walked.unread(err)
+			walked.unread(err)
+
+			return nil
 		case entry.IsDir() && host != start && (leave[name] != "" || rootlessStorage(name)):
 			return filepath.SkipDir
 		}
 
-		info, err := entry.Info()
-		if err != nil {
-			return walked.unread(err)
-		}
-
-		// A directory mounted twice, by a bind mount, is walked once.
-		if stat, isStat := info.Sys().(*syscall.Stat_t); isStat && info.IsDir() {
-			key := [2]uint64{stat.Dev, stat.Ino}
-			if visited[key] {
-				return filepath.SkipDir
+		if !entry.IsDir() {
+			pending = append(pending, fileRead{name: name, entry: entry, info: nil, err: nil})
+			if len(pending) < batchSize {
+				return nil
 			}
-
-			visited[key] = true
 		}
 
-		a.note(walked, name, info)
+		a.noteFiles(ctx, walked, pending)
+		pending = pending[:0]
+
+		if !entry.IsDir() {
+			return ctx.Err()
+		}
+
+		return a.noteDirectory(walked, name, entry, visited)
+	}
+
+	for _, point := range append([]string{"/"}, later...) {
+		start = filepath.Clean(a.root.Host(point))
+		walked.closed = a.closedAbove(point)
+
+		err := filepath.WalkDir(start, visit)
+
+		a.noteFiles(ctx, walked, pending)
+		pending = pending[:0]
+
+		walked.err = cmp.Or(err, ctx.Err())
+		if walked.err != nil {
+			break
+		}
+	}
+
+	return walked
+}
+
+func (a *audit) noteDirectory(walked *walk, name string, entry fs.DirEntry, visited map[[2]uint64]bool) error {
+	info, err := entry.Info()
+	if err != nil {
+		walked.unread(err)
 
 		return nil
 	}
 
-	walked.err = filepath.WalkDir(start, visit)
-
-	for _, point := range later {
-		if walked.err != nil {
-			break
+	// A directory mounted twice, by a bind mount, is walked once.
+	if stat, isStat := info.Sys().(*syscall.Stat_t); isStat {
+		key := [2]uint64{stat.Dev, stat.Ino}
+		if visited[key] {
+			return filepath.SkipDir
 		}
 
-		start = a.root.Host(point)
-		walked.closed = a.closedAbove(point)
-		walked.err = filepath.WalkDir(start, visit)
+		visited[key] = true
 	}
 
-	return walked
+	a.note(walked, name, info)
+
+	return nil
+}
+
+const batchSize = 512
+
+type fileRead struct {
+	entry fs.DirEntry
+	info  fs.FileInfo
+	err   error
+	name  string
+}
+
+// noteFiles overlaps metadata reads in large directories. The mount and permission checks and the grouping
+// of findings depend on depth-first order, so only the reads run concurrently.
+func (a *audit) noteFiles(ctx context.Context, walked *walk, files []fileRead) {
+	const (
+		threshold = 64
+		readers   = 8
+	)
+
+	read := func(index int) {
+		files[index].info, files[index].err = files[index].entry.Info()
+	}
+
+	if len(files) >= threshold {
+		parallel.Each(ctx, readers, len(files), read)
+	}
+
+	for index := range files {
+		if ctx.Err() != nil {
+			return
+		}
+
+		if len(files) < threshold {
+			read(index)
+		}
+
+		file := &files[index]
+		if file.err != nil {
+			walked.unread(file.err)
+		} else {
+			a.note(walked, file.name, file.info)
+		}
+	}
 }
 
 // closedAbove is the outermost directory above dir that others cannot enter, or empty.
@@ -301,12 +372,10 @@ func rootlessStorage(dir string) bool {
 
 // unread counts a path that the walk could not read, for err, and goes on with the others. A path that went away
 // since its directory was listed, as the files of /tmp or of a build do, is no path to read.
-func (w *walk) unread(err error) error {
+func (w *walk) unread(err error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		w.unreadable++
 	}
-
-	return nil
 }
 
 // note notes what the checks of the walk report of the file name.
