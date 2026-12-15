@@ -45,7 +45,7 @@ include tools/versions.mk
 
 check: check-static check-security build test
 
-check-static: lint-config modules fmt-check lint nilaway deadcode lint-workflows yaml markdown
+check-static: lint-config modules fmt-check lint nilaway deadcode lint-production lint-workflows yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
@@ -81,6 +81,11 @@ modules:
 lint:
 	golangci-lint run ./...
 
+# Test calls can hide unused declarations and constant arguments.
+.PHONY: lint-production
+lint-production:
+	golangci-lint run --tests=false --enable-only=unused,unparam ./...
+
 nilaway:
 	nilaway -include-pkgs=github.com/inode64/glus -exclude-test-files=false ./...
 
@@ -104,10 +109,7 @@ retracted:
 # Public packages count their tests as callers, since other projects import them; the command and its
 # internal packages must be reachable from the binary alone.
 deadcode:
-	@set -eu; output=$$(mktemp); trap 'rm -f "$$output"' 0; \
-		deadcode -test -filter '^github\.com/inode64/glus(/|$$)' ./... > "$$output"; \
-		deadcode -filter '^github\.com/inode64/glus/(cmd|internal)/' ./cmd/glus >> "$$output"; \
-		cat "$$output"; test ! -s "$$output"
+	@sh tools/check-deadcode.sh "$(GO)"
 
 lint-workflows:
 	actionlint

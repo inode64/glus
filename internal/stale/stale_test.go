@@ -3,7 +3,7 @@ package stale_test
 import (
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,16 +81,12 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 		},
 		{
 			pid: 120, session: 120, exe: "/usr/sbin/nginx (deleted)", cgroup: "0::/openrc.nginx\n",
-			maps: []string{
-				"/usr/sbin/nginx (deleted)", "/usr/lib64/libssl.so.3 (deleted)", "/usr/lib64/libssl.so.3 (deleted)",
-				"/usr/share/icons/hicolor/icon-theme.cache (deleted)", "/memfd:pulseaudio (deleted)",
-				"/var/lib/app/data.so (deleted)", "/usr/lib/locale/locale-archive (deleted)",
-			},
+			maps: nil,
 		},
 		// cgroup v1, with OpenRC's hierarchy, and a path with spaces.
 		{
 			pid: 130, session: 130, exe: "/usr/sbin/sshd", cgroup: "12:name=openrc:/sshd\n1:cpu:/\n0::/\n",
-			maps: []string{"/opt/my app/libx.so.1 (deleted)"},
+			maps: []string{"/usr/lib64/libc.so.6", "/opt/my app/libx.so.1 (deleted)"},
 		},
 		{
 			pid: 140, session: 140, exe: "/usr/lib/systemd/systemd-logind",
@@ -98,7 +94,16 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 			maps:   []string{"/usr/lib64/libsystemd.so.0 (deleted)"},
 		},
 		// Only data was replaced.
-		{pid: 150, session: 150, exe: "/usr/bin/gedit", cgroup: "0::/\n", maps: []string{"/tmp/x.so (deleted)"}},
+		{
+			pid: 150, session: 150, exe: "/usr/bin/gedit", cgroup: "0::/\n",
+			maps: []string{
+				"/tmp/x.so (deleted)",
+				"/usr/share/icons/hicolor/icon-theme.cache (deleted)",
+				"/memfd:pulseaudio (deleted)",
+				"/var/lib/app/data.so (deleted)",
+				"/usr/lib/locale/locale-archive (deleted)",
+			},
+		},
 		// A kernel thread.
 		{pid: 2, session: 0, exe: "", cgroup: "0::/\n", maps: nil},
 		// The run and the shell of its cron job.
@@ -110,13 +115,13 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 	})
 
 	want := []stale.Process{
-		{PID: 120, Name: "cmd120", Service: "nginx", Files: []string{"/usr/sbin/nginx", "/usr/lib64/libssl.so.3"}},
-		{PID: 130, Name: "cmd130", Service: "sshd", Files: []string{"/opt/my app/libx.so.1"}},
-		{PID: 140, Name: "cmd140", Service: "getty@tty1.service", Files: []string{"/usr/lib64/libsystemd.so.0"}},
-		{PID: 300, Name: "tmux: server (1)", Service: "", Files: []string{"/usr/lib64/libevent-2.1.so.7"}},
+		{PID: 120, Name: "cmd120", Service: "nginx"},
+		{PID: 130, Name: "cmd130", Service: "sshd"},
+		{PID: 140, Name: "cmd140", Service: "getty@tty1.service"},
+		{PID: 300, Name: "tmux: server (1)", Service: ""},
 	}
 
-	if got := stale.Processes(root); !reflect.DeepEqual(got, want) {
+	if got := stale.Processes(root); !slices.Equal(got, want) {
 		t.Errorf("got\n%+v\nwant\n%+v", got, want)
 	}
 

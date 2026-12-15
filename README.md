@@ -899,6 +899,10 @@ make check
 
 `make check` lints, tests and scans the Go module, the GitHub workflows, YAML
 and Markdown, and looks for secrets in the tree and in the Git history.
+It includes `make deadcode`, which flags unreachable functions and reports
+when only tests reach command or internal code. Public Go packages can have
+callers outside glus, so their tests count as callers. `make lint-production`
+checks unused declarations and parameters without tests.
 `make privacy-check` also rejects files that name a host, client or address of
 the operator's fleet, with the operator's private scanner
 (`PRIVACY_CHECK`, by default `../herramientas-proyectos/comprobar-privacidad.py`);

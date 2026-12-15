@@ -28,7 +28,6 @@ const (
 	packageUseStableForceFile   = "package.use.stable.force"
 	packageUseStableFile        = "package.use.stable"
 	keyUseExpand                = "USE_EXPAND"
-	keyUseExpandUnprefixed      = "USE_EXPAND_UNPREFIXED"
 	keyUseExpandValues          = "USE_EXPAND_VALUES_"
 	keyProfileOnly              = "PROFILE_ONLY_VARIABLES"
 	keyArch                     = "ARCH"

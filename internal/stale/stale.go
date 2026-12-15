@@ -37,9 +37,7 @@ type Process struct {
 	Name string
 	// Service is the service of OpenRC or the unit of systemd that it belongs to, or empty.
 	Service string
-	// Files are the replaced files, its program first.
-	Files []string
-	PID   int
+	PID     int
 }
 
 // Processes are those of the system at root that run or map a replaced program or shared library, by PID. The
@@ -65,8 +63,8 @@ func Processes(root string) []Process {
 			continue
 		}
 
-		if files := replaced(processDir); len(files) > 0 {
-			processes = append(processes, Process{PID: pid, Name: name, Service: service(processDir), Files: files})
+		if replaced(processDir) {
+			processes = append(processes, Process{PID: pid, Name: name, Service: service(processDir)})
 		}
 	}
 
@@ -124,19 +122,17 @@ func stat(dir string) (string, int) {
 	return name, session
 }
 
-// replaced are the replaced program and shared libraries of the process at dir.
-func replaced(dir string) []string {
-	var files []string
-
+// A single replaced executable or library is enough to recommend a restart.
+func replaced(dir string) bool {
 	// A kernel thread has no program.
 	program, err := os.Readlink(filepath.Join(dir, "exe"))
 	if err == nil && strings.HasSuffix(program, Deleted) {
-		files = append(files, strings.TrimSuffix(program, Deleted))
+		return true
 	}
 
 	maps, err := os.Open(filepath.Join(dir, "maps")) //nolint:gosec // A file of /proc.
 	if err != nil {
-		return files
+		return false
 	}
 
 	defer func() {
@@ -151,12 +147,12 @@ func replaced(dir string) []string {
 		}
 
 		file := strings.TrimLeft(fields[mapsFields-1], " ")
-		if name, found := strings.CutSuffix(file, Deleted); found && library(name) && !slices.Contains(files, name) {
-			files = append(files, name)
+		if name, found := strings.CutSuffix(file, Deleted); found && library(name) {
+			return true
 		}
 	}
 
-	return files
+	return false
 }
 
 // library tells a shared object of the system, which code runs from: data that a process maps, such as caches,
