@@ -378,9 +378,11 @@ func (w *walk) noteMode(name string, info fs.FileInfo) {
 		w.closed = name
 	}
 
-	switch {
-	case mode.IsRegular() && mode&(fs.ModeSetuid|fs.ModeSetgid) != 0:
+	if mode.IsRegular() && mode&(fs.ModeSetuid|fs.ModeSetgid) != 0 {
 		w.noteSetuid(name, info)
+	}
+
+	switch {
 	case !reachable || mode&fs.ModeSymlink != 0 || mode.Perm()&othersWrite == 0:
 	case mode.IsRegular():
 		w.writable.add(name, "", "a file, mode "+octal(mode), false)
