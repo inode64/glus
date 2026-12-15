@@ -2,11 +2,13 @@ package lostfiles
 
 import (
 	"cmp"
+	"iter"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/pkgdb"
@@ -118,7 +120,7 @@ func (o *openFiles) read(root *fsroot.Root, index *pkgdb.Index, name, namespace 
 		return
 	}
 
-	files := readHeld(root, dir)
+	files := readHeld(root, dir, accept)
 
 	all := files.all()
 	if len(all) == 0 {
@@ -203,7 +205,7 @@ func (o *openFiles) held(name string, isDir bool) []Process {
 }
 
 // readHeld reads what the process at dir holds open: its working directory, descriptors and mapped files.
-func readHeld(root *fsroot.Root, dir string) held {
+func readHeld(root *fsroot.Root, dir string, accept bool) held {
 	files := held{cwd: "", descriptors: nil, data: nil, code: nil, written: nil}
 
 	cwd, err := root.Readlink(dir + "/cwd")
@@ -211,7 +213,16 @@ func readHeld(root *fsroot.Root, dir string) held {
 		files.cwd = path.Clean(cwd)
 	}
 
-	files.descriptors, files.written = openDescriptors(root, dir)
+	for fd, name := range openDescriptors(root, dir) {
+		files.descriptors = append(files.descriptors, name)
+
+		if accept {
+			flags, ok := descriptorFlags(root, dir, fd)
+			if ok && flags&unix.O_ACCMODE != unix.O_RDONLY {
+				files.written = append(files.written, name)
+			}
+		}
+	}
 
 	for _, mapping := range mappedFiles(root, dir) {
 		switch {
@@ -229,28 +240,23 @@ func readHeld(root *fsroot.Root, dir string) held {
 	return files
 }
 
-// openDescriptors are the paths that the process at dir holds open by descriptor, and those of them it may write.
-func openDescriptors(root *fsroot.Root, dir string) ([]string, []string) {
-	descriptors, err := root.ReadDir(dir + "/fd")
-	if err != nil {
-		return nil, nil
-	}
-
-	var held, written []string
-
-	for _, descriptor := range descriptors {
-		target, err := root.Readlink(path.Join(dir, "fd", descriptor.Name()))
-		if err != nil || !keptPath(target) {
-			continue
+// openDescriptors yields the descriptor number and path for each file the process at dir holds open.
+func openDescriptors(root *fsroot.Root, dir string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		descriptors, err := root.ReadDir(dir + "/fd")
+		if err != nil {
+			return
 		}
 
-		held = append(held, path.Clean(target))
-		if writable(root, dir, descriptor.Name()) {
-			written = append(written, path.Clean(target))
+		for _, descriptor := range descriptors {
+			fd := descriptor.Name()
+
+			target, err := root.Readlink(path.Join(dir, "fd", fd))
+			if err == nil && keptPath(target) && !yield(fd, path.Clean(target)) {
+				return
+			}
 		}
 	}
-
-	return held, written
 }
 
 // all are the paths the process holds, sorted, each once.
@@ -281,19 +287,17 @@ func (h held) own() []string {
 	return slices.Compact(own)
 }
 
-// writable tells whether the process at dir opened descriptor for writing, as the access mode of the flags in its
-// /proc/PID/fdinfo tells. One whose flags cannot be read counts as read only.
-func writable(root *fsroot.Root, dir, descriptor string) bool {
-	for line := range strings.Lines(string(readSmall(root, path.Join(dir, "fdinfo", descriptor), smallLimit))) {
-		value, found := strings.CutPrefix(line, "flags:")
-		if found {
+// A process may close a descriptor before its flags can be read. Unknown access never vouches for a file.
+func descriptorFlags(root *fsroot.Root, dir, fd string) (uint64, bool) {
+	for line := range strings.Lines(string(readSmall(root, path.Join(dir, "fdinfo", fd), smallLimit))) {
+		if value, found := strings.CutPrefix(line, "flags:"); found {
 			flags, err := strconv.ParseUint(strings.TrimSpace(value), 8, 32)
 
-			return err == nil && flags&syscall.O_ACCMODE != syscall.O_RDONLY
+			return flags, err == nil
 		}
 	}
 
-	return false
+	return 0, false
 }
 
 // keptPath tells whether a path a process holds is worth keeping: absolute, still there and outside the kernel's

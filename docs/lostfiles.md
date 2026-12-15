@@ -536,7 +536,10 @@ runlevel that starts it keeps the script.
 The deletion never follows a symbolic link and stays within the directory that
 holds the path. When it is refused, a page tells why: a line for each use, as
 `/etc/init.d/foo:12 names /opt/foo/bin/foo` or `held open by foo (pid 1234)`,
-with the file and the line that name the path. `q` or `Esc` go back to the list,
+with the file and the line that name the path. For a descriptor whose flags
+can be read, it shows the path held open and its access mode. A log reader
+or a directory watcher can keep a directory in use even when nothing writes
+there. `q` or `Esc` go back to the list,
 whose status line keeps the reason. Leaving the list
 prints what was deleted and excluded on standard error; the exit status counts
 the lost paths still listed.

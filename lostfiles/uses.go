@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/pkgdb"
 )
@@ -110,11 +112,45 @@ func (s *Scanner) heldReasons(names []string, isDir bool) []string {
 		if !seen[process.PID] {
 			seen[process.PID] = true
 			reasons = append(reasons, "held open by "+cmp.Or(process.Comm, path.Base(process.Exe))+" (pid "+
-				strconv.Itoa(process.PID)+")")
+				strconv.Itoa(process.PID)+")"+s.descriptorDetail(process.PID, names, isDir))
 		}
 	}
 
 	return reasons
+}
+
+// Look up access only for a refusal. A descriptor that has closed since the check, a working directory
+// or a mapping still blocks removal. Prefer a writer when the same process also reads other files.
+func (s *Scanner) descriptorDetail(pid int, names []string, isDir bool) string {
+	dir := path.Join(procDir, strconv.Itoa(pid))
+	detail := ""
+
+	for fd, target := range openDescriptors(s.cfg.Root, dir) {
+		name := inTree(s.cfg.Root, target)
+		if !slices.Contains(names, name) && (!isDir || !fsroot.WithinAny(name, names...)) {
+			continue
+		}
+
+		flags, known := descriptorFlags(s.cfg.Root, dir, fd)
+		if !known {
+			continue
+		}
+
+		suffix := ": " + strconv.Quote(name)
+
+		switch {
+		case flags&unix.O_PATH != 0:
+			detail = suffix + " (path only)"
+		case flags&unix.O_ACCMODE == unix.O_RDWR:
+			return suffix + " (read/write)"
+		case flags&unix.O_ACCMODE == unix.O_WRONLY:
+			return suffix + " (write only)"
+		case flags&unix.O_ACCMODE == unix.O_RDONLY:
+			detail = suffix + " (read only)"
+		}
+	}
+
+	return detail
 }
 
 // aliases are the other paths of the tree where bind mounts of mounts show name, below the directories they show.
