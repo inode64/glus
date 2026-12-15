@@ -231,22 +231,25 @@ func TestReadTellsABinaryPackageThatIsFetched(t *testing.T) {
 func TestReadTellsUnfinishedInTheirOrder(t *testing.T) {
 	t.Parallel()
 
+	// Log order survives both a tie between parallel jobs and the clock going back.
 	read, err := emergelog.Read(strings.NewReader(`1700000000:  *** emerge --jobs=3 world
 1700000001:  >>> emerge (1 of 3) app-misc/foo-1 to /
 1700000001:  >>> emerge (2 of 3) app-misc/bar-1 to /
 1700000001:  === (2 of 3) Merging Binary (app-misc/bar-1::/var/cache/binpkgs/app-misc/bar-1.tbz2)
 1700000002: === Unmerging... (app-misc/qux-1)
 1700000003:  >>> emerge (3 of 3) app-misc/baz-1 to /
+1700000001: === Unmerging... (app-misc/old-1)
 `), time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	got := strings.Join(describe(read.Unfinished), "\n")
-	if got != `1700000001 merge app-misc/bar-1 0s run 1700000000 binary
-1700000001 merge app-misc/foo-1 0s run 1700000000
+	if got != `1700000001 merge app-misc/foo-1 0s run 1700000000
+1700000001 merge app-misc/bar-1 0s run 1700000000 binary
 1700000002 unmerge app-misc/qux-1 0s run 1700000000
-1700000003 merge app-misc/baz-1 0s run 1700000000` {
+1700000003 merge app-misc/baz-1 0s run 1700000000
+1700000001 unmerge app-misc/old-1 0s run 1700000000` {
 		t.Fatalf("Read() left unfinished\n%s", got)
 	}
 }
