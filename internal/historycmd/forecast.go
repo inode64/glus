@@ -120,9 +120,26 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 // forecast adds up how long merging each of targets is expected to take, from actions.
 func forecast(actions []emergelog.Action, targets []target) Forecast {
 	total := Forecast{Total: 0, Known: 0, Packages: len(targets)}
+	if len(targets) == 0 {
+		return total
+	}
+
+	// Both callers use mergeOf, so each target names one package, including its category.
+	// Keep its merges in log order without scanning the entire log for every target.
+	merges := make(map[string][]emergelog.Action, len(targets))
+	for _, wanted := range targets {
+		merges[wanted.dep.CP()] = nil
+	}
+
+	for _, action := range actions {
+		name := action.CPV.CP()
+		if previous, wanted := merges[name]; wanted && action.Kind == emergelog.Merge {
+			merges[name] = append(previous, action)
+		}
+	}
 
 	for _, wanted := range targets {
-		if predicted := predict(actions, wanted); predicted.missing == "" {
+		if predicted := predict(merges[wanted.dep.CP()], wanted); predicted.missing == "" {
 			total.Total += predicted.estimate.typical
 			total.Known++
 		}
