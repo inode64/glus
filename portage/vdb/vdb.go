@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 )
@@ -91,13 +92,26 @@ func (db *DB) Packages(ctx context.Context) ([]Package, error) {
 		// A directory whose name is not a package version is not Portage's: it is ignored.
 		cpv, err := atom.ParsePF(category, name)
 		if err == nil {
-			packages = append(packages, db.describe(cpv))
+			packages = append(packages, Package{CPV: cpv, Slot: atom.Slot{Main: "", Sub: ""}, Repo: ""})
 		}
 
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
 
-	return packages, err
+	// Keep directory order independent of the order in which the metadata reads finish.
+	parallel.Each(ctx, parallel.Readers, len(packages), func(index int) {
+		packages[index] = db.describe(packages[index].CPV)
+	})
+
+	err = ctx.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list installed packages: %w", err)
+	}
+
+	return packages, nil
 }
 
 // Busy lists the package directories of merges in progress: "-MERGING-" directories, but those of interrupted
