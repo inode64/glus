@@ -165,10 +165,9 @@ func skipSequence(data []byte) []byte {
 // a key that a next read completes: the start of an escape sequence, or of a character of UTF-8.
 func splitKeys(data []byte) ([]byte, []byte) {
 	// skipSequence tells a sequence without its final byte yet by nil.
-	escape := bytes.LastIndexByte(data, '\x1b')
-	if rest := data[escape+1:]; escape >= 0 &&
-		(len(rest) == 0 || (rest[0] == '[' || rest[0] == 'O') && skipSequence(rest) == nil) {
-		return data[:escape], data[escape:]
+	before, rest, found := bytes.CutLast(data, []byte{'\x1b'})
+	if found && (len(rest) == 0 || skipSequence(rest) == nil) {
+		return before, data[len(before):]
 	}
 
 	start := len(data) - 1
