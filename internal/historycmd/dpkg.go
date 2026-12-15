@@ -47,7 +47,7 @@ func runDpkg(ctx context.Context, root *fsroot.Root, opts options, location *tim
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
 
-	actions = arrange(actions, opts)
+	actions = opts.arrange(actions)
 	messages, status := unmatchedNotes(opts.names, unmatched, "nothing installed, upgraded or removed matches ")
 
 	// Only the text needs the native architecture, which takes reading the status of dpkg.
@@ -67,11 +67,12 @@ func readDpkg(root *fsroot.Root, name string, location *time.Location) (dpkglog.
 // chooseDpkg keeps the actions that the options ask for, and returns the indexes of the packages that none matches.
 func chooseDpkg(actions []dpkglog.Action, opts options) ([]dpkglog.Action, []int, error) {
 	matched := make([]bool, len(opts.names))
-	chosen := make([]dpkglog.Action, 0, len(actions))
-
-	for _, action := range within(actions, opts, func(action dpkglog.Action) (time.Time, time.Time) {
+	actions = opts.within(actions, func(action dpkglog.Action) (time.Time, time.Time) {
 		return action.Run, action.When
-	}) {
+	})
+	chosen := actions[:0]
+
+	for _, action := range actions {
 		found := len(opts.names) == 0
 
 		for index, name := range opts.names {

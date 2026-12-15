@@ -209,7 +209,7 @@ func run(ctx context.Context, args []string, sys host, stdout, stderr io.Writer)
 // showHistory writes the actions that the options ask for.
 func showHistory(all []emergelog.Action, opts options, location *time.Location, stdout, stderr io.Writer) int {
 	actions, unmatched := choose(all, opts)
-	actions = arrange(actions, opts)
+	actions = opts.arrange(actions)
 	messages, status := unmatchedNotes(opts.names, unmatched, "nothing merged or unmerged matches ")
 
 	if opts.average {
@@ -236,7 +236,7 @@ func answer(stdout, stderr io.Writer, asJSON bool, value any, words func() strin
 }
 
 // arrange orders the actions as the options ask: the newest first with --reverse, and at most --limit of them.
-func arrange[A any](actions []A, opts options) []A {
+func (opts *options) arrange[A any](actions []A) []A {
 	if opts.reverse {
 		slices.Reverse(actions)
 	}
@@ -422,14 +422,14 @@ func choose(actions []emergelog.Action, opts options) ([]emergelog.Action, []int
 
 // window keeps the actions that began in the time that the options ask for.
 func window(actions []emergelog.Action, opts options) []emergelog.Action {
-	return within(actions, opts, func(action emergelog.Action) (time.Time, time.Time) {
+	return opts.within(actions, func(action emergelog.Action) (time.Time, time.Time) {
 		return action.Run, action.Started
 	})
 }
 
-// within keeps the actions that began in the time that the options ask for, where times tells when the run of an
-// action began, and when the action did.
-func within[A any](actions []A, opts options, times func(A) (time.Time, time.Time)) []A {
+// within returns a private slice so callers can filter and reorder it without changing the log.
+// times gives the start of the run and of the action itself.
+func (opts *options) within[A any](actions []A, times func(A) (time.Time, time.Time)) []A {
 	since := opts.since
 
 	if opts.last {
