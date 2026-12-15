@@ -85,7 +85,8 @@ type Log struct {
 
 // started is an action that began and has not finished yet.
 type started struct {
-	cpv atom.CPV
+	kind Kind
+	cpv  atom.CPV
 	// progress is "(1 of 2) cat/pkg-1", which the lines of the phases of a merge repeat.
 	progress string
 	previous string
@@ -103,7 +104,7 @@ type reader struct {
 	// mergeKeys indexes the pending merges by package, so each autoclean need not scan years of failed builds.
 	mergeKeys map[string][]string
 	// unmerges are the unmerges that began, by version, with their kind.
-	unmerges map[string][]startedUnmerge
+	unmerges map[string][]started
 	// versions are the versions read so far: the log names each many times, and parsing them is most of the work.
 	versions map[string]atom.CPV
 	// binary are the merges, by their progress, that are of binary packages.
@@ -118,11 +119,6 @@ type reader struct {
 	boot int64
 }
 
-type startedUnmerge struct {
-	kind  Kind
-	begun started
-}
-
 // Read reads the actions of an emerge.log. A merge or an unmerge that began and never finished, as a build that
 // failed, is unfinished; one that the log ends before it begins, as when the clock went back, is left out, and so
 // are the lines that are not understood. Unlike qlop, the lines after the clock went back are read.
@@ -131,7 +127,7 @@ type startedUnmerge struct {
 // though it could not log its end, and what it left unfinished never finishes.
 func Read(log io.Reader, booted time.Time) (Log, error) {
 	state := reader{
-		merges: map[string][]started{}, unmerges: map[string][]startedUnmerge{}, versions: map[string]atom.CPV{},
+		merges: map[string][]started{}, unmerges: map[string][]started{}, versions: map[string]atom.CPV{},
 		mergeKeys: map[string][]string{},
 		binary:    map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, settled: 0, boot: 0,
 	}
@@ -243,7 +239,8 @@ func (r *reader) beginMerge(when int64, key string) {
 	}
 
 	r.merges[key] = append(r.merges[key], started{
-		at: when, run: r.run, cpv: cpv, progress: progress, order: r.begun, step: step, total: total, previous: "",
+		kind: Merge, at: when, run: r.run, cpv: cpv, progress: progress,
+		order: r.begun, step: step, total: total, previous: "",
 	})
 }
 
@@ -283,18 +280,29 @@ func (r *reader) phase(text []byte) {
 	r.binary[string(count)+") "+string(name)] = true
 }
 
-func (r *reader) endMerge(when int64, key string) {
-	pending := r.merges[key]
+func takeLast(actions map[string][]started, key string) (started, bool) {
+	pending := actions[key]
 	if len(pending) == 0 {
-		return
+		return started{}, false
 	}
 
 	last := pending[len(pending)-1]
+	if len(pending) == 1 {
+		delete(actions, key)
+	} else {
+		actions[key] = pending[:len(pending)-1]
+	}
 
-	r.merges[key] = pending[:len(pending)-1]
+	return last, true
+}
+
+func (r *reader) endMerge(when int64, key string) {
+	last, found := takeLast(r.merges, key)
+	if !found {
+		return
+	}
+
 	if len(r.merges[key]) == 0 {
-		delete(r.merges, key)
-
 		name := last.cpv.CP()
 
 		r.mergeKeys[name] = slices.DeleteFunc(
@@ -306,7 +314,7 @@ func (r *reader) endMerge(when int64, key string) {
 		}
 	}
 
-	r.finish(Merge, last, when)
+	r.finish(last, when)
 }
 
 // beginUnmerge records the unmerge that rest, "cat/pkg-1)", begins.
@@ -324,23 +332,15 @@ func (r *reader) beginUnmerge(when int64, kind Kind, rest []byte) {
 	}
 
 	r.begun++
-	r.unmerges[key] = append(
-		r.unmerges[key],
-		startedUnmerge{kind: kind, begun: started{
-			at: when, run: r.run, cpv: cpv, progress: "", order: r.begun, step: 0, total: 0, previous: "",
-		}},
-	)
+	r.unmerges[key] = append(r.unmerges[key], started{
+		kind: kind, at: when, run: r.run, cpv: cpv, progress: "", order: r.begun, step: 0, total: 0, previous: "",
+	})
 }
 
 func (r *reader) endUnmerge(when int64, name string) {
-	pending := r.unmerges[name]
-	if len(pending) == 0 {
-		return
+	if last, found := takeLast(r.unmerges, name); found {
+		r.finish(last, when)
 	}
-
-	last := pending[len(pending)-1]
-	r.unmerges[name] = pending[:len(pending)-1]
-	r.finish(last.kind, last.begun, when)
 }
 
 // version parses name, "cat/pkg-1", once.
@@ -359,8 +359,8 @@ func (r *reader) version(name string) (atom.CPV, bool) {
 	return cpv, true
 }
 
-func (r *reader) finish(kind Kind, begun started, end int64) {
-	action := r.action(kind, begun)
+func (r *reader) finish(begun started, end int64) {
+	action := r.action(begun)
 	delete(r.binary, begun.progress)
 
 	// The clock went back while it ran, or the time is beyond what a Duration holds: how long it took is unknown.
@@ -372,7 +372,7 @@ func (r *reader) finish(kind Kind, begun started, end int64) {
 	action.Elapsed = time.Duration(elapsed) * time.Second
 
 	r.actions = append(r.actions, action)
-	if kind == Autoclean {
+	if begun.kind == Autoclean {
 		r.replaced(begun)
 	}
 }
@@ -410,10 +410,10 @@ func (r *reader) replaced(removed started) {
 }
 
 // action is the action that begun began, with no time elapsed.
-func (r *reader) action(kind Kind, begun started) Action {
+func (r *reader) action(begun started) Action {
 	return Action{
-		Started: time.Unix(begun.at, 0), Run: time.Unix(begun.run, 0), Kind: kind, CPV: begun.cpv, Elapsed: 0,
-		Binary: kind == Merge && r.binary[begun.progress],
+		Started: time.Unix(begun.at, 0), Run: time.Unix(begun.run, 0), Kind: begun.kind, CPV: begun.cpv, Elapsed: 0,
+		Binary: begun.kind == Merge && r.binary[begun.progress],
 		Step:   begun.step, Total: begun.total, Previous: begun.previous,
 	}
 }
@@ -423,18 +423,12 @@ func (r *reader) action(kind Kind, begun started) Action {
 func (r *reader) unfinished() []Action {
 	var actions []Action
 
-	for _, pending := range r.merges {
-		for _, begun := range pending {
-			if begun.order > r.settled {
-				actions = append(actions, r.action(Merge, begun))
-			}
-		}
-	}
-
-	for _, pending := range r.unmerges {
-		for _, begun := range pending {
-			if begun.begun.order > r.settled {
-				actions = append(actions, r.action(begun.kind, begun.begun))
+	for _, group := range []map[string][]started{r.merges, r.unmerges} {
+		for _, pending := range group {
+			for _, begun := range pending {
+				if begun.order > r.settled {
+					actions = append(actions, r.action(begun))
+				}
 			}
 		}
 	}
