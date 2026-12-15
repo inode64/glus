@@ -187,6 +187,11 @@ func builtSubSlot(text string) bool {
 // own ebuild is gone or masked, as one that an update replaces. An ebuild stands for the installed version of its
 // slot; in another slot, the highest installed version stays, and newSlot tells the ebuild.
 func (c *Checker) chosen(matched []vdb.Package, dep *atom.Dep) []vdb.Package {
+	// With only one match every choice leads to it. Leave its ebuilds for readEbuilds to read in parallel.
+	if len(matched) == 1 {
+		return matched
+	}
+
 	best := bestVisible(c.candidates(dep.CP(), func(ebuild repo.Ebuild) bool { return dep.Matches(ebuild.Match()) }))
 	if best == nil {
 		return highest(matched)
