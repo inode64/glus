@@ -139,10 +139,15 @@ func dpkgReports(actions []dpkglog.Action, location *time.Location) []dpkgReport
 	return reports
 }
 
-// checkDpkg refuses the options that need what dpkg.log does not tell.
+// checkDpkg checks the options and package patterns before reading dpkg.log.
 func checkDpkg(opts options) error {
 	if opts.average || opts.running || opts.predict || opts.autoclean {
 		return errOnDebian
+	}
+
+	err := dpkg.CheckPatterns(opts.names)
+	if err != nil {
+		return fmt.Errorf("parse arguments: %w", err)
 	}
 
 	return nil

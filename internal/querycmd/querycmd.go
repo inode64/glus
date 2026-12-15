@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -193,11 +194,14 @@ func (o *options) checkPackages(kinds string) error {
 
 	var err error
 
-	if !o.debian {
+	if o.debian {
+		err = dpkg.CheckPatterns(o.args)
+	} else {
 		o.deps, err = cli.ParseAtoms(o.args)
-		if err != nil {
-			return err
-		}
+	}
+
+	if err != nil {
+		return err
 	}
 
 	o.kinds, err = parseKinds(kinds)

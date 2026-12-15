@@ -10,6 +10,13 @@ import (
 // names that choose none; every package present without names. A name holds the wildcards of path.Match, and may
 // end in ":" and the architecture of the packages it chooses, as dpkg-query takes it: libc6:i386, 'linux-image-*'.
 func Select(packages []Package, names []string) ([]Package, []int, error) {
+	if len(packages) == 0 {
+		err := CheckPatterns(names)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
 	picked := make([]bool, len(packages))
 
 	var unmatched []int
@@ -52,6 +59,18 @@ func pick(packages []Package, name string, picked []bool) (bool, error) {
 	}
 
 	return matched, nil
+}
+
+// CheckPatterns validates the package patterns even when there are no packages to match.
+func CheckPatterns(names []string) error {
+	for _, name := range names {
+		_, err := Chooses(name, "", "")
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Chooses tells whether name, as Select takes it, chooses the package called pkg of architecture.
