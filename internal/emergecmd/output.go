@@ -3,6 +3,8 @@ package emergecmd
 import (
 	"bufio"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
@@ -145,24 +147,26 @@ func versions(result update.Result) string {
 
 func (o *output) writeJSON(checker *update.Checker, results []update.Result, counts summary) error {
 	cfg := checker.Config()
+	encoder := jsontext.NewEncoder(o.out, json.DefaultOptionsV1())
 
 	var header record
 
 	header.Type, header.Version, header.Root, header.Arch = "header", buildinfo.Line(), o.opts.root, cfg.Arch
 	header.Profile, header.AcceptKeywords = cfg.ProfileDirs(), cfg.AcceptKeywords()
 
-	err := o.writeRecord(header)
-
-	for _, result := range results {
-		if err != nil {
-			return err
-		}
-
-		err = o.writeRecord(resultRecord(result))
+	err := jsonv2.MarshalEncode(encoder, &header)
+	if err != nil {
+		return wrap(err)
 	}
 
-	if err != nil {
-		return err
+	var entry record
+	for _, result := range results {
+		entry = resultRecord(result)
+
+		err = jsonv2.MarshalEncode(encoder, &entry)
+		if err != nil {
+			return wrap(err)
+		}
 	}
 
 	var summaryRecord record
@@ -170,7 +174,7 @@ func (o *output) writeJSON(checker *update.Checker, results []update.Result, cou
 	summaryRecord.Type, summaryRecord.Summary, summaryRecord.Problems = "summary", &counts, checker.Problems
 	summaryRecord.Warnings = slices.Concat(cfg.Warnings, checker.Warnings)
 
-	return o.writeRecord(summaryRecord)
+	return wrap(jsonv2.MarshalEncode(encoder, &summaryRecord))
 }
 
 func resultRecord(result update.Result) record {
@@ -204,17 +208,6 @@ func resultRecord(result update.Result) record {
 	}
 
 	return entry
-}
-
-func (o *output) writeRecord(entry record) error {
-	line, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("encode: %w", err)
-	}
-
-	_, err = o.out.Write(append(line, '\n'))
-
-	return wrap(err)
 }
 
 func count(results []update.Result) summary {
