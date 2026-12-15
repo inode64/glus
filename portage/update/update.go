@@ -271,7 +271,8 @@ func (c *Checker) resolveArg(arg string) ([]atom.Dep, error) {
 		return deps, nil
 	}
 
-	if !strings.Contains(arg, "/") {
+	nameVersion, _, _ := strings.Cut(arg, ":")
+	if !strings.Contains(nameVersion, "/") {
 		full, err := c.qualify(arg)
 		if err != nil {
 			return nil, err

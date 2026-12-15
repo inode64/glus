@@ -25,7 +25,8 @@ func ParseAtoms(args []string) ([]atom.Dep, error) {
 	for _, arg := range args {
 		name := strings.TrimLeft(arg, "<>=~")
 		operator := arg[:len(arg)-len(name)]
-		anywhere := !strings.Contains(arg, "/")
+		nameVersion, _, _ := strings.Cut(name, ":")
+		anywhere := !strings.Contains(nameVersion, "/")
 
 		switch {
 		case anywhere && operator == "":
