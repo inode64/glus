@@ -188,12 +188,7 @@ func (g *depGraph) resolve(node atom.Node, strict bool) ([]string, bool) {
 }
 
 func (g *depGraph) resolveLeaf(text string, strict bool) ([]string, bool) {
-	// A blocker keeps nothing installed.
-	if strings.HasPrefix(text, "!") {
-		return nil, true
-	}
-
-	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: false})
+	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 	if err != nil {
 		g.warnings = append(g.warnings, text+": "+err.Error())
 
@@ -201,6 +196,11 @@ func (g *depGraph) resolveLeaf(text string, strict bool) ([]string, bool) {
 	}
 
 	found := g.bestMatch(dep)
+	// A blocker keeps nothing installed, but can rule out an entire alternative.
+	if dep.Blocker {
+		return nil, !strict || found == ""
+	}
+
 	if found == "" {
 		return nil, !strict
 	}
