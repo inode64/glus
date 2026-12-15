@@ -21,6 +21,8 @@ import (
 	"github.com/inode64/glus/lostfiles"
 )
 
+var errLinkGone = errors.New("link already absent")
+
 // systemActions delete and exclude for real, within the scanned tree.
 type systemActions struct {
 	scanner *lostfiles.Scanner
@@ -28,6 +30,18 @@ type systemActions struct {
 }
 
 func (a systemActions) remove(ctx context.Context, event lostfiles.Event) ([]string, error) {
+	// Readlink succeeds for a dangling link. Only a missing link itself makes a list entry obsolete.
+	if event.Target != "" {
+		target, err := a.root.Readlink(event.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errLinkGone
+		}
+
+		if err != nil || target != event.Target {
+			return nil, fmt.Errorf("%s: %w", event.Path, lostfiles.ErrChanged)
+		}
+	}
+
 	return a.scanner.Remove(ctx, event.Path, event.Info)
 }
 

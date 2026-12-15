@@ -540,6 +540,12 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 		text: "delete " + displayName(event) + " (" + what + ")",
 		run: func(ctx context.Context, _ func()) string {
 			unused, err := b.actions.remove(ctx, event)
+			if errors.Is(err, errLinkGone) {
+				b.drop(event.Path)
+
+				return errLinkGone.Error() + ": " + displayName(event)
+			}
+
 			if err != nil {
 				b.showDeletions("not deleted: "+displayName(event), []error{err}, nil)
 
@@ -578,7 +584,7 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 	removal := &question{
 		text: "delete " + what,
 		run: func(ctx context.Context, redraw func()) string {
-			deleted, refused, idle := b.removeEach(ctx, events, redraw)
+			deleted, gone, refused, idle := b.removeEach(ctx, events, redraw)
 			// The path after the deleted ones takes the place of the first.
 			b.cursor = max(min(first, len(b.items)-1), 0)
 
@@ -589,7 +595,7 @@ func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()
 				b.showDeletions("deleted "+countPaths(deleted)+", some "+namedByIdle, nil, idle)
 			}
 
-			return deletedSummary(deleted, len(events), refused)
+			return deletedSummary(deleted, gone, len(events), refused)
 		},
 	}
 
@@ -665,15 +671,15 @@ func removalOrder(events []lostfiles.Event) []lostfiles.Event {
 	return ordered
 }
 
-// removeEach deletes events, telling on the screen which one it deletes, and returns how many it deleted, why it
+// removeEach reports how many entries it deleted, how many links had already gone, why it
 // did not delete the others, and what names the deleted ones in services that do not run. It stops when ctx ends.
-func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, []error,
+func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, int, []error,
 	[]idleNames,
 ) {
 	var (
-		deleted int
-		refused []error
-		idle    []idleNames
+		deleted, gone int
+		refused       []error
+		idle          []idleNames
 	)
 
 	for index, event := range removalOrder(events) {
@@ -686,6 +692,14 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 		redraw()
 
 		unused, err := b.actions.remove(ctx, event)
+		if errors.Is(err, errLinkGone) {
+			gone++
+
+			b.drop(event.Path)
+
+			continue
+		}
+
 		if err != nil {
 			refused = append(refused, err)
 
@@ -702,16 +716,19 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 		b.drop(event.Path)
 	}
 
-	return deleted, refused, idle
+	return deleted, gone, refused, idle
 }
 
 // deletedSummary tells how many of count paths were deleted, and why the first refused one was not.
-func deletedSummary(deleted, count int, refused []error) string {
+func deletedSummary(deleted, gone, count int, refused []error) string {
 	if deleted == count {
 		return "deleted " + countPaths(count)
 	}
 
 	text := fmt.Sprintf("deleted %d of %d paths", deleted, count)
+	if gone > 0 {
+		text += ", " + cli.Plural(gone, "link", "links") + " already absent"
+	}
 
 	switch len(refused) {
 	case 0:
