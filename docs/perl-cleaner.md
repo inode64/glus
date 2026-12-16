@@ -13,7 +13,7 @@ glus perl-cleaner -- --jobs=2     # emerge gets the options after --
 ```
 
 `glus update` and `glus maintain` run it after `@preserved-rebuild`, unless the
-run pretends or installs binary packages only.
+run installs binary packages only; a run that pretends runs it with `-p`.
 
 ## What it does
 

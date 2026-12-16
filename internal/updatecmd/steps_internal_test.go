@@ -248,6 +248,24 @@ func withPackages(t *testing.T, fix *fixture, index bool) {
 	fix.setenv(pkgdirVar, filepath.Join(fix.dir, "packages"))
 }
 
+func TestPretendingShowsWhatThePerlAndLibraryRebuildsWouldBuild(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag, "--qcheck"), 0)
+
+	calls := strings.Join(fix.calls(t, glusFn), "\n")
+	assertContains(t, calls, perlCall+" -p -- ", revdepCall+" -p -- ")
+	// glus qcheck builds nothing to show, and reads every installed file.
+	assertLacks(t, calls, glusFn+" qcheck")
+
+	// A Perl that cannot be updated, as when packages that need the old one have no ebuild left, fails the pretend
+	// run as it fails the real one.
+	fix = newFixture(t, "")
+	fix.behave(t, glusFn, `[ "$1" != perl-cleaner ] || exit 1`)
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag), 1)
+}
+
 func TestRebuildersShareTheOptionsOfTheRun(t *testing.T) {
 	t.Parallel()
 

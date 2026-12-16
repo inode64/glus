@@ -269,17 +269,19 @@ func (j *job) planMaintenance() {
 		j.add("Rebuild packages built against older libraries", j.rebuildAgainstLibraries)
 	}
 
-	if set.pretend != yes {
-		j.add("Update Perl packages", j.rebuildPerl)
+	// A pretend run shows what these two would build, with their --pretend: a Perl that cannot be updated fails the
+	// run there as it would fail the real one.
+	j.add("Update Perl packages", j.rebuildPerl)
 
-		if set.check == yes {
-			j.add("Check reverse dependencies", j.rebuildDependencies)
+	if set.check == yes {
+		j.add("Check reverse dependencies", j.rebuildDependencies)
 
-			if set.qcheck == yes {
-				j.add("Check package integrity", j.checkIntegrity)
-			}
+		if set.qcheck == yes && set.pretend != yes {
+			j.add("Check package integrity", j.checkIntegrity)
 		}
+	}
 
+	if set.pretend != yes {
 		j.addHook("After compile hook", afterCompile)
 	}
 
@@ -754,16 +756,15 @@ func (j *job) rebuildPerl() int {
 		return j.skip("Binary-only policy prevents rebuilding Perl packages from source")
 	}
 
-	return j.run.command(commandFlags{},
-		concat([]string{j.sys.glus, "perl-cleaner", "--", "-v", "--fail-clean=y"}, j.colorArgs, j.excludeArgs,
-			j.emergeOpts), nil)
+	return j.run.pretendCommand(concat([]string{j.sys.glus, "perl-cleaner"}, j.pretendArgs,
+		[]string{"--", "-v", "--fail-clean=y"}, j.colorArgs, j.excludeArgs, j.emergeOpts))
 }
 
 // rebuildDependencies builds again, with glus revdep, the packages whose programs and libraries need a library that
-// is gone.
+// is gone. The -p of a pretend run keeps glus revdep to what emerge would build.
 func (j *job) rebuildDependencies() int {
-	return j.run.command(commandFlags{},
-		concat([]string{j.sys.glus, "revdep", "--", "-v", "--fail-clean", "y"}, j.emergeArgs()), nil)
+	return j.run.pretendCommand(concat([]string{j.sys.glus, "revdep"}, j.pretendArgs,
+		[]string{"--", "-v", "--fail-clean", "y"}, j.emergeArgs()))
 }
 
 // changeVersions re-executes systemd when the version that runs is not the one installed, as after a run, this one

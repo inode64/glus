@@ -314,8 +314,10 @@ attempted:
     [docs/clients.md](docs/clients.md#removing-unused-packages)). Then rebuild
     preserved packages, rebuild Perl packages, and run `glus revdep` to find
     and repair binaries linked against missing or updated libraries.
-    `glus revdep` runs when `--check` is on, the default, and not while
-    pretending. Perl maintenance is skipped in effective binary-only mode
+    `glus revdep` runs when `--check` is on, the default. While pretending,
+    `glus perl-cleaner` and `glus revdep` only show what emerge would build,
+    with their `-p`, so that a Perl that cannot be updated fails the pretend
+    run as it would fail the real one. Perl maintenance is skipped in effective binary-only mode
     (`only`, or `autoonly` when binary packages are available), with the reason
     included in the final summary. Modes that allow source builds run
     `glus perl-cleaner`, which builds from source without the binary package
