@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -206,6 +207,24 @@ func TestBrokenConfigurationIsAUsageError(t *testing.T) {
 	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
 	if status != cli.ExitUsage || !strings.Contains(stderr.String(), "make.conf") {
 		t.Errorf("Run() = %d, stderr %q", status, stderr.String())
+	}
+}
+
+func TestTreeThatIsNotMountedIsReportedAsSuch(t *testing.T) {
+	t.Parallel()
+
+	// The repositories, with the profile, are shared over NFS and mounted on demand: below the mount point lies
+	// an empty directory, where the profile link leads nowhere.
+	tree := system(t)
+	tree.File("/etc/fstab", "server:/var/db/repos /var/db/repos nfs noauto 0 0\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
+	if status != cli.ExitUsage || stdout.String() != "" ||
+		stderr.String() != "glus etc-update: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Errorf("Run() with the tree not mounted = %d, stdout %q, stderr %q", status, stdout.String(),
+			stderr.String())
 	}
 }
 

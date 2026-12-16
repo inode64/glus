@@ -123,6 +123,12 @@ The paths given instead of `CONFIG_PROTECT` are absolute, of the system at
 `--root`: a relative one is refused, as it would not be taken from the current
 directory.
 
+When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
+that is not mounted, such as a `/usr/portage` shared over NFS that
+`glus update` mounts only while it runs, `glus etc-update` stops with status 2
+and names the mount point: without the profile, it cannot tell
+`CONFIG_PROTECT`.
+
 A directory that cannot be read is reported and makes the run incomplete; what
 was found elsewhere is still listed.
 
@@ -164,5 +170,5 @@ them with the hint `config_backup`.
 | --- | --- |
 | 0 | No updates left; with `--preen`, also when some need a review |
 | 1 | Updates left |
-| 2 | Usage, configuration or terminal error |
+| 2 | Usage, configuration or terminal error, such as a tree that is not mounted |
 | 3 | Incomplete: a directory could not be read or an update could not be merged |
