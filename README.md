@@ -1,6 +1,17 @@
 # Glus
 
-Gentoo Linux Utility Suite
+**Automate package maintenance on Gentoo, Debian and Ubuntu.**
+
+[Installation](#installation) · [Usage](#usage) · [Debian and Ubuntu](#debian-and-ubuntu) · [MCP](#mcp-diagnostics)
+
+Start with a read-only diagnosis before planning an update.
+
+```sh
+glus doctor
+```
+
+On Gentoo, check for pending configuration updates, preserved libraries and outdated profiles.
+The [INODE64 overlay](https://github.com/inode64/inode64-overlay) includes a live ebuild for glus.
 
 Glus is a set of maintenance tools for Gentoo Linux systems, which also serve
 Debian and Ubuntu (see [Debian and Ubuntu](#debian-and-ubuntu)), and Go packages
@@ -24,8 +35,9 @@ Debian and Ubuntu:
   summaries and the output of their commands. See [docs/update.md](docs/update.md#following-the-runs);
 * `glus doctor`, which tells what the system needs without changing anything:
   a deprecated profile, a tree or an update that is too old, unread news,
-  pending configuration updates and preserved libraries, packages without
-  ebuild, masked, of a banned EAPI or without binary package, older slots of gcc,
+  pending configuration updates, preserved libraries, interrupted merges,
+  ebuilds the build user cannot read, packages without ebuild, masked, of a
+  banned EAPI or without binary package, older slots of gcc,
   Python and LLVM that nothing needs, services to restart, a pending reboot, a
   `/boot` that is not mounted or is full, and too little free space, as text or
   JSON. See [docs/doctor.md](docs/doctor.md);

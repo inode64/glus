@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 )
 
@@ -218,7 +219,13 @@ func SplitIUSE(value string) ([]string, []string) {
 // the profiles/categories of any repository names.
 func (s *Set) Packages() []string {
 	packages := map[string]bool{}
-	categories := s.categories()
+
+	locations := make([]string, len(s.repos))
+	for index, item := range s.repos {
+		locations[index] = item.Location
+	}
+
+	categories := Categories(s.root, locations)
 
 	for _, item := range s.repos {
 		for category := range categories {
@@ -238,12 +245,13 @@ func (s *Set) Packages() []string {
 	return slices.Sorted(maps.Keys(packages))
 }
 
-// categories are the categories that the profiles/categories of any repository names, as Portage takes them.
-func (s *Set) categories() map[string]bool {
+// Categories returns the shared set of package categories declared in profiles/categories
+// across the given repositories. An overlay can use categories from its master.
+func Categories(root *fsroot.Root, locations []string) map[string]bool {
 	categories := map[string]bool{}
 
-	for _, item := range s.repos {
-		content, err := s.root.ReadFile(path.Join(item.Location, "profiles", "categories"))
+	for _, location := range locations {
+		content, err := root.ReadFile(path.Join(location, "profiles", "categories"))
 		if err != nil {
 			continue
 		}

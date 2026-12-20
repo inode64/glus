@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -29,6 +31,9 @@ func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 	t.Helper()
 
 	tree := portagetest.New(t)
+	tree.File(passwdFile, "portage:x:250:250::/var/lib/portage:/bin/false\n")
+	tree.File(groupFile, "portage:x:250:\n")
+	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
 	tree.Ebuild(portagetest.Main, "app-misc/kept-1", keywordsStable)
 	tree.Installed("app-misc/kept-1", "0", nil)
 	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
@@ -38,6 +43,7 @@ func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 
 	fix := newFixture(t, conf)
 	fix.sys.root = tree.Dir
+	fix.sys.owner = func(fs.FileInfo) (uint32, uint32) { return 250, 250 }
 	fix.portageSettings(t, "sandbox\n\n\n\n\n")
 
 	return fix, tree
@@ -80,6 +86,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         etc-update: no configuration updates pending\n",
 		"\n  ok         preserved-libs: none\n",
 		"\n  ok         merges: none interrupted\n",
+		"\n  ok         ebuild-permissions: portage can read 1 ebuild\n",
 		"\n  ok         no-ebuild: every installed package has its ebuild\n",
 		"\n  ok         masked: no installed package is masked by a package.mask\n",
 		"\n  skipped    eapi: the layout.conf of gentoo bans and deprecates no EAPI\n",
@@ -91,6 +98,122 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         modules: no package builds kernel modules\n",
 		"\n  ok         boot: 1.0T free\n",
 		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
+}
+
+func TestDoctorChecksEbuildsAsTheBuildUser(t *testing.T) {
+	t.Parallel()
+
+	const overlay = "/srv/overlay"
+
+	fix, tree := doctorFixture(t, "")
+	tree.Repo("extra", overlay, portagetest.Main)
+	tree.File(groupFile, "portage:x:250:\nshared:x:500:portage\n")
+	tree.Ebuild(portagetest.Main, "app-misc/unreadable-2", nil)
+	tree.Ebuild("extra", "app-misc/unreadable-1", nil)
+	tree.Ebuild("extra", "app-misc/locked-1", nil)
+	tree.File(overlay+"/app-misc/kept/files/other-1.ebuild", "")
+	tree.File(overlay+"/metadata/example/example-1.ebuild", "")
+
+	for name, mode := range map[string]fs.FileMode{
+		"shared": 0o640, "public": 0o644, "writable": 0o664, "group": 0o604,
+	} {
+		tree.Ebuild("extra", "app-misc/"+name+"-1", nil)
+
+		err := os.Chmod(filepath.Join(tree.Dir, overlay, "app-misc", name, name+"-1.ebuild"), mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fix.sys.owner = func(info fs.FileInfo) (uint32, uint32) {
+		switch info.Name() {
+		case "shared-1.ebuild":
+			return 0, 500
+		case "group-1.ebuild":
+			return 0, 250
+		case "kept-1.ebuild":
+			return 250, 0
+		}
+
+		if info.IsDir() && info.Name() != "locked" {
+			return 250, 250
+		}
+
+		return 0, 0
+	}
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout,
+		"attention  ebuild-permissions: 4 inaccessible paths",
+		portagetest.MainLocation+"/app-misc/unreadable/unreadable-2.ebuild (mode 0600): portage cannot read",
+		overlay+"/app-misc/unreadable/unreadable-1.ebuild (mode 0600): portage cannot read",
+		overlay+"/app-misc/locked (mode 0700): portage cannot enter",
+		overlay+"/app-misc/group/group-1.ebuild (mode 0604): portage cannot read")
+	assertLacks(t, got.stdout, "public-1.ebuild", "shared-1.ebuild", "writable-1.ebuild", "kept-1.ebuild",
+		"other-1.ebuild", "example-1.ebuild")
+}
+
+func TestDoctorChecksTheTargetOfAnEbuildInALegacyOverlay(t *testing.T) {
+	t.Parallel()
+
+	const link = "/srv/extra/app-misc/linked/linked-1.ebuild"
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/etc/portage/make.conf", "PORTDIR_OVERLAY=/srv/extra\nPORTAGE_USERNAME=builder\n")
+	tree.File(passwdFile, "builder:x:250:250::/srv:/bin/false\n")
+	tree.File("/srv/extra/profiles/repo_name", "extra\n")
+	tree.File("/srv/private/source", "")
+	vdbtest.Link(t, tree.Dir, link, "/srv/private/source")
+
+	fix.sys.owner = func(info fs.FileInfo) (uint32, uint32) {
+		if info.Name() == "private" {
+			return 0, 0
+		}
+
+		return 250, 250
+	}
+
+	got := fix.doctor(t, "--json")
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, `"name":"ebuild-permissions","state":"attention"`,
+		"/srv/private (mode 0700): builder cannot enter")
+}
+
+func TestDoctorSkipsOnlyTheUnmountedOverlay(t *testing.T) {
+	t.Parallel()
+
+	const overlay = "/var/db/repos/extra"
+
+	fix, tree := doctorFixture(t, "")
+	tree.Repo("extra", overlay, portagetest.Main)
+	tree.Ebuild("extra", "app-misc/hidden-1", nil)
+	fix.behave(t, "findmnt", `case "$*" in
+*'--output TARGET'*) printf '%s\n' `+overlay+` ;;
+esac`)
+
+	got := fix.doctor(t, "--json")
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, `"name":"ebuild-permissions","state":"ok",`+
+		`"summary":"portage can read 1 ebuild; skipped unmounted `+overlay+`"`)
+}
+
+func TestDoctorReportsIncompleteEbuildChecks(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/etc/portage/repos.conf/other.conf", "[other]\nlocation = /missing\n")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "unknown    ebuild-permissions: portage can read 1 ebuild; incomplete scan",
+		"/missing")
+
+	tree.File(passwdFile, "")
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "unknown    ebuild-permissions: missing build account: portage")
 }
 
 func TestDoctorUsesTheConfiguredPortageEnvironment(t *testing.T) {
@@ -235,11 +358,11 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	}
 
 	want := []string{
-		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "no-ebuild", "masked", "eapi",
-		"old-slots", "binpkgs", "restart", "kernel", "modules", "boot", "free-space",
+		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "ebuild-permissions",
+		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "kernel", "modules", "boot", "free-space",
 	}
 	if report.Attention != 13 || report.Host == "" || !slices.Equal(names, want) ||
-		!slices.Equal(report.Checks[11].Items, []string{"=app-misc/gone-1"}) {
+		!slices.Equal(report.Checks[12].Items, []string{"=app-misc/gone-1"}) {
 		t.Errorf("report %+v", report)
 	}
 }
@@ -299,7 +422,7 @@ esac`)
 	got := fix.doctor(t)
 	assertStatus(t, got, cli.ExitOK)
 
-	for _, name := range []string{"profile", "tree", "etc-update", "no-ebuild", "masked"} {
+	for _, name := range []string{"profile", "tree", "etc-update", "ebuild-permissions", "no-ebuild", "masked"} {
 		assertContains(t, got.stdout,
 			"\n  skipped    "+name+": "+portagetest.MainLocation+" is not mounted; glus update mounts it\n")
 	}

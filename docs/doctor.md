@@ -19,6 +19,7 @@ GLUS doctor on host: 4 checks need attention
   ok         etc-update: no configuration updates pending
   ok         preserved-libs: none
   ok         merges: none interrupted
+  ok         ebuild-permissions: portage can read 33900 ebuilds
   ok         no-ebuild: every installed package has its ebuild
   ok         masked: no installed package is masked by a package.mask
   ok         eapi: no package with an EAPI that gentoo bans; 106 with a deprecated EAPI (7)
@@ -58,6 +59,7 @@ restricted helper while the MCP server remains unprivileged.
 | `etc-update` | Portage set aside updates of configuration files |
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
 | `merges` | a merge stopped and left its directory in `/var/db/pkg`, as [glus lostfiles](lostfiles.md#merges-in-progress) tells |
+| `ebuild-permissions` | the build user cannot read an ebuild or traverse a directory on its path |
 | `no-ebuild` | installed packages have no ebuild in any repository: nothing updates them |
 | `masked` | a `package.mask` masks installed packages, as a repository does before it removes them |
 | `eapi` | installed packages were built with an EAPI that the main repository bans in its `metadata/layout.conf` |
@@ -81,6 +83,20 @@ them, with `binary: false`, or with `binary: auto` or `autoonly` and no
 `Packages` index in `PKGDIR`, and
 `free-space` with `min_free_gb: 0`. It is `unknown` when it could not be done,
 such as without a profile.
+
+`merges` checks `/var/db/pkg/CATEGORY/-MERGING-PACKAGE-VERSION` even when
+the repository is unmounted. It reports an interruption once the directory
+has been unchanged for at least an hour and no `emerge` or `ebuild` process
+is running. It also lists the versions still installed.
+
+`ebuild-permissions` checks the main tree and each configured overlay, including
+versions that have never been installed. It uses the file modes and the local
+account and groups of the build user (`portage` by default, configurable with
+`PORTAGE_USERNAME` and `PORTAGE_GRPNAME`). Both `0644` and `0664` allow reading
+an ebuild. A more restrictive mode can work too, depending on the owner and
+group. Each finding gives the path and mode. The check does not evaluate ACLs
+or run ebuilds. It skips unmounted repositories and reports an incomplete
+scan if it cannot inspect a path.
 
 `eapi` counts the packages of an EAPI that `layout.conf` deprecates, which the
 tree still uses, without asking for attention: building them again changes
