@@ -241,6 +241,14 @@ func unitNames(root *fsroot.Root, item service) [][]string {
 		names = append(names, []string{"php-fpm@" + phpVersion.FindString(item.name) + serviceSuffix})
 	}
 
+	// With no dot in SVCNAME, ${SVCNAME#*.} in the go2rtc script leaves the whole name.
+	if item.name == "go2rtc" && item.script == item.name {
+		info, err := root.Stat("/etc/go2rtc/go2rtc.yaml")
+		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			names = append(names, []string{"go2rtc@go2rtc.service"})
+		}
+	}
+
 	if terminal, found := strings.CutPrefix(item.name, "agetty."); found {
 		return append(names, []string{gettyUnit(terminal)})
 	}
@@ -260,11 +268,27 @@ func unitNames(root *fsroot.Root, item service) [][]string {
 // written, with %i, or with the escapes of systemd undone, with %I.
 func instanceOf(root *fsroot.Root, prefix, instance string) string {
 	template, found := findUnit(root, prefix+"@"+serviceSuffix)
-	if found && strings.Contains(unitText(root, template.file), "%I") {
+	if found && usesUnescapedInstance(unitText(root, template.file)) {
 		instance = escaped(instance)
 	}
 
 	return prefix + "@" + instance + serviceSuffix
+}
+
+// A description may show %I even when the program opens a file named with %i. Escaping a dash in that case
+// would give the program a literal \x2d in its file name.
+func usesUnescapedInstance(text string) bool {
+	for line := range strings.Lines(text) {
+		key, value, _ := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+
+		if key != "Description" && !strings.HasPrefix(key, "#") && !strings.HasPrefix(key, ";") &&
+			strings.Contains(value, "%I") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // gettyUnit is the unit that offers a login on terminal, as tty2 or ttyS0.

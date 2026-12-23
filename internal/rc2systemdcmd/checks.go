@@ -294,8 +294,8 @@ func (s *system) deviceFault(device string) string {
 
 	switch {
 	case slices.Contains(lines, "E:SYSTEMD_READY=0"):
-		return "udev tells systemd that the devices of these file systems are not ready, as when an initramfs " +
-			"without udev activates LVM"
+		return "These devices are not ready (SYSTEMD_READY=0) in " + udevRecords +
+			". Check whether the initramfs activates LVM without udev"
 	case record == "":
 		return "udev knows nothing of the devices of these file systems"
 	// udev records the links, not the name that the kernel gives, as /dev/sda1.

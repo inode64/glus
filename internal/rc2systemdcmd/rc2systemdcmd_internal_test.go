@@ -179,7 +179,13 @@ func TestPretendTellsThePlanAndChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	fix := newFixture(t)
-	fix.opts.pretend = true
+
+	opts, err := parse([]string{"--dry-run", "--", "--jobs=2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.opts.pretend, fix.opts.emerge = opts.pretend, opts.emerge
 	before := fix.snapshot(t)
 
 	want := `Profile: default/linux/amd64, to default/linux/amd64/systemd
@@ -214,6 +220,11 @@ Nothing changed: --pretend only tells
 
 	if fix.snapshot(t) != before {
 		t.Error("--pretend changed the system")
+	}
+
+	_, err = os.Stat(fix.called)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("--dry-run ran emerge: %v", err)
 	}
 }
 
@@ -422,7 +433,8 @@ func TestMountsThatSystemdWouldWaitForAreInTheWay(t *testing.T) {
 		"ready":   {fstab: dataDisk + " /srv xfs noatime 0 0\n", record: "S:vg/data\nG:systemd\n", want: "", there: true},
 		"missing": {fstab: dataDisk + " /srv xfs noatime 0 0\n", record: "", want: "are not there", there: false},
 		"not ready": {
-			fstab: dataDisk + " /srv xfs noatime 0 0\n", record: "E:SYSTEMD_READY=0\n", want: "are not ready", there: true,
+			fstab: dataDisk + " /srv xfs noatime 0 0\n", record: "E:SYSTEMD_READY=0\n",
+			want: "are not ready (SYSTEMD_READY=0)", there: true,
 		},
 		"without the link": {
 			fstab: dataDisk + " /srv xfs noatime 0 0\n", record: "S:mapper/vg-data\n", want: "does not record", there: true,
@@ -473,6 +485,21 @@ func TestAMountWithNofailIsOnlyTold(t *testing.T) {
 		!strings.Contains(stdout, "Note: The devices of these file systems are not there: systemd "+
 			"would wait for them, and go on:\n  /srv ("+dataDisk+")\n") {
 		t.Errorf("run() = %d, stdout\n%s", status, stdout)
+	}
+}
+
+func TestPlanCountsBlockedMountsAndServicesButNotNotes(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.opts.pretend = true
+	fix.tree.File(fstabFile, "/dev/a /a xfs defaults 0 0\n/dev/b /b xfs defaults 0 0\n/dev/c /c xfs nofail 0 0\n")
+	fix.tree.File(packageUse+"/local", "sys-power/nut -systemd\n")
+
+	status, stdout, stderr := fix.run(t)
+	if status != exitBlocked || stderr != "" ||
+		!strings.HasSuffix(stdout, "3 items block the conversion.\n"+pretendText) {
+		t.Errorf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
 	}
 }
 
@@ -602,6 +629,19 @@ func TestParse(t *testing.T) {
 	status := Run(t.Context(), []string{"--help"}, &stdout, &stderr)
 	if status != cli.ExitOK || stdout.String() != usage || stderr.Len() != 0 {
 		t.Errorf("Run(--help) = %d, stdout %q, stderr %q", status, stdout.String(), stderr.String())
+	}
+}
+
+func TestMisplacedPretendCannotStartAConversion(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"-p", "-pv", "--pretend", "--dry-run"} {
+		for _, args := range [][]string{{"--", "--jobs=2", arg}, {"--skip", arg}} {
+			_, err := parse(args)
+			if err == nil {
+				t.Errorf("parse(%q) would change the system", args)
+			}
+		}
 	}
 }
 

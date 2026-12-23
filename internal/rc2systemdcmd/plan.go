@@ -171,6 +171,16 @@ func (p *plan) text() string {
 	lines = append(lines, remarkLines("In the way: ", p.blockers)...)
 	lines = append(lines, remarkLines("Note: ", p.notes)...)
 
+	// A single remark can list many mounts or services. Count those individually and leave the notes out.
+	blocked := 0
+	for _, group := range p.blockers {
+		blocked += len(group.items)
+	}
+
+	if blocked > 0 {
+		lines = append(lines, cli.Plural(blocked, "item blocks", "items block")+" the conversion.")
+	}
+
 	return strings.Join(lines, "\n") + "\n"
 }
 

@@ -5,7 +5,7 @@ systemd. It first tells everything it would do and what is in the way, and with
 anything in the way it changes nothing.
 
 ```sh
-glus rc2systemd -p                              # tell the plan, and change nothing
+glus rc2systemd --dry-run                       # show the plan and change nothing
 glus rc2systemd                                 # convert the system
 glus rc2systemd --unit cam=cam@door.service     # the unit of a service, when glus finds none
 glus rc2systemd --skip old                      # leave a service without a unit
@@ -50,6 +50,12 @@ The interfaces of `netifrc` stay with it: `net.eth0` becomes `net@eth0.service`
 and still reads `/etc/conf.d/net`. A drop-in, `openrc.conf`, gives each one the
 order that OpenRC gave it, with its `rc_net_*_need` and the like.
 
+For `go2rtc`, the OpenRC script uses the service name when it has no instance
+suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
+`go2rtc@go2rtc.service` when there is no `go2rtc.service`. A named instance
+such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
+uses `%i` for the file name.
+
 ## What is in the way
 
 Any of these keeps the conversion from starting, and `--pretend` exits with 1:
@@ -62,7 +68,9 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
 * a file system of `fstab` whose device systemd would wait for in vain, and
   then start in the emergency mode, without the network. systemd learns of the
   devices from udev alone. An initramfs that activates LVM without udev leaves
-  the volumes working for OpenRC, and not ready for systemd: use one that runs
+  the volumes working for OpenRC, and not ready for systemd. The plan reports
+  `SYSTEMD_READY=0` when udev records it under `/run/udev/data`. Check how the
+  initramfs activates the volumes. If it bypasses udev, use one that runs
   udev, restart with OpenRC, and run `glus rc2systemd -p` again. File systems with
   `noauto` do not count, and those with `nofail` are only a note;
 * a service without a unit. The plan tells why: no unit has its name, its
@@ -70,6 +78,15 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   package, with the file and the line. Give the unit with `--unit`, write one in
   `/etc/systemd/system`, or leave the service out with `--skip`;
 * a file of `/etc/conf.d` that glus cannot read, as one with shell code.
+
+For an unresolved OpenVPN service such as `openvpn.office`, glus checks
+`/etc/openvpn/office.conf` for an explicit client or server mode. When it
+finds the corresponding standard template, the plan shows the unit and the
+path it expects, such as `/etc/openvpn/client/office.conf`. A `remote` line
+alone does not identify a client. The service stays blocked so you can check
+relative paths, DNS, up/down scripts and privileges before selecting the
+unit with `--unit`. This option neither moves the configuration nor copies
+the behavior of the OpenRC script.
 
 ## What it leaves to you
 
@@ -94,11 +111,13 @@ It does not check the firewall, nor that each service works with its unit.
 
 | Option | Meaning |
 | --- | --- |
-| `-p`, `--pretend` | Tell what it would do and what is in the way, and change nothing. |
+| `-p`, `--pretend`, `--dry-run` | Show the plan and any blockers without writing files or running emerge. |
 | `--unit SERVICE=UNIT[,UNIT...]` | Enable these units for a service, where glus finds none or another one. |
 | `--skip SERVICE` | Leave a service without a unit: systemd will not start it. |
 
-`--unit` and `--skip` can be repeated.
+`--unit` and `--skip` can be repeated. Put the simulation option before `--`.
+glus rejects `-- -p`, `-- -pv`, `-- --pretend` and `-- --dry-run` because
+options after `--` reach emerge only after glus has changed the system.
 
 Exit status: 0 done, or nothing is in the way with `--pretend`; 1 something is
 in the way, or could not be changed; 2 usage errors; 3 incomplete: the system

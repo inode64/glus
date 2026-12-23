@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -36,12 +37,13 @@ systemd would wait for in vain, USE flags of /etc/portage that turn systemd off,
 any of them, it tells them and changes nothing.
 
 Options:
-  -p, --pretend         tell what it would do and what is in the way, and change nothing
+  -p, --pretend, --dry-run
+                        tell what it would do and what is in the way, and change nothing
       --unit SERVICE=UNIT[,UNIT...]
                         enable these units for a service of OpenRC, where glus finds none or another one
       --skip SERVICE    leave a service of OpenRC without a unit: systemd will not start it
 
---unit and --skip can be repeated. The options after -- go to emerge.
+--unit and --skip can be repeated. Put --dry-run before --. The options after -- go to emerge.
 
 Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in the way, or could not be changed;
 2 usage errors; 3 incomplete: the system could not be read; else the status of emerge.
@@ -56,9 +58,12 @@ const (
 )
 
 var (
-	errUnit = errors.New("--unit takes SERVICE=UNIT[,UNIT...], with the suffix of the units, such as .service")
-	errSkip = errors.New("--skip takes the name of a service")
-	errInit = errors.New("no runlevels in " + runlevelsDir + ": it converts a system that starts with OpenRC")
+	errUnit    = errors.New("--unit takes SERVICE=UNIT[,UNIT...], with the suffix of the units, such as .service")
+	errSkip    = errors.New("--skip takes the name of a service")
+	errInit    = errors.New("no runlevels in " + runlevelsDir + ": it converts a system that starts with OpenRC")
+	errPretend = errors.New("put --dry-run before -- to simulate the whole conversion")
+	// With -p in a group such as -pv, emerge alone would pretend, after glus had already changed the system.
+	emergePretend = regexp.MustCompile(`^(-[a-zA-Z]*p[a-zA-Z0-9]*|--(pretend|dry-run)(=.*)?)$`)
 )
 
 type options struct {
@@ -94,12 +99,17 @@ func parse(args []string) (*options, error) {
 
 	flags.BoolVar(&opts.pretend, "p", false, "")
 	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	flags.BoolVar(&opts.pretend, "dry-run", false, "")
 	flags.Func("unit", "", opts.addUnit)
 	flags.Func("skip", "", opts.addSkip)
 
 	emerge, err := cli.EmergeArgs(flags, args)
 	if err != nil {
 		return nil, err
+	}
+
+	if slices.ContainsFunc(emerge, emergePretend.MatchString) {
+		return nil, errPretend
 	}
 
 	opts.emerge = emerge
@@ -112,7 +122,7 @@ func (o *options) addUnit(value string) error {
 	service, list, found := strings.Cut(value, "=")
 	names := strings.Split(list, ",")
 
-	if !found || service == "" ||
+	if !found || !serviceName(service) ||
 		slices.ContainsFunc(names, func(name string) bool { return !unitName.MatchString(name) }) {
 		return errUnit
 	}
@@ -124,13 +134,18 @@ func (o *options) addUnit(value string) error {
 
 // addSkip takes the value of --skip.
 func (o *options) addSkip(value string) error {
-	if value == "" || strings.Contains(value, "/") {
+	if !serviceName(value) {
 		return errSkip
 	}
 
 	o.skip[value] = true
 
 	return nil
+}
+
+// A missing argument to --skip must not swallow a following --dry-run and turn the plan into a conversion.
+func serviceName(name string) bool {
+	return name != "" && !strings.HasPrefix(name, "-") && !strings.Contains(name, "/")
 }
 
 func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {

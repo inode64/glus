@@ -223,6 +223,14 @@ func (s *system) turnedOff(pkg vdb.Package, flag string) string {
 
 // unmatched tells why the service has no unit, or that its package installs it once it is built with USE=systemd.
 func (s *system) unmatched(item *service) {
+	if item.script == openVPN {
+		if hint := s.openVPNHint(item.name); hint != "" {
+			item.why = hint
+
+			return
+		}
+	}
+
 	owner := item.owner
 	if item.script == "php-fpm" {
 		owner = phpPackage
