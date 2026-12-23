@@ -35,9 +35,9 @@ func unitDirectoryBase(key string) string {
 	}
 }
 
-// unitDirs are the directories of systemd's system units by priority: a unit replaces those of the same name in
+// UnitDirs are the directories of systemd's system units by priority: a unit replaces those of the same name in
 // later directories. Those below /run are left out, since the running system generates what they hold.
-func unitDirs() []string {
+func UnitDirs() []string {
 	return []string{
 		"/etc/systemd/system", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system",
 		"/lib/systemd/system",
@@ -54,7 +54,7 @@ type unitSetting struct {
 // starts them, as ConfigurationDirectory= makes /etc/colord for colord.service, and collects them in dirs as
 // tmpfiles.d entries. Drop-ins are not read.
 func (s *Scanner) noteUnits(dirs map[string]*tmpfilesDir) {
-	for _, config := range s.packageConfigs(unitDirs(), unitSuffix) {
+	for _, config := range s.packageConfigs(UnitDirs(), unitSuffix) {
 		owner := s.index.Packages()[config.pkg]
 
 		for _, entry := range readUnitDirectories(s.cfg.Root, config.name) {

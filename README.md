@@ -127,6 +127,11 @@ Debian and Ubuntu:
   modules for another Perl, or link to another `libperl`, after an update of
   Perl, as `perl-cleaner --all` does, and removes the files that the old Perl
   is known to leave behind. See [docs/perl-cleaner.md](docs/perl-cleaner.md);
+* `glus rc2systemd`, which converts a system that starts with OpenRC to start with
+  systemd: the settings, the profile, the packages and the units of its
+  services. It first tells what would keep systemd from starting the system,
+  and leaves OpenRC as the init until the kernel gets `init=`. See
+  [docs/rc2systemd.md](docs/rc2systemd.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -254,8 +259,8 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `status`, `logs`, `mcp` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
-`config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `revdep`,
-`webapps` and `world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
+`config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,
+`revdep`, `webapps` and `world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
 list them. The guides of the other commands in [docs](docs) have a section on
 Debian and Ubuntu, and [docs/update.md](docs/update.md#debian-and-ubuntu) tells
 the maintenance run.
@@ -894,7 +899,7 @@ which follow their runs, and `glus audit`, `glus binpkg-check`,
 `glus config-check`, `glus doctor`, `glus ebuild-diff`, `glus eclean`,
 `glus emerge`, `glus etc-update`, `glus history`, `glus inventory`,
 `glus kernel`, `glus lostfiles`, `glus mcp`, `glus perl-cleaner`,
-`glus qcheck`, `glus query`, `glus revdep`, `glus security` and
+`glus qcheck`, `glus query`, `glus rc2systemd`, `glus revdep`, `glus security` and
 `glus webapps`. Build it with `make build`;
 it lands in `bin/glus`.
 

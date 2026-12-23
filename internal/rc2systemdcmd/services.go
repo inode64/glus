@@ -1,0 +1,389 @@
+package rc2systemdcmd
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+)
+
+const (
+	initScripts = "/etc/init.d"
+	confDir     = "/etc/conf.d"
+	localDir    = "/etc/local.d"
+	// openRCStarted holds a link for each service that runs, and openRCTree the dependencies between the services.
+	openRCStarted = "/run/openrc/started"
+	openRCTree    = "/run/openrc/deptree"
+	// localService runs the scripts of /etc/local.d, and localUnit is the unit that glus writes to do it.
+	localService = "local"
+	localUnit    = "openrc-local.service"
+	// netPrefix begins the services of netifrc, one per interface, and loopback is that of lo.
+	netPrefix = "net."
+	loopback  = "net.lo"
+	nutTarget = "nut.target"
+	// treeLimit bounds how much of the tree of dependencies is read.
+	treeLimit = 16 << 20
+)
+
+// kind is what becomes of a service of OpenRC.
+type kind uint8
+
+const (
+	// native is a service whose work systemd does itself.
+	native kind = iota
+	// converted is a service with units to enable.
+	converted
+	// onDemand is a service whose units need no enabling: udev, D-Bus or another unit starts them.
+	onDemand
+	// skipped is a service that --skip leaves without a unit.
+	skipped
+	// awaited is a service whose package installs its unit once it is built with USE=systemd.
+	awaited
+	// unmatched is a service without a unit.
+	unmatched
+)
+
+// service is a service of OpenRC and what becomes of it.
+type service struct {
+	name string
+	// script is the name of its script, its links followed: net.lo for net.eth0.
+	script string
+	// owner is the package that installed the script, or empty.
+	owner string
+	// neededBy is the service that needs it, for one that no runlevel starts.
+	neededBy string
+	// why tells why it has no unit.
+	why   string
+	units []unit
+	kind  kind
+}
+
+// dependency matches the lines of the tree of dependencies that name a service, what it needs and what it provides.
+var dependency = regexp.MustCompile(`^depinfo_(\d+)_(service|ineed|iprovide)(?:_\d+)?='([^']*)'$`)
+
+// phpVersion is the version at the end of the name of a service of PHP-FPM, as in php8.4 or php-fpm-php8.4.
+var phpVersion = regexp.MustCompile(`\d+\.\d+$`)
+
+// loopbackSettings matches a setting of netifrc that gives lo more than the addresses that systemd gives it.
+var loopbackSettings = regexp.MustCompile(`(?m)^\s*(config|routes)_lo=`)
+
+// renamed are the units of a service whose package calls them something else, or none.
+func renamed(name string) []string {
+	return map[string][]string{
+		"clamd":          {"clamav-daemon.service"},
+		"cupsd":          {"cups.service"},
+		"dhcpd":          {"dhcpd4.service"},
+		"dhcrelay":       {"dhcrelay4.service"},
+		"dmeventd":       {"dm-event.service"},
+		"freshclam":      {"clamav-freshclam.service"},
+		"ip6tables":      {"ip6tables-restore.service"},
+		"iptables":       {"iptables-restore.service"},
+		"lvm-monitoring": {"lvm2-monitor.service"},
+		"mdadm":          {"mdmonitor.service"},
+		"mysql":          {"mysqld.service"},
+		"nfs":            {"nfs-server.service"},
+		"nfsclient":      {"nfs-client.target"},
+		"nftables":       {"nftables-load.service"},
+		"ntp-client":     {"ntpdate.service"},
+		"radiusd":        {"freeradius.service"},
+		"rpc.idmapd":     {"nfs-idmapd.service"},
+		"rpc.statd":      {"rpc-statd.service"},
+		"spamd":          {"spamassassin.service"},
+		"syslog-ng":      {"syslog-ng@default.service"},
+		// nut.target starts the others, and the enumerator writes a unit for each driver of ups.conf.
+		"upsd":         {nutTarget, "nut-server.service"},
+		"upsdrv":       {nutTarget, "nut-driver.target", "nut-driver-enumerator.service"},
+		"upslog":       {nutTarget, "nut-logger.service"},
+		"upsmon":       {nutTarget, "nut-monitor.service"},
+		"vmware-tools": {"vmtoolsd.service"},
+	}[name]
+}
+
+// isNative tells whether systemd does the work of the service: that of the scripts of OpenRC itself and of udev,
+// and of those that assemble the disks, which udev does with systemd.
+func isNative(name, owner string) bool {
+	if slices.Contains([]string{"device-mapper", "lvm", "mdraid", "rpc.pipefs"}, name) {
+		return true
+	}
+
+	return !strings.HasPrefix(name, "agetty") && slices.Contains([]string{
+		"sys-apps/openrc", "sys-apps/opentmpfiles", "sys-apps/systemd-utils", "sys-auth/elogind",
+		"sys-fs/udev-init-scripts",
+	}, owner)
+}
+
+// services are the names of the services that the runlevels sysinit, boot and default start, sorted.
+func services(root *fsroot.Root) []string {
+	names, seen := map[string]bool{}, map[string]bool{}
+
+	for _, level := range []string{"sysinit", "boot", "default"} {
+		addLevel(root, level, names, seen)
+	}
+
+	return sortedKeys(names)
+}
+
+// addLevel adds to names the services of the runlevel, with those of the runlevels stacked on it, which are links
+// to their directories. seen are the runlevels read.
+func addLevel(root *fsroot.Root, level string, names, seen map[string]bool) {
+	if seen[level] {
+		return
+	}
+
+	seen[level] = true
+
+	entries, err := root.ReadDir(path.Join(runlevelsDir, level))
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		switch {
+		case strings.HasPrefix(entry.Name(), "."):
+		case isDir(root, path.Join(runlevelsDir, level, entry.Name())):
+			addLevel(root, entry.Name(), names, seen)
+		default:
+			names[entry.Name()] = true
+		}
+	}
+}
+
+// running are the services that OpenRC runs, sorted.
+func running(root *fsroot.Root) []string {
+	entries, err := root.ReadDir(openRCStarted)
+	if err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+
+	return names
+}
+
+// dependencies are what each service needs, and the services that provide each name, by OpenRC's tree of them.
+func dependencies(root *fsroot.Root) (map[string][]string, map[string][]string) {
+	needs, providers, names := map[string][]string{}, map[string][]string{}, map[string]string{}
+
+	content, err := root.ReadFileLimit(openRCTree, treeLimit)
+	if err != nil {
+		return needs, providers
+	}
+
+	// The line that names a service comes before those that tell of it.
+	for line := range strings.Lines(string(content)) {
+		match := dependency.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			continue
+		}
+
+		index, value := match[1], match[3]
+
+		switch match[2] {
+		case "service":
+			names[index] = value
+		case "ineed":
+			needs[names[index]] = append(needs[names[index]], value)
+		default:
+			providers[value] = append(providers[value], names[index])
+		}
+	}
+
+	return needs, providers
+}
+
+// needed are the services that run because one of enabled needs them, though no runlevel starts them, with the
+// service that needs each one.
+func needed(root *fsroot.Root, enabled []string) map[string]string {
+	needs, providers := dependencies(root)
+	active := running(root)
+	found := map[string]string{}
+
+	for pending := slices.Clone(enabled); len(pending) > 0; pending = pending[1:] {
+		for _, need := range needs[pending[0]] {
+			for _, name := range append([]string{need}, providers[need]...) {
+				if found[name] == "" && slices.Contains(active, name) && !slices.Contains(enabled, name) {
+					found[name] = pending[0]
+					pending = append(pending, name)
+				}
+			}
+		}
+	}
+
+	return found
+}
+
+// scriptOf is the name of the script of the service, its links followed, and whether there is one.
+func scriptOf(root *fsroot.Root, name string) (string, bool) {
+	resolved, err := root.Realpath(path.Join(initScripts, name))
+	if err != nil {
+		return "", false
+	}
+
+	return path.Base(resolved), true
+}
+
+// unitNames are the names that the units of the service may have, the likeliest first.
+func unitNames(root *fsroot.Root, item service) [][]string {
+	var names [][]string
+
+	if other := renamed(item.name); len(other) > 0 {
+		names = append(names, other)
+	}
+
+	names = append(names, []string{item.name + serviceSuffix})
+
+	if item.script == "php-fpm" {
+		names = append(names, []string{"php-fpm@" + phpVersion.FindString(item.name) + serviceSuffix})
+	}
+
+	if terminal, found := strings.CutPrefix(item.name, "agetty."); found {
+		return append(names, []string{gettyUnit(terminal)})
+	}
+
+	// A service that links to the script of another one is an instance of it: net.eth0, openvpn.office.
+	prefix := strings.TrimSuffix(item.script, ".lo")
+
+	instance, found := strings.CutPrefix(item.name, prefix+".")
+	if found && instance != "" {
+		names = append(names, []string{instanceOf(root, prefix, instance)})
+	}
+
+	return names
+}
+
+// instanceOf is the unit of instance by the template of prefix. The template tells whether it takes the instance as
+// written, with %i, or with the escapes of systemd undone, with %I.
+func instanceOf(root *fsroot.Root, prefix, instance string) string {
+	template, found := findUnit(root, prefix+"@"+serviceSuffix)
+	if found && strings.Contains(unitText(root, template.file), "%I") {
+		instance = escaped(instance)
+	}
+
+	return prefix + "@" + instance + serviceSuffix
+}
+
+// gettyUnit is the unit that offers a login on terminal, as tty2 or ttyS0.
+func gettyUnit(terminal string) string {
+	if virtualTerminal.MatchString(terminal) {
+		return "getty@" + terminal + serviceSuffix
+	}
+
+	return "serial-getty@" + escaped(terminal) + serviceSuffix
+}
+
+// resolve tells what becomes of the service: its units, or why it has none.
+func (s *system) resolve(name, neededBy string) service {
+	script, _ := scriptOf(s.root, name)
+	item := service{
+		name: name, script: script, owner: s.ownerOf(path.Join(initScripts, script)), neededBy: neededBy, why: "",
+		units: nil, kind: unmatched,
+	}
+
+	given := s.opts.units[name]
+
+	switch {
+	case s.opts.skip[name]:
+		item.kind = skipped
+	case len(given) > 0:
+		s.takeGiven(&item, given)
+	case name == localService && len(localScripts(s.root)) > 0:
+		item.kind, item.units = converted, []unit{{name: localUnit, file: path.Join(systemUnits, localUnit)}}
+	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings():
+		item.kind = native
+	default:
+		s.match(&item)
+	}
+
+	return item
+}
+
+// takeGiven gives the service the units of --unit.
+func (s *system) takeGiven(item *service, names []string) {
+	units, lacking := findUnits(s.root, names)
+	if lacking != "" {
+		item.why = "--unit names " + lacking + ", which does not exist or is masked"
+
+		return
+	}
+
+	item.units = units
+	s.settle(item)
+}
+
+// match looks for the units of the service by their names.
+func (s *system) match(item *service) {
+	for _, names := range unitNames(s.root, *item) {
+		units, lacking := findUnits(s.root, names)
+		if lacking == "" {
+			item.units = units
+			s.settle(item)
+
+			return
+		}
+	}
+
+	s.unmatched(item)
+}
+
+// findUnits are the units called names, or the name of the first one that the system lacks.
+func findUnits(root *fsroot.Root, names []string) ([]unit, string) {
+	units := make([]unit, 0, len(names))
+
+	for _, name := range names {
+		found, exists := findUnit(root, name)
+		if !exists {
+			return nil, name
+		}
+
+		units = append(units, found)
+	}
+
+	return units, ""
+}
+
+// settle tells whether the units of the service need enabling.
+func (s *system) settle(item *service) {
+	item.kind = onDemand
+
+	for _, found := range item.units {
+		install := readInstall(unitText(s.root, found.file), "")
+		if install.installs() {
+			item.kind = converted
+		}
+	}
+}
+
+// loopbackSettings tells whether netifrc gives lo addresses or routes of its own.
+func (s *system) loopbackSettings() bool {
+	return loopbackSettings.MatchString(confText(s.root, "net"))
+}
+
+// localScripts are the scripts of /etc/local.d that OpenRC runs when the system starts or stops.
+func localScripts(root *fsroot.Root) []string {
+	entries, err := root.ReadDir(localDir)
+	if err != nil {
+		return nil
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		info, err := root.Stat(path.Join(localDir, entry.Name()))
+		if err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 &&
+			slices.Contains([]string{".start", ".stop"}, path.Ext(entry.Name())) {
+			names = append(names, entry.Name())
+		}
+	}
+
+	return names
+}
+
+// confText is the file of /etc/conf.d called name, or empty.
+func confText(root *fsroot.Root, name string) string {
+	return unitText(root, path.Join(confDir, name))
+}

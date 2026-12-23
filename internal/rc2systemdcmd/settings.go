@@ -1,0 +1,386 @@
+package rc2systemdcmd
+
+import (
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"uuid"
+
+	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+const (
+	adjtime    = "/etc/adjtime"
+	sysctlConf = "/etc/sysctl.conf"
+	machineID  = "/etc/machine-id"
+	netifrc    = "net"
+	// sysvUtils is the flag that puts the init of systemd in place of that of sysvinit.
+	sysvUtils = "sysv-utils"
+	// ownUse is the file of package.use that glus writes, which comes after the others.
+	ownUse = "zz-glus-rc2systemd"
+	// adjtimeLines are the lines of adjtime: the drift, the last adjustment, and UTC or LOCAL.
+	adjtimeLines = 3
+	written      = "# Written by glus rc2systemd"
+)
+
+// localUnitText is the unit that runs the scripts of /etc/local.d as OpenRC does: every one, whatever the others
+// return, when the system has started and when it stops.
+const localUnitText = written + `, to run the scripts of /etc/local.d as the service local of OpenRC does.
+[Unit]
+Description=Scripts of /etc/local.d
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for script in /etc/local.d/*.start; do [ -x "$$script" ] && "$$script"; done; true'
+ExecStop=/bin/sh -c 'for script in /etc/local.d/*.stop; do [ -x "$$script" ] && "$$script"; done; true'
+
+[Install]
+WantedBy=multi-user.target
+`
+
+// notWord matches what a name cannot hold in a variable of the shell, which OpenRC writes as "_".
+var notWord = regexp.MustCompile(`\W`)
+
+// order matches a setting of OpenRC that orders a service among others, in rc.conf or in /etc/conf.d, where it may
+// name the service.
+var order = regexp.MustCompile(`(?m)^\s*rc_(?:(\w+)_)?(need|want|use|after|before|provide)=["']?([^"'\n#]*)`)
+
+// setting is a file, or a link when it has a target, that systemd reads in place of a setting of OpenRC.
+type setting struct {
+	name, content, target string
+	// from tells where its content comes from.
+	from string
+}
+
+// starts tells whether a runlevel starts the service called name.
+func (s *system) starts(name string) bool {
+	return slices.ContainsFunc(s.items, func(item service) bool { return item.name == name })
+}
+
+// settings are the files that the system lacks to keep under systemd what it sets for OpenRC, and the problems of
+// the files that could not be read.
+func (s *system) settings() ([]setting, []string) {
+	var (
+		list     []setting
+		problems []string
+	)
+
+	for _, convert := range []func() ([]setting, error){
+		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.keepInit,
+	} {
+		found, err := convert()
+		if err != nil {
+			problems = append(problems, err.Error())
+		}
+
+		list = append(list, found...)
+	}
+
+	return list, problems
+}
+
+// conf are the settings of the file of /etc/conf.d called name.
+func (s *system) conf(name string) (map[string]string, error) {
+	return config.ReadVars(s.root, path.Join(confDir, name), nil)
+}
+
+// lacks tells whether the file name is missing or empty.
+func (s *system) lacks(name string) bool {
+	return strings.TrimSpace(unitText(s.root, name)) == ""
+}
+
+func (s *system) hostname() ([]setting, error) {
+	const file = "/etc/hostname"
+
+	vars, err := s.conf("hostname")
+	if err != nil || vars["hostname"] == "" || !s.lacks(file) {
+		return nil, err
+	}
+
+	return []setting{{
+		name: file, content: vars["hostname"] + "\n", target: "", from: path.Join(confDir, "hostname"),
+	}}, nil
+}
+
+// console gives the keyboard and the font of the console.
+func (s *system) console() ([]setting, error) {
+	const (
+		file  = "/etc/vconsole.conf"
+		keys  = "keymaps"
+		fonts = "consolefont"
+	)
+
+	if !s.lacks(file) {
+		return nil, nil
+	}
+
+	var content, from []string
+
+	for _, source := range []struct{ service, variable, key string }{
+		{service: keys, variable: "keymap", key: "KEYMAP"},
+		{service: fonts, variable: "consolefont", key: "FONT"},
+		{service: fonts, variable: "consoletranslation", key: "FONT_MAP"},
+		{service: fonts, variable: "unicodemap", key: "FONT_UNIMAP"},
+	} {
+		vars, err := s.conf(source.service)
+		if err != nil {
+			return nil, err
+		}
+
+		// keymap may name more tables to load over the first, as "es euro2"; KEYMAP takes one.
+		words := strings.Fields(vars[source.variable])
+		if len(words) == 0 || !s.starts(source.service) {
+			continue
+		}
+
+		content = append(content, source.key+"="+words[0]+"\n")
+		from = append(from, path.Join(confDir, source.service))
+	}
+
+	if len(content) == 0 {
+		return nil, nil
+	}
+
+	return []setting{{
+		name: file, content: strings.Join(content, ""), target: "", from: strings.Join(slices.Compact(from), " and "),
+	}}, nil
+}
+
+// clock tells systemd, on the third line of adjtime, whether the clock of the hardware keeps the local time.
+func (s *system) clock() ([]setting, error) {
+	const service = "hwclock"
+
+	vars, err := s.conf(service)
+	if err != nil || !s.starts(service) {
+		return nil, err
+	}
+
+	wanted, current := "UTC", "UTC"
+	if strings.EqualFold(vars["clock"], "local") {
+		wanted = "LOCAL"
+	}
+
+	lines := strings.Split(unitText(s.root, adjtime), "\n")
+	if len(lines) < adjtimeLines {
+		lines = []string{"0.0 0 0.0", "0", ""}
+	}
+
+	if last := strings.TrimSpace(lines[adjtimeLines-1]); last != "" {
+		current = last
+	}
+
+	if wanted == current {
+		return nil, nil
+	}
+
+	return []setting{{
+		name: adjtime, content: strings.Join(append(lines[:adjtimeLines-1:adjtimeLines-1], wanted), "\n") + "\n",
+		target: "", from: path.Join(confDir, service) + ", which keeps the clock in " + wanted,
+	}}, nil
+}
+
+// modules gives the modules to load, and their options.
+func (s *system) modules() ([]setting, error) {
+	const service = "modules"
+
+	vars, err := s.conf(service)
+	if err != nil || !s.starts(service) {
+		return nil, err
+	}
+
+	var list []setting
+
+	from := path.Join(confDir, service)
+
+	if names := strings.Fields(vars[service]); len(names) > 0 {
+		list = append(list, setting{
+			name: "/etc/modules-load.d/openrc.conf", content: strings.Join(names, "\n") + "\n", target: "", from: from,
+		})
+	}
+
+	var options []string
+
+	for _, key := range sortedKeys(vars) {
+		module, found := strings.CutPrefix(strings.TrimSuffix(key, "_args"), "module_")
+		if found && strings.HasSuffix(key, "_args") && vars[key] != "" {
+			options = append(options, "options "+module+" "+vars[key]+"\n")
+		}
+	}
+
+	if len(options) > 0 {
+		list = append(list, setting{
+			name: "/etc/modprobe.d/openrc.conf", content: strings.Join(options, ""), target: "", from: from,
+		})
+	}
+
+	return slices.DeleteFunc(list, func(item setting) bool { return !s.lacks(item.name) }), nil
+}
+
+// sysctl links sysctl.conf, which systemd does not read, from a directory that it reads.
+func (s *system) sysctl() ([]setting, error) {
+	const link = "99-sysctl.conf"
+
+	if s.lacks(sysctlConf) {
+		return nil, nil
+	}
+
+	for _, dir := range []string{"/etc/sysctl.d", "/usr/lib/sysctl.d"} {
+		target, err := s.root.Realpath(path.Join(dir, link))
+		if err == nil && target == sysctlConf {
+			return nil, nil
+		}
+	}
+
+	return []setting{{
+		name: path.Join("/etc/sysctl.d", link), content: "", target: "../sysctl.conf", from: "systemd does not read it",
+	}}, nil
+}
+
+// identity gives the system an identifier: without one, systemd takes the start for the first of a new system,
+// enables the units of its presets and asks for the settings on the console.
+func (s *system) identity() ([]setting, error) {
+	current := strings.TrimSpace(unitText(s.root, machineID))
+	if current != "" && current != "uninitialized" {
+		return nil, nil
+	}
+
+	return []setting{{
+		name: machineID, content: strings.ReplaceAll(uuid.NewV4().String(), "-", "") + "\n", target: "",
+		from: "a new one: without it, systemd would set the system up as a new one",
+	}}, nil
+}
+
+func (s *system) local() ([]setting, error) {
+	file := path.Join(systemUnits, localUnit)
+	if !s.starts(localService) || len(localScripts(s.root)) == 0 || unitText(s.root, file) == localUnitText {
+		return nil, nil
+	}
+
+	return []setting{{name: file, content: localUnitText, target: "", from: "runs the scripts of " + localDir}}, nil
+}
+
+// keepInit keeps the init of sysvinit in /sbin while systemd has not started the system: the profiles of systemd
+// put that of systemd there, and with it neither OpenRC would start the system again nor reboot would work.
+func (s *system) keepInit() ([]setting, error) {
+	for _, pkg := range s.packages {
+		if pkg.CPV.CP() != systemdPackage {
+			continue
+		}
+
+		if s.turnedOff(pkg, sysvUtils) != "" ||
+			slices.Contains(s.database.Flags(pkg), vdb.Flag{Name: sysvUtils, Enabled: true}) {
+			return nil, nil
+		}
+	}
+
+	line := systemdPackage + " -" + sysvUtils + "\n"
+	file := path.Join(packageUse, ownUse)
+	content := written + ": sysvinit starts OpenRC until the kernel gets init=" + systemdProgram + ".\n" + line
+
+	if !isDir(s.root, packageUse) {
+		file, content = packageUse, unitText(s.root, packageUse)+line
+	}
+
+	if strings.HasSuffix(unitText(s.root, file), line) {
+		return nil, nil
+	}
+
+	return []setting{{
+		name: file, content: content, target: "", from: "keeps the init of sysvinit, which starts OpenRC",
+	}}, nil
+}
+
+// interfaces order the units of netifrc, whose template tells nothing of the network, of the device or of the
+// other interfaces: without it, a server that binds to an address may start before the address is there.
+func (s *system) interfaces() ([]setting, error) {
+	var list []setting
+
+	for _, item := range s.items {
+		name, found := strings.CutPrefix(item.name, netPrefix)
+		if !found || item.kind != converted || len(item.units) != 1 {
+			continue
+		}
+
+		drop := setting{
+			name:    path.Join(systemUnits, item.units[0].name+".d", "openrc.conf"),
+			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name,
+		}
+
+		if unitText(s.root, drop.name) != drop.content {
+			list = append(list, drop)
+		}
+	}
+
+	return list, nil
+}
+
+// interfaceOrder is the drop-in of the unit of the interface called name.
+func (s *system) interfaceOrder(name string) string {
+	lines := []string{written + ", from " + path.Join(confDir, netifrc) + ".", "[Unit]", "After=network-pre.target"}
+	network := []string{"Wants=network.target", "Before=network.target network-online.target"}
+
+	_, err := s.root.Lstat(path.Join("/sys/class/net", name, "device"))
+	if err == nil {
+		device := "sys-subsystem-net-devices-" + escaped(name) + ".device"
+		lines = append(lines, "Wants="+device, "After="+device)
+	}
+
+	own := "net_" + notWord.ReplaceAllString(name, "_")
+	settings := slices.Concat(
+		order.FindAllStringSubmatch(confText(s.root, netifrc), -1),
+		order.FindAllStringSubmatch(confText(s.root, netPrefix+name), -1),
+	)
+
+	for _, match := range settings {
+		if match[1] != own && match[1] != "" {
+			continue
+		}
+
+		if match[2] == "provide" && strings.Contains(match[3], "!net") {
+			network = nil
+
+			continue
+		}
+
+		for word := range strings.FieldsSeq(match[3]) {
+			lines = append(lines, s.orderLines(match[2], word)...)
+		}
+	}
+
+	return strings.Join(slices.Concat(lines, network), "\n") + "\n"
+}
+
+// orderLines are the settings of a unit for the one of the service called name, as OpenRC orders them with key, or
+// none for a service without a unit.
+func (s *system) orderLines(key, name string) []string {
+	index := slices.IndexFunc(s.items, func(item service) bool { return item.name == name && len(item.units) > 0 })
+	if index < 0 {
+		return nil
+	}
+
+	unit := s.items[index].units[0].name
+
+	switch key {
+	case "need":
+		return []string{"Requires=" + unit, "After=" + unit}
+	case "want", "use":
+		return []string{"Wants=" + unit, "After=" + unit}
+	case "after":
+		return []string{"After=" + unit}
+	case "before":
+		return []string{"Before=" + unit}
+	default:
+		return nil
+	}
+}
+
+// modeOf is the mode of a new directory: that of the directory that holds it.
+func modeOf(info fs.FileInfo) fs.FileMode {
+	return info.Mode().Perm()
+}

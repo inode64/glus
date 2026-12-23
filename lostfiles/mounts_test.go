@@ -2,11 +2,35 @@ package lostfiles_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
+
+func TestFstabTellsWhatEachEntryMounts(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	table := "# device point type options\nLABEL=boot /boot/ vfat noauto,noatime 0 2\n" +
+		"/dev/vg/data /srv xfs noatime,nofail 0 0\n/dev/vg/swap none swap sw 0 0\n"
+	vdbtest.File(t, dir, lostfiles.FstabFile, table)
+
+	want := []lostfiles.FstabEntry{
+		{Source: "LABEL=boot", Point: "/boot", Options: "noauto,noatime", OnDemand: true},
+		{Source: "/dev/vg/data", Point: "/srv", Options: "noatime,nofail", OnDemand: false},
+	}
+
+	if got := lostfiles.Fstab(vdbtest.Root(t, dir)); !slices.Equal(got, want) {
+		t.Errorf("Fstab() = %+v; want %+v", got, want)
+	}
+
+	if !want[1].Option("nofail") || want[1].Option("fail") || want[0].Option("nofail") {
+		t.Errorf("Option(nofail) of %+v", want)
+	}
+}
 
 func TestParseMountInfo(t *testing.T) {
 	t.Parallel()

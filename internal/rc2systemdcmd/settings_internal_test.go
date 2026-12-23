@@ -1,0 +1,332 @@
+package rc2systemdcmd
+
+import (
+	"bytes"
+	"compress/gzip"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+// settings are the settings of the fixture, by the name of their file.
+func (f *fixture) settings(t *testing.T) map[string]setting {
+	t.Helper()
+
+	found, err := readSystem(t.Context(), f.tree.Root(), f.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list, problems := found.settings()
+	if len(problems) > 0 {
+		t.Fatalf("settings() = %q", problems)
+	}
+
+	byName := map[string]setting{}
+	for _, item := range list {
+		byName[item.name] = item
+	}
+
+	return byName
+}
+
+func TestSettingsFollowTheFilesOfOpenRC(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.install(
+		t,
+		"sys-apps/openrc-0.64.5",
+		"",
+		initScripts+"/keymaps",
+		initScripts+"/consolefont",
+		initScripts+"/modules",
+	)
+	fix.start(t, "boot", "keymaps", "consolefont", "modules")
+	fix.tree.File("/etc/conf.d/keymaps", "keymap=\"es euro2\"\n")
+	fix.tree.File("/etc/conf.d/consolefont", "consolefont=\"default8x16\"\n#unicodemap=\"iso01\"\n")
+	fix.tree.File("/etc/conf.d/modules", "modules=\"nct6775 dummy\"\nmodule_dummy_args=\"numdummies=2\"\n")
+	fix.tree.File("/etc/conf.d/hwclock", "clock=\"local\"\n")
+	fix.tree.File(adjtime, "0.5 1700000000 0.0\n1700000000\nUTC\n")
+	fix.tree.File(sysctlConf, "vm.swappiness = 10\n")
+	fix.tree.File(machineID, "\n")
+	fix.tree.File(localDir+"/README", "")
+
+	found := fix.settings(t)
+
+	for name, want := range map[string]string{
+		"/etc/vconsole.conf":              "KEYMAP=es\nFONT=default8x16\n",
+		"/etc/modules-load.d/openrc.conf": "nct6775\ndummy\n",
+		"/etc/modprobe.d/openrc.conf":     "options dummy numdummies=2\n",
+		adjtime:                           "0.5 1700000000 0.0\n1700000000\nLOCAL\n",
+	} {
+		if found[name].content != want {
+			t.Errorf("%s = %q; want %q", name, found[name].content, want)
+		}
+	}
+
+	if got := found["/etc/sysctl.d/99-sysctl.conf"].target; got != "../sysctl.conf" {
+		t.Errorf("99-sysctl.conf leads to %q", got)
+	}
+
+	if got := found[machineID].content; len(got) != 33 || strings.Contains(got, "-") {
+		t.Errorf("machine-id = %q", got)
+	}
+
+	if _, written := found[systemUnits+"/"+localUnit]; written {
+		t.Error("a unit runs /etc/local.d without scripts")
+	}
+}
+
+func TestSettingsLeaveWhatTheSystemHas(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File("/etc/hostname", "other\n")
+	fix.tree.File("/etc/conf.d/hwclock", "clock=\"local\"\n")
+	fix.tree.File(adjtime, "0.0 0 0.0\n0\nLOCAL\n")
+	fix.tree.File(sysctlConf, "vm.swappiness = 10\n")
+	fix.tree.File(packageUse, "sys-apps/systemd sysv-utils\n*/* -sysv-utils\n")
+	fix.install(t, "sys-apps/systemd-261.2", sysvUtils)
+	vdbtest.Link(t, fix.tree.Dir, "/usr/lib/sysctl.d/99-sysctl.conf", "../../../etc/sysctl.conf")
+
+	found := fix.settings(t)
+	for _, name := range []string{"/etc/hostname", adjtime, "/etc/sysctl.d/99-sysctl.conf", packageUse, machineID} {
+		if item, written := found[name]; written {
+			t.Errorf("settings() writes %s again: %q", name, item.content)
+		}
+	}
+}
+
+func TestLocalScriptsGetAUnit(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+
+	vdbtest.Dir(t, fix.tree.Dir, localDir)
+	fakeprogram.Write(t, fix.tree.Dir+localDir, "routes.start", "true")
+
+	status, stdout, stderr := fix.run(t)
+	if status != 0 || stderr != "" {
+		t.Fatalf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
+	}
+
+	file := systemUnits + "/" + localUnit
+	if text := fix.read(t, file); text != localUnitText {
+		t.Errorf("%s = %q", file, text)
+	}
+
+	got, err := fix.tree.Root().Readlink(wants + localUnit)
+	if err != nil || got != file {
+		t.Errorf("%s is enabled by a link to %q, %v", localUnit, got, err)
+	}
+}
+
+func TestInterfacesKeepTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.start(t, "default", "net.ppp0", "net.br-lan")
+	vdbtest.Link(t, fix.tree.Dir, initScripts+"/net.ppp0", "net.lo")
+	vdbtest.Link(t, fix.tree.Dir, initScripts+"/net.br-lan", "net.lo")
+	vdbtest.Dir(t, fix.tree.Dir, "/sys/class/net/br-lan/device")
+	fix.tree.File("/etc/conf.d/net", "password_ppp0=\"secret\"\nrc_net_ppp0_need=\"net.eth0 vpn\"\n"+
+		"rc_net_ppp0_provide=\"!net\"\nrc_net_br_lan_use=\"net.eth0\"\nrc_net_br_lan_before=\"sshd\"\n")
+
+	found := fix.settings(t)
+	head := written + ", from /etc/conf.d/net.\n[Unit]\nAfter=network-pre.target\n"
+
+	for name, want := range map[string]string{
+		"net@ppp0.service": head + "Requires=net@eth0.service\nAfter=net@eth0.service\n",
+		`net@br\x2dlan.service`: head + `Wants=sys-subsystem-net-devices-br\x2dlan.device` + "\n" +
+			`After=sys-subsystem-net-devices-br\x2dlan.device` + "\n" +
+			"Wants=net@eth0.service\nAfter=net@eth0.service\nBefore=sshd.service\n" +
+			"Wants=network.target\nBefore=network.target network-online.target\n",
+	} {
+		if got := found[systemUnits+"/"+name+".d/openrc.conf"].content; got != want {
+			t.Errorf("the order of %s =\n%s\nwant\n%s", name, got, want)
+		}
+	}
+}
+
+func TestFindUnit(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File(unitsDir+"smb.service", wantedBy)
+	vdbtest.Link(t, fix.tree.Dir, unitsDir+"smbd.service", "smb.service")
+	vdbtest.Link(t, fix.tree.Dir, systemUnits+"/sshd.service", masked)
+
+	root := fix.tree.Root()
+
+	for name, want := range map[string]unit{
+		"smbd.service":     {name: "smb.service", file: unitsDir + "smb.service"},
+		"net@eth0.service": {name: "net@eth0.service", file: unitsDir + "net@.service"},
+		"sshd.service":     {name: "", file: ""},
+		"gone.service":     {name: "", file: ""},
+	} {
+		if got, found := findUnit(root, name); got != want || found != (want.name != "") {
+			t.Errorf("findUnit(%s) = %+v, %t; want %+v", name, got, found, want)
+		}
+	}
+}
+
+func TestEnablingFollowsTheInstallSection(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File(
+		unitsDir+"cups.service",
+		static+"[Install]\nWantedBy=gone.target\nWantedBy=\nWantedBy=printer.target \\\n"+
+			" multi-user.target\n# RequiredBy=x.target\nRequiredBy=lpd.service\nAlias=print.service\n"+
+			"Also=cups.socket cups.service\n",
+	)
+	fix.tree.File(unitsDir+"cups.socket", "[Install]\nWantedBy=sockets.target\nUpheldBy=cups.service\n")
+	fix.tree.File(unitsDir+"vpn@.service", "[Install]\nWantedBy=site-%i.target\nAlias=tunnel@.service\n")
+
+	root := fix.tree.Root()
+
+	for name, want := range map[string][]string{
+		"cups.service": {
+			"printer.target.wants/cups.service", "multi-user.target.wants/cups.service", "lpd.service.requires/cups.service",
+			"print.service", "sockets.target.wants/cups.socket", "cups.service.upholds/cups.socket",
+		},
+		"vpn@office.service": {"site-office.target.wants/vpn@office.service", "tunnel@office.service"},
+	} {
+		item, _ := findUnit(root, name)
+		links := enabling(root, item, map[string]bool{})
+		got := make([]string, 0, len(links))
+
+		for _, made := range links {
+			got = append(got, strings.TrimPrefix(made.name, systemUnits+"/"))
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("enabling(%s) = %q; want %q", name, got, want)
+		}
+	}
+}
+
+func TestStackedRunlevelsCount(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.start(t, "office", "vpn")
+	vdbtest.Link(t, fix.tree.Dir, runlevelsDir+"/default/office", "../office")
+	vdbtest.Link(t, fix.tree.Dir, runlevelsDir+"/office/default", "../default")
+
+	want := []string{"bridge", "hostname", "hwclock", "local", "net.eth0", "sshd", "upsd", "vpn"}
+	if got := services(fix.tree.Root()); !slices.Equal(got, want) {
+		t.Errorf("services() = %q; want %q", got, want)
+	}
+}
+
+func TestTheLastLineOfPackageUseCounts(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.opts.pretend = true
+	fix.tree.File("/etc/portage/make.conf", "USE=\"-systemd\"\n")
+	fix.tree.File(packageUse+"/10-all", "*/* -systemd\n")
+	fix.tree.File(packageUse+"/20-local", ">=sys-power/nut-2 systemd\n<sys-power/nut-2 -systemd\n")
+
+	status, stdout, _ := fix.run(t)
+	if status != 0 ||
+		!strings.Contains(stdout, "\n  upsd: the unit comes with sys-power/nut built with USE=systemd\n") {
+		t.Errorf("run() = %d, stdout\n%s", status, stdout)
+	}
+}
+
+func TestRelinkTakesOverWhatACutRunLeft(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	vdbtest.Link(t, fix.tree.Dir, "/etc/name.glus-new", "stale")
+
+	convert := conversion{root: fix.tree.Root(), opts: fix.opts, stdout: nil, stderr: nil, emerge: nil}
+
+	err := convert.relink("/etc/name", "target")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fix.tree.Root().Readlink("/etc/name")
+	if err != nil || got != "target" {
+		t.Errorf("the link leads to %q, %v", got, err)
+	}
+}
+
+func TestKernelOptionsComeFromTheRunningKernelFirst(t *testing.T) {
+	t.Parallel()
+
+	var packed bytes.Buffer
+
+	writer := gzip.NewWriter(&packed)
+
+	_, err := writer.Write([]byte("CONFIG_NET=y\nCONFIG_KCMP=m\n# CONFIG_IPV6 is not set\nCONFIG_HZ=100\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = writer.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix := newFixture(t)
+	fix.tree.File("/proc/config.gz", packed.String())
+
+	want := map[string]bool{"NET": true, "KCMP": true}
+	if got := kernelOptions(fix.tree.Root(), release); !maps.Equal(got, want) {
+		t.Errorf("kernelOptions() = %v; want %v", got, want)
+	}
+
+	// One that cannot be unpacked leaves the file of /boot.
+	fix.tree.File("/proc/config.gz", "CONFIG_NET=y\n")
+
+	if got := kernelOptions(fix.tree.Root(), release); !got["CGROUPS"] || got["IDE"] {
+		t.Errorf("kernelOptions() with a broken config.gz = %v", got)
+	}
+}
+
+func TestAUPSGetsItsTargetToo(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.opts.pretend = true
+	fix.tree.File(unitsDir+"nut.target", "[Install]\nWantedBy=multi-user.target\n")
+	fix.tree.File(unitsDir+"nut-server.service", "[Install]\nWantedBy=nut.target\n")
+
+	_, stdout, _ := fix.run(t)
+	if !strings.Contains(stdout, "\n  upsd: nut.target, nut-server.service\n") {
+		t.Errorf("run() stdout\n%s", stdout)
+	}
+}
+
+func TestLoopbackKeepsItsServiceOnlyWithSettings(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.opts.pretend = true
+	fix.start(t, "boot", "net.lo")
+	fix.tree.File("/etc/conf.d/net", "config_eth0=\"dhcp\"\n#config_lo=\"192.0.2.1/32\"\n")
+
+	const line = "\n  net.lo: net@lo.service\n"
+
+	_, stdout, _ := fix.run(t)
+	if strings.Contains(stdout, line) ||
+		!strings.Contains(stdout, "systemd does the work of: hostname hwclock local net.lo\n") {
+		t.Errorf("run() without settings of lo\n%s", stdout)
+	}
+
+	fix.tree.File("/etc/conf.d/net", "config_lo=\"192.0.2.1/32\"\n")
+
+	_, stdout, _ = fix.run(t)
+	if !strings.Contains(stdout, line) {
+		t.Errorf("run() with settings of lo\n%s", stdout)
+	}
+}

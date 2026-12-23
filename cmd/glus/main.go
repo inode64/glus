@@ -29,6 +29,7 @@ import (
 	"github.com/inode64/glus/internal/perlcleanercmd"
 	"github.com/inode64/glus/internal/qcheckcmd"
 	"github.com/inode64/glus/internal/querycmd"
+	"github.com/inode64/glus/internal/rc2systemdcmd"
 	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/internal/securitycmd"
 	"github.com/inode64/glus/internal/updatecmd"
@@ -75,6 +76,7 @@ const gentooUsage = usageHead +
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
   query         list installed packages and query ownership, dependencies, paths, sizes and USE flags
+  rc2systemd    convert a system that starts with OpenRC to start with systemd, or tell what is in the way
   revdep        rebuild the packages whose programs and libraries need a library that is gone
   security      tell the security advisories, the GLSAs, that affect the installed packages, and what fixes them
   status        tell whether a run is in progress and at which step, or how the last one ended
@@ -159,6 +161,7 @@ func commands() map[string]command {
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,
+		"rc2systemd":   rc2systemdcmd.Run,
 		"revdep":       revdepcmd.Run,
 		"security":     securitycmd.Run,
 		"status":       updatecmd.Status,

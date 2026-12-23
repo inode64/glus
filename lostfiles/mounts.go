@@ -188,11 +188,18 @@ func localFS(fsType string) bool {
 	}
 }
 
-// FstabEntry is an entry of fstab: where it mounts a file system, and whether only when something asks, with the
-// option noauto.
+// FstabEntry is an entry of fstab: what it mounts, a device, a tag such as LABEL=boot or a share, and where, with its
+// options as written, and whether only when something asks, with the option noauto.
 type FstabEntry struct {
+	Source   string
 	Point    string
+	Options  string
 	OnDemand bool
+}
+
+// Option tells whether the entry has the option name, without a value.
+func (e FstabEntry) Option(name string) bool {
+	return slices.Contains(strings.Split(e.Options, ","), name)
 }
 
 // Fstab are the entries of the fstab of root that mount a file system on a directory, in their order; an fstab
@@ -212,10 +219,12 @@ func Fstab(root *fsroot.Root) []FstabEntry {
 			continue
 		}
 
-		entries = append(entries, FstabEntry{
-			Point:    fsroot.Clean(fields[fstabPointField]),
-			OnDemand: slices.Contains(strings.Split(fields[fstabOptionsField], ","), "noauto"),
-		})
+		entry := FstabEntry{
+			Source: fields[0], Point: fsroot.Clean(fields[fstabPointField]), Options: fields[fstabOptionsField],
+			OnDemand: false,
+		}
+		entry.OnDemand = entry.Option("noauto")
+		entries = append(entries, entry)
 	}
 
 	return entries
