@@ -130,14 +130,14 @@ shared by several systems, so that a file that both write stays alike:
   file parted from the rest by a blank line stays at the top, and those after
   the last rule stay after it. Other blank lines go.
 * A line that Portage skips stays as it is, and is still told as `invalid`.
-* In `make.conf`, the assignments of `USE` and of the variables of
-  `USE_EXPAND` whose value is a list of words, in double quotes or not:
-  `${USE}` first, then the values in order, in double quotes, and a longer
-  list goes on in lines that end with a blank and `\` and start with four
-  blanks. Other variables, the order of the assignments and the comments stay
-  as they are; an assignment that holds more than words, such as `$USE`,
-  shares its line with another or is expanded by another assignment is left,
-  with a note.
+* In `make.conf`, the assignments of `USE` and of the variables of `USE_EXPAND`
+  whose value is a list of words, in double quotes or not: `${USE}` first, then
+  the values in order, in double quotes, and a longer list goes on in lines that
+  end with a blank and `\` and start with four blanks. Other variables, the
+  order of the assignments and the comments stay as they are; an assignment that
+  holds more than words, such as `$USE`, shares its line with another or is
+  expanded by another assignment is left, with a note, and so are those of a
+  file that Portage reads twice, as another file of `make.conf` sources it.
 
 What goes:
 

@@ -76,11 +76,22 @@ func parseMakeConf(file, content string, spans []varSpan, names []string) *makeC
 	}
 
 	expanded := expandedNames(spans)
+	end := 0
 
 	for _, span := range spans {
 		if span.file != file || !slices.Contains(names, span.name) {
 			continue
 		}
+
+		// Each list of such a file counts at two places: what one of them needs, the other may not.
+		if span.start < end {
+			conf.lists, conf.flags = nil, nil
+			conf.notes = []string{"Portage reads it more than once, as another file sources it: a fix leaves its lists"}
+
+			return conf
+		}
+
+		end = span.end
 
 		list, reason := conf.list(span, expanded[span.name])
 		if list == nil {

@@ -127,6 +127,22 @@ func TestFixMakeConfWithoutMetadata(t *testing.T) {
 	}
 }
 
+// TestFixLeavesAMakeConfReadTwice holds Fix to a file of make.conf that another sources: its lists count twice, and
+// stay as they are.
+func TestFixLeavesAMakeConfReadTwice(t *testing.T) {
+	t.Parallel()
+
+	const sourced = "/etc/portage/make.conf/00_base"
+
+	tree := portagetest.New(t)
+	tree.File(sourced, "USE=\"static -doc\"\n")
+	tree.File("/etc/portage/make.conf/10_local", "source 00_base\nUSE=\"${USE} doc ssl\"\n")
+
+	fixes := fix(t, tree, true)
+	assertFixed(t, fixes, sourced, "USE=\"static -doc\"\n")
+	assertNote(t, fixes[0].Notes, "Portage reads it more than once, as another file sources it")
+}
+
 // assertNote holds notes to one that starts with want, or to none without it.
 func assertNote(t *testing.T, notes []string, want string) {
 	t.Helper()
