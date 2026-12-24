@@ -49,7 +49,7 @@ printf '%s\n' "$files" | awk -F '\t' 'NF == 3 {
 		printf 'D\t%s\t%s\n' "${d:-/}" "$(real "${d:-/}")"
 	done
 for p in "$r"/proc/[0-9]*; do
-	IFS= read -r comm <"$p/comm" 2>/dev/null || continue
+	IFS= read -r comm 2>/dev/null <"$p/comm" || continue
 	who="${p##*/} ($comm)"
 	exe=$(readlink "$p/exe" 2>/dev/null) && printf 'U\t%s\t%s\n' "$who" "$exe"
 	awk -v who="$who" '{

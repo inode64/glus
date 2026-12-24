@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/depclean"
@@ -82,9 +83,14 @@ func gather(t *testing.T, dir string, packages ...string) depclean.System {
 	)
 	cmd.Env = append(os.Environ(), "GLUS_ROOT="+dir, "GLUS_KERNEL="+release)
 
+	var stderr strings.Builder
+
+	cmd.Stderr = &stderr
+
+	// The run shows what the script writes on its standard error, though a process that ends is no error.
 	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("the script failed: %v", err)
+	if err != nil || stderr.String() != "" {
+		t.Fatalf("the script failed: %v\n%s", err, stderr.String())
 	}
 
 	return depclean.Parse(string(out))
