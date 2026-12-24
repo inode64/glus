@@ -17,10 +17,11 @@ const keptOnTheList = "chosen on the list"
 // changedSince is why clean keeps a kernel that has a path to remove now, which the list did not tell.
 const changedSince = "changed since the list showed it"
 
-// browse shows the kernels on the full-screen list, and removes those that clean would remove but for those that it
-// kept, when r closed it. Without a terminal, it removes nothing and tells what clean would remove.
-func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
-	plans := s.plan(opts.keep)
+// browse shows the kernels of plans on the full-screen list, and removes those that clean would remove but for those
+// that it kept, when r closed it. Without a terminal, it removes nothing and tells what clean would remove.
+func (s *system) browse(
+	ctx context.Context, opts *options, plans []kernelPlan, stdout, stderr io.Writer,
+) int {
 	if !slices.ContainsFunc(plans, func(plan kernelPlan) bool { return plan.removes() }) {
 		return s.clean(ctx, opts, plans, stdout, stderr)
 	}
@@ -49,12 +50,12 @@ func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Wr
 		return cli.Write(stdout, "Nothing removed\n", cli.ExitOK)
 	}
 
-	now, err := s.again(ctx, opts)
+	now, current, err := s.again(ctx, opts)
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitIncomplete)
 	}
 
-	return now.clean(ctx, opts, confirm(list, plans, now.plan(opts.keep)), stdout, stderr)
+	return now.clean(ctx, opts, confirm(list, plans, current), stdout, stderr)
 }
 
 // newScreen is the list of the kernels of plans, the newest first: those that clean removes are in the removal, and
@@ -135,18 +136,20 @@ func keepWhole(plans []kernelPlan, reason string, keep func(*kernelPlan) bool) {
 }
 
 // again reads the system once more: a kernel may have been installed, or /boot unmounted, while the list showed.
-func (s *system) again(ctx context.Context, opts *options) (*system, error) {
+func (s *system) again(ctx context.Context, opts *options) (*system, []kernelPlan, error) {
 	now, err := open(s.root, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	err = now.own(ctx)
-	if err == nil {
-		err = now.refuse()
+	if err != nil {
+		return nil, nil, err
 	}
 
-	return now, err
+	plans, err := now.cleanable(opts.keep)
+
+	return now, plans, err
 }
 
 // confirm keeps the kernels of plans, those of the system as it is now, that the list took out of the removal, and

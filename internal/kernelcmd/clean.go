@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/internal/bootfiles"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
 )
@@ -19,6 +21,15 @@ type kernelPath struct {
 	size                    int64
 	// remove tells that clean removes it.
 	remove bool
+}
+
+// image tells whether the path is the image of the kernel in /boot.
+func (p kernelPath) image() bool {
+	base, inBoot := strings.CutPrefix(p.name, bootfiles.Dir+"/")
+
+	return inBoot && slices.ContainsFunc(bootfiles.ImagePrefixes(), func(prefix string) bool {
+		return strings.HasPrefix(base, prefix)
+	})
 }
 
 // kernelPlan is what clean does with a kernel.
@@ -174,13 +185,18 @@ func pathLine(item kernelPath) string {
 
 // list tells the kernels, the newest first, with their paths and what clean does with them.
 func (s *system) list(out io.Writer, keep int) int {
+	plans := s.plan(keep)
 	lines := s.notes()
 
-	if len(s.kernels) == 0 {
+	if release := s.unseen(plans); release != "" {
+		lines = append(lines, "Note: "+s.partition+" is not mounted: whether "+release+
+			", without an image in "+bootfiles.Dir+", boots from it could not be told; mount "+s.partition+"\n")
+	}
+
+	if len(plans) == 0 {
 		return cli.Write(out, strings.Join(append(lines, "No kernel found\n"), ""), cli.ExitOK)
 	}
 
-	plans := s.plan(keep)
 	for _, plan := range plans {
 		lines = append(lines, plan.release+": "+plan.state()+"\n")
 

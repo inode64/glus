@@ -280,6 +280,63 @@ func TestCleanNeedsTheKernelsOfBoot(t *testing.T) {
 	}
 }
 
+// The unified image of a kernel lies on the EFI partition: while that is not mounted, a kernel without an image in
+// /boot may still boot, and needs its modules.
+func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {
+	t.Parallel()
+
+	const note = "Note: /efi is not mounted"
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat noauto,noatime 0 2\n")
+	vdbtest.Dir(t, dir, "/efi")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: 5.15.0-gentoo has no image in /boot, and "+
+		"/efi, which fstab mounts, is not mounted: mount it, so that the kernels that boot from it count\n" {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+
+	if !exists(t, dir, modules+"5.15.0-gentoo") {
+		t.Error("clean removed the modules of a kernel that may boot from /efi")
+	}
+
+	got = runKernel(t, dir, "list")
+	if got.status != cli.ExitOK || !strings.HasPrefix(got.stdout, note) {
+		t.Errorf("list: %d\n%s", got.status, got.stdout)
+	}
+
+	// Mounted, it holds no kernel, as that of GRUB.
+	vdbtest.File(t, dir, mountInfo, "30 1 8:1 / "+filepath.Join(dir, "efi")+" rw - vfat /dev/sda1 rw\n")
+
+	got = runKernel(t, dir, "list")
+	if strings.Contains(got.stdout, note) {
+		t.Errorf("list with /efi mounted:\n%s", got.stdout)
+	}
+
+	got = runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !strings.Contains(got.stdout, "\nRemoved 3 kernels, 47\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
+// The kernels that GRUB boots have their images in /boot: the EFI partition, which GRUB alone uses, may stay unmounted.
+func TestCleanOfImagesInBootNeedsNoEFIPartition(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat noauto,noatime 0 2\n")
+
+	for _, release := range []string{"5.15.0-gentoo", "5.10.0-gentoo"} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+	}
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !strings.Contains(got.stdout, "\nRemoved 3 kernels, ") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
 func TestKernelArguments(t *testing.T) {
 	t.Parallel()
 

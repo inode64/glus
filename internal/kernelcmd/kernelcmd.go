@@ -57,7 +57,8 @@ Options:
 
 Exit status: 0 done; 1 something could not be removed, or modules found a package without the modules of the
 newest kernel; 2 usage errors; 3 incomplete: the system could not be read, fstab mounts /boot and it is not mounted,
-the kernels are entries of the boot loader, which clean leaves alone, or clean was stopped, which leaves the others.
+or the EFI partition, which may hold the image of a kernel that /boot lacks, the kernels are entries of the boot
+loader, which clean leaves alone, or clean was stopped, which leaves the others.
 `
 
 const (
@@ -87,6 +88,8 @@ var (
 	errEntries = errors.New(
 		"the boot loader has entries, whose kernels clean does not tell: kernel-install removes them",
 	)
+	// errPartition refuses to clean while a kernel to remove may have its image on an EFI partition not mounted.
+	errPartition = errors.New("mount it, so that the kernels that boot from it count")
 )
 
 type options struct {
@@ -161,10 +164,12 @@ type system struct {
 	// running is the release of the running kernel, or empty.
 	running string
 	// entries is a directory of entries of the boot loader that holds some, or empty.
-	entries  string
-	kernels  []kernels.Kernel
-	database installed.Database
-	mount    kernels.Mount
+	entries string
+	// partition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
+	partition string
+	kernels   []kernels.Kernel
+	database  installed.Database
+	mount     kernels.Mount
 	// debian tells that the system is a Debian or an Ubuntu, whose apt removes the kernels of its packages.
 	debian bool
 }
@@ -197,16 +202,16 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return sys.list(stdout, opts.keep)
 	}
 
-	err = sys.refuse()
+	plans, err := sys.cleanable(opts.keep)
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
 	if opts.interactive {
-		return sys.browse(ctx, opts, stdout, stderr)
+		return sys.browse(ctx, opts, plans, stdout, stderr)
 	}
 
-	return sys.clean(ctx, opts, sys.plan(opts.keep), stdout, stderr)
+	return sys.clean(ctx, opts, plans, stdout, stderr)
 }
 
 // open reads the kernels of the system at root, and opens the database of its packages.
@@ -230,8 +235,19 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
 		entries: entries, mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
-		debian: database.Release.Family == distro.Debian,
+		partition: unmountedPartition(root, opts.mountInfo), debian: database.Release.Family == distro.Debian,
 	}, nil
+}
+
+// unmountedPartition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
+func unmountedPartition(root *fsroot.Root, mountInfo string) string {
+	for _, point := range []string{"/efi", "/boot/efi"} {
+		if errors.Is(fstab.Check(root, mountInfo, point), fstab.ErrNotMounted) {
+			return point
+		}
+	}
+
+	return ""
 }
 
 // own reads which paths the packages of the system installed.
@@ -255,6 +271,38 @@ func (s *system) refuse() error {
 	default:
 		return nil
 	}
+}
+
+// cleanable is what clean does with each kernel, or why it cannot tell the kernels that the system boots.
+func (s *system) cleanable(keep int) ([]kernelPlan, error) {
+	err := s.refuse()
+	if err != nil {
+		return nil, err
+	}
+
+	plans := s.plan(keep)
+	if release := s.unseen(plans); release != "" {
+		return nil, fmt.Errorf("%s has no image in %s, and %s, which fstab mounts, is not mounted: %w", release,
+			bootfiles.Dir, s.partition, errPartition)
+	}
+
+	return plans, nil
+}
+
+// unseen is a kernel that clean would remove while its image may lie on the EFI partition that is not mounted, as
+// that of a unified kernel, or empty. GRUB alone uses the partition when /boot has the images.
+func (s *system) unseen(plans []kernelPlan) string {
+	if s.partition == "" {
+		return ""
+	}
+
+	for _, plan := range plans {
+		if plan.removes() && !slices.ContainsFunc(plan.paths, kernelPath.image) {
+			return plan.release
+		}
+	}
+
+	return ""
 }
 
 // reasons are why the kernel at position, among the kernels newest first, is kept, or none.
