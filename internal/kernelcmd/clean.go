@@ -34,32 +34,53 @@ type kernelPlan struct {
 // plan tells what clean does with each kernel, the newest first.
 func (s *system) plan(keep int) []kernelPlan {
 	plans := make([]kernelPlan, 0, len(s.kernels))
-	// kept are the paths of the kernels that clean keeps whole, by the release of one of them.
-	kept := map[string]string{}
 
 	for position, item := range s.kernels {
 		plan := kernelPlan{
-			release: item.Release, reasons: s.reasons(item, position, keep), modulesOwner: "", paths: nil,
+			release: item.Release, reasons: s.reasons(item, position, keep), modulesOwner: "",
+			paths: s.kernelPaths(item),
 		}
 
 		if item.Modules != "" {
-			plan.modulesOwner, _ = s.owner(item.Modules)
-		}
-
-		if plan.whole() {
-			for _, name := range paths(item) {
-				kept[name] = cmp.Or(kept[name], item.Release)
-			}
+			plan.modulesOwner = s.owner(item.Modules)
 		}
 
 		plans = append(plans, plan)
 	}
 
-	for index, item := range s.kernels {
-		plans[index].paths = s.kernelPaths(item, plans[index].whole(), kept)
-	}
+	decide(plans)
 
 	return plans
+}
+
+// decide tells which paths of plans clean removes: those of a kernel that it does not keep whole, unless a package
+// installed them or a kernel kept uses them.
+func decide(plans []kernelPlan) {
+	// kept are the paths of the kernels that clean keeps whole, by the release of one of them.
+	kept := map[string]string{}
+
+	for _, plan := range plans {
+		if plan.whole() {
+			for _, item := range plan.paths {
+				kept[item.name] = cmp.Or(kept[item.name], plan.release)
+			}
+		}
+	}
+
+	for _, plan := range plans {
+		whole := plan.whole()
+
+		for index := range plan.paths {
+			item := &plan.paths[index]
+
+			item.sharedWith = ""
+			if !whole {
+				item.sharedWith = kept[item.name]
+			}
+
+			item.remove = !whole && item.owner == "" && item.sharedWith == ""
+		}
+	}
 }
 
 // whole tells that clean keeps the kernel whole: it is kept, or its modules hold the files of a package.
@@ -67,26 +88,14 @@ func (p *kernelPlan) whole() bool {
 	return len(p.reasons) > 0 || p.modulesOwner != ""
 }
 
-// kernelPaths are the paths of the kernel and what clean does with them: it removes those of a kernel that it does
-// not keep whole, unless a package installed them or a kernel kept, of kept, uses them.
-func (s *system) kernelPaths(item kernels.Kernel, whole bool, kept map[string]string) []kernelPath {
+// kernelPaths are the paths of the kernel, for decide to tell what clean does with them.
+func (s *system) kernelPaths(item kernels.Kernel) []kernelPath {
 	names := paths(item)
 	list := make([]kernelPath, 0, len(names))
 
 	for _, name := range names {
-		owner, owned := s.owner(name)
-
-		shared := ""
-		if !whole {
-			shared = kept[name]
-		}
-
 		list = append(list, kernelPath{
-			name:       name,
-			owner:      owner,
-			sharedWith: shared,
-			size:       kernels.Size(s.root, name),
-			remove:     !whole && !owned && shared == "",
+			name: name, owner: s.owner(name), sharedWith: "", size: kernels.Size(s.root, name), remove: false,
 		})
 	}
 

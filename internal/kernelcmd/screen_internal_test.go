@@ -113,6 +113,28 @@ func TestDetailsTellThePaths(t *testing.T) {
 	}
 }
 
+func TestDetailsCountTheKernelsKeptOnTheList(t *testing.T) {
+	t.Parallel()
+
+	// 5.4.0-gentoo, the last, was built from the tree of 6.6.1-gentoo, the fourth.
+	dir := newSystem(t)
+	vdbtest.File(t, dir, modules+"5.4.0-gentoo/kernel/a.ko", "module")
+	vdbtest.Link(t, dir, modules+"5.4.0-gentoo/build", sources)
+
+	_, screen := interactive(t, dir, "G", "\r", " ", "q", "g", "j", "j", "j", "\r", "q", "q")
+
+	for _, text := range []string{
+		tui.Bold + "5.4.0-gentoo: clean removes it" + tui.Plain,
+		// Space on the paths draws them again.
+		tui.Bold + "5.4.0-gentoo: kept: chosen on the list" + tui.Plain,
+		"  " + sources + " (5), which 5.4.0-gentoo uses as well: left\x1b[K",
+	} {
+		if !strings.Contains(screen, text) {
+			t.Errorf("the screen lacks %q", text)
+		}
+	}
+}
+
 func TestInteractiveWithoutATerminalRemovesNothing(t *testing.T) {
 	t.Parallel()
 

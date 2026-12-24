@@ -279,6 +279,8 @@ func (p *Picker) handleDetails(key string, page int) {
 		p.open = -1
 	case " ", "x":
 		p.Toggle(p.open)
+		// The details may tell what the action does with the choice.
+		p.details = p.Details(p.open)
 	case "n", KeyTab:
 		p.show(p.open + 1)
 	case "p", KeyBacktab:

@@ -281,17 +281,17 @@ func (s *system) reasons(item kernels.Kernel, position, keep int) []string {
 	return reasons
 }
 
-// owner is the package that installed the path, or several packages, and whether one did.
-func (s *system) owner(name string) (string, bool) {
+// owner is the package that installed the path, or several packages, or empty when none did.
+func (s *system) owner(name string) string {
 	owner, found := s.index.Lookup(name)
 
 	switch {
 	case !found:
-		return "", false
+		return ""
 	case owner.Package == pkgdb.SeveralPackages:
-		return "several packages", true
+		return "several packages"
 	default:
-		return s.index.Packages()[owner.Package].String(), true
+		return s.index.Packages()[owner.Package].String()
 	}
 }
 

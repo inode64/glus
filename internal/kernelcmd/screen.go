@@ -75,7 +75,7 @@ func (s *system) newScreen(opts *options, plans []kernelPlan) *tui.Picker {
 
 	list := tui.NewRemoval(choices, "kept for this run")
 	list.Opens = "paths"
-	list.Details = func(index int) []tui.Line { return details(plans[index]) }
+	list.Details = func(index int) []tui.Line { return details(chosen(list, plans)[index]) }
 
 	running := cmp.Or(s.running, "unknown")
 	list.Header = func() string {
@@ -85,17 +85,31 @@ func (s *system) newScreen(opts *options, plans []kernelPlan) *tui.Picker {
 
 	list.Empty = "nothing to remove: every kernel is kept"
 
-	// The question tells what clean removes once the kernels kept on the list keep their paths too.
 	list.Confirm = func() string {
-		s.keepOut(list, plans)
-		defer func() { s.kept = nil }()
-
-		removed, freed := removal(s.plan(opts.keep))
+		removed, freed := removal(chosen(list, plans))
 
 		return "Remove " + kernelCount(removed) + ", " + cli.Human(freed) + "?"
 	}
 
 	return list
+}
+
+// chosen are plans once the kernels that the list took out of the removal are kept, with the paths that they share.
+func chosen(list *tui.Picker, plans []kernelPlan) []kernelPlan {
+	picked := make([]kernelPlan, 0, len(plans))
+
+	for index, plan := range plans {
+		plan.paths = slices.Clone(plan.paths)
+		if list.Choices[index].Out {
+			plan.reasons = []string{keptOnTheList}
+		}
+
+		picked = append(picked, plan)
+	}
+
+	decide(picked)
+
+	return picked
 }
 
 // keepOut keeps, when clean runs, the kernels of plans that the list took out of the removal.
