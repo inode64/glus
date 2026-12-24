@@ -417,43 +417,18 @@ func takenAway(index *depIndex, ebuild repo.Ebuild) bool {
 // As in Portage's UseManager, the prefix is that of any variable, even one of USE_EXPAND_UNPREFIXED: "ARCH: amd64"
 // sets arch_amd64, not amd64.
 func useFlags(values []string) []string {
-	prefix := ""
-	flags := make([]string, 0, len(values))
-
-	for _, value := range values {
-		if name, found := strings.CutSuffix(value, ":"); found {
-			prefix = strings.ToLower(name) + "_"
-
-			continue
-		}
-
-		if flag := strings.TrimPrefix(value, "-"); flag != "" && !strings.Contains(flag, "*") {
-			flags = append(flags, prefix+flag)
-		}
+	flags := expandUse(values, true, false)
+	for index, flag := range flags {
+		flags[index] = strings.TrimPrefix(flag, "-")
 	}
 
-	return flags
+	return slices.DeleteFunc(flags, func(flag string) bool { return flag == "" || strings.Contains(flag, "*") })
 }
 
 // implicitFlag reports whether every ebuild may use flag without declaring it: a flag of the profile's
 // IUSE_IMPLICIT, or a value of one of its USE_EXPAND_IMPLICIT variables, such as amd64, elibc_glibc or kernel_linux.
 func (c *Config) implicitFlag(flag string) bool {
-	if slices.Contains(c.iuseImplicit, flag) {
-		return true
-	}
-
-	for _, name := range c.useExpandImplicit {
-		value, found := flag, true
-		if !slices.Contains(c.useExpandUnprefixed, name) {
-			value, found = strings.CutPrefix(flag, strings.ToLower(name)+"_")
-		}
-
-		if found && slices.Contains(strings.Fields(c.Vars["USE_EXPAND_VALUES_"+name]), value) {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(c.use.effective, flag)
 }
 
 // versions are the versions of ebuilds, each once, from the lowest.

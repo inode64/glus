@@ -104,15 +104,8 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 			return strings.TrimPrefix(err.Error(), cli.Quote(file)+" "), true
 		}
 
-		for _, pattern := range readonly {
-			matched, badPattern := path.Match(pattern, file)
-
-			switch {
-			case badPattern != nil:
-				return "config_readonly " + pattern + " of glus.yml: " + badPattern.Error(), true
-			case matched:
-				return "matches config_readonly " + pattern + " of glus.yml", true
-			}
+		if reason := readonlyReason(readonly, file); reason != "" {
+			return reason, true
 		}
 
 		if writing {
@@ -124,6 +117,22 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 
 		return "", false
 	}
+}
+
+// readonlyReason tells why the patterns of config_readonly keep glus from changing file, or nothing when they do not.
+func readonlyReason(patterns []string, file string) string {
+	for _, pattern := range patterns {
+		matched, err := path.Match(pattern, file)
+
+		switch {
+		case err != nil:
+			return "cannot be matched with config_readonly " + pattern + " of glus.yml: " + err.Error()
+		case matched:
+			return "matches config_readonly " + pattern + " of glus.yml"
+		}
+	}
+
+	return ""
 }
 
 // newFixReport is what fixes change and leave, with the ebuilds that kept them from judging a rule.
@@ -141,9 +150,7 @@ func newFixReport(fixes []config.FileFix) fixReport {
 		}
 
 		for _, found := range item.Findings {
-			file.Findings = append(file.Findings, finding{
-				File: found.File, Kind: found.Kind, Entry: found.Entry, Reason: found.Reason, Line: found.Line,
-			})
+			file.Findings = append(file.Findings, finding(found))
 		}
 
 		out.Files = append(out.Files, file)
@@ -342,9 +349,7 @@ func describeFix(out fixReport) string {
 		parts = append(parts, file.Diff)
 
 		for _, found := range file.Findings {
-			parts = append(parts, findingLine(config.Finding{
-				File: found.File, Kind: found.Kind, Entry: found.Entry, Reason: found.Reason, Line: found.Line,
-			})+"\n")
+			parts = append(parts, findingLine(config.Finding(found))+"\n")
 		}
 	}
 

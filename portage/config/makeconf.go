@@ -467,7 +467,7 @@ func (f *fixer) dropFlag(ctx context.Context, conf *makeConfFile, list *flagList
 
 	flag := listFlag(list.name, word)
 	if !judged(token{group: "", value: flag, number: 0}) || keptGroup(strings.ToLower(list.name)) ||
-		f.cfg.implicitFlag(flag) || slices.Contains(f.cfg.use.effective, flag) {
+		f.cfg.implicitFlag(flag) {
 		return false
 	}
 

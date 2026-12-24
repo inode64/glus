@@ -89,6 +89,7 @@ func reviewed(t *testing.T) *config.Config {
 // the base profile and that of amd64 add up.
 func implicitProfile(tree *portagetest.Tree) {
 	tree.File(baseProfile+"/make.defaults", `ACCEPT_LICENSE="-* @FREE"
+USE_EXPAND="ELIBC KERNEL"
 USE_EXPAND_IMPLICIT="ARCH ELIBC"
 USE_EXPAND_UNPREFIXED="ARCH"
 USE_EXPAND_VALUES_ARCH="amd64 x86"

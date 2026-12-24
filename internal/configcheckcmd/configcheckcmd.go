@@ -335,9 +335,7 @@ func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {
 	}
 
 	for _, item := range review.Findings {
-		out.Findings = append(out.Findings, finding{
-			File: item.File, Kind: item.Kind, Entry: item.Entry, Reason: item.Reason, Line: item.Line,
-		})
+		out.Findings = append(out.Findings, finding(item))
 	}
 
 	return cli.WriteJSON(stdout, stderr, command, out, status)

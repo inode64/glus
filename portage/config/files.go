@@ -108,7 +108,7 @@ func stack(lists [][]line, ignoreRepo bool) []line {
 	for _, list := range lists {
 		for _, item := range list {
 			switch {
-			case item.text == "-*":
+			case item.text == resetToken:
 				stacked = nil
 			case strings.HasPrefix(item.text, "-"):
 				removed := item.text[1:]

@@ -29,7 +29,7 @@ func Environment(root *fsroot.Root, env map[string]string) (map[string]string, e
 	env = maps.Clone(env)
 
 	conf := layers[len(layers)-1]
-	for _, name := range stackVar("PROFILE_ONLY_VARIABLES", layers[:len(layers)-1]) {
+	for _, name := range stackVar(keyProfileOnly, layers[:len(layers)-1]) {
 		delete(conf, name)
 		delete(env, name)
 	}
@@ -42,7 +42,7 @@ func Environment(root *fsroot.Root, env map[string]string) (map[string]string, e
 	}
 
 	for _, name := range []string{
-		"FEATURES", keyConfigProtect, keyConfigProtectMask, "ENV_UNSET", "PROFILE_ONLY_VARIABLES",
+		keyFeatures, keyConfigProtect, keyConfigProtectMask, "ENV_UNSET", keyProfileOnly,
 	} {
 		values[name] = strings.Join(stackVar(name, layers), " ")
 	}

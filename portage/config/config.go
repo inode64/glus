@@ -294,7 +294,7 @@ func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error 
 	c.useExpandImplicit = stackVar("USE_EXPAND_IMPLICIT", layers)
 	c.useExpandUnprefixed = stackVar("USE_EXPAND_UNPREFIXED", layers)
 	c.Vars = merge(merge(globals, defaults), conf)
-	c.Arch = c.Vars["ARCH"]
+	c.Arch = c.Vars[keyArch]
 	c.keywords = incremental(slices.Concat(strings.Fields(globals[keyAcceptKeywords]), profileKeywords,
 		strings.Fields(conf[keyAcceptKeywords])))
 	// As in Portage, the profile's keywords, not make.conf's, decide what the lines of /etc/portage accept.
@@ -336,9 +336,9 @@ func pruneIncremental(tokens []string) []string {
 		switch token {
 		case "*":
 			return tokens[position:]
-		case "-*":
+		case resetToken:
 			if position == len(tokens)-1 {
-				return []string{"-*"}
+				return []string{resetToken}
 			}
 
 			return tokens[position+1:]

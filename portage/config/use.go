@@ -387,7 +387,7 @@ func applyUseToken(flags map[string]bool, token string, iuse []string) {
 	token = strings.TrimPrefix(token, "+")
 
 	switch flag, minus := strings.CutPrefix(token, "-"); {
-	case token == "-*":
+	case token == resetToken:
 		clear(flags)
 	case token == "":
 	case minus:
@@ -732,7 +732,7 @@ func (c *Config) repoChain(name string) []string {
 // isStable tells whether the stable masks and forces apply to target, as Portage's KeywordsManager.isStable does:
 // its keywords are accepted, and would not be if each were a testing keyword.
 func (c *Config) isStable(target Version) bool {
-	keywords := deleteString(slices.Clone(target.Keywords), "-*")
+	keywords := deleteString(slices.Clone(target.Keywords), resetToken)
 	if c.missingKeywords(target.Match, keywords) != nil {
 		return false
 	}

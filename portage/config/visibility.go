@@ -92,7 +92,7 @@ func (c *Config) missingKeywords(match atom.Match, keywords []string) []string {
 
 // missingKeywordsFrom is missingKeywords with or without the package.accept_keywords of /etc/portage.
 func (c *Config) missingKeywordsFrom(match atom.Match, keywords []string, user bool) []string {
-	own := deleteString(slices.Clone(keywords), "-*")
+	own := deleteString(slices.Clone(keywords), resetToken)
 	accepted := slices.Clone(c.keywords)
 
 	var extra []string
@@ -189,7 +189,7 @@ func (c *Config) acceptedLicenses(tokens, all []string) map[string]bool {
 			for _, name := range all {
 				accepted[name] = true
 			}
-		case token == "-*":
+		case token == resetToken:
 			clear(accepted)
 		case strings.HasPrefix(token, "-"):
 			delete(accepted, token[1:])

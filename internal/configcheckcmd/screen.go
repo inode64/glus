@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,18 +189,8 @@ func (s *screen) changeable() (config.Finding, bool) {
 		return found, false
 	}
 
-	for _, pattern := range s.readonly {
-		matched, err := path.Match(pattern, found.File)
-
-		switch {
-		case err != nil:
-			s.status = "not changed: config_readonly " + pattern + " of glus.yml: " + err.Error()
-		case matched:
-			s.status = "not changed: " + cli.Quote(found.File) + " matches config_readonly " + pattern +
-				" of glus.yml"
-		default:
-			continue
-		}
+	if reason := readonlyReason(s.readonly, found.File); reason != "" {
+		s.status = "not changed: " + cli.Quote(found.File) + " " + reason
 
 		return found, false
 	}
