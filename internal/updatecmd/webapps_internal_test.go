@@ -41,8 +41,8 @@ func TestPretendingOnlyTellsWhatTheWebApplicationsNeed(t *testing.T) {
 	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag, pretendFlag), 0)
 
 	if calls := fix.calls(t, glusFn); !slices.Equal(calls, []string{
-		webappsCall + " --pretend", perlCall + " -p -- -v --fail-clean=y --color n",
-		revdepCall + " -p -- -v --fail-clean y --color n -p", "glus world --check",
+		webappsCall + " --pretend", perlCall + " -p -- -v --fail-clean=y --ask=n --color n",
+		revdepCall + " -p -- -v --fail-clean y --ask=n --color n -p", "glus world --check",
 	}) {
 		t.Errorf("calls %q", calls)
 	}

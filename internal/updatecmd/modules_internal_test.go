@@ -48,7 +48,7 @@ func TestModulesAreBuiltForTheNewestKernel(t *testing.T) {
 	assertContains(t, got.stdout, planStep+"Rebuild kernel modules\n")
 	assertLacks(t, got.stdout, "Optional package sets")
 
-	assertContains(t, got.stdout, planCommand+emergePath(fix)+" -v -1 --keep-going --fail-clean y --color n "+
+	assertContains(t, got.stdout, planCommand+emergePath(fix)+" -v -1 --keep-going --fail-clean y --ask=n --color n "+
 		"--ignore-default-opts --usepkg=n --getbinpkg=n --with-bdeps=y -- "+driverAtom+" \n")
 
 	// Built for the newest kernel, the driver needs nothing.

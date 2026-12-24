@@ -13,6 +13,10 @@ import (
 	"syscall"
 )
 
+// NoAsk is the option of emerge that turns off the --ask of EMERGE_DEFAULT_OPTS: glus runs emerge without a terminal,
+// where it refuses to ask.
+const NoAsk = "--ask=n"
+
 // ErrEmergeArguments reports words before -- that are not options.
 var ErrEmergeArguments = errors.New("the options of emerge go after --")
 
@@ -72,8 +76,7 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 	if e.Pretend {
 		args = append(args, "--pretend")
 	} else {
-		// emerge runs without a terminal, where it refuses the --ask of EMERGE_DEFAULT_OPTS.
-		args = slices.Concat([]string{"--ask=n"}, args)
+		args = slices.Concat([]string{NoAsk}, args)
 	}
 
 	args = slices.Concat(args, []string{"--"}, targets)

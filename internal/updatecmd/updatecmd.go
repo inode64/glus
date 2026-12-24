@@ -143,7 +143,7 @@ func configure(command string, args, env []string, stdout, stderr io.Writer, sys
 func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	job := &job{
 		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil, check: nil,
-		syncWord: set.sync, skipped: "", syncSkip: "", plan: nil, records: nil, colorArgs: nil,
+		syncWord: set.sync, skipped: "", syncSkip: "", plan: nil, records: nil, baseArgs: []string{cli.NoAsk},
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
 		packageArgs: fields(set.packages), theirs: nil, mounts: nil, mounted: nil, clientMounts: nil,
 		unmountFailed: nil, active: -1, clientsRead: false, notes: nil, elogPath: "", elogFile: nil, elogOffset: 0,
@@ -154,7 +154,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	if set.color == yes || set.color == auto && !noColor && tui.IsTerminal(stdout) {
 		runner.colors = palette{reset: colorReset, red: colorRed, green: colorGreen, yellow: colorYellow}
 	} else {
-		job.colorArgs = []string{"--color", "n"}
+		job.baseArgs = append(job.baseArgs, "--color", "n")
 		// emaint sync, the helpers of Gentoo and the build tools do not get emerge's option.
 		runner.env = setenv(setenv(runner.env, "NOCOLOR", yes), "NO_COLOR", "1")
 	}

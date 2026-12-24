@@ -239,7 +239,7 @@ func TestPerlFollowsTheBinaryModeThatApplies(t *testing.T) {
 
 		if !test.skipped {
 			perl := commandWith(t, got.stdout, perlCall)
-			assertContains(t, perl, fix.sys.glus+" perl-cleaner -- -v --fail-clean=y --color n "+
+			assertContains(t, perl, fix.sys.glus+" perl-cleaner -- -v --fail-clean=y --ask=n --color n "+
 				"--exclude=app-test/pkg --jobs=2 ")
 			assertLacks(t, perl, " -k", " -K")
 		}

@@ -81,15 +81,15 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 		},
 		{
 			command: cleanCommand, args: nil,
-			want: []string{"emerge --color n --pretend --depclean\n" + cleanDistfiles},
+			want: []string{"emerge --ask=n --color n --pretend --depclean\n" + cleanDistfiles},
 			lack: []string{hookFn, "@preserved-rebuild", syncCall, cleanPackages},
 		},
 		{
 			command: maintainCommand, args: []string{"--qcheck"},
 			want: []string{
 				"hook before-compile\netc-update --automode -5 /etc/portage\n" + webappsCall +
-					"\nemerge --keep-going --color n @preserved-rebuild\n" + perlCall +
-					" -- -v --fail-clean=y --color n\n" + revdepCall + " -- -v --fail-clean y --color n\n" + glusFn +
+					"\nemerge --keep-going --ask=n --color n @preserved-rebuild\n" + perlCall +
+					" -- -v --fail-clean=y --ask=n --color n\n" + revdepCall + " -- -v --fail-clean y --ask=n --color n\n" + glusFn +
 					" qcheck\nhook after-compile\nglus world --fix",
 			},
 			// The clean key of glus.yml is update's: glus maintain removes nothing.
@@ -114,7 +114,7 @@ func TestCleanRemovesBinaryPackagesOnlyWhereTheHostUsesThem(t *testing.T) {
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag, pretendFlag, "--binary", auto), 0)
 	assertContains(t, allCalls(t, fix),
-		"emerge --color n --pretend --depclean\n"+ecleanCall+" -p packages\n"+ecleanCall+" -p distfiles")
+		"emerge --ask=n --color n --pretend --depclean\n"+ecleanCall+" -p packages\n"+ecleanCall+" -p distfiles")
 }
 
 func TestCleanRemovesTheBuildDependenciesWhenAsked(t *testing.T) {
@@ -124,7 +124,7 @@ func TestCleanRemovesTheBuildDependenciesWhenAsked(t *testing.T) {
 	fix := commandFixture(t, cleanCommand, "")
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag, "--with-bdeps=n"), 0)
-	assertContains(t, allCalls(t, fix), "emerge --color n --with-bdeps=n --pretend --depclean\n")
+	assertContains(t, allCalls(t, fix), "emerge --ask=n --color n --with-bdeps=n --pretend --depclean\n")
 }
 
 func TestSyncFollowsGlusSync(t *testing.T) {

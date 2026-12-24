@@ -152,7 +152,7 @@ func (j *job) installWorld(host machine) bool {
 	}
 
 	if j.set.clientsClean == yes &&
-		j.removeUnused(host, emergeProgram, concat(j.colorArgs, []string{"--with-bdeps=n"})) != 0 {
+		j.removeUnused(host, emergeProgram, concat(j.baseArgs, []string{"--with-bdeps=n"})) != 0 {
 		return false
 	}
 
@@ -274,7 +274,7 @@ func (j *job) installToolchain(host machine, slot string) bool {
 
 // clientEmerge runs emerge with args on the client, which installs binary packages only.
 func (j *job) clientEmerge(host machine, args ...string) int {
-	return j.run.pretendCommand(host.argv(emergeProgram, concat(j.colorArgs, j.pretendArgs, args)...))
+	return j.run.pretendCommand(host.argv(emergeProgram, concat(j.baseArgs, j.pretendArgs, args)...))
 }
 
 // consistent tells whether glus revdep, which the client must have, finds every library that the files of the

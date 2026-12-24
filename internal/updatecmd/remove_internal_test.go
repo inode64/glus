@@ -37,8 +37,8 @@ func TestCleanRemovesTheNamedPackagesThatNothingNeeds(t *testing.T) {
 
 	// emerge --depclean drops their entries of world; the usual clean follows.
 	assertStatus(t, fix.run(t, colorOff, quietFlag, "app-misc/old"), 0)
-	assertContains(t, allCalls(t, fix), "emerge --color n --verbose --pretend --depclean -- =app-misc/old-1\n"+
-		"emerge --color n --depclean =app-misc/old-1\nemerge --color n --pretend --depclean\n"+cleanDistfiles)
+	assertContains(t, allCalls(t, fix), "emerge --ask=n --color n --verbose --pretend --depclean -- =app-misc/old-1\n"+
+		"emerge --ask=n --color n --depclean =app-misc/old-1\nemerge --ask=n --color n --pretend --depclean\n"+cleanDistfiles)
 }
 
 func TestCleanTellsWhatNeedsTheNamedPackages(t *testing.T) {

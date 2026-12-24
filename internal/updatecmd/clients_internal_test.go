@@ -20,10 +20,10 @@ const (
 	twoClients = "clients:\n  - " + vm1 + "\n  - " + vm2 + "\nclients_etc_exclude:\n  - savedconfig\n" +
 		"hooks:\n  client_keeps_etc: /usr/local/sbin/keeps\n  client_prepare: /usr/local/sbin/prepare\n" +
 		"  client_mounted: /usr/local/sbin/mounted\n  client_finish: /usr/local/sbin/finish\n"
-	toolchain   = "emerge --color n -u1K --keep-going sys-libs/glibc sys-devel/gcc:14"
-	clientWorld = "emerge --color n -uKDN world --complete-graph=y --keep-going"
+	toolchain   = "emerge --ask=n --color n -u1K --keep-going sys-libs/glibc sys-devel/gcc:14"
+	clientWorld = "emerge --ask=n --color n -uKDN world --complete-graph=y --keep-going"
 	revdepCheck = "glus revdep --list"
-	simulation  = "emerge --color n --with-bdeps=n --pretend --depclean"
+	simulation  = "emerge --ask=n --color n --with-bdeps=n --pretend --depclean"
 	// selected is what the fake emerge selects for depclean, here and on the clients.
 	selected = "All selected packages: =app-misc/old-1 =app-misc/svc-1"
 )
@@ -83,10 +83,20 @@ func TestClientsGetTheBinaryPackagesOfTheHost(t *testing.T) {
 	assertContains(t, got.stdout, "Clients updated: "+vm1+" "+vm2)
 
 	want := []string{
-		"true", "/usr/local/sbin/keeps", "/usr/local/sbin/prepare",
-		"findmnt --noheadings --output TARGET --fstab --raw", "command -v sermoctl", "mountpoint -q -- /usr/portage",
-		"mount /usr/portage", "/usr/local/sbin/mounted", toolchain, "emerge --color n -u1K portage", clientWorld,
-		revdepCheck, "umount /usr/portage", "/usr/local/sbin/finish",
+		"true",
+		"/usr/local/sbin/keeps",
+		"/usr/local/sbin/prepare",
+		"findmnt --noheadings --output TARGET --fstab --raw",
+		"command -v sermoctl",
+		"mountpoint -q -- /usr/portage",
+		"mount /usr/portage",
+		"/usr/local/sbin/mounted",
+		toolchain,
+		"emerge --ask=n --color n -u1K portage",
+		clientWorld,
+		revdepCheck,
+		"umount /usr/portage",
+		"/usr/local/sbin/finish",
 	}
 	for _, dest := range []string{vm1, vm2} {
 		if commands := remote(t, fix, dest); !slices.Equal(commands, want) {
@@ -263,8 +273,8 @@ func TestAPretendRunChangesNoClient(t *testing.T) {
 	assertStatus(t, fix.run(t, colorOff, quietFlag, pretendFlag, vm1), 0)
 
 	commands := strings.Join(remote(t, fix, vm1), "\n")
-	assertContains(t, commands, "/usr/local/sbin/keeps\nfindmnt", "emerge --color n -p -uKDN world",
-		"emerge --color n --with-bdeps=n --pretend --depclean\nsh -c")
+	assertContains(t, commands, "/usr/local/sbin/keeps\nfindmnt", "emerge --ask=n --color n -p -uKDN world",
+		"emerge --ask=n --color n --with-bdeps=n --pretend --depclean\nsh -c")
 	// The hooks that change the client, and the removal, do not run.
 	assertLacks(t, commands, "prepare", "/usr/local/sbin/mounted", "finish", "--depclean =")
 
@@ -287,7 +297,7 @@ esac`)
 	assertStatus(t, got, refused)
 	assertContains(t, got.stderr, "Clients with errors: "+vm2)
 	assertContains(t, strings.Join(remote(t, fix, vm1), "\n"),
-		clientWorld+"\n"+simulation+"\nsh -c ", "\nemerge --color n --with-bdeps=n --depclean =app-misc/old-1 "+
+		clientWorld+"\n"+simulation+"\nsh -c ", "\nemerge --ask=n --color n --with-bdeps=n --depclean =app-misc/old-1 "+
 			"=app-misc/svc-1\n"+revdepCheck)
 	assertLacks(t, strings.Join(remote(t, fix, vm2), "\n"), "--depclean")
 }
@@ -409,8 +419,8 @@ func TestTheHostRemovesWhatNothingUses(t *testing.T) {
 	fix := localDepclean(t, "", "F\tapp-misc/old-1\t/usr/bin/old\n")
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
-	assertContains(t, allCalls(t, fix), "emerge --color n --pretend --depclean\n"+
-		"emerge --color n --depclean =app-misc/old-1 =app-misc/svc-1\n"+cleanDistfiles)
+	assertContains(t, allCalls(t, fix), "emerge --ask=n --color n --pretend --depclean\n"+
+		"emerge --ask=n --color n --depclean =app-misc/old-1 =app-misc/svc-1\n"+cleanDistfiles)
 
 	// The script that tells what is in use gets the packages, after its own name.
 	assertContains(t, fix.read(t, "calls"), "\nsh -c r=", "\n sh app-misc/old-1 app-misc/svc-1\n")
@@ -441,8 +451,12 @@ func TestTheHostKeepsThePackagesOfItsClients(t *testing.T) {
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 
 	calls := allCalls(t, fix)
-	assertContains(t, calls, "emerge --color n --exclude=app-misc/both --exclude=app-misc/theirs --pretend --depclean",
-		"\n"+ecleanCall+" -e ")
+	assertContains(
+		t,
+		calls,
+		"emerge --ask=n --color n --exclude=app-misc/both --exclude=app-misc/theirs --pretend --depclean",
+		"\n"+ecleanCall+" -e ",
+	)
 	// The binary packages of what only the clients have stay: the host keeps those it has installed.
 	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\n" {
 		t.Errorf("excluded %q", excluded)

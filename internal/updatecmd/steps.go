@@ -75,13 +75,14 @@ type job struct {
 	// check is the Healthchecks check that the run reports to, once it started.
 	check *healthchecks.Check
 	// newsBefore are the unread news when the run started.
-	newsBefore  map[string]string
-	syncWord    string
-	skipped     string
-	syncSkip    string
-	plan        []step
-	records     []stepRecord
-	colorArgs   []string
+	newsBefore map[string]string
+	syncWord   string
+	skipped    string
+	syncSkip   string
+	plan       []step
+	records    []stepRecord
+	// baseArgs are the first options of every emerge.
+	baseArgs    []string
 	excludeArgs []string
 	emergeOpts  []string
 	binaryArgs  []string
@@ -709,7 +710,7 @@ func (j *job) findEmerge() (string, bool) {
 
 // emergeArgs are the options that every emerge of the run gets.
 func (j *job) emergeArgs() []string {
-	return concat(j.colorArgs, j.excludeArgs, j.emergeOpts, j.binaryArgs, j.pretendArgs)
+	return concat(j.baseArgs, j.excludeArgs, j.emergeOpts, j.binaryArgs, j.pretendArgs)
 }
 
 // emergeAction runs emerge with args, which build several packages: a package that fails leaves the others to be
@@ -765,7 +766,7 @@ func (j *job) rebuildPerl() int {
 	}
 
 	return j.run.pretendCommand(concat([]string{j.sys.glus, "perl-cleaner"}, j.pretendArgs,
-		[]string{"--", "-v", "--fail-clean=y"}, j.colorArgs, j.excludeArgs, j.emergeOpts))
+		[]string{"--", "-v", "--fail-clean=y"}, j.baseArgs, j.excludeArgs, j.emergeOpts))
 }
 
 // rebuildDependencies builds again, with glus revdep, the packages whose programs and libraries need a library that

@@ -405,8 +405,7 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 
 	commands := shell(definition.Before, "/", env, nil)
 	if definition.Config {
-		// emerge runs without a terminal, where it refuses the --ask of EMERGE_DEFAULT_OPTS.
-		config := command{args: []string{"emerge", "--ask=n", "--config", "=" + subject}, dir: "/", env: env, as: nil}
+		config := command{args: []string{"emerge", cli.NoAsk, "--config", "=" + subject}, dir: "/", env: env, as: nil}
 		commands = append(commands, config)
 	}
 

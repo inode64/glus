@@ -104,7 +104,7 @@ func (j *job) removeUnusedHere() int {
 		return refused
 	}
 
-	options := concat(j.colorArgs, j.excludeArgs, j.emergeOpts)
+	options := concat(j.baseArgs, j.excludeArgs, j.emergeOpts)
 	for _, cp := range theirs {
 		options = append(options, "--exclude="+cp)
 	}

@@ -27,7 +27,7 @@ func (j *job) removeNamed() int {
 		return status
 	}
 
-	options := concat(j.colorArgs, j.excludeArgs, j.emergeOpts)
+	options := concat(j.baseArgs, j.excludeArgs, j.emergeOpts)
 
 	simulated, status := j.simulateDepclean(here(), emerge, concat(options, []string{"--verbose"}),
 		concat([]string{"--"}, targets))
