@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
 
@@ -30,7 +31,7 @@ var ErrNoTerminal = errors.New("needs a terminal")
 // Console is the terminal a list runs on.
 type Console interface {
 	io.ReadWriter
-	// Start takes the terminal over: raw keys, a screen of its own.
+	// Start takes the terminal over: raw keys, none of those typed before, and a screen of its own.
 	Start() error
 	// Size is the number of rows and columns.
 	Size() (int, int)
@@ -118,11 +119,15 @@ func (t *TTY) Write(data []byte) (int, error) {
 	return count, nil
 }
 
-// Start takes the terminal over.
+// Start takes the terminal over, and drops the keys typed before.
 func (t *TTY) Start() error {
 	// As cfmakeraw: bytes as typed, no echo, no signals from ^C, no output processing.
 	err := t.control(func(fd int) error {
 		_, rawErr := term.MakeRaw(fd)
+		if rawErr == nil {
+			// What was typed before the list shows, such as the next command of the shell, would act on it.
+			rawErr = unix.IoctlSetInt(fd, unix.TCFLSH, unix.TCIFLUSH)
+		}
 
 		return rawErr //nolint:wrapcheck // control wraps it.
 	})
