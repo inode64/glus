@@ -156,7 +156,8 @@ func TestQcheckTellsThatTheTreeIsNotMounted(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	status := Run(t.Context(), []string{rootFlag, dir, goodName}, &stdout, &stderr)
-	if status != cli.ExitUsage || stderr.String() != "glus qcheck: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+	if status != cli.ExitUsage || stderr.String() != "glus qcheck: read CONFIG_PROTECT: /var/db/repos "+
+		fstab.ErrNotMounted.Error()+"\n" {
 		t.Errorf("Run() with the tree not mounted = %d, stderr %q", status, stderr.String())
 	}
 
@@ -166,6 +167,23 @@ func TestQcheckTellsThatTheTreeIsNotMounted(t *testing.T) {
 	status = Run(t.Context(), []string{rootFlag, dir, protectedFlag, goodName}, &stdout, &stderr)
 	if status != cli.ExitOK {
 		t.Errorf("Run(%s) with the tree not mounted = %d, stderr %q", protectedFlag, status, stderr.String())
+	}
+}
+
+// A repository that the profile does not need does not keep the check from its work while it is not mounted.
+func TestQcheckNeedsOnlyTheTreeOfTheProfile(t *testing.T) {
+	t.Parallel()
+
+	dir := system(t)
+	vdbtest.File(t, dir, "/etc/portage/repos.conf/shared.conf", "[shared]\nlocation = /srv/overlay\n")
+	vdbtest.Dir(t, dir, "/srv/overlay")
+	vdbtest.File(t, dir, "/etc/fstab", "server:/srv/overlay /srv/overlay nfs noauto 0 0\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, dir, goodName}, &stdout, &stderr)
+	if status != cli.ExitOK {
+		t.Errorf("Run() with another repository not mounted = %d, stderr %q", status, stderr.String())
 	}
 }
 

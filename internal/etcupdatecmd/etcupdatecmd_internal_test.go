@@ -271,6 +271,22 @@ func TestTreeThatIsNotMountedIsReportedAsSuch(t *testing.T) {
 	}
 }
 
+// A repository that the profile does not need does not keep the updates from their review while it is not mounted.
+func TestOnlyTheTreeOfTheProfileIsNeeded(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.Repo("shared", "/srv/overlay")
+	tree.File("/etc/fstab", "server:/srv/overlay /srv/overlay nfs noauto 0 0\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, tree.Dir, listFlag}, &stdout, &stderr)
+	if status != cli.ExitFound || stderr.String() != "" {
+		t.Errorf("Run() with another repository not mounted = %d, stderr %q", status, stderr.String())
+	}
+}
+
 // interactive runs the full-screen list of the system on a scripted terminal.
 func interactive(t *testing.T, tree *portagetest.Tree, term *tuitest.Console, args ...string) (int, string, string) {
 	t.Helper()

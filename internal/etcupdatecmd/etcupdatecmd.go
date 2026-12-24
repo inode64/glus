@@ -17,7 +17,6 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/tui"
-	"github.com/inode64/glus/portage/config"
 )
 
 const command = "glus etc-update"
@@ -174,14 +173,7 @@ func newUpdater(ctx context.Context, root *fsroot.Root) (*etcupdate.Updater, err
 		return etcupdate.NewDpkg(root, packages), nil
 	}
 
-	// CONFIG_PROTECT comes from the profile, which may lie on a tree mounted on demand: unmounted, the profile
-	// would read as invalid rather than as not mounted.
-	err := fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
-	if err != nil {
-		return nil, err
-	}
-
-	cfg, err := config.Load(root)
+	cfg, err := fstab.LoadProfile(root)
 	if err != nil {
 		return nil, err
 	}

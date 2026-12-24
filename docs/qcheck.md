@@ -51,11 +51,11 @@ those Portage does not overwrite, but installs the new version next to, for
 path of `CONFIG_PROTECT` covers them more closely, as Portage decides.
 `--protected` checks them all. This matches `qcheck -P`.
 
-When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
-that is not mounted, such as a `/usr/portage` shared over NFS that
-`glus update` mounts only while it runs, `glus qcheck` stops with status 2 and
-names the mount point: without the profile, it cannot tell `CONFIG_PROTECT`.
-`--protected` needs neither.
+When the profile lies on an entry of `/etc/fstab` with `noauto` that is not
+mounted, such as a `/usr/portage` shared over NFS that `glus update` mounts only
+while it runs, `glus qcheck` stops with status 2 and names the mount point:
+without the profile, it cannot tell `CONFIG_PROTECT`. `--protected` does not
+need it.
 
 ## Differences that are expected
 

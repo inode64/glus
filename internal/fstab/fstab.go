@@ -67,6 +67,25 @@ func OpenPortage(dir string) (*fsroot.Root, error) {
 	return root, nil
 }
 
+// LoadProfile loads the configuration of root for a command that needs what the profile sets, as CONFIG_PROTECT, and
+// fails with ErrNotMounted while the profile is not mounted: it would read as invalid, or its repository as not
+// configured. A repository that the profile does not need may be missing.
+func LoadProfile(root *fsroot.Root) (*config.Config, error) {
+	cfg, loadErr := config.Load(root)
+
+	dirs := config.Dirs(root)
+	if loadErr == nil {
+		dirs = cfg.ProfileDirs()
+	}
+
+	err := Check(root, MountInfo, dirs...)
+	if err != nil {
+		return nil, err
+	}
+
+	return cfg, loadErr
+}
+
 // holds tells whether one of dirs is point or a directory below it, as written or through its links: a directory
 // may lead to the point, as /var/db/repos/gentoo to /usr/portage.
 func holds(root *fsroot.Root, point string, dirs []string) bool {
