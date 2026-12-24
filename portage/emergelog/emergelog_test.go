@@ -203,6 +203,25 @@ func TestReadTellsWhatAMergeReplacesAfterAnOldFailure(t *testing.T) {
 	}
 }
 
+func TestReadTellsWhatAMergeReplacesAfterOneThatWasKilled(t *testing.T) {
+	t.Parallel()
+
+	// The first run was killed while it copied the files of b-2: it never ends, and the next keeps no run settled.
+	log, err := emergelog.Read(strings.NewReader(`1600000000:  *** emerge app-misc/b
+1600000001:  >>> emerge (1 of 1) app-misc/b-2 to /
+1600000050:  === (1 of 1) Merging (app-misc/b-2::/usr/portage/app-misc/b/b-2.ebuild)
+1700000000:  *** emerge --update world
+1700000001:  >>> emerge (1 of 3) app-misc/b-3 to /
+1700000050:  === (1 of 3) Merging (app-misc/b-3::/usr/portage/app-misc/b/b-3.ebuild)
+1700000060:  === Unmerging... (app-misc/b-1)
+1700000061:  >>> unmerge success: app-misc/b-1
+1700000062:  ::: completed emerge (1 of 3) app-misc/b-3 to /
+`), time.Time{})
+	if err != nil || len(log.Actions) != 2 || log.Actions[1].Previous != "1" {
+		t.Errorf("Read() = %+v, %v; want b-3 to replace b-1", log.Actions, err)
+	}
+}
+
 func TestReadSettlesWhenEveryRunEnded(t *testing.T) {
 	t.Parallel()
 

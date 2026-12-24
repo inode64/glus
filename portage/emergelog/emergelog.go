@@ -396,11 +396,20 @@ func (r *reader) finish(begun started, end int64) {
 
 // replaced associates a successful autoclean with its pending merge. Concurrent merges of the same package
 // may target different slots or roots: without an unambiguous owner, leave the previous version unknown. The builds
-// that failed stay pending, but do not copy their files; an old log does not tell which merges do.
+// that failed stay pending, but do not copy their files; an old log does not tell which merges do. A merge that was
+// killed while it did stays pending too, which is told by its run being another than that of the removal.
 func (r *reader) replaced(removed started) {
-	owners := r.owners(removed, true)
-	if len(owners) == 0 {
-		owners = r.owners(removed, false)
+	owners := r.owners(removed)
+
+	for _, likely := range []func(*started) bool{
+		func(merge *started) bool { return r.installing[merge.progress] && merge.run == removed.run },
+		func(merge *started) bool { return r.installing[merge.progress] },
+	} {
+		if slices.ContainsFunc(owners, likely) {
+			owners = slices.DeleteFunc(owners, func(merge *started) bool { return !likely(merge) })
+
+			break
+		}
 	}
 
 	if len(owners) != 1 {
@@ -414,9 +423,8 @@ func (r *reader) replaced(removed started) {
 	owners[0].previous += strings.TrimPrefix(removed.cpv.PF(), removed.cpv.Name+"-")
 }
 
-// owners are the pending merges of the package of removed that may have replaced it, or with installing those of
-// them that copy their files.
-func (r *reader) owners(removed started, installing bool) []*started {
+// owners are the pending merges of the package of removed that began before it.
+func (r *reader) owners(removed started) []*started {
 	var owners []*started
 
 	for _, key := range r.mergeKeys[removed.cpv.CP()] {
@@ -426,7 +434,7 @@ func (r *reader) owners(removed started, installing bool) []*started {
 		}
 
 		merge := &pending[len(pending)-1]
-		if merge.order <= removed.order && merge.at <= removed.at && (!installing || r.installing[merge.progress]) {
+		if merge.order <= removed.order && merge.at <= removed.at {
 			owners = append(owners, merge)
 		}
 	}
