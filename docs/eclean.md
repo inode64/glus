@@ -98,9 +98,11 @@ name starts with `#`, as a comment does, have no such line. On quitting, glus
 tells each line it added.
 
 `r` asks before it removes: the files go, each told with its size as without
-`-i`, and `emaint binhost --fix` follows for binary packages. Without a
-terminal, `-i` removes nothing and lists what would go, as `-p` does; `-i`
-and `-p` do not go together.
+`-i`, and `emaint binhost --fix` follows for binary packages. It reads the
+system again first, and leaves a file that something needs by then, as the
+package of a version installed while the list showed, told as `left: changed
+since the list showed it`. Without a terminal, `-i` removes nothing and lists
+what would go, as `-p` does; `-i` and `-p` do not go together.
 
 ## Options
 

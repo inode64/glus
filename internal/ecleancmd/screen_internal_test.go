@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/eclean"
 )
@@ -28,6 +29,13 @@ const (
 func (f *fixture) interactive(t *testing.T, console *tuitest.Console, args ...string) result {
 	t.Helper()
 
+	return f.whileListed(t, console, func() {}, args...)
+}
+
+// whileListed is interactive with change run once glus eclean read the system, and before the first key.
+func (f *fixture) whileListed(t *testing.T, console *tuitest.Console, change func(), args ...string) result {
+	t.Helper()
+
 	opts, err := parse(append([]string{"-i"}, args...))
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +43,11 @@ func (f *fixture) interactive(t *testing.T, console *tuitest.Console, args ...st
 
 	opts.root, opts.reindex = f.opts.root, f.opts.reindex
 	if console != nil {
-		opts.console = console.Opener()
+		opts.console = func() (tui.Console, error) {
+			change()
+
+			return console, nil
+		}
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -110,6 +122,29 @@ func TestHeaderNamesTheRunningSystem(t *testing.T) {
 	list := newScreen(opts, root, []eclean.File{{Base: distdir, Name: zap, Package: "", Size: 1, Directory: false}})
 	if header := list.Header(); !strings.HasSuffix(header, "  root /") {
 		t.Fatalf("header %q", header)
+	}
+}
+
+func TestWhatIsNeededSinceTheListShowedStays(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ what, dir, needed, other string }{
+		{what: distfiles, dir: distdir, needed: "foo-2.tar.gz", other: abc},
+		{what: packagesArg, dir: pkgdir, needed: "app-misc/foo-2.tbz2", other: "app-misc/bar-1.tbz2"},
+	} {
+		fix := newFixture(t, "0")
+		fix.tree.File(path.Join(test.dir, test.other), "1")
+
+		got := fix.whileListed(t, tuitest.New(rows, columns, "r", "y"), func() {
+			fix.tree.Installed("app-misc/foo-2", "0", nil)
+		}, test.what)
+
+		needed := path.Join(test.dir, test.needed)
+		if got.status != cli.ExitOK || !fix.exists(needed) || fix.exists(path.Join(test.dir, test.other)) ||
+			!strings.HasPrefix(got.stdout, needed+": left: changed since the list showed it\n") ||
+			!strings.HasSuffix(got.stdout, "\nRemoved 1 file, 1\n") {
+			t.Errorf("glus eclean -i %s = %+v", test.what, got)
+		}
 	}
 }
 

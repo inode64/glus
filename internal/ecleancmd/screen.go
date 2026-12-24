@@ -40,13 +40,11 @@ type screen struct {
 	byName bool
 }
 
-// browse shows files on the full-screen list, and removes those that it did not keep when r closed it. Without a
-// terminal to show them on, it removes nothing and lists them, as --pretend does.
-func browse(ctx context.Context, opts *options, root *fsroot.Root, system *eclean.System, files []eclean.File,
-	stdout, stderr io.Writer,
-) int {
-	if len(files) == 0 {
-		return clean(ctx, opts, system, files, stdout, stderr)
+// browse shows the files of found on the full-screen list, and removes those that it did not keep when r closed it.
+// Without a terminal to show them on, it removes nothing and lists them, as --pretend does.
+func browse(ctx context.Context, opts *options, root *fsroot.Root, found *unneeded, stdout, stderr io.Writer) int {
+	if len(found.files) == 0 {
+		return clean(ctx, opts, found, stdout, stderr)
 	}
 
 	term, err := tui.Console(nil), tui.ErrNoTerminal
@@ -59,10 +57,10 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, system *eclea
 		pretend.pretend = true
 		status := cli.Write(stderr, command+": -i needs a terminal: nothing is removed\n", cli.ExitOK)
 
-		return max(status, clean(ctx, &pretend, system, files, stdout, stderr))
+		return max(status, clean(ctx, &pretend, found, stdout, stderr))
 	}
 
-	list := newScreen(opts, root, files)
+	list := newScreen(opts, root, found.files)
 
 	err = tui.Session(ctx, list, term)
 
@@ -73,9 +71,47 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, system *eclea
 		return max(status, cli.Fail(stderr, command, err, cli.ExitIncomplete))
 	case !list.Acted:
 		return max(status, cli.Write(stdout, "Nothing removed\n", cli.ExitOK))
-	default:
-		return max(status, clean(ctx, opts, system, list.chosen(), stdout, stderr))
 	}
+
+	now, changed, err := list.again(ctx)
+	if err != nil {
+		return max(status, cli.Fail(stderr, command, err, cli.ExitIncomplete))
+	}
+
+	return max(status, cli.Write(stdout, changed, cli.ExitOK), clean(ctx, opts, now, stdout, stderr))
+}
+
+// again reads the system once more, as a package may have been built or installed while the list showed: it gives the
+// files in the removal that nothing needs yet, and a line for each of the others.
+func (s *screen) again(ctx context.Context) (*unneeded, string, error) {
+	excl, err := eclean.ReadExclusions(s.root, s.opts.exclude, s.opts.what)
+	if err != nil {
+		return nil, "", err
+	}
+
+	now, err := scan(ctx, s.opts, s.root, excl)
+	if err != nil {
+		return nil, "", err
+	}
+
+	still := make(map[string]eclean.File, len(now.files))
+	for _, file := range now.files {
+		still[file.Path()] = file
+	}
+
+	now.files = nil
+
+	var changed []string
+
+	for _, shown := range s.chosen() {
+		if file, found := still[shown.Path()]; found {
+			now.files = append(now.files, file)
+		} else {
+			changed = append(changed, cli.Quote(shown.Path())+": left: changed since the list showed it\n")
+		}
+	}
+
+	return now, strings.Join(changed, ""), nil
 }
 
 // newScreen is the list of files, all of them in the removal, the largest first.

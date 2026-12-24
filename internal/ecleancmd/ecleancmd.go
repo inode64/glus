@@ -133,43 +133,52 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	system, err := eclean.Open(ctx, root)
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	var (
-		files    []eclean.File
-		warnings []string
-	)
-
-	if opts.what == whatDistfiles {
-		files, err = system.Distfiles(ctx, excl)
-	} else {
-		files, warnings, err = system.Packages(ctx, excl)
-	}
-
+	found, err := scan(ctx, opts, root, excl)
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
 	status := cli.ExitOK
-	for _, warning := range warnings {
+	for _, warning := range found.warnings {
 		status = max(status, cli.Write(stderr, command+": "+warning+"\n", cli.ExitOK))
 	}
 
 	if opts.interactive {
-		return max(status, browse(ctx, opts, root, system, files, stdout, stderr))
+		return max(status, browse(ctx, opts, root, found, stdout, stderr))
 	}
 
-	return max(status, clean(ctx, opts, system, files, stdout, stderr))
+	return max(status, clean(ctx, opts, found, stdout, stderr))
 }
 
-// clean removes files, or with --pretend lists them, and tells what that frees. Once ctx ends, it leaves the rest.
-func clean(ctx context.Context, opts *options, system *eclean.System, files []eclean.File,
-	stdout, stderr io.Writer,
-) int {
-	if len(files) == 0 {
+// unneeded are the files that the cleaning would remove, and the system that they are of.
+type unneeded struct {
+	system   *eclean.System
+	files    []eclean.File
+	warnings []string
+}
+
+// scan reads the system at root and finds the files that nothing needs and excl does not keep.
+func scan(ctx context.Context, opts *options, root *fsroot.Root, excl *eclean.Exclusions) (*unneeded, error) {
+	system, err := eclean.Open(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+
+	found := &unneeded{system: system, files: nil, warnings: nil}
+
+	if opts.what == whatDistfiles {
+		found.files, err = system.Distfiles(ctx, excl)
+	} else {
+		found.files, found.warnings, err = system.Packages(ctx, excl)
+	}
+
+	return found, err
+}
+
+// clean removes the files of found, or with --pretend lists them, and tells what that frees. Once ctx ends, it leaves
+// the rest.
+func clean(ctx context.Context, opts *options, found *unneeded, stdout, stderr io.Writer) int {
+	if len(found.files) == 0 {
 		return cli.Write(stdout, "No "+opts.what+" to remove\n", cli.ExitOK)
 	}
 
@@ -179,7 +188,7 @@ func clean(ctx context.Context, opts *options, system *eclean.System, files []ec
 		status  = cli.ExitOK
 	)
 
-	for _, file := range files {
+	for _, file := range found.files {
 		err := ctx.Err()
 		if err != nil {
 			status = max(status, fail(stderr, fmt.Errorf("remove the %s: %w", opts.what, err), cli.ExitIncomplete))
@@ -188,7 +197,7 @@ func clean(ctx context.Context, opts *options, system *eclean.System, files []ec
 		}
 
 		if !opts.pretend {
-			err = system.Remove(file)
+			err = found.system.Remove(file)
 			if err != nil {
 				status = max(status, fail(stderr, err, exitFailed))
 
