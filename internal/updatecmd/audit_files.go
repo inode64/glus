@@ -15,9 +15,11 @@ import (
 )
 
 // layoutDir is a base directory of the system: it may be a link to a directory, as /bin is to /usr/bin on a merged
-// /usr. A directory that everyone shares, such as /tmp, has exactly mode 1777.
+// /usr. A directory that everyone shares, such as /tmp, has exactly mode 1777. The group writer, if any, may write
+// it.
 type layoutDir struct {
 	path      string
+	writer    string
 	forbidden fs.FileMode
 	required  bool
 	shared    bool
@@ -35,15 +37,17 @@ type sensitivePath struct {
 func layoutDirs() []layoutDir {
 	return slices.Concat(
 		[]layoutDir{
-			{path: "/tmp", forbidden: 0, required: true, shared: true},
-			{path: "/var/tmp", forbidden: 0, required: true, shared: true},
-			{path: "/dev/shm", forbidden: 0, required: false, shared: true},
-			{path: "/root", forbidden: privateBits, required: true, shared: false},
+			{path: "/tmp", writer: "", forbidden: 0, required: true, shared: true},
+			{path: "/var/tmp", writer: "", forbidden: 0, required: true, shared: true},
+			{path: "/dev/shm", writer: "", forbidden: 0, required: false, shared: true},
+			{path: "/root", writer: "", forbidden: privateBits, required: true, shared: false},
+			// The rsyslog of Ubuntu, which does not run as root, creates its logs there.
+			{path: "/var/log", writer: "syslog", forbidden: writeBits, required: false, shared: false},
 		},
 		closedDirs(true, "/", "/etc", "/usr", "/usr/bin", "/var", "/dev"),
 		closedDirs(false, "/bin", "/sbin", "/lib", "/lib64", "/boot", "/home", "/opt", "/run", procDir, sysDir,
 			"/usr/sbin", "/usr/lib", "/usr/lib64", "/usr/libexec", "/usr/local", "/usr/local/bin", "/usr/local/sbin",
-			"/usr/share", "/var/lib", "/var/log", "/var/cache", "/var/db", "/var/spool", "/var/empty"),
+			"/usr/share", "/var/lib", "/var/cache", "/var/db", "/var/spool", "/var/empty"),
 	)
 }
 
@@ -51,7 +55,7 @@ func layoutDirs() []layoutDir {
 func closedDirs(required bool, names ...string) []layoutDir {
 	dirs := make([]layoutDir, 0, len(names))
 	for _, name := range names {
-		dirs = append(dirs, layoutDir{path: name, forbidden: writeBits, required: required, shared: false})
+		dirs = append(dirs, layoutDir{path: name, writer: "", forbidden: writeBits, required: required, shared: false})
 	}
 
 	return dirs
@@ -163,11 +167,17 @@ func (a *audit) layoutProblem(dir layoutDir) string {
 // layoutMode tells what is wrong with the owner and mode of the base directory dir, named name and described by
 // info, or is empty.
 func (a *audit) layoutMode(dir layoutDir, name string, info fs.FileInfo) string {
+	uid, gid := a.sys.owner(info)
+
 	if !dir.shared {
-		return a.misfit(name, info, pathRule{owners: nil, groups: nil, forbidden: dir.forbidden})
+		rule := pathRule{owners: nil, groups: nil, forbidden: dir.forbidden}
+		if dir.writer != "" && a.groupName(gid) == dir.writer {
+			rule.forbidden &^= groupWrite
+		}
+
+		return a.misfit(name, info, rule)
 	}
 
-	uid, _ := a.sys.owner(info)
 	if uid != superuser || info.Mode().Perm() != fs.ModePerm || info.Mode()&fs.ModeSticky == 0 {
 		return name + ": owned by " + a.userName(uid) + ", mode " + octal(info.Mode()) + "; root and 1777 wanted"
 	}

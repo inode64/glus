@@ -572,6 +572,34 @@ func TestAuditChecksWhereALinkedBaseDirectoryLeads(t *testing.T) {
 		"               /usr/local, a link to ../data/local: owned by alice, mode 0775: its group can write\n")
 }
 
+// The rsyslog of Ubuntu runs as syslog, and its package lets that group write /var/log.
+func TestAuditLetsSyslogWriteTheLogsOfUbuntu(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file(groupFile, auditGroup+"syslog:x:102:\n", 0o644)
+	tree.file(gshadowFile, auditGshadow+"syslog:!::\n", 0o640)
+	tree.mkdir("/var/log", 0o775)
+	tree.own("log", 0, 102)
+	assertStatus(t, fix.audit(t, "--quick"), cli.ExitOK)
+
+	for _, test := range []struct {
+		want string
+		mode fs.FileMode
+		gid  uint32
+	}{
+		{want: "/var/log: mode 0775: its group can write\n", mode: 0o775, gid: 1000},
+		{want: "/var/log: mode 0777: others can write\n", mode: 0o777, gid: 102},
+	} {
+		tree.chmod("/var/log", test.mode)
+		tree.own("log", 0, test.gid)
+
+		got := fix.audit(t, "--quick")
+		assertStatus(t, got, cli.ExitFound)
+		assertContains(t, got.stdout, test.want)
+	}
+}
+
 // bindMount mounts source on target within tree, as mount --bind does, or skips the test when the process may not
 // mount: run the tests under "unshare -rm" to run it.
 func bindMount(t *testing.T, tree *auditTree, source, target string) string {
