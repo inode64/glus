@@ -24,8 +24,9 @@ type entry struct {
 	values []string
 	dep    atom.Dep
 	// order is the position of the line, and first that of the first line with the same atom, which Portage
-	// joins into one entry.
-	order, first int
+	// joins into one entry. group is that of the first line with the same category and package name: Portage keeps
+	// the atoms of each together.
+	order, first, group int
 }
 
 // depIndex finds the entries whose atoms match a package.
@@ -218,7 +219,7 @@ func parseBuild(word string, opts atom.DepOptions, allowed bool, failed error) (
 // does not parse are reported through bad and skipped, as Portage warns and goes on.
 func newIndex(lines []line, wildcards bool, form syntax, bad func(line, error)) *depIndex {
 	index := &depIndex{byCP: map[string][]entry{}, wild: nil}
-	firsts := map[string]int{}
+	firsts, groups := map[string]int{}, map[string]int{}
 
 	for order, item := range lines {
 		dep, values, err := parseLine(item.text, wildcards, form)
@@ -232,15 +233,10 @@ func newIndex(lines []line, wildcards bool, form syntax, bad func(line, error)) 
 			continue
 		}
 
-		key := strings.Fields(item.text)[0]
-
-		first, seen := firsts[key]
-		if !seen {
-			first = order
-			firsts[key] = order
+		parsed := entry{
+			source: item.source, values: values, dep: dep, order: order,
+			first: firstOf(firsts, strings.Fields(item.text)[0], order), group: firstOf(groups, dep.CP(), order),
 		}
-
-		parsed := entry{source: item.source, values: values, dep: dep, order: order, first: first}
 		if dep.Wildcard {
 			index.wild = append(index.wild, parsed)
 		} else {
@@ -249,6 +245,15 @@ func newIndex(lines []line, wildcards bool, form syntax, bad func(line, error)) 
 	}
 
 	return index
+}
+
+// firstOf is the order kept in firsts for key, which is order when key has none.
+func firstOf(firsts map[string]int, key string, order int) int {
+	if _, seen := firsts[key]; !seen {
+		firsts[key] = order
+	}
+
+	return firsts[key]
 }
 
 // matching are the entries whose atoms match pkg, those without wildcards first, each group in file order.
@@ -291,7 +296,7 @@ func (x *depIndex) bySpecificity(pkg atom.Match) []entry {
 		}
 
 		// Portage takes the first written of equal atoms as the most specific, so it comes last.
-		return cmp.Compare(later.first, earlier.first)
+		return cmp.Or(cmp.Compare(later.group, earlier.group), cmp.Compare(later.first, earlier.first))
 	})
 
 	return found
