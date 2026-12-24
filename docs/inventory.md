@@ -109,5 +109,6 @@ for, when `extended_states` could not be read.
 The exit status is 0 when done and 2 for usage errors. It is 3, and no
 inventory is written, when the database of installed packages could not be
 read. It is also 3 when the world file or `world_sets` could not be read, as
-the world file of a system whose Portage keeps it for root alone; the inventory
-is written all the same, without those lists.
+the world file of a system whose Portage keeps it for root alone, or
+`make.conf`, as one with a quote that nothing closes; the inventory is written
+all the same, without those lists or variables.

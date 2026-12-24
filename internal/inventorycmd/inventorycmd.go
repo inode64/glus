@@ -3,6 +3,7 @@ package inventorycmd
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -35,8 +36,8 @@ as apt-mark showmanual tells, and whether it is held.
 Options:
   --json  write one JSON object instead of lines
 
-Exit status: 0 done; 2 usage errors; 3 incomplete: the database of installed packages or the world file could not
-be read.
+Exit status: 0 done; 2 usage errors; 3 incomplete: the database of installed packages, the world file or make.conf
+could not be read.
 `
 
 // inventoryFields are the lines of text that tell the system.
@@ -139,8 +140,7 @@ func run(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 
 // describe reads what the system at root is, with the installed packages of database.
 func describe(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package) *inventory {
-	vars, arch, keywords := configuration(root)
-
+	vars, arch, keywords, varsErr := configuration(root)
 	world, worldErr := config.Selected(root, config.WorldFile)
 	sets, setsErr := config.Selected(root, config.WorldSetsFile)
 
@@ -148,7 +148,7 @@ func describe(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages
 		Host: hostname(), Kernel: kernels.Running(root), Profile: profile(root), CHOST: vars[chostVar],
 		Arch: arch, CFLAGS: vars[cflagsVar], CXXFLAGS: vars[cxxflagsVar], LDFLAGS: vars[ldflagsVar],
 		AcceptKeywords: keywords, World: world, WorldSets: sets, Packages: make([]installed, len(packages)),
-		problems: slices.DeleteFunc([]error{worldErr, setsErr}, func(err error) bool { return err == nil }),
+		problems: slices.DeleteFunc([]error{varsErr, worldErr, setsErr}, func(err error) bool { return err == nil }),
 	}
 
 	// Keep the first recorded CHOST in database order when the profile is out of reach.
@@ -184,19 +184,19 @@ func hostname() string {
 }
 
 // configuration are the variables of Portage, the ARCH of the profile and ACCEPT_KEYWORDS: with the profile when
-// it can be read, else those of make.globals and make.conf alone.
-func configuration(root *fsroot.Root) (map[string]string, string, []string) {
+// it can be read, else those of make.globals and make.conf alone. An error tells that these cannot be read either.
+func configuration(root *fsroot.Root) (map[string]string, string, []string, error) {
 	cfg, err := config.Load(root)
 	if err == nil {
-		return cfg.Vars, cfg.Arch, cfg.AcceptKeywords()
+		return cfg.Vars, cfg.Arch, cfg.AcceptKeywords(), nil
 	}
 
 	vars, err := config.Vars(root)
 	if err != nil {
-		return map[string]string{}, "", nil
+		return map[string]string{}, "", []string{}, fmt.Errorf("read the configuration: %w", err)
 	}
 
-	return vars, vars[archVar], strings.Fields(vars[keywordsVar])
+	return vars, vars[archVar], strings.Fields(vars[keywordsVar]), nil
 }
 
 // profile is the profile that make.profile selects, as eselect profile names it below the profiles of its

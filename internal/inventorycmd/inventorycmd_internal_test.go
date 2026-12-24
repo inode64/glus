@@ -124,6 +124,20 @@ func TestInventoryWithoutTheRepositories(t *testing.T) {
 	}
 }
 
+// A make.conf that Portage does not read either leaves no variables to tell.
+func TestInventoryTellsAConfigurationItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	tree := newSystem(t)
+	tree.File(makeConf, "CFLAGS=\"-O2 -pipe\n")
+
+	status, stdout, stderr := runInventory(t, tree.Dir, false)
+	if status != cli.ExitIncomplete || !strings.HasPrefix(stderr, "glus inventory: ") ||
+		!strings.Contains(stderr, makeConf) || !strings.Contains(stdout, "\nPackages: 2\n") {
+		t.Errorf("inventory = %d, stderr %q, stdout:\n%s", status, stderr, stdout)
+	}
+}
+
 func TestInventoryArguments(t *testing.T) {
 	t.Parallel()
 
