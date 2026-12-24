@@ -54,7 +54,7 @@ restricted helper while the MCP server remains unprivileged.
 | --- | --- |
 | `profile` | the profile is deprecated; the hint names the one that replaces it |
 | `tree` | the main repository was synced more than 7 days ago, as its `metadata/timestamp.chk` says |
-| `update` | the last `glus update` did not succeed, or the last one that did started more than 7 days ago |
+| `update` | the last `glus update` did not succeed, or the last update that did started more than 7 days ago |
 | `news` | Gentoo news wait to be read |
 | `etc-update` | Portage set aside updates of configuration files |
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
@@ -72,10 +72,15 @@ restricted helper while the MCP server remains unprivileged.
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 
 `update` leaves out the runs that do not bring the whole system up to date:
-those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`.
+those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`. On Gentoo,
+it counts an `emerge --update` of world or of the system that ended well after
+the last `glus update`, as `emerge.log` tells it: some systems are updated by
+hand, or by [the host that builds their packages](clients.md). An `emerge` that
+ran while another one was open does not count, as the log does not tell which
+of them ended well.
 
 A check is `skipped` when it does not apply: `update` without runs of
-`glus update` in the log directory, `tree` without `metadata/timestamp.chk`,
+`glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
 `eapi` when the main repository bans and deprecates no EAPI, `boot` without
 `/boot`, `binpkgs` on a system that neither makes binary packages, without `buildpkg` or
 `buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, nor installs

@@ -16,6 +16,7 @@ import (
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/portage/atom"
@@ -132,7 +133,8 @@ func (d *doctor) tree(ctx context.Context) finding {
 	return found(name, stateOK, summary, "", nil)
 }
 
-// lastUpdate tells how the last glus update ended, and when the last one succeeded.
+// lastUpdate tells how the last glus update ended, and when the last one succeeded, or when emerge updated the system
+// after it: some systems are updated by hand, or by the host that builds their packages.
 func (d *doctor) lastUpdate() finding {
 	const name = "update"
 
@@ -153,6 +155,10 @@ func (d *doctor) lastUpdate() finding {
 		}
 	}
 
+	if updated, found := d.emergeUpdate(last); found {
+		return updated
+	}
+
 	if last == nil {
 		return found(name, stateSkipped, "no run of glus update in "+d.logDir, "", nil)
 	}
@@ -169,6 +175,39 @@ func (d *doctor) lastUpdate() finding {
 	default:
 		return found(name, stateOK, "the last one succeeded, started "+success.localTime(), "", nil)
 	}
+}
+
+// emergeUpdate tells when emerge updated the system after last, the last glus update or nil, and whether it did.
+func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
+	const name = "update"
+
+	if d.debian {
+		return finding{}, false
+	}
+
+	updated, err := historycmd.LastUpdate(d.root)
+
+	switch {
+	case err != nil && last == nil:
+		return unknown(name, err), true
+	case err != nil || updated.IsZero() || last != nil && !updated.After(last.ended()):
+		return finding{}, false
+	}
+
+	since := time.Since(updated)
+	when := "with emerge, started " + localTime(updated) + ", " + ago(since)
+
+	if since <= staleAge {
+		return found(name, stateOK, "the last one succeeded, "+when, "", nil), true
+	}
+
+	// Without a run of glus update, another way updates this system.
+	hint := ""
+	if last != nil {
+		hint = updateHint
+	}
+
+	return found(name, stateAttention, "the last one, "+when, hint, nil), true
 }
 
 // news tells the unread news of the configured repositories.

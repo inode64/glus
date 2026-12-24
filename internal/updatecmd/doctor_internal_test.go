@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,6 +23,9 @@ const (
 	healthyKernel = "6.12.9-gentoo"
 	keywordsVar   = "KEYWORDS"
 	makeProfile   = "/etc/portage/make.profile"
+
+	successfulUpdate = "GLUS on host: success (exit 0)\n"
+	failedUpdate     = "GLUS on host: failed (exit 1)\nDuration: 3600s\n"
 )
 
 // doctorFixture is a healthy system: a profile, a repository synced two hours ago, a package with its ebuild,
@@ -424,8 +428,8 @@ func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {
 	fix, _ := doctorFixture(t, "min_free_gb: 0\n")
 
 	for name, content := range map[string]string{
-		"run-20260101T030000Z-1":  "GLUS on host: success (exit 0)\n",
-		"run-20260102T030000Z-2":  "GLUS on host: success (exit 0)\n",
+		"run-20260101T030000Z-1":  successfulUpdate,
+		"run-20260102T030000Z-2":  successfulUpdate,
 		"sync-20261205T030000Z-3": "GLUS sync on host: failed (exit 1)\n",
 	} {
 		fix.write(t, filepath.Join("logs", name, marker), "")
@@ -436,6 +440,116 @@ func TestDoctorTellsALastUpdateThatIsTooOld(t *testing.T) {
 	assertStatus(t, got, cli.ExitFound)
 	assertContains(t, got.stdout, "\n  attention  update: the last one started 2026-01-02 ", " days ago; glus update\n",
 		"\n  skipped    free-space: min_free_gb is 0\n")
+}
+
+// emergeUpdateTest is a run of glus update, if any, and an update of world with emerge, which ended well.
+type emergeUpdateTest struct {
+	// run is when glus update began, result its summary, none if it was cut short, and emerge when emerge began.
+	run    time.Time
+	emerge time.Time
+	result string
+	want   []string
+	status int
+}
+
+func (test emergeUpdateTest) check(t *testing.T) {
+	t.Helper()
+
+	fix, tree := doctorFixture(t, "min_free_gb: 0\n")
+	tree.File("/var/log/emerge.log", fmt.Sprintf(
+		"%d:  *** emerge --update --deep world\n%d:  *** exiting successfully.\n",
+		test.emerge.Unix(), test.emerge.Unix()+60,
+	))
+
+	if !test.run.IsZero() {
+		run := filepath.Join("logs", "run-"+test.run.UTC().Format("20060102T150405Z")+"-1")
+		fix.write(t, filepath.Join(run, marker), "")
+
+		if test.result != "" {
+			fix.write(t, filepath.Join(run, summary), test.result)
+		}
+
+		// A command that ended an hour after the run began.
+		meta := filepath.Join(run, "command-1.log"+metaSuffix)
+		fix.write(t, meta, "Exit: 0\n")
+
+		ended := test.run.Add(time.Hour)
+
+		err := os.Chtimes(filepath.Join(fix.dir, meta), ended, ended)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := fix.doctor(t, "--log-dir", filepath.Join(fix.dir, "logs"))
+	assertStatus(t, got, test.status)
+	assertContains(t, got.stdout, test.want...)
+}
+
+func daysAgo(days int) time.Time {
+	return time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+}
+
+func TestDoctorTellsAnUpdateWithEmerge(t *testing.T) {
+	t.Parallel()
+
+	recent := []string{"\n  ok         update: the last one succeeded, with emerge, started ", ", 2 days ago\n"}
+	old := "\n  attention  update: the last one, with emerge, started "
+
+	for name, test := range map[string]emergeUpdateTest{
+		"after a glus update that failed": {
+			run: daysAgo(20), result: failedUpdate, emerge: daysAgo(2), status: cli.ExitOK, want: recent,
+		},
+		"after a glus update that was cut short": {
+			run: daysAgo(20), result: "", emerge: daysAgo(2), status: cli.ExitOK, want: recent,
+		},
+		"without a glus update": {
+			run: time.Time{}, result: "", emerge: daysAgo(2), status: cli.ExitOK, want: recent,
+		},
+		"too old, without a glus update": {
+			run: time.Time{}, result: "", emerge: daysAgo(40), status: cli.ExitFound,
+			want: []string{old, ", 40 days ago\n"},
+		},
+		"too old, after a glus update": {
+			run: daysAgo(60), result: successfulUpdate, emerge: daysAgo(40), status: cli.ExitFound,
+			want: []string{old, ", 40 days ago; glus update\n"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			test.check(t)
+		})
+	}
+}
+
+// The emerge of a glus update that fails later, as in the check of the libraries, does not make it succeed.
+func TestDoctorTellsAFailedUpdateDespiteItsEmerge(t *testing.T) {
+	t.Parallel()
+
+	const last = "\n  attention  update: the last one, started "
+
+	failed := []string{last, ", ended failed (exit 1); glus logs update\n"}
+
+	for name, test := range map[string]emergeUpdateTest{
+		"within it": {
+			run: daysAgo(2), result: failedUpdate, emerge: daysAgo(2).Add(time.Minute), status: cli.ExitFound,
+			want: failed,
+		},
+		"before it": {
+			run: daysAgo(2), result: failedUpdate, emerge: daysAgo(3), status: cli.ExitFound, want: failed,
+		},
+		"within one that was cut short": {
+			run: daysAgo(2), result: "", emerge: daysAgo(2).Add(time.Minute), status: cli.ExitFound,
+			want: []string{last, ", ended unfinished (exit -); glus logs update\n"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			test.check(t)
+		})
+	}
 }
 
 func TestDoctorLeavesATreeThatIsNotMountedAlone(t *testing.T) {
@@ -568,7 +682,7 @@ func TestDoctorLeavesOutTheRunsThatUpdateNotEverything(t *testing.T) {
 	fix, _ := doctorFixture(t, "min_free_gb: 0\n")
 	full := "run-" + time.Now().Add(-10*24*time.Hour).UTC().Format("20060102T150405Z") + "-1"
 	fix.write(t, filepath.Join("logs", full, marker), "")
-	fix.write(t, filepath.Join("logs", full, summary), "GLUS on host: success (exit 0)\n")
+	fix.write(t, filepath.Join("logs", full, summary), successfulUpdate)
 
 	// Neither a run in pretend mode nor one of some packages brings the system up to date.
 	assertStatus(t, fix.run(t, "--pretend", noSync, noSec, colorOff, quietFlag), 0)

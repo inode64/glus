@@ -1,7 +1,9 @@
 package historycmd
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -43,6 +45,17 @@ func (f Forecast) String() string {
 	}
 
 	return "about " + f.Total.String() + " for " + counted + ", merged one after another"
+}
+
+// LastUpdate is when the last emerge run that updated world or the system, and ended well, began, as the emerge log
+// of root tells it: the zero time without one, or without a log.
+func LastUpdate(root *fsroot.Root) (time.Time, error) {
+	log, err := read(root, "", time.Time{})
+	if errors.Is(err, fs.ErrNotExist) {
+		return time.Time{}, nil
+	}
+
+	return log.Updated, err
 }
 
 // Estimate tells how long merging versions is expected to take, from the emerge log of root: each as its last merge

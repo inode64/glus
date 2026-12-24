@@ -49,6 +49,7 @@ const (
 	binaryPhase    = "Merging Binary ("
 	fetchBinary    = "Fetching Binary ("
 	emergeRun      = "  *** emerge "
+	runSuccess     = "  *** exiting successfully."
 	runEnd         = "  *** terminating."
 	unmergeStart   = " === Unmerging... ("
 	autocleanStart = "  === Unmerging... ("
@@ -76,6 +77,9 @@ type Action struct {
 
 // Log is what an emerge.log records.
 type Log struct {
+	// Updated is when the last run that updated world or the system, and ended well, began: the zero time without
+	// one. The log does not tell whose end a line is, so that a run that began while another was open is left out.
+	Updated time.Time
 	// Actions are the merges and unmerges that finished, in the order they finished.
 	Actions []Action
 	// Unfinished are those that began and have not finished, in the order they began: those that emerge is running,
@@ -115,6 +119,10 @@ type reader struct {
 	run                int64
 	// A log that begins within a run ends it at its first termination.
 	open, begun int
+	// runs counts those that began since the last termination, updating is when the only one of them did, if it
+	// updates the system, and updated when the last that ended well did.
+	runs              int
+	updating, updated int64
 	// boot is when the system booted, or 0 when that is unknown or past.
 	boot int64
 }
@@ -130,6 +138,7 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 		merges: map[string][]started{}, unmerges: map[string][]started{}, versions: map[string]atom.CPV{},
 		mergeKeys: map[string][]string{},
 		binary:    map[string]bool{}, installing: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, boot: 0,
+		runs: 0, updating: 0, updated: 0,
 	}
 
 	if !booted.IsZero() {
@@ -145,13 +154,18 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 
 	err := scanner.Err()
 	if err != nil {
-		return Log{Actions: nil, Unfinished: nil}, fmt.Errorf("read emerge.log: %w", err)
+		return Log{Actions: nil, Unfinished: nil, Updated: time.Time{}}, fmt.Errorf("read emerge.log: %w", err)
 	}
 
 	// The log ends before the boot: every run open at its end went down with the system.
 	state.rebooted(math.MaxInt64)
 
-	return Log{Actions: state.actions, Unfinished: state.unfinished()}, nil
+	result := Log{Actions: state.actions, Unfinished: state.unfinished(), Updated: time.Time{}}
+	if state.updated != 0 {
+		result.Updated = time.Unix(state.updated, 0)
+	}
+
+	return result, nil
 }
 
 func (r *reader) line(line []byte) {
@@ -164,6 +178,7 @@ func (r *reader) line(line []byte) {
 	case bytes.HasPrefix(text, []byte(mergeStart)), bytes.HasPrefix(text, []byte(mergeEnd)),
 		bytes.HasPrefix(text, []byte(mergePhase)), bytes.HasPrefix(text, []byte(fetchPhase)),
 		bytes.HasPrefix(text, []byte(emergeRun)), bytes.HasPrefix(text, []byte(runEnd)),
+		bytes.HasPrefix(text, []byte(runSuccess)),
 		bytes.HasPrefix(text, []byte(unmergeStart)),
 		bytes.HasPrefix(text, []byte(autocleanStart)), bytes.HasPrefix(text, []byte(unmergeEnd)):
 	default:
@@ -183,11 +198,11 @@ func (r *reader) line(line []byte) {
 	case bytes.HasPrefix(text, []byte(emergeRun)):
 		r.run = when
 		r.open++
+		r.beginRun(when, string(text[len(emergeRun):]))
+	case bytes.HasPrefix(text, []byte(runSuccess)):
+		r.updated, r.updating = cmp.Or(r.updating, r.updated), 0
 	case bytes.HasPrefix(text, []byte(runEnd)):
-		r.open = max(r.open-1, 0)
-		if r.open == 0 {
-			r.settle()
-		}
+		r.endRun()
 	case bytes.HasPrefix(text, []byte(mergeStart)):
 		r.beginMerge(when, string(text[len("  >>> "):]))
 	case bytes.HasPrefix(text, []byte(mergeEnd)):
@@ -203,6 +218,35 @@ func (r *reader) line(line []byte) {
 	default:
 		r.endUnmerge(when, string(text[len(unmergeEnd):]))
 	}
+}
+
+// beginRun records the run that emerge began with arguments, its options with their long names and its targets.
+func (r *reader) beginRun(when int64, arguments string) {
+	r.runs++
+	r.updating = 0
+
+	if r.runs == 1 && updatesSystem(strings.Fields(arguments)) {
+		r.updating = when
+	}
+}
+
+func (r *reader) endRun() {
+	r.runs, r.updating = 0, 0
+
+	r.open = max(r.open-1, 0)
+	if r.open == 0 {
+		r.settle()
+	}
+}
+
+// updatesSystem tells whether a run with arguments installs the updates of world or of the system.
+func updatesSystem(arguments []string) bool {
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(arguments, name) })
+	}
+
+	return has("--update") && has("world", "@world", "system", "@system") &&
+		!has("--fetchonly", "--fetch-all-uri", "--buildpkgonly", "--onlydeps")
 }
 
 // rebooted ends the runs that are open once when is past the boot: they went down with the system, without logging

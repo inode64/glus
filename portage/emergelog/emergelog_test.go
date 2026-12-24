@@ -372,3 +372,57 @@ func BenchmarkRead(b *testing.B) {
 		}
 	}
 }
+
+func TestReadTellsTheLastUpdateOfTheSystem(t *testing.T) {
+	t.Parallel()
+
+	const (
+		world   = "  *** emerge --newuse --update --deep --exclude=dev-lang/php python --verbose @world\n"
+		success = "  *** exiting successfully.\n"
+		failure = "  *** exiting unsuccessfully with status '1'.\n"
+		end     = "  *** terminating.\n"
+	)
+
+	for name, test := range map[string]struct {
+		log  string
+		want int64
+	}{
+		"world":  {log: "1700000100:" + world + "1700000200:" + success + "1700000201:" + end, want: 1700000100},
+		"system": {log: "1700000100:  *** emerge --update --oneshot system\n1700000200:" + success, want: 1700000100},
+		"one that fails after": {
+			log: "1700000100:" + world + "1700000200:" + success + "1700000201:" + end +
+				"1700000300:" + world + "1700000400:" + failure + "1700000401:" + end,
+			want: 1700000100,
+		},
+		"none that ends":    {log: "1700000100:" + world, want: 0},
+		"another action":    {log: "1700000100:  *** emerge --deep --depclean @world\n1700000200:" + success, want: 0},
+		"some packages":     {log: "1700000100:  *** emerge --update app-misc/world\n1700000200:" + success, want: 0},
+		"only downloads":    {log: "1700000100:  *** emerge --update --fetchonly world\n1700000200:" + success, want: 0},
+		"only builds":       {log: "1700000100:  *** emerge --update --buildpkgonly world\n1700000200:" + success, want: 0},
+		"only dependencies": {log: "1700000100:  *** emerge --update --onlydeps world\n1700000200:" + success, want: 0},
+		"the end of another": {
+			// The log does not tell whose end it is.
+			log: "1700000100:" + world + "1700000110:  *** emerge app-misc/foo\n1700000120:" + success +
+				"1700000121:" + end + "1700000200:" + failure + "1700000201:" + end,
+			want: 0,
+		},
+		"after a killed run": {
+			log: "1600000000:  *** emerge app-misc/foo\n1650000000:  *** emerge app-misc/bar\n1650000001:" + end +
+				"1700000100:" + world + "1700000200:" + success,
+			want: 1700000100,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			read, err := emergelog.Read(strings.NewReader(test.log), time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == 0 && !read.Updated.IsZero() || test.want != 0 && read.Updated.Unix() != test.want {
+				t.Errorf("Updated = %v; want %d", read.Updated, test.want)
+			}
+		})
+	}
+}

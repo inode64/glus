@@ -426,7 +426,30 @@ func readRuns(dir string, locked bool) ([]runRecord, error) {
 
 // localTime is when the run started, in the time of the host, which its administrator reads.
 func (r runRecord) localTime() string {
-	return r.started.Local().Format(timeLayout) //nolint:gosmopolitan // The host's time zone, not a translation.
+	return localTime(r.started)
+}
+
+func localTime(when time.Time) string {
+	return when.Local().Format(timeLayout) //nolint:gosmopolitan // The host's time zone, not a translation.
+}
+
+// ended is when the run ended, as its summary tells how long it took. A run that was cut short has none: it went on
+// at least until its last command began or ended.
+func (r runRecord) ended() time.Time {
+	took, err := time.ParseDuration(r.duration)
+	if err == nil {
+		return r.started.Add(took)
+	}
+
+	last := r.started
+
+	for _, log := range readCommandLogs(r.dir) {
+		if log.ended.After(last) {
+			last = log.ended
+		}
+	}
+
+	return last
 }
 
 func readRun(dir, command string, started time.Time) runRecord {
