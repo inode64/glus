@@ -45,10 +45,11 @@ and with --no-interactive or --json, it writes them and changes nothing.
     another, the USE flags that no version of the package declares, or no ebuild for make.conf, and unless
     --keep-redundant, those whose USE the rest of the configuration already gives;
   - it leaves a file whose new content would change, as glus computes it, the USE, keywords, masks, licenses or
-    files of package.env of a version, and links and the files of config_readonly.
-It copies the files it changes into /etc/portage.before-config-fix-DATE first, and writes a file only if it did
-not change since the review. While the metadata of an ebuild of the repositories cannot be read, no flag of
-make.conf is taken away.
+    files of package.env of a version, and links, the files of config_readonly and those it cannot read as text
+    or write.
+It copies the files it changes into /etc/portage.before-config-fix-DATE first. It writes them all or none: when one
+of them changed since the review, or cannot be written, the others stay as they are. While the metadata of an
+ebuild of the repositories cannot be read, no flag of make.conf is taken away.
 
 Options:
   --root DIR          review the system mounted at DIR instead of /
@@ -208,7 +209,7 @@ func review(ctx context.Context, opts options) (config.Review, int, error) {
 		var fixes []config.FileFix
 
 		fixes, err = loaded.cfg.Fix(ctx, config.FixOptions{
-			Skip: skipper(loaded.root, readonly), Installed: loaded.versions, Ebuilds: opts.ebuilds,
+			Skip: skipper(loaded.root, readonly, false), Installed: loaded.versions, Ebuilds: opts.ebuilds,
 			KeepRedundant: opts.keepRedundant,
 		})
 		found.Findings = append(found.Findings, fixFindings(fixes)...)

@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -21,6 +23,8 @@ const (
 	fixed   = "app-misc/bar ssl\n"
 	diffArg = "--diff"
 	fixArg  = "--fix"
+	// sharedUse is a directory of package.use.
+	sharedUse = "/etc/portage/package.use/10_shared"
 )
 
 // TestDiffThenFix holds --diff and --fix to a package.use to fix: --diff shows the change and why, and changes
@@ -31,10 +35,7 @@ func TestDiffThenFix(t *testing.T) {
 	tree := system(t)
 	tree.File(useFile, unfixed)
 
-	err := os.Chmod(filepath.Join(tree.Dir, useFile), 0o400)
-	if err != nil {
-		t.Fatal(err)
-	}
+	chmod(t, tree, useFile, 0o400)
 
 	status, stdout, stderr := run(t, rootFlag, tree.Dir, diffArg)
 
@@ -113,6 +114,94 @@ func TestFixLeavesLinksAndReadonlyFiles(t *testing.T) {
 	}
 }
 
+// TestFixJudgesWithTheFilesItCannotChange holds --fix to the USE of a package whose flags two files set apart, when the
+// first cannot be read as text or written: the second is judged with that one as it stays.
+func TestFixJudgesWithTheFilesItCannotChange(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	assertSecondStays(t, tree, "# Configuraci\xf3n.\n", errNotText.Error())
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in any directory")
+	}
+
+	chmod(t, tree, sharedUse, 0o500)
+	t.Cleanup(func() { chmod(t, tree, sharedUse, 0o700) })
+	assertSecondStays(t, tree, "# Shared.\n", "its directory cannot be written: "+syscall.EACCES.Error())
+}
+
+// assertSecondStays fixes tree with a flag that two files set apart, the first with comment, which is left for reason.
+func assertSecondStays(t *testing.T, tree *portagetest.Tree, comment, reason string) {
+	t.Helper()
+
+	const local = "/etc/portage/package.use/90_local"
+
+	shared := sharedUse + "/use"
+
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, "IUSE": "+ssl"})
+	tree.File(shared, comment+"app-misc/baz -ssl\n")
+	tree.File(local, "app-misc/baz ssl\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, fixArg)
+	if status != cli.ExitOK || stdout != "" || !strings.Contains(stderr, shared+" left as it is: "+reason+"\n") ||
+		read(t, tree, local) != "app-misc/baz ssl\n" {
+		t.Fatalf("--fix = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+// TestFixWritesAllOrNothing holds --fix to the files as they were, when one of them cannot be written: each is judged
+// with the others as the fix leaves them.
+func TestFixWritesAllOrNothing(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	// The name of the file fits in the directory, and that of the new file that takes its place does not.
+	long := "/etc/portage/package.use/90_" + strings.Repeat("x", 245)
+
+	tree.File(sharedUse, unfixed)
+	tree.File(long, unfixed)
+
+	status, _, stderr := run(t, rootFlag, tree.Dir, fixArg)
+	if status != cli.ExitFound || !strings.Contains(stderr, "10_shared left as it is: write ") ||
+		!strings.HasSuffix(stderr, "glus config-check: fixed 0 of 2 files to fix\n") ||
+		read(t, tree, sharedUse) != unfixed || read(t, tree, long) != unfixed {
+		t.Fatalf("--fix = %d, stderr %q, first file %q", status, stderr,
+			read(t, tree, sharedUse))
+	}
+
+	copies, err := filepath.Glob(filepath.Join(tree.Dir, backupPrefix) + "*")
+	if err != nil || len(copies) != 0 {
+		t.Fatalf("copies of the files before no fix: %q, %v", copies, err)
+	}
+}
+
+// TestFixLeavesAllWhenOneChanged holds --fix to the files as they are, when another hand changed one since the review.
+func TestFixLeavesAllWhenOneChanged(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File(useFile, unfixed)
+	tree.File(unmask, "app-misc/bar\n")
+
+	fixes := []config.FileFix{
+		{File: useFile, Before: unfixed, After: fixed, Kept: "", Findings: nil, Notes: nil},
+		{File: unmask, Before: "app-misc/foo\n", After: "", Kept: "", Findings: nil, Notes: nil},
+	}
+	out := newFixReport(fixes)
+	write(tree.Root(), fixes, &out)
+
+	for _, file := range out.Files {
+		if file.Written || file.Kept != unmask+" "+errChanged.Error() {
+			t.Errorf("%s: written %v, kept %q", file.File, file.Written, file.Kept)
+		}
+	}
+
+	if out.Backup != "" || read(t, tree, useFile) != unfixed || read(t, tree, unmask) != "app-misc/bar\n" {
+		t.Errorf("backup %q, files %q and %q", out.Backup, read(t, tree, useFile), read(t, tree, unmask))
+	}
+}
+
 // TestReviewTellsTheFormat holds the review to a file that is not as --fix writes it, which d does not delete.
 func TestReviewTellsTheFormat(t *testing.T) {
 	t.Parallel()
@@ -158,6 +247,15 @@ func read(t *testing.T, tree *portagetest.Tree, name string) string {
 	}
 
 	return string(data)
+}
+
+func chmod(t *testing.T, tree *portagetest.Tree, name string, mode fs.FileMode) {
+	t.Helper()
+
+	err := os.Chmod(filepath.Join(tree.Dir, name), mode)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func mode(t *testing.T, tree *portagetest.Tree, name string) fs.FileMode {

@@ -181,15 +181,18 @@ accepts, the masks, the licenses and the files of `package.env`, and for
 `make.conf` the USE of each version that declares a flag of its lists. A file
 that would change any of them is left as it is, and the summary says why. A
 file that is a link is not changed, nor one that `config_readonly` of
-`glus.yml` matches, such as those that a configuration manager writes: the
-summary says so too.
+`glus.yml` matches, such as those that a configuration manager writes, nor one
+that is not UTF-8 text or that `--fix` cannot write: the summary says so too,
+and the other files are judged with these as they are.
 
 `--fix` copies each file that it changes into
 `/etc/portage.before-config-fix-DATE`, below the path it has in
 `/etc/portage`, out of the directories that Portage reads. It writes a file in
-place of the old one, with its mode, owner and group, and only when the file
-still holds what the review read: a file that another hand changed meanwhile is
-left, and the summary says so. A second `--fix` finds nothing to change:
+place of the old one, with its mode, owner and group. As each file was judged
+with the others as the fix leaves them, it writes all of them or none: when
+another hand changed one since the review, or one cannot be written, the others
+stay or go back as they were, and the summary says why. A second `--fix` finds
+nothing to change:
 
 ```text
 glus config-check: fixed 1 of 1 file to fix; the files before the fix are in

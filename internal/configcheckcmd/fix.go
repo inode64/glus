@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/inode64/glus/distro"
@@ -29,6 +30,8 @@ const (
 	portageDir   = "/etc/portage"
 	backupPrefix = portageDir + ".before-config-fix-"
 	backupMode   = 0o700
+	// accessWrite is W_OK of access(2).
+	accessWrite = 2
 )
 
 var (
@@ -68,7 +71,7 @@ func runFix(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 	}
 
 	fixes, err := loaded.cfg.Fix(ctx, config.FixOptions{
-		Skip: skipper(loaded.root, readonly), Installed: loaded.versions, Ebuilds: opts.ebuilds,
+		Skip: skipper(loaded.root, readonly, opts.fix), Installed: loaded.versions, Ebuilds: opts.ebuilds,
 		KeepRedundant: opts.keepRedundant,
 	})
 	if err != nil {
@@ -89,29 +92,32 @@ func runFix(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 	return cli.Report(stdout, stderr, describeFix(out), fixSummary(out, opts.fix), status)
 }
 
-// skipper tells the files that a fix leaves, and why: links, as writing a file in their place would cut them, what
-// is not a regular file, and the files that config_readonly matches, which another tool writes.
-func skipper(root *fsroot.Root, readonly []string) func(string) (string, bool) {
+// skipper tells the files that a fix leaves, and why: those that it cannot read to change them, as links, those that
+// config_readonly matches, which another tool writes, and with writing those that it cannot write. The fix has to
+// know them all beforehand, as it judges the other files with these as they are.
+func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (string, bool) {
 	return func(file string) (string, bool) {
-		info, err := root.Lstat(file)
-
-		switch {
-		case err != nil:
-			return err.Error(), true
-		case info.Mode()&fs.ModeSymlink != 0:
-			return errLink.Error(), true
-		case !info.Mode().IsRegular():
-			return errNotRegular.Error(), true
+		_, _, host, err := readFile(root, file)
+		if err != nil {
+			// The summary names the file before the reason.
+			return strings.TrimPrefix(err.Error(), cli.Quote(file)+" "), true
 		}
 
 		for _, pattern := range readonly {
-			matched, err := path.Match(pattern, file)
+			matched, badPattern := path.Match(pattern, file)
 
 			switch {
-			case err != nil:
-				return "config_readonly " + pattern + " of glus.yml: " + err.Error(), true
+			case badPattern != nil:
+				return "config_readonly " + pattern + " of glus.yml: " + badPattern.Error(), true
 			case matched:
 				return "matches config_readonly " + pattern + " of glus.yml", true
+			}
+		}
+
+		if writing {
+			err = syscall.Access(path.Dir(host), accessWrite)
+			if err != nil {
+				return "its directory cannot be written: " + err.Error(), true
 			}
 		}
 
@@ -163,106 +169,144 @@ func unified(file, before, after string) string {
 	return header + strings.Join(lines, "")
 }
 
-// write copies the files that the fix changes into a new directory beside /etc/portage, then writes each one that
-// still holds what the fix read, keeping its mode, owner and group. Each file that it cannot write tells why.
+// fixedFile is a file that a fix changes: its place in the report, what its replacement keeps, and its path in the
+// running system.
+type fixedFile struct {
+	info  fs.FileInfo
+	host  string
+	item  config.FileFix
+	index int
+}
+
+// write writes the files that the fix changes, after a copy of them, or none of them: the fix judged each one with
+// the others as it leaves them, so that some alone may change what Portage does.
 func write(root *fsroot.Root, fixes []config.FileFix, out *fixReport) {
-	backup := &backupDir{root: root, name: backupPrefix + time.Now().Format("20060102-150405"), err: nil, made: false}
+	files, err := changedFiles(root, fixes)
+	if len(files) == 0 {
+		return
+	}
+
+	copies := ""
+
+	if err == nil {
+		out.Backup = backupPrefix + time.Now().Format("20060102-150405")
+		copies, err = backup(root, out.Backup, files)
+	}
+
+	if err == nil {
+		err = replace(files, out)
+	}
+
+	if err == nil {
+		return
+	}
+
+	written := false
+
+	for _, file := range files {
+		if out.Files[file.index].Written {
+			written = true
+		} else {
+			out.Files[file.index].Kept = err.Error()
+		}
+	}
+
+	// The copies of files that stay as they were serve nothing.
+	if !written && (copies == "" || os.RemoveAll(copies) == nil) {
+		out.Backup = ""
+	}
+}
+
+// changedFiles are the files that fixes change, with an error unless each still holds what the fix read.
+func changedFiles(root *fsroot.Root, fixes []config.FileFix) ([]fixedFile, error) {
+	var (
+		files  []fixedFile
+		failed error
+	)
 
 	for index, item := range fixes {
 		if item.Kept != "" || item.After == item.Before {
 			continue
 		}
 
-		err := writeFix(root, backup, item)
+		content, info, host, err := readFile(root, item.File)
+		if err == nil && string(content) != item.Before {
+			err = fmt.Errorf("%s %w", cli.Quote(item.File), errChanged)
+		}
+
+		if failed == nil {
+			failed = err
+		}
+
+		files = append(files, fixedFile{info: info, host: host, item: item, index: index})
+	}
+
+	return files, failed
+}
+
+// backup copies files as they are into the new directory name, each below the path it has in /etc/portage, and
+// returns the path of the directory in the running system, or "" when it could not make it.
+func backup(root *fsroot.Root, name string, files []fixedFile) (string, error) {
+	parent, err := root.Realpath(path.Dir(name))
+	if err != nil {
+		return "", fmt.Errorf("copy before the fix: %w", err)
+	}
+
+	copies := root.Host(path.Join(parent, path.Base(name)))
+
+	err = os.Mkdir(copies, backupMode)
+	if err != nil {
+		return "", fmt.Errorf("copy before the fix: %w", err)
+	}
+
+	for _, file := range files {
+		target := path.Join(copies, strings.TrimPrefix(file.item.File, portageDir+"/"))
+
+		err = os.MkdirAll(path.Dir(target), backupMode)
+		if err == nil {
+			err = os.WriteFile(target, []byte(file.item.Before), file.info.Mode().Perm())
+		}
+
 		if err != nil {
-			out.Files[index].Kept = err.Error()
+			return copies, fmt.Errorf("copy %s: %w", cli.Quote(file.item.File), err)
+		}
+	}
+
+	return copies, nil
+}
+
+// replace writes the fix of files, and takes back what it wrote when one of them cannot be written.
+func replace(files []fixedFile, out *fixReport) error {
+	for index, file := range files {
+		err := atomicfile.Write(file.host, []byte(file.item.After), file.info)
+		if err != nil {
+			takeBack(files[:index], out)
+
+			return err
+		}
+
+		out.Files[file.index].Written = true
+	}
+
+	return nil
+}
+
+// takeBack writes files as they were before the fix; the report tells those that keep it.
+func takeBack(files []fixedFile, out *fixReport) {
+	for _, file := range files {
+		err := atomicfile.Write(file.host, []byte(file.item.Before), file.info)
+		if err != nil {
+			out.Problems = append(
+				out.Problems,
+				cli.Quote(file.item.File)+" keeps its fix without those of the others: "+
+					err.Error(),
+			)
 
 			continue
 		}
 
-		out.Files[index].Written = true
+		out.Files[file.index].Written = false
 	}
-
-	if backup.made {
-		out.Backup = backup.name
-	}
-}
-
-// writeFix writes the fix of a file that still holds what the fix read, after its copy.
-func writeFix(root *fsroot.Root, backup *backupDir, item config.FileFix) error {
-	content, info, host, err := readFile(root, item.File)
-	if err != nil {
-		return err
-	}
-
-	if string(content) != item.Before {
-		return fmt.Errorf("%s %w", cli.Quote(item.File), errChanged)
-	}
-
-	err = backup.copy(item, info)
-	if err != nil {
-		return err
-	}
-
-	return atomicfile.Write(host, []byte(item.After), info)
-}
-
-// backupDir is the directory of the copies of the files before the fix, made for the first copy: a fix that writes
-// nothing leaves none.
-type backupDir struct {
-	root *fsroot.Root
-	err  error
-	name string
-	made bool
-}
-
-func (b *backupDir) copy(item config.FileFix, info fs.FileInfo) error {
-	if !b.made && b.err == nil {
-		b.err = makeBackup(b.root, b.name)
-		b.made = b.err == nil
-	}
-
-	if b.err != nil {
-		return b.err
-	}
-
-	return copyBefore(b.root, b.name, item, info)
-}
-
-// makeBackup makes the directory of the copies, which must not exist yet.
-func makeBackup(root *fsroot.Root, backup string) error {
-	parent, err := root.Realpath(path.Dir(backup))
-	if err != nil {
-		return fmt.Errorf("copy before the fix: %w", err)
-	}
-
-	err = os.Mkdir(root.Host(path.Join(parent, path.Base(backup))), backupMode)
-	if err != nil {
-		return fmt.Errorf("copy before the fix: %w", err)
-	}
-
-	return nil
-}
-
-// copyBefore copies what item held into backup, below the path it has in /etc/portage.
-func copyBefore(root *fsroot.Root, backup string, item config.FileFix, info fs.FileInfo) error {
-	parent, err := root.Realpath(path.Dir(backup))
-	if err != nil {
-		return fmt.Errorf("copy %s: %w", cli.Quote(item.File), err)
-	}
-
-	name := path.Join(parent, path.Base(backup), strings.TrimPrefix(item.File, portageDir+"/"))
-
-	err = os.MkdirAll(root.Host(path.Dir(name)), backupMode)
-	if err == nil {
-		err = os.WriteFile(root.Host(name), []byte(item.Before), info.Mode().Perm())
-	}
-
-	if err != nil {
-		return fmt.Errorf("copy %s: %w", cli.Quote(item.File), err)
-	}
-
-	return nil
 }
 
 // fixStatus is the exit status of --diff and --fix: what is left to review is a change that is not written.
