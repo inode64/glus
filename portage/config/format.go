@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/inode64/glus/portage/atom"
 )
@@ -734,7 +735,7 @@ func (w *wrapper) add(group, value string, first bool) {
 		word = group + ": " + value
 	}
 
-	if w.count > 0 && len(w.current)+1+len(word) > lineWidth {
+	if w.count > 0 && utf8.RuneCountInString(w.current)+1+utf8.RuneCountInString(word) > lineWidth {
 		w.next()
 
 		if group != "" {
@@ -759,7 +760,7 @@ func wrapComments(comments []string) []string {
 
 	for _, comment := range comments {
 		body := strings.TrimLeft(comment, "#")
-		if len(comment) <= lineWidth || strings.TrimSpace(body) == "" {
+		if utf8.RuneCountInString(comment) <= lineWidth || strings.TrimSpace(body) == "" {
 			out = append(out, comment)
 
 			continue
@@ -769,7 +770,7 @@ func wrapComments(comments []string) []string {
 		current := ""
 
 		for word := range strings.FieldsSeq(body) {
-			if current != "" && len(current)+1+len(word) > lineWidth {
+			if current != "" && utf8.RuneCountInString(current)+1+utf8.RuneCountInString(word) > lineWidth {
 				out = append(out, current)
 				current = ""
 			}

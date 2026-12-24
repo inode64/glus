@@ -85,6 +85,20 @@ func TestFormatWrap(t *testing.T) {
 	}
 }
 
+// TestFormatWrapCountsColumns holds the width of a line to its characters, not to the bytes of those with accents.
+func TestFormatWrapCountsColumns(t *testing.T) {
+	t.Parallel()
+
+	accents := strings.TrimSpace(strings.Repeat("ñandú ", 21))
+	comment := "# " + accents + "\n"
+	files := "app-misc/foo " + strings.TrimSpace(strings.Repeat("ñu.conf ", 14)) + "\n"
+
+	assertFormat(t, envFile, comment+files, comment+files, nil)
+
+	longer := "# " + accents + " ñandú\n"
+	assertFormat(t, envFile, longer+files, comment+"# ñandú\n"+files, nil)
+}
+
 // TestFormatOtherFiles holds the format of the other package files: keywords and licenses ordered, but those of a
 // rule that takes away from a group and adds; files of package.env in order; repeated masks dropped unless a "-"
 // line of their atom stands between them.
