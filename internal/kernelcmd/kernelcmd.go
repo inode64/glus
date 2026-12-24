@@ -2,6 +2,7 @@
 package kernelcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,7 +59,7 @@ Options:
 Exit status: 0 done; 1 something could not be removed, or modules found a package without the modules of the
 newest kernel; 2 usage errors; 3 incomplete: the system could not be read, fstab mounts /boot and it is not mounted,
 or the EFI partition, which may hold the image of a kernel that /boot lacks, the kernels are entries of the boot
-loader, which clean leaves alone, or clean was stopped, which leaves the others.
+loader or EFI stubs, which clean leaves alone, or clean was stopped, which leaves the others.
 `
 
 const (
@@ -84,10 +85,9 @@ var (
 	// would go.
 	errNotMounted = errors.New("fstab mounts /boot, which is not mounted: mount /boot, so that its kernels count")
 	errUnknown    = errors.New("fstab mounts /boot, and the mount table could not tell whether it is mounted")
-	// errEntries refuses to clean the kernels that kernel-install installs as entries of the boot loader.
-	errEntries = errors.New(
-		"the boot loader has entries, whose kernels clean does not tell: kernel-install removes them",
-	)
+	// errEntries refuses to clean the kernels that kernel-install installs as entries of the boot loader or as EFI
+	// stubs.
+	errEntries = errors.New("kernels boot from there, which clean does not tell: kernel-install removes them")
 	// errPartition refuses to clean while a kernel to remove may have its image on an EFI partition not mounted.
 	errPartition = errors.New("mount it, so that the kernels that boot from it count")
 )
@@ -163,7 +163,7 @@ type system struct {
 	remove func(string) error
 	// running is the release of the running kernel, or empty.
 	running string
-	// entries is a directory of entries of the boot loader that holds some, or empty.
+	// entries is a directory that holds entries of the boot loader or kernels that the firmware boots, or empty.
 	entries string
 	// partition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
 	partition string
@@ -234,8 +234,9 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
-		entries: entries, mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
-		partition: unmountedPartition(root, opts.mountInfo), debian: database.Release.Family == distro.Debian,
+		entries: cmp.Or(entries, bootfiles.Stubs(root)), mount: kernels.BootMount(root, opts.mountInfo),
+		remove: opts.remove, partition: unmountedPartition(root, opts.mountInfo),
+		debian: database.Release.Family == distro.Debian,
 	}, nil
 }
 

@@ -274,8 +274,8 @@ func TestCleanNeedsTheKernelsOfBoot(t *testing.T) {
 	vdbtest.File(t, dir, "/boot/loader/entries/machine-6.12.5-gentoo.conf", "title Gentoo\n")
 
 	got = runKernel(t, dir, "clean")
-	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: /boot/loader/entries: the boot loader has "+
-		"entries, whose kernels clean does not tell: kernel-install removes them\n" {
+	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: /boot/loader/entries: kernels boot from "+
+		"there, which clean does not tell: kernel-install removes them\n" {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
 }
@@ -334,6 +334,33 @@ func TestCleanOfImagesInBootNeedsNoEFIPartition(t *testing.T) {
 	got := runKernel(t, dir, "clean")
 	if got.status != cli.ExitOK || !strings.Contains(got.stdout, "\nRemoved 3 kernels, ") {
 		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
+// installkernel puts the kernels that the firmware boots as EFI stubs beside the loaders of the EFI partition.
+func TestCleanLeavesTheKernelsThatTheFirmwareBoots(t *testing.T) {
+	t.Parallel()
+
+	const vendor = "/efi/EFI/Gentoo/"
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, vendor+"grubx64.efi", "GRUB")
+
+	got := runKernel(t, dir, "clean", "-p")
+	if got.status != cli.ExitOK {
+		t.Errorf("with GRUB alone: status %d, stderr %q", got.status, got.stderr)
+	}
+
+	vdbtest.File(t, dir, vendor+"kernel-5.15.0-gentoo.efi", "kernel")
+
+	got = runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: /efi/EFI/Gentoo: kernels boot from there, "+
+		"which clean does not tell: kernel-install removes them\n" {
+		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+
+	if !exists(t, dir, modules+"5.15.0-gentoo") {
+		t.Error("clean removed the modules of a kernel that boots from /efi")
 	}
 }
 

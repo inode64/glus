@@ -241,7 +241,7 @@ func (s *system) notes() []string {
 	}
 
 	if s.entries != "" {
-		lines = append(lines, "Note: "+s.entries+" holds entries of the boot loader, which list does not tell\n")
+		lines = append(lines, "Note: "+s.entries+" holds what boots kernels, which list does not tell\n")
 	}
 
 	return lines
