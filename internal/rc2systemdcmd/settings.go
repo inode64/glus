@@ -1,6 +1,8 @@
 package rc2systemdcmd
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
@@ -17,7 +19,9 @@ const (
 	adjtime    = "/etc/adjtime"
 	sysctlConf = "/etc/sysctl.conf"
 	machineID  = "/etc/machine-id"
-	netifrc    = "net"
+	// rcConf holds the settings of OpenRC itself, with the files *.conf of the directory called as it with .d.
+	rcConf  = "/etc/rc.conf"
+	netifrc = "net"
 	// sysvUtils is the flag that puts the init of systemd in place of that of sysvinit.
 	sysvUtils = "sysv-utils"
 	// ownUse is the file of package.use that glus writes, which comes after the others.
@@ -57,6 +61,40 @@ type setting struct {
 	name, content, target string
 	// from tells where its content comes from.
 	from string
+}
+
+// ordering is a setting that orders a service among others: need, use and the like, and the services that it names.
+type ordering struct {
+	key, names string
+}
+
+// ordering are the settings that order the service called name, in the order in which OpenRC reads their files:
+// that of /etc/conf.d that the services with its prefix share, its own, and rc.conf, whose settings also apply to
+// every service unless they name one.
+func (s *system) ordering(name string) []ordering {
+	prefix, _, _ := strings.Cut(name, ".")
+	files := slices.Compact([]string{path.Join(initsys.Settings, prefix), path.Join(initsys.Settings, name)})
+	files = append(files, rcConf)
+
+	for more := range s.root.Files(rcConf + ".d") {
+		if path.Ext(more) == ".conf" {
+			files = append(files, path.Join(rcConf+".d", more))
+		}
+	}
+
+	var list []ordering
+
+	own := notWord.ReplaceAllString(name, "_")
+
+	for _, file := range files {
+		for _, match := range order.FindAllStringSubmatch(unitText(s.root, file), -1) {
+			if match[1] == "" || match[1] == own {
+				list = append(list, ordering{key: match[2], names: match[3]})
+			}
+		}
+	}
+
+	return list
 }
 
 // starts tells whether a runlevel starts the service called name.
@@ -284,10 +322,19 @@ func (s *system) keepInit() ([]setting, error) {
 
 	line := systemdPackage + " -" + sysvUtils + "\n"
 	file := path.Join(packageUse, ownUse)
-	content := written + ": sysvinit starts OpenRC until the kernel gets init=" + systemdProgram + ".\n" + line
+	before := written + ": sysvinit starts OpenRC until the kernel gets init=" + systemdProgram + ".\n"
 
 	if !isDir(s.root, packageUse) {
-		file, content = packageUse, unitText(s.root, packageUse)+line
+		// The file is written again whole: what cannot be read would be lost.
+		current, err := s.root.ReadFile(packageUse)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("read the USE flags: %w", err)
+		}
+
+		file, before = packageUse, string(current)
+		if before != "" && !strings.HasSuffix(before, "\n") {
+			before += "\n"
+		}
 	}
 
 	if strings.HasSuffix(unitText(s.root, file), line) {
@@ -295,7 +342,7 @@ func (s *system) keepInit() ([]setting, error) {
 	}
 
 	return []setting{{
-		name: file, content: content, target: "", from: "keeps the init of sysvinit, which starts OpenRC",
+		name: file, content: before + line, target: "", from: "keeps the init of sysvinit, which starts OpenRC",
 	}}, nil
 }
 
@@ -338,25 +385,15 @@ func (s *system) interfaceOrder(name string) string {
 		lines = append(lines, "Wants="+device, "After="+device)
 	}
 
-	own := "net_" + notWord.ReplaceAllString(name, "_")
-	settings := slices.Concat(
-		order.FindAllStringSubmatch(confText(s.root, netifrc), -1),
-		order.FindAllStringSubmatch(confText(s.root, netPrefix+name), -1),
-	)
-
-	for _, match := range settings {
-		if match[1] != own && match[1] != "" {
-			continue
-		}
-
-		if match[2] == "provide" && strings.Contains(match[3], "!net") {
+	for _, match := range s.ordering(netPrefix + name) {
+		if match.key == "provide" && strings.Contains(match.names, "!net") {
 			network = nil
 
 			continue
 		}
 
-		for word := range strings.FieldsSeq(match[3]) {
-			lines = append(lines, s.orderLines(match[2], word)...)
+		for word := range strings.FieldsSeq(match.names) {
+			lines = append(lines, s.orderLines(match.key, word)...)
 		}
 	}
 

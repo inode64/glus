@@ -154,6 +154,53 @@ func TestInterfacesKeepTheirOrder(t *testing.T) {
 	}
 }
 
+func TestTheSettingsOfRCConfOrderServicesToo(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.start(t, "default", "net.ppp0")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/net.ppp0", "net.lo")
+	fix.tree.File("/etc/rc.conf", "rc_net_ppp0_need=\"net.eth0\"\nrc_net_tap0_provide=\"!net\"\n#rc_need=\"vpn\"\n")
+	fix.tree.File("/etc/rc.conf.d/ppp.conf", "rc_net_ppp0_provide=\"!net\"\n")
+	fix.tree.File("/etc/rc.conf.d/README", "rc_net_ppp0_before=\"sshd\"\n")
+	fix.tree.File("/etc/conf.d/bridge", "rc_bridge_after=\"sshd\"\nrc_other_need=\"sshd\"\n")
+
+	found, err := readSystem(t.Context(), fix.tree.Root(), fix.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := written + ", from /etc/conf.d/net.\n[Unit]\nAfter=network-pre.target\n" +
+		"Requires=net@eth0.service\nAfter=net@eth0.service\n"
+	if got := found.interfaceOrder("ppp0"); got != want {
+		t.Errorf("the order of ppp0 =\n%s\nwant\n%s", got, want)
+	}
+
+	if got := found.ordered(); !slices.Equal(got, []string{"bridge: rc_after"}) {
+		t.Errorf("ordered() = %q", got)
+	}
+}
+
+func TestPackageUseKeepsItsLines(t *testing.T) {
+	t.Parallel()
+
+	const line = "sys-apps/systemd -sysv-utils\n"
+
+	for text, want := range map[string]string{
+		"":                         line,
+		"app-misc/tool flag":       "app-misc/tool flag\n" + line,
+		"app-misc/tool -flag\n":    "app-misc/tool -flag\n" + line,
+		line + "app-misc/tool a\n": line + "app-misc/tool a\n" + line,
+	} {
+		fix := newFixture(t)
+		fix.tree.File(packageUse, text)
+
+		if got := fix.settings(t)[packageUse].content; got != want {
+			t.Errorf("package.use %q becomes %q; want %q", text, got, want)
+		}
+	}
+}
+
 func TestFindUnit(t *testing.T) {
 	t.Parallel()
 

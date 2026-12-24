@@ -95,7 +95,8 @@ The plan ends with notes, which do not stop the conversion:
 * files of `/etc/conf.d` changed on this host that the unit of their service
   does not read, by name and never by content. Carry their settings over with
   `systemctl edit`;
-* services that `rc_need`, `rc_after` and the like of `/etc/conf.d` order;
+* services that `rc_need`, `rc_after` and the like order, in `/etc/conf.d`,
+  `/etc/rc.conf` or `/etc/rc.conf.d`;
 * services that run and that no runlevel starts;
 * units enabled already, by an earlier package or by hand, which systemd would
   start and OpenRC does not;

@@ -394,10 +394,8 @@ func (s *system) ordered() []string {
 			continue
 		}
 
-		for _, match := range order.FindAllStringSubmatch(confText(s.root, item.name), -1) {
-			if match[1] == "" {
-				found = append(found, item.name+": rc_"+match[2])
-			}
+		for _, setting := range s.ordering(item.name) {
+			found = append(found, item.name+": rc_"+setting.key)
 		}
 	}
 
