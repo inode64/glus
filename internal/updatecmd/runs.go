@@ -585,8 +585,8 @@ func activeReport(holder int, where *places, runs []runRecord, sys *system) stri
 			lines = append(lines, fmt.Sprintf("Running: step %s, for %s: %s", running.step,
 				time.Since(running.ended).Round(time.Second), running.command), "  Log: "+running.log)
 
-			// Only Portage logs each merge as it begins and ends.
-			if sys.release.Family != distro.Debian {
+			// Only Portage logs each merge as it begins and ends, on the system that merges.
+			if sys.release.Family != distro.Debian && !strings.HasPrefix(running.command, sshProgram+" ") {
 				lines = append(lines, mergeLines(sys, running)...)
 			}
 

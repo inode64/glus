@@ -136,3 +136,21 @@ func TestStatusTellsWhatIsLeftToMerge(t *testing.T) {
 	assertContains(t, got.stdout, "\nRunning: step 1, for ")
 	assertLacks(t, got.stdout, "Still to merge")
 }
+
+// The log of merges of this system tells nothing of those of a client.
+func TestStatusLeavesOutTheMergesOfAClient(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	fix.command = updateCommand
+	dir := filepath.Join("logs", runningRun(t, fix, time.Now().Add(-time.Minute)))
+	fix.write(t, filepath.Join(dir, "command-1-1.log.meta"),
+		"Step: 1\nCommand: "+sshPrefix+"client emerge -uKDN world \nStatus: running\n")
+	fix.write(t, filepath.Join(dir, "command-1-1.log"), "[binary     U  ] app-misc/slow-2::gentoo [1::gentoo]\n")
+	holdLock(t, fix)
+
+	got := fix.show(t, showStatus)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "client emerge -uKDN world")
+	assertLacks(t, got.stdout, "Still to merge")
+}
