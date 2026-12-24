@@ -216,7 +216,7 @@ func SplitIUSE(value string) ([]string, []string) {
 }
 
 // Packages are the packages of the repositories, as "category/name", sorted: the directories of each category that
-// the profiles/categories of any repository names.
+// the profiles/categories of any repository or /etc/portage/categories names.
 func (s *Set) Packages() []string {
 	packages := map[string]bool{}
 
@@ -246,12 +246,18 @@ func (s *Set) Packages() []string {
 }
 
 // Categories returns the shared set of package categories declared in profiles/categories
-// across the given repositories. An overlay can use categories from its master.
+// across the given repositories, and in /etc/portage/categories, as Portage takes them. An
+// overlay can use categories from its master.
 func Categories(root *fsroot.Root, locations []string) map[string]bool {
 	categories := map[string]bool{}
 
+	files := append(make([]string, 0, len(locations)+1), userCategories)
 	for _, location := range locations {
-		content, err := root.ReadFile(path.Join(location, "profiles", "categories"))
+		files = append(files, path.Join(location, "profiles", "categories"))
+	}
+
+	for _, file := range files {
+		content, err := root.ReadFile(file)
 		if err != nil {
 			continue
 		}

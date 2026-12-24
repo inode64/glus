@@ -277,7 +277,7 @@ func md5Of(t *testing.T, tree *portagetest.Tree, name string) string {
 }
 
 // TestPackagesListsTheNamedCategories holds Packages to the categories that the profiles/categories of any
-// repository names, as Portage reads them: a directory of another name is not a category.
+// repository or /etc/portage/categories names, as Portage reads them: a directory of another name is not a category.
 func TestPackagesListsTheNamedCategories(t *testing.T) {
 	t.Parallel()
 
@@ -285,6 +285,8 @@ func TestPackagesListsTheNamedCategories(t *testing.T) {
 	tree.Repo(overlay, overlayLocation, portagetest.Main)
 	tree.File(portagetest.MainLocation+"/profiles/categories", "# Categories.\napp-misc\n")
 	tree.File(overlayLocation+"/profiles/categories", "dev-libs\n")
+	tree.File("/etc/portage/categories", "local-apps\n")
+	tree.Ebuild(overlay, "local-apps/tool-1", nil)
 	tree.Ebuild(portagetest.Main, "app-misc/foo-1", nil)
 	tree.Ebuild(overlay, "app-misc/bar-1", nil)
 	tree.Ebuild(overlay, "dev-libs/baz-1", nil)
@@ -296,7 +298,8 @@ func TestPackagesListsTheNamedCategories(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := set.Packages(), []string{"app-misc/bar", "app-misc/foo", "dev-libs/baz"}; !slices.Equal(got, want) {
+	want := []string{"app-misc/bar", "app-misc/foo", "dev-libs/baz", "local-apps/tool"}
+	if got := set.Packages(); !slices.Equal(got, want) {
 		t.Errorf("packages %q; want %q", got, want)
 	}
 }

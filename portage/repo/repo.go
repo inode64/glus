@@ -18,10 +18,11 @@ import (
 const (
 	// mainPriority is the priority of the main repository when repos.conf gives none, as in Portage: every other
 	// repository then wins between equal versions.
-	mainPriority  = -1000
-	defaultConfig = "/usr/share/portage/config/repos.conf"
-	userConfig    = "/etc/portage/repos.conf"
-	defaultSect   = "DEFAULT"
+	mainPriority   = -1000
+	defaultConfig  = "/usr/share/portage/config/repos.conf"
+	userConfig     = "/etc/portage/repos.conf"
+	userCategories = "/etc/portage/categories"
+	defaultSect    = "DEFAULT"
 	// locationKey and priorityKey are the keys of repos.conf for where a repository is, and which of two wins.
 	locationKey = "location"
 	priorityKey = "priority"
