@@ -23,13 +23,7 @@ func picker() *tui.Picker {
 	list.Details = func(index int) []tui.Line {
 		return []tui.Line{{Style: tui.Red, Text: list.Choices[index].Name + " 1"}, {Style: "", Text: "2"}}
 	}
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to remove"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to remove"
 	list.Confirm = func() string { return "Remove " + list.Choices[list.Chosen()[0]].Name + "?" }
 
 	return list

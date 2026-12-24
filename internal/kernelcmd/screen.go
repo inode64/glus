@@ -83,13 +83,7 @@ func (s *system) newScreen(opts *options, plans []kernelPlan) *tui.Picker {
 			" to remove  running " + running + "  root " + opts.root
 	}
 
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to remove: every kernel is kept"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to remove: every kernel is kept"
 
 	// The question tells what clean removes once the kernels kept on the list keep their paths too.
 	list.Confirm = func() string {

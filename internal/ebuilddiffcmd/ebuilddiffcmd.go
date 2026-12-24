@@ -175,10 +175,10 @@ func browse(ctx context.Context, opts options, out report, status int, stdout, s
 	}
 
 	if err != nil || !list.Acted {
-		return cli.Write(stderr, notes(out, list.rebuild()), status)
+		return cli.Write(stderr, notes(out, list.Pick(out.Changes)), status)
 	}
 
-	return rebuild(ctx, opts, out, list.rebuild(), stdout, stderr)
+	return rebuild(ctx, opts, out, list.Pick(out.Changes), stdout, stderr)
 }
 
 // rebuild tells the summary and runs emerge on packages, and returns its status, or ExitIncomplete when emerge

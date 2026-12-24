@@ -100,13 +100,7 @@ func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
 	list.Header = list.header
 	list.Keys = list.key
 
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to remove: every file is kept"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to remove: every file is kept"
 
 	list.Confirm = func() string {
 		chosen := list.chosen()
@@ -290,13 +284,7 @@ func (s *screen) exclusionFile() (string, string, error) {
 
 // chosen are the files in the removal, in the order of their paths, as the cleaning tells them.
 func (s *screen) chosen() []eclean.File {
-	indexes := s.Chosen()
-	files := make([]eclean.File, 0, len(indexes))
-
-	for _, index := range indexes {
-		files = append(files, s.files[index])
-	}
-
+	files := s.Pick(s.files)
 	slices.SortFunc(files, func(a, b eclean.File) int { return strings.Compare(a.Path(), b.Path()) })
 
 	return files

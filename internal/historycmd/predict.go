@@ -25,13 +25,9 @@ const halves = 2
 // maxPretendLine bounds a line that emerge --pretend writes, which lists the USE flags of a package.
 const maxPretendLine = 1 << 20
 
-var (
-	// pretendLine is a package that emerge --pretend lists to merge, built or binary:
-	// "[ebuild  N    ] cat/pkg-1:0::gentoo  USE=...".
-	pretendLine = regexp.MustCompile(`^\[(ebuild|binary)[^\]]*\]\s+([^\s:]+)`)
-	// buildID ends the version of a binary package that emerge --pretend lists with FEATURES=binpkg-multi-instance.
-	buildID = regexp.MustCompile(`-\d+$`)
-)
+// pretendLine is a package that emerge --pretend lists to merge, built or binary:
+// "[ebuild  N    ] cat/pkg-1:0::gentoo  USE=...".
+var pretendLine = regexp.MustCompile(`^\[(ebuild|binary)[^\]]*\]\s+([^\s:]+)`)
 
 // build is how a package is to be merged.
 type build uint8
@@ -140,7 +136,7 @@ func readPretend(input io.Reader) ([]target, error) {
 
 		cpv, err := atom.ParseCPV(parts[2])
 		if err != nil && how == fromBinary {
-			cpv, err = atom.ParseCPV(buildID.ReplaceAllString(parts[2], ""))
+			cpv, err = atom.ParseCPV(atom.WithoutBuildID(parts[2]))
 		}
 
 		if err != nil {

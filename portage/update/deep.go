@@ -172,11 +172,17 @@ func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
 	return c.chosen(matched, &dep), true
 }
 
-// builtSubSlot reports whether text, an atom of a recorded dependency, names a sub-slot with the "=" operator.
-func builtSubSlot(text string) bool {
+// withoutFlags is text, an atom of a dependency, without its USE flags and its repository.
+func withoutFlags(text string) string {
 	text, _, _ = strings.Cut(text, "[")
 	text, _, _ = strings.Cut(text, "::")
-	_, slot, found := strings.Cut(text, ":")
+
+	return text
+}
+
+// builtSubSlot reports whether text, an atom of a recorded dependency, names a sub-slot with the "=" operator.
+func builtSubSlot(text string) bool {
+	_, slot, found := strings.Cut(withoutFlags(text), ":")
 
 	return found && strings.Contains(slot, "/") && strings.HasSuffix(slot, "=")
 }

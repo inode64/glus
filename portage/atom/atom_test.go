@@ -86,6 +86,19 @@ func TestParseSlot(t *testing.T) {
 	}
 }
 
+func TestWithoutBuildID(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"cat/foo-1.2-3": "cat/foo-1.2", "cat/bar-1.2-r1-12": "cat/bar-1.2-r1", "cat/baz-1-r1": "cat/baz-1-r1",
+		"cat/zap": "cat/zap", "foo-": "foo-", "": "",
+	} {
+		if got := atom.WithoutBuildID(name); got != want {
+			t.Errorf("WithoutBuildID(%q) = %q; want %q", name, got, want)
+		}
+	}
+}
+
 func FuzzParseCPV(f *testing.F) {
 	for _, seed := range []string{"app-shells/bash-5.2_p37", "x11-libs/gtk+-2.24.33-r3", "cat/foo-1-1", "a/b-1"} {
 		f.Add(seed)

@@ -233,9 +233,7 @@ func (g *depGraph) selections(lines []string) []selection {
 	var selections []selection
 
 	for index, line := range lines {
-		text, _, _ := strings.Cut(line, "#")
-
-		dep, err := atom.ParseDep(strings.TrimSpace(text), atom.DepOptions{Wildcards: false, Blockers: false})
+		dep, err := atom.ParseDep(withoutComment(line), atom.DepOptions{Wildcards: false, Blockers: false})
 		if err != nil {
 			continue
 		}
@@ -343,8 +341,7 @@ func (c *checker) fixedRoots(graph *depGraph, sets []string) (map[string]string,
 	names := []string{config.SetSystem, config.SetProfile}
 
 	for _, line := range sets {
-		text, _, _ := strings.Cut(line, "#")
-		if name, isSet := strings.CutPrefix(strings.TrimSpace(text), "@"); isSet {
+		if name, isSet := strings.CutPrefix(withoutComment(line), "@"); isSet {
 			names = append(names, name)
 		}
 	}

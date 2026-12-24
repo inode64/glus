@@ -73,8 +73,8 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revd
 	}
 
 	chosen := make([]string, 0, len(items))
-	for _, index := range list.Chosen() {
-		chosen = append(chosen, items[index].name)
+	for _, entry := range list.Pick(items) {
+		chosen = append(chosen, entry.name)
 	}
 
 	return rebuild(ctx, opts, chosen, stdout, stderr)
@@ -143,13 +143,7 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 	}
 
 	// e runs at once, as glus revdep does without -i: emerge builds each slot again.
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to rebuild: every package is left out"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to rebuild: every package is left out"
 
 	return list
 }

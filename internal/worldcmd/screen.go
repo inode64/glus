@@ -39,7 +39,7 @@ func browse(ctx context.Context, opts options, report world.Report, stdout, stde
 		return cli.Write(stderr, strings.Join(notes, ""), cli.CheckStatus(false, count > 0))
 	}
 
-	return remove(ctx, opts, report, list.Chosen(), stdout, stderr)
+	return remove(ctx, opts, list.Pick(report.Findings), stdout, stderr)
 }
 
 // newScreen is the list of the findings of report: those that --fix removes are in the removal, the others stay,
@@ -72,13 +72,7 @@ func newScreen(report world.Report, opts options) *tui.Picker {
 
 	// r runs at once: emerge --pretend --depclean checks world without the redundant entries before any goes, and
 	// a copy of world is kept.
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to remove: every entry is kept"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to remove: every entry is kept"
 
 	if len(report.Warnings) > 0 {
 		list.Status = "warning: " + strings.Join(report.Warnings, "; ")
@@ -125,14 +119,13 @@ type line struct {
 	number      int
 }
 
-// remove removes the entries chosen on the list, the indexes of findings of report, as --fix --redundant does: the
+// remove removes the entries chosen on the list, findings of the review, as --fix --redundant does: the
 // review runs again, and leaves the rest in place, a line that moved since the list among them.
-func remove(ctx context.Context, opts options, report world.Report, chosen []int, stdout, stderr io.Writer) int {
+func remove(ctx context.Context, opts options, chosen []world.Finding, stdout, stderr io.Writer) int {
 	approved := map[line]bool{}
 	checked := ""
 
-	for _, index := range chosen {
-		finding := report.Findings[index]
+	for _, finding := range chosen {
 		approved[line{file: finding.File, entry: finding.Entry, number: finding.Line}] = true
 
 		if finding.Redundant {

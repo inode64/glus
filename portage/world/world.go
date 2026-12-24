@@ -162,6 +162,13 @@ func readWorld(root *fsroot.Root, name string) ([]string, error) {
 	return slices.Collect(strings.Lines(string(content))), nil
 }
 
+// withoutComment is the entry of a line of world or of world_sets, or empty.
+func withoutComment(line string) string {
+	text, _, _ := strings.Cut(line, "#")
+
+	return strings.TrimSpace(text)
+}
+
 func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
 	for index, line := range lines {
 		err := ctx.Err()
@@ -171,9 +178,7 @@ func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
 			return
 		}
 
-		text, _, _ := strings.Cut(line, "#")
-
-		text = strings.TrimSpace(text)
+		text := withoutComment(line)
 		if text == "" {
 			continue
 		}

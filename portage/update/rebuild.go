@@ -165,10 +165,7 @@ func (v rebuildView) bindingProviders(text string) []atom.Match {
 // since the installed package was built.
 func subscribesTo(node atom.Node, provider atom.Match) bool {
 	for _, text := range node.Leaves() {
-		plain, _, _ := strings.Cut(text, "[")
-		plain, _, _ = strings.Cut(plain, "::")
-
-		if !strings.HasSuffix(plain, "=") {
+		if !strings.HasSuffix(withoutFlags(text), "=") {
 			continue
 		}
 

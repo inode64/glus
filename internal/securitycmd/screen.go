@@ -55,8 +55,8 @@ func browse(ctx context.Context, opts options, checked report, status int, stdou
 
 	var atoms []string
 
-	for _, index := range list.Chosen() {
-		if atom := upgrade(rows[index].pkg); !slices.Contains(atoms, atom) {
+	for _, row := range list.Pick(rows) {
+		if atom := upgrade(row.pkg); !slices.Contains(atoms, atom) {
 			atoms = append(atoms, atom)
 		}
 	}
@@ -99,8 +99,8 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 
 	list.Header = func() string {
 		packages := map[string]bool{}
-		for _, index := range list.Chosen() {
-			packages[rows[index].pkg.Package] = true
+		for _, row := range list.Pick(rows) {
+			packages[row.pkg.Package] = true
 		}
 
 		return "glus security  " + affecting(checked) + "  " + cli.Plural(len(packages), "package", "packages") +
@@ -108,13 +108,7 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 	}
 
 	// e runs at once, as glus ebuild-diff rebuilds: the list shows what each package is upgraded to.
-	list.Check = func() string {
-		if len(list.Chosen()) == 0 {
-			return "nothing to upgrade: every package is left out or has no fix"
-		}
-
-		return ""
-	}
+	list.Empty = "nothing to upgrade: every package is left out or has no fix"
 
 	if len(checked.Problems) > 0 {
 		list.Status = "incomplete: " + strings.Join(checked.Problems, "; ")

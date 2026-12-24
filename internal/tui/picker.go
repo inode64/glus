@@ -39,8 +39,6 @@ type Picker struct {
 	Header func() string
 	// Details are the lines that tell more of the choice at index; without them Enter does nothing.
 	Details func(index int) []Line
-	// Check tells why the action does not run now, such as nothing being in it, or is empty when it runs.
-	Check func() string
 	// Confirm is the question that the action asks before it runs, answered with y; without it, it runs at once.
 	Confirm func() string
 	// Keys acts on the keys of the list that the picker does not take itself, such as one that sorts the choices.
@@ -58,8 +56,10 @@ type Picker struct {
 	MoreKeys string
 	// Elsewhere is the --root of another system than the running one, where the action does not run, or empty.
 	Elsewhere string
-	Status    string
-	Choices   []Choice
+	// Empty is what the status line says when the action has nothing to act on, which then does not run.
+	Empty   string
+	Status  string
+	Choices []Choice
 	// details are the lines of the choice whose index is open, which is -1 on the list.
 	details []Line
 	open    int
@@ -79,9 +79,9 @@ type Picker struct {
 // details open. The caller sets the rest.
 func NewPicker(choices []Choice) *Picker {
 	return &Picker{
-		Header: func() string { return "" }, Details: nil, Check: nil, Confirm: nil, Keys: nil,
+		Header: func() string { return "" }, Details: nil, Confirm: nil, Keys: nil,
 		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "",
-		Elsewhere: "", Status: "", Linked: false,
+		Elsewhere: "", Empty: "", Status: "", Linked: false,
 		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
 }
@@ -202,6 +202,18 @@ func (p *Picker) Chosen() []int {
 	return chosen
 }
 
+// Pick are those of items, one for each choice and in their order, whose choices are in the action.
+func (p *Picker) Pick[T any](items []T) []T {
+	chosen := p.Chosen()
+	picked := make([]T, 0, len(chosen))
+
+	for _, index := range chosen {
+		picked = append(picked, items[index])
+	}
+
+	return picked
+}
+
 // Toggle takes the choice at index in or out of the action, unless it is locked, and tells it on the status line.
 func (p *Picker) Toggle(index int) {
 	if index < 0 || index >= len(p.Choices) {
@@ -243,12 +255,10 @@ func (p *Picker) act() bool {
 		return false
 	}
 
-	if p.Check != nil {
-		if why := p.Check(); why != "" {
-			p.Status = why
+	if len(p.Chosen()) == 0 {
+		p.Status = p.Empty
 
-			return false
-		}
+		return false
 	}
 
 	if p.Confirm != nil {

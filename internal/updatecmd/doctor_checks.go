@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,9 +30,6 @@ const (
 	defaultPkgdir   = "/var/cache/binpkgs"
 	timeOfDayLayout = "2006-01-02 15:04"
 )
-
-// buildID is the build of a binary package that FEATURES=binpkg-multi-instance appends to its name.
-var buildID = regexp.MustCompile(`-\d+$`)
 
 func found(name, state, summary, hint string, items []string) finding {
 	return finding{Name: name, State: state, Summary: summary, Hint: hint, Items: items}
@@ -510,7 +506,7 @@ func binaryCPVs(pkgdir string) (map[string]bool, error) {
 
 		if stem, binary := eclean.BinaryStem(entry.Name()); binary {
 			cpvs[category+"/"+stem] = true
-			cpvs[category+"/"+buildID.ReplaceAllString(stem, "")] = true
+			cpvs[category+"/"+atom.WithoutBuildID(stem)] = true
 		}
 
 		return nil

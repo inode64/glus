@@ -33,7 +33,7 @@ func changed(t *testing.T) *portagetest.Tree {
 }
 
 // screenOf is the full-screen list of what changed in tree.
-func screenOf(t *testing.T, tree *portagetest.Tree) *screen {
+func screenOf(t *testing.T, tree *portagetest.Tree) (*tui.Picker, []change) {
 	t.Helper()
 
 	out, status := compare(t.Context(), optionsOf(tree, nil), io.Discard)
@@ -41,7 +41,7 @@ func screenOf(t *testing.T, tree *portagetest.Tree) *screen {
 		t.Fatalf("compare = %d, %+v", status, out)
 	}
 
-	return newScreen(out, tree.Dir, "")
+	return newScreen(out, tree.Dir, ""), out.Changes
 }
 
 // optionsOf are the options of a comparison of tree on console, or without one when it is nil.
@@ -58,7 +58,7 @@ func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
 	return opts
 }
 
-func press(t *testing.T, list *screen, keys ...string) {
+func press(t *testing.T, list *tui.Picker, keys ...string) {
 	t.Helper()
 
 	for _, key := range keys {
@@ -81,7 +81,7 @@ func TestListLeavesPackagesOutOfTheRebuild(t *testing.T) {
 	t.Parallel()
 
 	tree := changed(t)
-	list := screenOf(t, tree)
+	list, changes := screenOf(t, tree)
 	screen := list.View(rows, columns)
 
 	header := "glus ebuild-diff  2 of 3 ebuilds changed  2 to rebuild  root " + tree.Dir +
@@ -107,13 +107,13 @@ func TestListLeavesPackagesOutOfTheRebuild(t *testing.T) {
 		t.Fatalf("after Space: %q", screen)
 	}
 
-	if rebuild := list.rebuild(); len(rebuild) != 1 || rebuild[0].Package != baz {
+	if rebuild := list.Pick(changes); len(rebuild) != 1 || rebuild[0].Package != baz {
 		t.Fatalf("rebuild = %+v", rebuild)
 	}
 
 	press(t, list, "x")
 
-	if len(list.rebuild()) != 2 || plain(list.View(rows, columns)[rows-2]) != foo+" back in the rebuild" {
+	if len(list.Pick(changes)) != 2 || plain(list.View(rows, columns)[rows-2]) != foo+" back in the rebuild" {
 		t.Fatal("x did not take foo back in the rebuild")
 	}
 }
@@ -121,7 +121,7 @@ func TestListLeavesPackagesOutOfTheRebuild(t *testing.T) {
 func TestChangesShowInTheColoursOfDiff(t *testing.T) {
 	t.Parallel()
 
-	list := screenOf(t, changed(t))
+	list, _ := screenOf(t, changed(t))
 
 	press(t, list, "j", tui.KeyEnter)
 	screen := list.View(rows, columns)
@@ -170,7 +170,7 @@ func TestChangesShowInTheColoursOfDiff(t *testing.T) {
 func TestChangesScroll(t *testing.T) {
 	t.Parallel()
 
-	list := screenOf(t, changed(t))
+	list, _ := screenOf(t, changed(t))
 	// The two lines of the body show the keyword and the name of the installed ebuild of foo, out of its 11 lines.
 	const small = 5
 
@@ -272,14 +272,14 @@ func TestERebuildsAtOnce(t *testing.T) {
 	t.Parallel()
 
 	// e closes the list from the changes too.
-	list := screenOf(t, changed(t))
+	list, _ := screenOf(t, changed(t))
 	press(t, list, tui.KeyEnter)
 
 	if !list.Handle(t.Context(), "e", rows, func() {}) || !list.Acted {
 		t.Fatal("e did not close the list to rebuild")
 	}
 
-	list = screenOf(t, changed(t))
+	list, _ = screenOf(t, changed(t))
 	press(t, list, " ", "j", " ", "e")
 
 	if list.Acted || list.Status != "nothing to rebuild: every package is left out" {

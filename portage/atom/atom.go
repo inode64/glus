@@ -96,6 +96,17 @@ func ParsePF(category, nameVersion string) (CPV, error) {
 	return CPV{}, fmt.Errorf("%w: %q has no version", ErrInvalid, category+"/"+nameVersion)
 }
 
+// WithoutBuildID is name, that of a binary package, without the build that FEATURES=binpkg-multi-instance puts at
+// its end, as "name-version-1".
+func WithoutBuildID(name string) string {
+	before, build, found := strings.CutLast(name, "-")
+	if !found || build == "" || strings.Trim(build, "0123456789") != "" {
+		return name
+	}
+
+	return before
+}
+
 // CP is "category/name".
 func (c CPV) CP() string {
 	return c.Category + "/" + c.Name
