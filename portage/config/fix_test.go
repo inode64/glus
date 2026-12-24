@@ -192,6 +192,8 @@ func TestFixKeepsTheOrderForPackagesToCome(t *testing.T) {
 		"package.mask":            "app-misc/*::gentoo\n-app-misc/*\n>=dev-lang/go-2::gentoo\n->=dev-lang/go-2\n",
 		"package.use":             "app-misc/foo:1 -ssl\n>=app-misc/foo-1.9:1 ssl\n",
 		"package.use/shared":      "app-misc/* doc\n*/foo ssl\n",
+		// The first line gives its place to the third, which so wins over the second.
+		"package.use/place": "*/foo\napp-misc/f* ssl\n*/foo::gentoo -ssl\n",
 	} {
 		tree := portagetest.New(t)
 		tree.File("/etc/portage/"+name, content)

@@ -272,7 +272,8 @@ func (d *document) join() {
 }
 
 // dropEmpty takes away the rules without values, and returns them. Their comments go to the rule after them, or to the
-// end: they may be of the lines that follow, or say what the administrator still wants to know.
+// end: they may be of the lines that follow, or say what the administrator still wants to know. One with wildcards
+// stays: Portage applies the others of its category and name, in any file, by the place of the first.
 func (d *document) dropEmpty() []rule {
 	var (
 		empty   []rule
@@ -285,7 +286,7 @@ func (d *document) dropEmpty() []rule {
 		item.comments = slices.Concat(pending, item.comments)
 		pending = nil
 
-		if item.verbatim == "" && len(item.tokens) == 0 {
+		if item.verbatim == "" && len(item.tokens) == 0 && !item.dep.Wildcard {
 			empty, pending = append(empty, item), item.comments
 		} else {
 			kept = append(kept, item)
