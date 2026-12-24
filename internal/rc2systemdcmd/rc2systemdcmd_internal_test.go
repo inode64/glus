@@ -250,7 +250,7 @@ func TestItConvertsTheSystem(t *testing.T) {
 	}
 
 	called, err := os.ReadFile(fix.called)
-	if err != nil || string(called) != "-v --update --deep --newuse -- @world\n" {
+	if err != nil || string(called) != "--keep-going -v --update --deep --newuse -- @world\n" {
 		t.Errorf("emerge got %q, %v", called, err)
 	}
 

@@ -64,7 +64,10 @@ func (c *conversion) run(ctx context.Context) int {
 	}
 
 	if first.updates() {
-		status = c.emerge.Run(ctx, nil, c.opts.emerge, []string{"--update", "--deep", "--newuse"}, []string{"@world"})
+		// Before the options of the user, so that a --keep-going=n of theirs, which comes later, wins.
+		options := slices.Concat([]string{"--keep-going"}, c.opts.emerge)
+
+		status = c.emerge.Run(ctx, nil, options, []string{"--update", "--deep", "--newuse"}, []string{"@world"})
 		if status != cli.ExitOK {
 			return max(status, cli.Write(c.stdout, unreadyText, cli.ExitOK))
 		}

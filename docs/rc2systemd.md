@@ -40,9 +40,10 @@ or of the BMC: the system may start without its network.
    those that run because one of them needs them. It makes the links of the
    `[Install]` section of each unit, as `systemctl enable` does.
 3. Selects the systemd variant of the profile, `PROFILE/systemd`, and updates
-   `@world` with `emerge --update --deep --newuse`. This may take hours. If it
-   fails, glus says that the conversion is not complete: solve it and run
-   `glus rc2systemd` again.
+   `@world` with `emerge --keep-going --update --deep --newuse`. This may take
+   hours. When a package fails, emerge goes on with the others, unless
+   `--keep-going=n` follows the `--` of `glus rc2systemd`, and glus says that the
+   conversion is not complete: solve it and run `glus rc2systemd` again.
 4. Enables the units that came with the packages, and tells how to start
    systemd.
 

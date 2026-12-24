@@ -26,8 +26,9 @@ const usage = `usage: glus rc2systemd [options] [-- EMERGE_OPTION...]
 
 Converts a system that starts with OpenRC to start with systemd. It writes the settings of /etc/conf.d that systemd
 reads elsewhere, such as the name of the host, the console, the clock and the modules to load; selects the systemd
-variant of the profile; updates @world with it, with emerge --update --deep --newuse; and enables the units of the
-services in the runlevels sysinit, boot and default, and of those that OpenRC starts because they need them.
+variant of the profile; updates @world with it, with emerge --keep-going --update --deep --newuse; and enables the
+units of the services in the runlevels sysinit, boot and default, and of those that OpenRC starts because they need
+them.
 
 OpenRC goes on running, and starting the system: glus neither changes the boot loader nor restarts. It ends telling
 how to start systemd, with init= on the command line of the kernel; without it, OpenRC starts the system again.
