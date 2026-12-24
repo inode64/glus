@@ -140,6 +140,9 @@ func (s *search) isFile(library string) bool {
 	}
 
 	info, err := s.root.Stat(library)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && info.Mode().IsRegular()
+	return info.Mode().IsRegular()
 }
