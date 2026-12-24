@@ -169,7 +169,9 @@ func TestAnIgnoredPingIsAnError(t *testing.T) {
 		t.Cleanup(listener.Close)
 
 		err := New(Client(), listener.URL+"/ping/"+checkPath).Start(t.Context())
-		if (err != nil) != ignored || ignored && !strings.HasSuffix(err.Error(), strings.TrimSpace(answer)) {
+
+		told := err != nil && strings.HasSuffix(err.Error(), strings.TrimSpace(answer))
+		if told != ignored || !ignored && err != nil {
 			t.Errorf("%q: error %v", answer, err)
 		}
 
