@@ -214,6 +214,29 @@ func TestAWritesTheFileThatTheLinkOfELeadsTo(t *testing.T) {
 	}
 }
 
+func TestListQuotesWhatTheTerminalWouldRun(t *testing.T) {
+	t.Parallel()
+
+	// The escape would set the title of the terminal.
+	const title = "\x1b]0;title\a"
+
+	fix := withDistfiles(t)
+	fix.tree.File(path.Join(distdir, title+"-1.tar.gz"), "1234")
+
+	console := tuitest.New(rows, columns, " ", " ", "a", "q")
+
+	got := fix.interactive(t, console, distfiles)
+	if screen := console.Screen.String(); strings.Contains(screen, title) ||
+		!strings.Contains(screen, `4  $'\x1b]0;title\x07-1.tar.gz'`) ||
+		!strings.Contains(screen, `$'\x1b]0;title\x07-1.tar.gz' kept for this run`) {
+		t.Errorf("screen %q", screen)
+	}
+
+	if strings.Contains(got.stderr, title) || !strings.HasPrefix(got.stderr, "glus eclean: added $'\\x1b") {
+		t.Errorf("stderr %q", got.stderr)
+	}
+}
+
 func TestADoesNotKeepAPackageThatALineWithBangCleans(t *testing.T) {
 	t.Parallel()
 

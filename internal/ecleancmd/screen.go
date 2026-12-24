@@ -87,6 +87,7 @@ func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
 			name += "/"
 		}
 
+		name = cli.Quote(name)
 		choices = append(choices, tui.Choice{
 			Name: name, Row: fmt.Sprintf("%9s  %s", cli.Human(file.Size), name), Locked: "", Why: "", Out: false,
 		})
@@ -183,13 +184,13 @@ func (s *screen) exclude(index int) {
 
 	switch {
 	case s.opts.what == whatPackages && file.Package == "":
-		s.Status = file.Name + ": not a valid binary package, which no line of the exclusion file keeps"
+		s.Status = s.Choices[index].Name + ": not a valid binary package, which no line of the exclusion file keeps"
 
 		return
 	case s.opts.what == whatPackages:
 		line = file.Package
 	case file.Directory:
-		s.Status = file.Name + ": the exclusion file keeps no checkout of git3-src"
+		s.Status = s.Choices[index].Name + ": the exclusion file keeps no checkout of git3-src"
 
 		return
 	}
@@ -200,6 +201,9 @@ func (s *screen) exclude(index int) {
 
 		return
 	}
+
+	// From here on it is only shown.
+	line = cli.Quote(line)
 
 	for other := range s.files {
 		if other == index || s.opts.what == whatPackages && s.files[other].Package == file.Package {
