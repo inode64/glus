@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -67,9 +69,13 @@ func (*UseError) Unwrap() error {
 // uses tells what uses name, a lost path that is a directory when isDir, or a path below it, as the system is now:
 // mounts, the kernel, the processes of <root>/proc and the services of OpenRC and systemd. Apart, as unused, it tells
 // what services that neither run nor start name: they keep nothing.
-func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, []string) {
+func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, []string, error) {
 	// The mount table is read again, since a mount may come after the scan.
-	mounts, _ := ReadMountTable(cmp.Or(s.cfg.MountInfo, DefaultMountInfo))
+	mounts, err := s.mountsNow()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", name, err)
+	}
+
 	reasons := s.mountUses(mounts, name)
 
 	// What uses another path where a bind mount shows name, as /var/www/x when /var/www shows the directory that
@@ -92,7 +98,25 @@ func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, 
 		unused = append(unused, idle...)
 	}
 
-	return reasons, unused
+	return reasons, unused, nil
+}
+
+// mountsNow is the mount table, or none where there is none, as in a chroot without /proc: the devices tell the mounts
+// there. One that cannot be read is an error, since it may hold a bind mount, which no device tells.
+func (s *Scanner) mountsNow() ([]Mount, error) {
+	table := cmp.Or(s.cfg.MountInfo, DefaultMountInfo)
+
+	mounts, read := ReadMountTable(table)
+	if read {
+		return mounts, nil
+	}
+
+	_, err := os.Stat(table)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: the mount table %s cannot be read", ErrUnchecked, table)
+	}
+
+	return nil, nil
 }
 
 // heldReasons tells the processes that hold one of names open, or with isDir a path below one, once each.

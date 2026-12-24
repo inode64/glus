@@ -65,6 +65,7 @@ func (s *Scanner) notBusy(ctx context.Context) error {
 //     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file, the
 //     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; and no
 //     script, setting or link of OpenRC, nor unit of systemd, names it, unless its service neither runs nor starts;
+//   - the mount table could be read, unless there is none, as in a chroot without /proc (ErrUnchecked);
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, nor on another file system, as its device tells without a mount table (ErrNotLost): the scan
 //     reports a directory without looking inside. A "dir" rule is no reason: it only makes a directory count as
@@ -158,7 +159,11 @@ func (s *Scanner) removeIn(ctx context.Context, parent *os.Root, name string, in
 		return nil, fmt.Errorf("%s: %w: written since the scan", name, ErrChanged)
 	}
 
-	reasons, unused := s.uses(ctx, name, current.IsDir())
+	reasons, unused, err := s.uses(ctx, name, current.IsDir())
+	if err != nil {
+		return nil, err
+	}
+
 	if len(reasons) > 0 {
 		return nil, &UseError{Path: name, Reasons: reasons}
 	}

@@ -91,7 +91,9 @@ disk file systems below the scanned paths only with `--cross-mounts`. Skipped
 mounts are reported. A scanned path that is itself a local mount, such as a
 separate `/var`, is scanned. Without a mount table, as in a chroot without
 `/proc`, a directory on another device than its parent is skipped as a mount,
-and a lost directory is removed only from the file system of its parent.
+and a lost directory is removed only from the file system of its parent. While
+there is a mount table that cannot be read, nothing is removed: only the table
+tells the bind mounts.
 
 ### Damaged records
 

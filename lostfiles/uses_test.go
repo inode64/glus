@@ -296,6 +296,37 @@ func TestRemoveRefusesWhatIsUsedWhereABindMountShowsIt(t *testing.T) {
 		"/etc/conf.d/www:1 names /var/www/leftover")
 }
 
+func TestRemoveNeedsAMountTableThatReads(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	cfg := tree.config(t)
+	cfg.MountInfo = lostfilestest.MountInfo(t, "22 1 0:21 / / rw - ext4 /dev/root rw\n")
+	scanner, seen := lostInfo(t, cfg)
+
+	// The table is read again before each deletion, since only it tells the bind mounts.
+	err := os.WriteFile(cfg.MountInfo, []byte("22 1\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	if !errors.Is(err, lostfiles.ErrUnchecked) || !exists(t, tree.root, leftover) {
+		t.Errorf("Remove(%s) = %v; want ErrUnchecked, and the path kept", leftover, err)
+	}
+
+	// A chroot without /proc has none, and the devices tell its mounts.
+	err = os.Remove(cfg.MountInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = scanner.Remove(t.Context(), leftover, seen[leftover])
+	if err != nil {
+		t.Errorf("Remove(%s) without a mount table: %v", leftover, err)
+	}
+}
+
 func TestRemoveRefusesWhatAProcessOfAnotherNamespaceHolds(t *testing.T) {
 	t.Parallel()
 
