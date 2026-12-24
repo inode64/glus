@@ -145,7 +145,7 @@ func (c *conversion) write(todo *plan) error {
 		if item.target != "" {
 			err = c.relink(item.name, item.target)
 		} else {
-			err = atomicfile.Replace(c.root.Host(item.name), []byte(item.content))
+			err = atomicfile.Replace(c.root.Host(c.fileOf(item.name)), []byte(item.content))
 		}
 
 		if err != nil {
@@ -165,6 +165,22 @@ func (c *conversion) write(todo *plan) error {
 	}
 
 	return nil
+}
+
+// fileOf is the file that a setting called name is written to: where a link leads, such as one into a repository of
+// the configuration, or name itself when that is no file, as the /dev/null that masks a unit.
+func (c *conversion) fileOf(name string) string {
+	target, err := c.root.Realpath(name)
+	if err != nil {
+		return name
+	}
+
+	info, err := c.root.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() {
+		return name
+	}
+
+	return target
 }
 
 // makeDir makes the directory name and those above it that are missing, each with the mode of the one that holds

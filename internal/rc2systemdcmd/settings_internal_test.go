@@ -313,6 +313,59 @@ func TestRelinkTakesOverWhatACutRunLeft(t *testing.T) {
 	}
 }
 
+// A setting may be a link to where the administrator keeps the configuration: the file there gets the new content.
+// A link to what is no file, as the /dev/null that masks a unit, gives way to the setting.
+func TestASettingIsWrittenWhereItsLinkLeads(t *testing.T) {
+	t.Parallel()
+
+	const (
+		kept  = "/root/config/package.use"
+		clock = "/etc/adjtime"
+		null  = "/dev/null"
+	)
+
+	fix := newFixture(t)
+	dir := fix.tree.Dir
+	fix.tree.File(kept, "app-misc/tool flag\n")
+	vdbtest.Link(t, dir, packageUse, "../../root/config/package.use")
+	vdbtest.Dir(t, dir, null)
+	vdbtest.Link(t, dir, clock, null)
+
+	convert := conversion{root: fix.tree.Root(), opts: fix.opts, stdout: nil, stderr: nil, emerge: nil}
+
+	todo, err := convert.plan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	todo.settings, todo.links = []setting{
+		{
+			name:    packageUse,
+			content: "new\n",
+			target:  "",
+			from:    "",
+		},
+		{name: clock, content: "UTC\n", target: "", from: ""},
+	}, nil
+
+	err = convert.write(todo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := fix.tree.Root()
+
+	target, err := root.Readlink(packageUse)
+	if err != nil || target != "../../root/config/package.use" || fix.read(t, kept) != "new\n" {
+		t.Errorf("%s leads to %q, %v, and %s holds %q", packageUse, target, err, kept, fix.read(t, kept))
+	}
+
+	_, err = root.Readlink(clock)
+	if err == nil || fix.read(t, clock) != "UTC\n" {
+		t.Errorf("%s is still a link, or holds %q", clock, fix.read(t, clock))
+	}
+}
+
 func TestKernelOptionsComeFromTheRunningKernelFirst(t *testing.T) {
 	t.Parallel()
 
