@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
@@ -42,7 +43,7 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 	}
 
 	_, err = s.cfg.Root.Realpath(name)
-	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fsroot.ErrLoop) {
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) && !errors.Is(err, fsroot.ErrLoop) {
 		return target, false
 	}
 

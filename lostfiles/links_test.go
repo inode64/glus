@@ -17,8 +17,10 @@ const (
 	goneService  = "/etc/systemd/system/multi-user.target.wants/gone.service"
 	recordedLink = "/usr/bin/recorded-link"
 	kernelLink   = "/usr/src/linux"
-	moduleLink   = "/usr/lib/modules/6.6.1-gentoo/stale"
-	hiddenLink   = "/usr/share/hidden/sub/dead"
+	// fileLink leads below a file, where nothing can be.
+	fileLink   = "/usr/bin/filelink"
+	moduleLink = "/usr/lib/modules/6.6.1-gentoo/stale"
+	hiddenLink = "/usr/share/hidden/sub/dead"
 	// danglingLost is the broken link of the fixture that no package records, as a scan reports it.
 	danglingLost = "broken /usr/bin/dangling"
 )
@@ -31,9 +33,17 @@ func linksFixture(t *testing.T) (fixture, lostfiles.Config) {
 	tree := newFixture(t)
 	dir := tree.root.Dir()
 
-	vdbtest.Install(t, dir, "app-misc/links-1", "0", "sym "+recordedLink+" -> missing-target 1",
-		"sym /var/lock -> /run/lock 1")
+	vdbtest.Install(
+		t,
+		dir,
+		"app-misc/links-1",
+		"0",
+		"sym "+recordedLink+" -> missing-target 1",
+		"sym "+fileLink+" -> bash/gone 1",
+		"sym /var/lock -> /run/lock 1",
+	)
 	vdbtest.Link(t, dir, recordedLink, "missing-target")
+	vdbtest.Link(t, dir, fileLink, "bash/gone")
 	// /run is empty in a tree that is not running, so the link cannot be judged there.
 	vdbtest.Link(t, dir, "/var/lock", "/run/lock")
 	vdbtest.Link(t, dir, goneService, "/usr/lib/systemd/system/gone.service")
@@ -80,6 +90,7 @@ func TestScanReportsBrokenLinksThatAreRecordedOrExpected(t *testing.T) {
 	want := []string{
 		"broken " + goneService + " [expected]",
 		danglingLost,
+		"broken " + fileLink + " [recorded]",
 		"broken " + recordedLink + " [recorded]",
 		"broken " + moduleLink + " [expected]",
 		"broken " + kernelLink + " [expected]",
