@@ -53,6 +53,8 @@ const (
 	defaultsVar = "EMERGE_DEFAULT_OPTS"
 	// perlLines are those that perlInfo writes.
 	perlLines = 3
+	// binaryLetters are the short options of emerge that install binary packages.
+	binaryLetters = "gGkK"
 )
 
 // errPerl reports a perl that did not tell what perlInfo asks.
@@ -193,27 +195,42 @@ func defaultOptions(root *fsroot.Root, environ []string) ([]string, error) {
 }
 
 // sourceOnly are the options without those that install binary packages, as perl-cleaner leaves them out of
-// EMERGE_DEFAULT_OPTS: the letters g, G, k and K of the short options, and the long options of binary packages.
+// EMERGE_DEFAULT_OPTS: the letters g, G, k and K of the short options, and the long options of binary packages, with
+// the y or n that may follow each.
 func sourceOnly(options []string) []string {
 	binaryOptions := []string{"--getbinpkg", "--getbinpkgonly", "--usepkg", "--usepkgonly"}
 	kept := make([]string, 0, len(options))
+	// dropped tells that the option before is left out, and its value with it.
+	dropped := false
 
 	for _, option := range options {
-		switch {
-		case isShort(option):
-			letters := strings.Map(func(letter rune) rune {
-				if strings.ContainsRune("gGkK", letter) {
+		if dropped && (option == "y" || option == "n") {
+			dropped = false
+
+			continue
+		}
+
+		name, _, _ := strings.Cut(option, "=")
+		dropped = slices.Contains(binaryOptions, name)
+
+		if isShort(option) {
+			dropped = strings.ContainsAny(option[len(option)-1:], binaryLetters)
+
+			option = strings.Map(func(letter rune) rune {
+				if strings.ContainsRune(binaryLetters, letter) {
 					return -1
 				}
 
 				return letter
 			}, option)
-			if letters != "-" {
-				kept = append(kept, letters)
+			if option == "-" {
+				continue
 			}
-		case !slices.Contains(binaryOptions, option):
-			kept = append(kept, option)
+		} else if dropped {
+			continue
 		}
+
+		kept = append(kept, option)
 	}
 
 	return kept

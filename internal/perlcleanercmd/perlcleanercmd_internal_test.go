@@ -28,7 +28,7 @@ const (
 		"virtual/perl-File-Temp:0"
 	// makeConf are the defaults of make.conf; sourceDefaults, those that the rebuild keeps.
 	makeConf       = "--jobs=3 -gK --usepkg --getbinpkg=y"
-	sourceDefaults = "--jobs=3 --getbinpkg=y"
+	sourceDefaults = "--jobs=3"
 	failed         = 7
 	jobs           = "--jobs=2"
 )
@@ -317,10 +317,14 @@ func TestSourceOnlyLeavesOutTheOptionsOfBinaryPackages(t *testing.T) {
 
 	got := sourceOnly([]string{
 		"-v", "-gk", "-Kv", "-j4", "--usepkg", "--usepkg=y", "--getbinpkgonly", jobs, "-", "--", "n",
-		"--keep-going", "--getbinpkg", "--usepkgonly", "-1G",
+		"--keep-going", "--getbinpkg", "--usepkgonly", "-1G", "--usepkg", "y", "--getbinpkg=n", "-k", "n", "-vK", "y",
+		"--verbose", "y", "--usepkg-exclude=a/b",
 	})
 
-	want := []string{"-v", "-v", "-j4", "--usepkg=y", jobs, "-", "--", "n", "--keep-going", "-1"}
+	want := []string{
+		"-v", "-v", "-j4", jobs, "-", "--", "n", "--keep-going", "-1", "-v", "--verbose", "y",
+		"--usepkg-exclude=a/b",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("sourceOnly = %q; want %q", got, want)
 	}

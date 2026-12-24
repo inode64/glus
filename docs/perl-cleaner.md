@@ -54,7 +54,7 @@ Files that remain of other Perls, installed by hand or edited:
 The builds are from source: they leave out the options of binary packages,
 those of `EMERGE_DEFAULT_OPTS` and those after `--`. Those are the letters `g`,
 `G`, `k` and `K` of the short options, `--getbinpkg`, `--getbinpkgonly`,
-`--usepkg` and `--usepkgonly`. `EMERGE_DEFAULT_OPTS` is that of the environment,
+`--usepkg` and `--usepkgonly`, with the `y` or `n` given to them. `EMERGE_DEFAULT_OPTS` is that of the environment,
 else that of `make.conf`.
 
 ## Options
