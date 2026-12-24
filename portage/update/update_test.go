@@ -311,6 +311,27 @@ func TestCheckDeep(t *testing.T) {
 	}
 }
 
+func TestCheckDeepFollowsTheAlternativeThatEmergeTakes(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ dep, want string }{
+		// The blocker of an installed package does not rule its alternative out.
+		{dep: "|| ( ( app-misc/alt-a !app-misc/blocked ) app-misc/alt-b )", want: "app-misc/alt-a"},
+	} {
+		tree := portagetest.New(t)
+		tree.Installed(top+"-1", "0", map[string]string{rdepend: test.dep, "USE": "x"})
+
+		for _, cp := range []string{"app-misc/alt-a", "app-misc/alt-b", "app-misc/blocked"} {
+			tree.Installed(cp+"-1", "0", nil)
+		}
+
+		_, results := check(t, tree, true, top)
+		if len(results) != 2 || results[0].CP != test.want {
+			t.Errorf("%s: deep results %q; want %s", test.dep, describeAll(results), test.want)
+		}
+	}
+}
+
 func TestCheckDeepGoesPastASubSlotThatAnUpdateLeftBehind(t *testing.T) {
 	t.Parallel()
 

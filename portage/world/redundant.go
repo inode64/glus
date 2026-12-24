@@ -189,12 +189,13 @@ func (g *depGraph) resolveLeaf(text string, strict bool) ([]string, bool) {
 		return nil, !strict
 	}
 
-	found := g.bestMatch(dep)
-	// A blocker keeps nothing installed, but can rule out an entire alternative.
+	// A blocker keeps nothing installed, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers
+	// out of its choice.
 	if dep.Blocker {
-		return nil, !strict || found == ""
+		return nil, true
 	}
 
+	found := g.bestMatch(dep)
 	if found == "" {
 		return nil, !strict
 	}

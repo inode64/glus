@@ -146,7 +146,8 @@ func (c *Checker) satisfying(node atom.Node) ([]vdb.Package, bool) {
 	return found, complete
 }
 
-// A blocker can satisfy an alternative without pulling in a package.
+// A blocker pulls in no package, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers out of
+// its choice.
 func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
 	dep, err := parseLeaf(text)
 	if err != nil {
@@ -154,7 +155,7 @@ func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
 	}
 
 	if dep.Blocker {
-		return nil, len(c.installedMatches(dep)) == 0
+		return nil, true
 	}
 
 	// The sub-slot of "dev-libs/icu:0/77=" is the one that the package was built against, which an update of the

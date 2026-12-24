@@ -140,12 +140,16 @@ func TestSeveralAlternativesKeepTheirEntries(t *testing.T) {
 	t.Parallel()
 
 	other := "dev-libs/other"
-	tree := redundantTree(t, map[string]string{rdepend: "|| ( " + other + " " + lib + " )"}, other)
-	tree.Installed(other+"-1", "0", nil)
+	// The blocker of an installed package does not rule its alternative out for Portage.
+	for _, dep := range []string{other + " " + lib, "( " + other + " !dev-libs/blocked ) " + lib} {
+		tree := redundantTree(t, map[string]string{rdepend: "|| ( " + dep + " )"}, other)
+		tree.Installed(other+"-1", "0", nil)
+		tree.Installed("dev-libs/blocked-1", "0", nil)
 
-	got := redundantEntries(t, tree, redundantOptions(false, nil))
-	if len(got) != 0 {
-		t.Fatalf("alternatives: %v", got)
+		got := redundantEntries(t, tree, redundantOptions(false, nil))
+		if len(got) != 0 {
+			t.Errorf("alternatives %s: %v", dep, got)
+		}
 	}
 }
 
