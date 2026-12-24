@@ -21,6 +21,11 @@ func ImagePrefixes() []string {
 	return []string{"vmlinuz-", "vmlinux-", "kernel-", "bzImage-"}
 }
 
+// IsImage tells whether the name of a file is that of the image of a kernel.
+func IsImage(name string) bool {
+	return slices.ContainsFunc(ImagePrefixes(), func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+}
+
 // EntryDirs hold the kernels that kernel-install and systemd-boot install as entries of the boot loader, or as
 // unified kernel images, whose names need not tell the release.
 func EntryDirs() []string {
@@ -70,7 +75,7 @@ func Stubs(root *fsroot.Root) []string {
 			}
 
 			for _, file := range files {
-				if isStub(file) {
+				if isStub(file.Name()) {
 					paths = append(paths, path.Join(dir, file.Name()))
 				}
 			}
@@ -80,8 +85,6 @@ func Stubs(root *fsroot.Root) []string {
 	return paths
 }
 
-func isStub(file fs.DirEntry) bool {
-	return strings.HasSuffix(file.Name(), ".efi") && slices.ContainsFunc(ImagePrefixes(), func(prefix string) bool {
-		return strings.HasPrefix(file.Name(), prefix)
-	})
+func isStub(name string) bool {
+	return strings.HasSuffix(name, ".efi") && IsImage(name)
 }

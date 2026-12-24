@@ -133,8 +133,7 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	var images []string
 
 	for _, file := range files {
-		hasPrefix := func(prefix string) bool { return strings.HasPrefix(file.Name(), prefix) }
-		if !file.IsDir() && slices.ContainsFunc(bootfiles.ImagePrefixes(), hasPrefix) {
+		if !file.IsDir() && bootfiles.IsImage(file.Name()) {
 			images = append(images, file.Name())
 		}
 	}

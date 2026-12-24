@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -27,9 +26,7 @@ type kernelPath struct {
 func (p kernelPath) image() bool {
 	base, inBoot := strings.CutPrefix(p.name, bootfiles.Dir+"/")
 
-	return inBoot && slices.ContainsFunc(bootfiles.ImagePrefixes(), func(prefix string) bool {
-		return strings.HasPrefix(base, prefix)
-	})
+	return inBoot && bootfiles.IsImage(base)
 }
 
 // kernelPlan is what clean does with a kernel.
