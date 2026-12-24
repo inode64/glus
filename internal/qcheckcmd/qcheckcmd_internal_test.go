@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/portagetest"
@@ -142,6 +143,29 @@ func TestQcheckRefuses(t *testing.T) {
 			t.Errorf("glus qcheck %q = %d, %q, %q; want %d and %q", test.args, status, stdout.String(),
 				stderr.String(), cli.ExitUsage, test.message)
 		}
+	}
+}
+
+func TestQcheckTellsThatTheTreeIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	// The repositories, with the profile that sets CONFIG_PROTECT, are shared over NFS and mounted on demand.
+	dir := system(t)
+	vdbtest.File(t, dir, "/etc/fstab", "server:/var/db/repos /var/db/repos nfs noauto 0 0\n")
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, dir, goodName}, &stdout, &stderr)
+	if status != cli.ExitUsage || stderr.String() != "glus qcheck: /var/db/repos "+fstab.ErrNotMounted.Error()+"\n" {
+		t.Errorf("Run() with the tree not mounted = %d, stderr %q", status, stderr.String())
+	}
+
+	stderr.Reset()
+
+	// Without CONFIG_PROTECT, nothing of the tree is needed.
+	status = Run(t.Context(), []string{rootFlag, dir, protectedFlag, goodName}, &stdout, &stderr)
+	if status != cli.ExitOK {
+		t.Errorf("Run(%s) with the tree not mounted = %d, stderr %q", protectedFlag, status, stderr.String())
 	}
 }
 

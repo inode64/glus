@@ -12,6 +12,7 @@ import (
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/rules"
@@ -250,6 +251,13 @@ func expectations(root *fsroot.Root, installed []pkgdb.Package) (func(string) bo
 
 // protection tells the paths that Portage protects, which are left unchecked.
 func protection(root *fsroot.Root) (func(pkgdb.Entry) bool, error) {
+	// The profile may lie on a tree mounted on demand: unmounted, it would read as invalid, or its repository as not
+	// configured, rather than as not mounted.
+	err := fstab.Check(root, fstab.MountInfo, config.Dirs(root)...)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg, err := config.Load(root)
 	if err != nil {
 		return nil, fmt.Errorf("read CONFIG_PROTECT: %w", err)
