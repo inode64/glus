@@ -370,7 +370,7 @@ func (f *fixer) named(doc *document) []Version {
 func (f *fixer) versionsOf(name string) ([]Version, bool) {
 	versions, read := f.ebuilds.versions[name]
 	if !read {
-		ebuilds, errs := f.cfg.repos.Ebuilds(name)
+		ebuilds, errs := readEbuilds(f.cfg.repos, name)
 		for _, ebuild := range ebuilds {
 			versions = append(versions, EbuildVersion(ebuild))
 		}

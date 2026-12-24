@@ -164,14 +164,14 @@ What goes:
   with a wildcard, `test`, a flag that the profile lets every ebuild use, such
   as `elibc_glibc`, and the values of `CPU_FLAGS_X86`, `QEMU_SOFTMMU_TARGETS`
   and `RUBY_TARGETS` are not judged. Where the metadata of an ebuild of the
-  repositories cannot be read, as in an overlay without its cache (`egencache`
-  or `emerge --regen` makes it), that ebuild may declare any flag that its code
-  names: glus reads the ebuild and the eclasses it inherits, comments left out,
-  and leaves the flags of `make.conf` that it finds there as words of their own,
-  and every value of a `USE_EXPAND` variable that it finds named. It judges the
-  others, and a note tells which it left. When it cannot tell that code, as with
-  an eclass that is missing or named with an expansion, it takes no flag of
-  `make.conf` away.
+  repositories cannot be read, as in an overlay without its cache or with one
+  older than the ebuild (`egencache` or `emerge --regen` makes it), that ebuild
+  may declare any flag that its code names: glus reads the ebuild and the
+  eclasses it inherits, comments left out, and leaves the flags of `make.conf`
+  that it finds there as words of their own, and every value of a `USE_EXPAND`
+  variable that it finds named. It judges the others, and a note tells which it
+  left. When it cannot tell that code, as with an eclass that is missing or
+  named with an expansion, it takes no flag of `make.conf` away.
 
 Once a flag goes, another that was there to undo it may change nothing: a
 local `ssl` that undid a shared `-ssl`, or a flag of `package.use` that undid

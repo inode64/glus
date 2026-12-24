@@ -48,6 +48,9 @@ const (
 	profilesDir   = "profiles"
 )
 
+// errStale is an ebuild whose only metadata were cached for another content of it.
+var errStale = errors.New("the metadata cache is older than the ebuild")
+
 // Finding is a line of a package file of /etc/portage worth a review.
 type Finding struct {
 	// File is the file that holds the line, and Line its number there.
@@ -264,7 +267,7 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 		return ebuilds, !k.unread[name]
 	}
 
-	ebuilds, errs := k.cfg.repos.Ebuilds(name)
+	ebuilds, errs := readEbuilds(k.cfg.repos, name)
 	for _, err := range errs {
 		k.review.Problems = append(k.review.Problems, err.Error())
 	}
@@ -278,6 +281,21 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 	k.ebuilds[name] = ebuilds
 
 	return ebuilds, true
+}
+
+// readEbuilds are the ebuilds of the package name in repos, and those whose metadata could not be read, as one that
+// changed since its entry of the cache was written: Portage does not take that entry.
+func readEbuilds(repos *repo.Set, name string) ([]repo.Ebuild, []error) {
+	ebuilds, errs := repos.Ebuilds(name)
+	ebuilds = slices.DeleteFunc(ebuilds, func(ebuild repo.Ebuild) bool {
+		if ebuild.Stale {
+			errs = append(errs, &repo.EbuildError{Repo: ebuild.Repo, Err: errStale, CPV: ebuild.CPV})
+		}
+
+		return ebuild.Stale
+	})
+
+	return ebuilds, errs
 }
 
 // keywordsNotNeeded: a line of package.accept_keywords changes nothing when the configuration accepts every version

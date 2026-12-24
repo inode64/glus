@@ -227,6 +227,32 @@ func TestFixKeepsWhatPackageEnvDecides(t *testing.T) {
 	}
 }
 
+// TestStaleMetadataIsNotRead holds Check and Fix to an ebuild that changed since its entry of the cache was written,
+// which Portage does not take: the lines of its package are not judged, and the flags of make.conf that its code names
+// stay.
+func TestStaleMetadataIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	tree := makeConfTree(t)
+	tree.File(path.Join(portagetest.MainLocation, "app-misc/foo/foo-1.ebuild"), "EAPI=8\nIUSE=\"ssl newflag\"\n")
+	tree.File(makeConfFile, "USE=\"gone newflag\"\n")
+	tree.File(localUse, "app-misc/foo newflag\n")
+
+	fixes := fix(t, tree, false)
+	assertFixed(t, fixes, localUse, "app-misc/foo newflag\n")
+	assertFixed(t, fixes, makeConfFile, "USE=\"newflag\"\n")
+
+	review, err := load(t, tree).Check(t.Context(), config.CheckOptions{Installed: nil, Uninstalled: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"app-misc/foo-1::gentoo: the metadata cache is older than the ebuild"}
+	if len(review.Findings) != 0 || !slices.Equal(review.Problems, want) {
+		t.Errorf("review %+v, want the problems %q alone", review, want)
+	}
+}
+
 // TestFixSkips holds Fix to the files it is told to leave: with a reason it tells it, without one it says nothing.
 func TestFixSkips(t *testing.T) {
 	t.Parallel()
