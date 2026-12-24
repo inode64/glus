@@ -125,6 +125,13 @@ func stack(lists [][]line, ignoreRepo bool) []line {
 	return stacked
 }
 
+// stackMasks is stack for package.mask and package.unmask, where "-*" is no atom and Portage skips it.
+func stackMasks(lists [][]line, ignoreRepo bool) []line {
+	atoms := slices.DeleteFunc(slices.Concat(lists...), func(item line) bool { return item.text == resetToken })
+
+	return stack([][]line{atoms}, ignoreRepo)
+}
+
 func withoutRepo(text string) string {
 	before, _, _ := strings.Cut(text, "::")
 

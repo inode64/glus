@@ -389,8 +389,8 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	userMasks := c.userLines(maskFile)
 	userUnmasks := c.userLines(unmaskFile)
 
-	masks := stack([][]line{repoMasks, stack(profileMasks, false), userMasks}, true)
-	unmasks := stack([][]line{stack(profileUnmasks, false), userUnmasks}, true)
+	masks := stackMasks([][]line{repoMasks, stackMasks(profileMasks, false), userMasks}, true)
+	unmasks := stackMasks([][]line{stackMasks(profileUnmasks, false), userUnmasks}, true)
 
 	// Portage takes the build of a binary package in the masks of a profile only when the layout.conf of its
 	// repository says so; a profile hardly names a build, and these are read as /etc/portage/package.mask is.
@@ -408,12 +408,12 @@ func (c *Config) repoMasks(item *repo.Repo) []line {
 	for _, masterName := range item.Masters {
 		if master := c.repos.Get(masterName); master != nil {
 			masterLines := readLines(c.root, path.Join(master.Location, profilesDir, maskFile))
-			lists = append(lists, stack([][]line{masterLines, own}, false))
+			lists = append(lists, stackMasks([][]line{masterLines, own}, false))
 		}
 	}
 
 	if len(lists) == 0 {
-		lists = [][]line{stack([][]line{own}, false)}
+		lists = [][]line{stackMasks([][]line{own}, false)}
 	}
 
 	masks := stack(lists, false)

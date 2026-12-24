@@ -440,6 +440,30 @@ func TestUserMaskCancelsProfileMask(t *testing.T) {
 	}
 }
 
+// TestAResetOfMasksIsNone holds "-*" in package.mask and package.unmask to no atom, which Portage skips: the lines
+// before it stay.
+func TestAResetOfMasksIsNone(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+	tree.Ebuild(portagetest.Main, "app-misc/bar-1", map[string]string{keywordsVar: stableKeywords})
+	tree.File(portagetest.MainLocation+"/profiles/package.mask", "app-misc/foo\n")
+	tree.File(baseProfile+"/package.mask", "app-misc/bar\n")
+	tree.File("/etc/portage/package.mask", "-*\n")
+	tree.File("/etc/portage/package.unmask", "app-misc/bar\n-*\n")
+
+	cfg := load(t, tree)
+
+	if got := masks(t, cfg, "app-misc/foo-1", portagetest.Main); !strings.HasPrefix(got, "package.mask ") {
+		t.Errorf("foo-1: %q; want it masked", got)
+	}
+
+	if got := masks(t, cfg, "app-misc/bar-1", portagetest.Main); got != "" {
+		t.Errorf("bar-1: %q; want it unmasked", got)
+	}
+}
+
 func TestUserMaskRemovalKeepsOtherRepositories(t *testing.T) {
 	t.Parallel()
 
