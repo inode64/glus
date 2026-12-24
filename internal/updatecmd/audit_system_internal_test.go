@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"encoding/binary"
+	"io/fs"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -140,6 +141,20 @@ func TestAuditTellsTheDeletedProgramsOfNoPackage(t *testing.T) {
 		"\n               tcp 0.0.0.0:8080: update: /tmp/.x/update, of no package and deleted since it started\n",
 		"\n               tcp 0.0.0.0:8081: memory: /memfd:x, of no package and deleted since it started\n",
 	)
+}
+
+// A file that goes away while the walk reads it is no path that could not be read.
+func TestAuditForgetsTheProgramsThatGoAway(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := auditFixture(t, "")
+	fix.sys.capability = func(path string) ([]byte, error) {
+		return nil, &fs.PathError{Op: "getxattr", Path: path, Err: fs.ErrNotExist}
+	}
+
+	got := fix.audit(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertLacks(t, got.stdout, "could not be read")
 }
 
 func TestCapabilityWordsReadsEveryRevision(t *testing.T) {

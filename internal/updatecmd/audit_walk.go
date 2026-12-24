@@ -402,7 +402,7 @@ func (a *audit) noteCapabilities(walked *walk, name string, info fs.FileInfo) {
 
 	switch {
 	case err != nil:
-		walked.unreadable++
+		walked.unread(err)
 	case len(value) == 0:
 	case walked.inertMount():
 		walked.inertCapable++
