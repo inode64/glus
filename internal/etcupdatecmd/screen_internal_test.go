@@ -27,9 +27,14 @@ func screenOf(t *testing.T, tree *portagetest.Tree) *screen {
 
 	report := &reporter{out: io.Discard, stderr: io.Discard, names: tui.ReadOwners(root), problems: 0, automerged: 0}
 
+	entries, err := report.prepare(t.Context(), updater, updates, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	return &screen{
 		updater: updater, pending: nil, open: nil, names: report.names, root: tree.Dir, status: "",
-		entries: report.prepare(updater, updates, false), lines: nil, starts: nil, cursor: 0, offset: 0, scroll: 0,
+		entries: entries, lines: nil, starts: nil, cursor: 0, offset: 0, scroll: 0,
 		block: 0, automerged: 0, replaced: 0, merged: 0, discarded: 0,
 	}
 }

@@ -101,6 +101,8 @@ the review tells what each side is, and `a` or `d` decides.
   in `etc-update`, and the question says so when they differ.
 * Writes go through a new file renamed over the old one, so no reader sees a
   file half written.
+* Ctrl-C or a SIGTERM while the updates that need no review are merged leaves
+  the others as they are.
 * When the current file is a link and the update a regular file, the link
   stays and the file it points to gets the update, as in `etc-update`. A link
   to what is not a regular file, such as `/dev/null` to keep a file out, is
@@ -171,4 +173,4 @@ them with the hint `config_backup`.
 | 0 | No updates left; with `--preen`, also when some need a review |
 | 1 | Updates left |
 | 2 | Usage, configuration or terminal error, such as a tree that is not mounted |
-| 3 | Incomplete: a directory could not be read or an update could not be merged |
+| 3 | Incomplete: a directory could not be read, an update could not be merged, or the run was stopped |

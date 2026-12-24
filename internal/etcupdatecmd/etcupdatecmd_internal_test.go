@@ -2,6 +2,7 @@ package etcupdatecmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,9 +28,11 @@ const (
 	newConf    = "/etc/sub/new.conf"
 	rootFlag   = "--root"
 	listFlag   = "--list"
+	preenFlag  = "--preen"
 	mUpdate    = "/etc/._cfg0000_m.conf"
 	newUpdate  = "/etc/sub/._cfg0000_new.conf"
 	maskedConf = "/etc/env.d/99x"
+	maskedLine = "X=1\n"
 	aConf      = "/etc/a.conf"
 	aLine      = "a=1\n"
 	aComment   = "# a comment\na=1\n"
@@ -65,7 +68,7 @@ func system(t *testing.T) *portagetest.Tree {
 
 	for name, content := range map[string]string{
 		aConf: aLine, "/etc/._cfg0000_a.conf": aComment,
-		maskedConf: "X=1\n", "/etc/env.d/._cfg0000_99x": "X=2\n",
+		maskedConf: maskedLine, "/etc/env.d/._cfg0000_99x": "X=2\n",
 		mConf: twenty(), mUpdate: itsUpdate(),
 		newUpdate: newLine,
 	} {
@@ -96,7 +99,7 @@ func TestParseRejectsWhatDoesNotGoTogether(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{
-		{"--preen", listFlag}, {"--no-automerge", "-p"}, {"--no-automerge", "-l"}, {"--bogus"},
+		{preenFlag, listFlag}, {"--no-automerge", "-p"}, {"--no-automerge", "-l"}, {"--bogus"},
 	} {
 		var stdout, stderr bytes.Buffer
 
@@ -141,7 +144,7 @@ func TestListChangesNothing(t *testing.T) {
 		t.Errorf("--list = %d\n%s\nwant\n%s\nstderr %q", status, stdout.String(), want, stderr.String())
 	}
 
-	if !exists(tree, "/etc/._cfg0000_a.conf") || read(t, tree, maskedConf) != "X=1\n" {
+	if !exists(tree, "/etc/._cfg0000_a.conf") || read(t, tree, maskedConf) != maskedLine {
 		t.Error("--list merged an update")
 	}
 }
@@ -171,9 +174,49 @@ func TestPreenMergesWhatNeedsNoReview(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 
-	status = Run(t.Context(), []string{rootFlag, tree.Dir, "--preen", "/etc/a.conf"}, &stdout, &stderr)
+	status = Run(t.Context(), []string{rootFlag, tree.Dir, preenFlag, "/etc/a.conf"}, &stdout, &stderr)
 	if status != cli.ExitOK || stdout.Len()+stderr.Len() > 0 {
 		t.Errorf("--preen of a merged file = %d, %q, %q", status, stdout.String(), stderr.String())
+	}
+}
+
+// stoppingWriter ends a run at the first line that it is given, as a SIGTERM does once an update is merged.
+type stoppingWriter struct {
+	stop    context.CancelFunc
+	written []byte
+}
+
+func (w *stoppingWriter) Write(data []byte) (int, error) {
+	w.stop()
+
+	w.written = append(w.written, data...)
+
+	return len(data), nil
+}
+
+func TestAStoppedRunLeavesTheOtherUpdates(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	opts, err := parse([]string{rootFlag, tree.Dir, preenFlag})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stderr bytes.Buffer
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stdout := &stoppingWriter{stop: cancel, written: nil}
+
+	status := run(ctx, opts, stdout, &stderr)
+	if status != cli.ExitIncomplete || stderr.String() != "glus etc-update: read the updates: context canceled\n" ||
+		string(stdout.written) != "merged /etc/a.conf without review: "+etcupdate.ReasonTrivial+"\n" {
+		t.Errorf("--preen stopped = %d, stdout %q, stderr %q", status, string(stdout.written), stderr.String())
+	}
+
+	if read(t, tree, aConf) != aComment || read(t, tree, maskedConf) != maskedLine {
+		t.Error("the run did not stop after its first update")
 	}
 }
 

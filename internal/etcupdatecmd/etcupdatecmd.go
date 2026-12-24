@@ -50,7 +50,7 @@ block, m writes the file with the taken blocks, a accepts the whole update, d di
 Every change asks for a "y" first.
 
 Exit status: 0 no updates left, 1 updates left (with --preen: 0), 2 usage, configuration or terminal errors,
-3 incomplete: a directory could not be read or an update could not be merged.
+3 incomplete: a directory could not be read, an update could not be merged, or the run was stopped.
 `
 
 var errUsage = errors.New("invalid usage")
@@ -210,50 +210,65 @@ func (r *reporter) collect(ctx context.Context, updater *etcupdate.Updater, opts
 		r.problem(err)
 	}
 
-	return r.prepare(updater, updates, !opts.list && !opts.noAutomerge), nil
+	return r.prepare(ctx, updater, updates, !opts.list && !opts.noAutomerge)
 }
 
-// prepare reads the updates, and with automerge merges those that need no review. It returns the others.
-func (r *reporter) prepare(updater *etcupdate.Updater, updates []etcupdate.Update, automerge bool) []*entry {
+// prepare reads the updates, and with automerge merges those that need no review. It returns the others. Once ctx
+// ends, it leaves the rest as they are.
+func (r *reporter) prepare(ctx context.Context, updater *etcupdate.Updater, updates []etcupdate.Update,
+	automerge bool,
+) ([]*entry, error) {
 	entries := make([]*entry, 0, len(updates))
 
 	for _, update := range updates {
-		var (
-			reason string
-			err    error
-		)
-
-		if automerge {
-			reason, err = updater.Automerge(update)
-			if reason != "" {
-				r.automerged++
-				r.write("merged " + cli.Quote(update.Live) + " without review: " + reason + "\n")
-
-				continue
-			}
-		} else {
-			reason, err = updater.Automatic(update)
-		}
-
-		// An automerge that failed, such as through a link to /dev/null, leaves the update on the list, where it can
-		// still be discarded; only an update that cannot be read stays off it.
+		err := ctx.Err()
 		if err != nil {
-			r.problem(err)
+			return nil, fmt.Errorf("read the updates: %w", err)
 		}
 
-		change, readErr := updater.Read(update)
-		if readErr != nil {
-			if err == nil {
-				r.problem(readErr)
-			}
-
-			continue
+		if item := r.prepareOne(updater, update, automerge); item != nil {
+			entries = append(entries, item)
 		}
-
-		entries = append(entries, newEntry(change, reason))
 	}
 
-	return entries
+	return entries, nil
+}
+
+// prepareOne is update as an entry of the list, or nil when it was merged or cannot be read.
+func (r *reporter) prepareOne(updater *etcupdate.Updater, update etcupdate.Update, automerge bool) *entry {
+	var (
+		reason string
+		err    error
+	)
+
+	if automerge {
+		reason, err = updater.Automerge(update)
+		if reason != "" {
+			r.automerged++
+			r.write("merged " + cli.Quote(update.Live) + " without review: " + reason + "\n")
+
+			return nil
+		}
+	} else {
+		reason, err = updater.Automatic(update)
+	}
+
+	// An automerge that failed, such as through a link to /dev/null, leaves the update on the list, where it can
+	// still be discarded; only an update that cannot be read stays off it.
+	if err != nil {
+		r.problem(err)
+	}
+
+	change, readErr := updater.Read(update)
+	if readErr != nil {
+		if err == nil {
+			r.problem(readErr)
+		}
+
+		return nil
+	}
+
+	return newEntry(change, reason)
 }
 
 // list writes one line per update, as the full-screen list shows it, and answers whether any is left.
