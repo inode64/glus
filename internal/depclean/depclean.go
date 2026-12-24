@@ -57,7 +57,8 @@ for p in "$r"/proc/[0-9]*; do
 		if (sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", p) && p ~ /^\//) print "U\t" who "\t" p
 	}' "$p/maps" 2>/dev/null
 done | awk -F '\t' '!($3 in seen) { seen[$3]; print }'
-for l in "$r"/etc/runlevels/*/* "$r"/etc/systemd/system/*.wants/* "$r"/etc/systemd/system/*.requires/*; do
+u=$r/etc/systemd/system
+for l in "$r"/etc/runlevels/*/* "$u"/*.wants/* "$u"/*.requires/* "$u"/*.upholds/*; do
 	[ -L "$l" ] || [ -e "$l" ] || continue
 	l=${l#"$r"}
 	printf 'S\t%s\t%s\n' "$l" "$(real "$l")"

@@ -420,8 +420,7 @@ func bootDirs(root *fsroot.Root) []string {
 
 		for _, entry := range entries {
 			name := entry.Name()
-			if parent == initsys.Runlevels || strings.HasSuffix(name, ".wants") ||
-				strings.HasSuffix(name, ".requires") {
+			if parent == initsys.Runlevels || initsys.StartsUnits(name) {
 				dirs = append(dirs, path.Join(parent, name))
 			}
 		}

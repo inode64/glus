@@ -161,14 +161,21 @@ func TestRedundantEntriesKeptByTheOptionsOrAService(t *testing.T) {
 		t.Fatalf("kept by the options: %v", got)
 	}
 
-	tree = redundantTree(t, map[string]string{rdepend: lib})
-	vdbtest.Install(t, tree.Dir, lib+"-1", "0", "obj /etc/init.d/libd 00000000000000000000000000000000 1")
-	tree.File("/etc/init.d/libd", "#!/sbin/openrc-run\n")
-	vdbtest.Link(t, tree.Dir, "/etc/runlevels/default/libd", "/etc/init.d/libd")
+	const unit = "/usr/lib/systemd/system/libd.service"
 
-	got = redundantEntries(t, tree, redundantOptions(false, nil))
-	if len(got) != 1 || got[0] != "+"+lib {
-		t.Fatalf("kept by a service: %v", got)
+	for link, file := range map[string]string{
+		"/etc/runlevels/default/libd":                          "/etc/init.d/libd",
+		"/etc/systemd/system/web.service.upholds/libd.service": unit,
+	} {
+		tree = redundantTree(t, map[string]string{rdepend: lib})
+		vdbtest.Install(t, tree.Dir, lib+"-1", "0", "obj "+file+" 00000000000000000000000000000000 1")
+		tree.File(file, "#!/sbin/openrc-run\n")
+		vdbtest.Link(t, tree.Dir, link, file)
+
+		got = redundantEntries(t, tree, redundantOptions(false, nil))
+		if len(got) != 1 || got[0] != "+"+lib {
+			t.Errorf("kept by a service with %s: %v", link, got)
+		}
 	}
 }
 

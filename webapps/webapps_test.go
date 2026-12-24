@@ -398,6 +398,7 @@ func TestServicesAndInit(t *testing.T) {
 
 	dir, systemd := tree(t, map[string]string{
 		"/etc/systemd/system/multi-user.target.wants/listmonk.service": "",
+		"/etc/systemd/system/web.target.requires/paperless.service":    "",
 		"/etc/systemd/system/other.service":                            "",
 	})
 	vdbtest.Dir(t, dir, "/run/systemd/system")
@@ -408,6 +409,10 @@ func TestServicesAndInit(t *testing.T) {
 
 	if !webapps.Enabled(systemd, webapps.Systemd, "listmonk") || webapps.Enabled(systemd, webapps.Systemd, "other") {
 		t.Error("systemd enables listmonk only")
+	}
+
+	if !webapps.Enabled(systemd, webapps.Systemd, "paperless") {
+		t.Error("a unit that another one requires is not enabled")
 	}
 
 	if !webapps.Exists(systemd, "/etc/systemd/system/other.service") || webapps.Exists(systemd, "/nonexistent") {

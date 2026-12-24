@@ -188,8 +188,8 @@ func InitSystem(root *fsroot.Root) string {
 	return OpenRC
 }
 
-// Enabled tells whether service starts at boot in the tree at root: OpenRC has it in a runlevel, systemd in the
-// wants of a unit.
+// Enabled tells whether service starts at boot in the tree at root: OpenRC has it in a runlevel, systemd among
+// those that another unit starts.
 func Enabled(root *fsroot.Root, init, service string) bool {
 	dir, name := initsys.Runlevels, service
 	if init == Systemd {
@@ -202,7 +202,7 @@ func Enabled(root *fsroot.Root, init, service string) bool {
 	}
 
 	for _, entry := range entries {
-		if init == Systemd && !strings.HasSuffix(entry.Name(), ".wants") {
+		if init == Systemd && !initsys.StartsUnits(entry.Name()) {
 			continue
 		}
 

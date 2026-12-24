@@ -67,7 +67,7 @@ func system(t *testing.T) string {
 	vdbtest.File(t, dir, "/usr/lib/systemd/system/foo.service", "")
 	vdbtest.Link(t, dir, "/etc/runlevels/default/svc", "../../init.d/svc")
 	vdbtest.Link(t, dir, "/etc/runlevels/default/php8.2", "../../init.d/php-fpm")
-	vdbtest.Link(t, dir, "/etc/systemd/system/multi-user.target.wants/foo.service",
+	vdbtest.Link(t, dir, "/etc/systemd/system/bar.service.upholds/foo.service",
 		"../../../../usr/lib/systemd/system/foo.service")
 
 	return dir
