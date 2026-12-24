@@ -18,6 +18,9 @@ var (
 	ErrChanged = errors.New("changed since the scan")
 	// ErrNotLost reports a path that is not lost, or a directory that holds one.
 	ErrNotLost = errors.New("not lost")
+	// ErrUnchecked reports a path of which nothing tells whether a package records it, or whether the system uses
+	// it: what would tell cannot be read.
+	ErrUnchecked = errors.New("cannot be checked")
 )
 
 // Lost tells whether a scan reports the path: one that nothing records or expects, a broken link where the scan
@@ -57,17 +60,16 @@ func (s *Scanner) notBusy(ctx context.Context) error {
 //   - name is still the file the scan saw, not another one put in its place nor, for a regular file, one written
 //     since (ErrChanged);
 //   - name is still lost, as Explain tells, and no package records it, as one may record a broken link
-//     (ErrNotLost);
+//     (ErrNotLost), and the records of every package could be read (ErrUnchecked);
 //   - nothing uses name, or a path below it, as the system is now (ErrInUse, with a UseError that tells every use):
 //     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file, the
 //     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; and no
 //     script, setting or link of OpenRC, nor unit of systemd, names it, unless its service neither runs nor starts;
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, nor on another file system, as its device tells without a mount table (ErrNotLost): the scan
-//     reports a directory without
-//     looking inside. A "dir" rule is no reason: it only makes a directory count as recorded where the scan
-//     reaches it, which it does not below a lost one. Nor is a "generated" one: what a tool made from the files
-//     of a lost directory serves nothing without them.
+//     reports a directory without looking inside. A "dir" rule is no reason: it only makes a directory count as
+//     recorded where the scan reaches it, which it does not below a lost one. Nor is a "generated" one: what a tool
+//     made from the files of a lost directory serves nothing without them.
 //
 // It never follows a symbolic link, and it deletes only within the directory that holds name. After a deletion, it
 // tells what names name in the services that neither run nor start, which starting them again would miss. The
@@ -130,6 +132,9 @@ func (s *Scanner) stillLost(ctx context.Context, name string) (bool, error) {
 	// A broken link that a package records is the package's to fix: reinstalling it puts the link back.
 	case !explanation.Lost() || len(explanation.Owners) > 0:
 		return false, fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
+	// The damaged lines may record the path, or one below it. No package records the directory of a merge.
+	case explanation.Merge == nil && s.damagedRecords() != "":
+		return false, fmt.Errorf("%s: %w: %s", name, ErrUnchecked, s.damagedRecords())
 	default:
 		return explanation.Merge != nil, nil
 	}

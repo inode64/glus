@@ -27,7 +27,8 @@ type scan struct {
 
 // Scan reports the lost paths below paths, DefaultPaths when empty. It returns an error when it could not run
 // or stopped early: a merge in progress without Config.Force, a canceled context or an error from sink. A scan
-// that ran to the end but could not read everything lists the reasons in Summary.Incomplete.
+// that ran to the end but could not read everything, the records of the packages included, lists the reasons in
+// Summary.Incomplete.
 func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary, error) {
 	summary := Summary{
 		Lost: make(map[Type]int), Incomplete: nil, Bytes: 0, Visited: 0, Pruned: 0, Skipped: 0, Errors: 0,
@@ -64,12 +65,27 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 		summary.Incomplete = append(summary.Incomplete, fmt.Sprintf("%d paths could not be read", summary.Errors))
 	}
 
+	if damaged := s.damagedRecords(); damaged != "" {
+		summary.Incomplete = append(summary.Incomplete, damaged)
+	}
+
 	fingerprint, err := s.db.Fingerprint()
 	if err != nil || fingerprint != s.fingerprint {
 		summary.Incomplete = append(summary.Incomplete, "the package database changed during the scan")
 	}
 
 	return summary, nil
+}
+
+// damagedRecords names the packages whose CONTENTS has lines that could not be read, as after a crash or on a full
+// disk, or is empty: the paths that those lines record read as lost.
+func (s *Scanner) damagedRecords() string {
+	if len(s.info.Stats.MalformedPackages) == 0 {
+		return ""
+	}
+
+	return "damaged CONTENTS lines of " + strings.Join(s.info.Stats.MalformedPackages, ", ") +
+		": what they record reads as lost"
 }
 
 // scanRoots scans the roots, and with top the entries of / too, in the order of their names: what is left in /

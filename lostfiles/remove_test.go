@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,8 @@ import (
 const (
 	leftover = "/usr/share/foo/leftover"
 	bashPath = "/usr/bin/bash"
+	// damagedCPV is a package whose CONTENTS has a damaged line.
+	damagedCPV = "app-misc/damaged-1"
 )
 
 // lostInfo scans the fixture and returns the scanner and what it saw of each lost path.
@@ -120,6 +123,41 @@ func TestRemoveRefusesWhatIsNotLost(t *testing.T) {
 
 	if !exists(t, tree.root, leftover+"/one") {
 		t.Error("the refused directory lost a file")
+	}
+}
+
+// A line of CONTENTS that cannot be read, as one that a crash cut, records a file that then reads as lost.
+func TestDamagedRecordsMakeTheScanIncompleteAndRefuseRemovals(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	owned := bashPath + "-owned"
+
+	vdbtest.File(t, dir, owned, "x")
+	vdbtest.Install(t, dir, damagedCPV, "0", "dir /usr/bin", "obj "+owned+" 9dd4e4611")
+	stopMerges(t, dir)
+
+	events, summary := scan(t, tree.config(t))
+	if !slices.Contains(events.lost, "file "+owned) || !slices.Equal(summary.Incomplete,
+		[]string{"damaged CONTENTS lines of " + damagedCPV + ": what they record reads as lost"}) {
+		t.Errorf("lost %q, incomplete %q; want "+damagedCPV+" named", events.lost, summary.Incomplete)
+	}
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	for _, name := range []string{owned, leftover} {
+		_, err := scanner.Remove(t.Context(), name, seen[name])
+		if !errors.Is(err, lostfiles.ErrUnchecked) || !strings.Contains(err.Error(), damagedCPV) ||
+			!exists(t, tree.root, name) {
+			t.Errorf("Remove(%s) = %v; want ErrUnchecked with "+damagedCPV+", and the path kept", name, err)
+		}
+	}
+
+	// No package records the directory of an interrupted merge, whatever the damaged lines hold.
+	_, err := scanner.Remove(t.Context(), absentMerge, seen[absentMerge])
+	if err != nil || exists(t, tree.root, absentMerge) {
+		t.Errorf("Remove(%s) = %v; want it gone", absentMerge, err)
 	}
 }
 

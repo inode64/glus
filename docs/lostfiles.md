@@ -93,6 +93,14 @@ separate `/var`, is scanned. Without a mount table, as in a chroot without
 `/proc`, a directory on another device than its parent is skipped as a mount,
 and a lost directory is removed only from the file system of its parent.
 
+### Damaged records
+
+A line of a package's `CONTENTS` that cannot be read, as one that a crash or a
+full disk cut, records a path that then reads as lost. The scan names those
+packages and is incomplete, with exit status 3, and `--interactive` deletes
+nothing but the directories of [interrupted merges](#merges-in-progress) until
+the packages are merged again.
+
 ### Merges in progress
 
 Files that a running `emerge` is merging are on disk but not yet recorded, so a
@@ -505,6 +513,8 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
 * the path is still lost, as `--explain` tells, and no package records it: a
   broken link that a package records is the package's to fix, and reinstalling
   it puts the link back;
+* the records of every package could be read ([damaged ones](#damaged-records)
+  may hold the path);
 * nothing uses the path, nor a path below a directory, as the system is when
   the deletion comes, with or without `--in-use`: it is not a mount point and
   holds none, nor is it what a bind mount shows at another path too; it is not
@@ -694,4 +704,4 @@ records it, and the image is what made it.
 | 0 | Nothing lost. With `--explain`, the path is not reported. |
 | 1 | Lost paths found. With `--explain`, the path would be reported. With `--rules-test`, a rule hides a path. |
 | 2 | Usage or rule errors. |
-| 3 | Incomplete scan: unreadable paths, a merge in progress, a changed database, an interruption, a failed write. |
+| 3 | Incomplete scan: unreadable paths or records, a merge, a changed database, an interruption or a failed write. |

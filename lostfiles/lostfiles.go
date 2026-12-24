@@ -180,7 +180,7 @@ type Sink func(Event) error
 // Summary counts what a scan found.
 type Summary struct {
 	Lost map[Type]int
-	// Incomplete tells why the result may miss lost paths, or is empty.
+	// Incomplete tells why the result may miss lost paths, or hold paths that are not, or is empty.
 	Incomplete []string
 	Bytes      int64
 	Visited    int
