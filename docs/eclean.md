@@ -107,7 +107,9 @@ and `-p` do not go together.
 
 Each file removed is a line with its size, and a last line tells how many and
 how much they freed. Exit status: 0 done; 1 something could not be removed, or
-`emaint` failed; 2 usage errors; 3 incomplete: the system could not be read.
+`emaint` failed; 2 usage errors; 3 incomplete: the system could not be read, or
+the run was stopped. Ctrl-C or a SIGTERM leaves the files that it did not reach;
+what it removed is told, and goes out of the index of `PKGDIR` all the same.
 
 ## Differences from eclean
 

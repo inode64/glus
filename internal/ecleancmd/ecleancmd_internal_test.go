@@ -2,6 +2,7 @@ package ecleancmd
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,6 +20,8 @@ const (
 	packagesArg = "packages"
 	distdir     = "/var/cache/distfiles"
 	pkgdir      = "/var/cache/binpkgs"
+	// indexed is how glus eclean calls emaint once a binary package is gone.
+	indexed = "binhost --fix"
 )
 
 // fixture is a system with an installed package, the distfiles of it and of another version, a binary package of
@@ -146,9 +149,9 @@ func TestCleanBringsTheIndexOfTheBinaryPackagesUpToDate(t *testing.T) {
 		status         int
 		removed        bool
 	}{
-		{emaint: "0", args: []string{packagesArg}, called: "binhost --fix", status: cli.ExitOK, removed: true},
+		{emaint: "0", args: []string{packagesArg}, called: indexed, status: cli.ExitOK, removed: true},
 		{emaint: "0", args: []string{"-p", packagesArg}, called: "", status: cli.ExitOK, removed: false},
-		{emaint: "1", args: []string{packagesArg}, called: "binhost --fix", status: exitFailed, removed: true},
+		{emaint: "1", args: []string{packagesArg}, called: indexed, status: exitFailed, removed: true},
 	} {
 		fix := newFixture(t, test.emaint)
 
@@ -167,6 +170,65 @@ func TestCleanBringsTheIndexOfTheBinaryPackagesUpToDate(t *testing.T) {
 
 		if failed := strings.Contains(got.stderr, errEmaint.Error()); failed != (test.status == exitFailed) {
 			t.Errorf("%v: stderr %q", test.args, got.stderr)
+		}
+	}
+}
+
+// stoppingWriter keeps what it is given and ends a run at the first of it, as Ctrl-C does once a file is gone.
+type stoppingWriter struct {
+	stop    context.CancelFunc
+	written []byte
+}
+
+func (w *stoppingWriter) Write(data []byte) (int, error) {
+	w.stop()
+
+	w.written = append(w.written, data...)
+
+	return len(data), nil
+}
+
+func TestAStoppedRunLeavesTheOtherFiles(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ what, dir, first, second, want, called string }{
+		{
+			what: distfiles, dir: distdir, first: abc, second: "foo-2.tar.gz", called: "",
+			want: distdir + "/" + abc + " (1)\nRemoved 1 file, 1\n",
+		},
+		{
+			what: packagesArg, dir: pkgdir, first: "app-misc/bar-1.tbz2", second: "app-misc/foo-2.tbz2",
+			called: indexed, want: pkgdir + "/app-misc/bar-1.tbz2 (1)\nRemoved 1 file, 1\n",
+		},
+	} {
+		fix := newFixture(t, "0")
+		fix.tree.File(path.Join(test.dir, test.first), "1")
+
+		opts, err := parse([]string{test.what})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		opts.root, opts.reindex = fix.opts.root, fix.opts.reindex
+
+		ctx, cancel := context.WithCancel(t.Context())
+		stdout := &stoppingWriter{stop: cancel, written: nil}
+
+		var stderr bytes.Buffer
+
+		status := run(ctx, opts, stdout, &stderr)
+		if status != cli.ExitIncomplete || string(stdout.written) != test.want ||
+			!strings.HasSuffix(stderr.String(), "glus eclean: remove the "+test.what+": context canceled\n") {
+			t.Errorf("%s: status %d, stdout %q, stderr %q", test.what, status, string(stdout.written), stderr.String())
+		}
+
+		if fix.exists(path.Join(test.dir, test.first)) || !fix.exists(path.Join(test.dir, test.second)) {
+			t.Errorf("%s: the run did not stop after its first file", test.what)
+		}
+
+		// The index is brought up to date all the same: a package of it is gone.
+		if called := fix.emaint(t); called != test.called {
+			t.Errorf("%s: emaint %q; want %q", test.what, called, test.called)
 		}
 	}
 }

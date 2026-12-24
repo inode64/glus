@@ -4,6 +4,7 @@ package ecleancmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"syscall"
@@ -44,7 +45,7 @@ Options:
   -e, --exclude-file FILE  read the exclusions from FILE instead, and add those of the list to it
 
 Exit status: 0 done; 1 something could not be removed, or emaint failed; 2 usage errors; 3 incomplete: the system
-could not be read.
+could not be read, or the run was stopped, which leaves the other files.
 `
 
 var (
@@ -162,7 +163,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	return max(status, clean(ctx, opts, system, files, stdout, stderr))
 }
 
-// clean removes files, or with --pretend lists them, and tells what that frees.
+// clean removes files, or with --pretend lists them, and tells what that frees. Once ctx ends, it leaves the rest.
 func clean(ctx context.Context, opts *options, system *eclean.System, files []eclean.File,
 	stdout, stderr io.Writer,
 ) int {
@@ -177,8 +178,15 @@ func clean(ctx context.Context, opts *options, system *eclean.System, files []ec
 	)
 
 	for _, file := range files {
+		err := ctx.Err()
+		if err != nil {
+			status = max(status, fail(stderr, fmt.Errorf("remove the %s: %w", opts.what, err), cli.ExitIncomplete))
+
+			break
+		}
+
 		if !opts.pretend {
-			err := system.Remove(file)
+			err = system.Remove(file)
 			if err != nil {
 				status = max(status, fail(stderr, err, exitFailed))
 
@@ -200,6 +208,11 @@ func clean(ctx context.Context, opts *options, system *eclean.System, files []ec
 		cli.ExitOK))
 
 	if opts.what == whatPackages && removed > 0 && !opts.pretend {
+		// A run that was stopped leaves no removed package in the index: emaint would not start with its context.
+		if ctx.Err() != nil {
+			ctx = context.WithoutCancel(ctx)
+		}
+
 		status = max(status, reindex(ctx, opts, stdout, stderr))
 	}
 
