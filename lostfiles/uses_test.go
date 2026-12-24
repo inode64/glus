@@ -73,6 +73,48 @@ func TestRemoveRefusesWhatProcessesHold(t *testing.T) {
 	}
 }
 
+// A name with a character that ends a path in a line, as a space, is looked for as it is, or as a unit or a shell
+// escapes it; a longer name that starts alike is another path.
+func TestRemoveRefusesOddNamesThatServicesName(t *testing.T) {
+	t.Parallel()
+
+	const (
+		script = "/etc/init.d/odd"
+		spaced = "/opt/My App"
+	)
+
+	for _, test := range []struct{ name, line, named string }{
+		{name: spaced, line: `command="/opt/My App/bin/daemon"`, named: spaced},
+		{name: spaced, line: `command=/opt/My\ App/bin/daemon`, named: spaced},
+		{name: spaced, line: `ExecStart=/opt/My\x20App/bin/daemon`, named: spaced},
+		{name: "/opt/se\u00f1al", line: "directory=/opt/se\u00f1al", named: "/opt/se\u00f1al"},
+		{name: "/usr/bin/a,b", line: "command=/bin/a,b.", named: "/bin/a,b"},
+		{name: spaced, line: `command="/opt/My Apps/daemon" # /opt/My App.old`, named: ""},
+		{name: spaced, line: `command="${ROOT}/opt/My App"`, named: ""},
+	} {
+		tree := newFixture(t)
+		vdbtest.File(t, tree.root.Dir(), test.name, "x")
+		vdbtest.File(t, tree.root.Dir(), script, "#!/sbin/openrc-run\n"+test.line+"\n")
+		vdbtest.Link(t, tree.root.Dir(), "/etc/runlevels/default/odd", script)
+
+		cfg := tree.config(t)
+		cfg.Expand = true
+		scanner, _ := lostInfo(t, cfg)
+		info := statOf(t, tree.root, test.name)
+
+		if test.named != "" {
+			refusedAsUsed(t, scanner, tree.root, test.name, info, script+":2 names "+test.named)
+
+			continue
+		}
+
+		_, err := scanner.Remove(t.Context(), test.name, info)
+		if err != nil {
+			t.Errorf("Remove(%s) with %s = %v; want it gone", test.name, test.line, err)
+		}
+	}
+}
+
 func TestRemoveRefusesWhatServicesName(t *testing.T) {
 	t.Parallel()
 

@@ -40,6 +40,15 @@ var ErrInUse = errors.New("in use")
 // after a short option, as "-d/var/lib/foo".
 var pathToken = regexp.MustCompile(`(?:^|[^\w.~})$/]|(?:^|[\s"'=])-\w)(/[\w.+@%~/-]*)`)
 
+var (
+	// tokenPath is a path that pathToken finds whole.
+	tokenPath = regexp.MustCompile(`^[\w.+@%~/-]*$`)
+	// nameGoesOn starts what follows a name in a line when the name there is a longer one.
+	nameGoesOn = regexp.MustCompile(`^\.?[\w+@%~\pL\pN-]`)
+	// escapedChar is a character as a unit writes it, as \x20 for a space, or as a shell does, after a backslash.
+	escapedChar = regexp.MustCompile(`\\(?:x[0-9A-Fa-f]{2}|.)`)
+)
+
 // UseError tells what uses a lost path that Remove does not delete.
 type UseError struct {
 	Path string
@@ -424,6 +433,9 @@ func namedIn(root *fsroot.Root, file, name string) string {
 		}
 
 		named := namedPath(root, text, name)
+		if named == "" && !tokenPath.MatchString(name) {
+			named = cmp.Or(namedWhole(root, text, name), namedWhole(root, unescaped(text), name))
+		}
 
 		switch {
 		case named == "":
@@ -464,4 +476,43 @@ func namedPath(root *fsroot.Root, line, name string) string {
 	}
 
 	return ""
+}
+
+// namedWhole is name as line names it, or a path below it, when name holds a character that pathToken takes for the
+// end of a path, as a space, or empty. Only what is looked for tells there where the path ends.
+func namedWhole(root *fsroot.Root, line, name string) string {
+	last := "/" + path.Base(name)
+
+	for _, match := range pathToken.FindAllStringSubmatchIndex(line, -1) {
+		// The path starts where the group of pathToken does.
+		text := line[match[2]:]
+
+		for end := 0; ; {
+			position := strings.Index(text[end:], last)
+			if position < 0 {
+				break
+			}
+
+			end += position + len(last)
+
+			named := fsroot.Clean(text[:end])
+			if !nameGoesOn.MatchString(text[end:]) && (named == name || pkgdb.Canonical(root, named) == name) {
+				return named
+			}
+		}
+	}
+
+	return ""
+}
+
+// unescaped is line with the characters that escapedChar finds as they are.
+func unescaped(line string) string {
+	return escapedChar.ReplaceAllStringFunc(line, func(escaped string) string {
+		code, err := strconv.ParseUint(strings.TrimPrefix(escaped, `\x`), 16, 8)
+		if err != nil {
+			return escaped[1:]
+		}
+
+		return string([]byte{byte(code)})
+	})
 }

@@ -544,10 +544,14 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
 A file of OpenRC or systemd names a path when a line of it that is not a comment
 (`#`, or `;` in a unit) holds the path or one below it, as written or through
 the links of its directories: `/sbin/foo` names `/usr/bin/foo` on a merged-usr
-system. A path after a variable, as in `${dir}/foo`, names nothing, and a
-message that names a path counts as well. A file that is lost itself counts too:
-an init script left by hand keeps what it runs until it goes first, and the
-runlevel that starts it keeps the script.
+system. A name with a space or another character that ends a path there is
+found as well, as it is or escaped, as `\x20` in a unit. A path after a
+variable, as in `${dir}/foo`, names nothing, and neither does one that a
+variable or a wildcard cuts: `/opt/foo-${VERSION}/bin/foo` and
+`/opt/foo-*/bin/foo` do not keep `/opt/foo-1.2`, so look at the services of such
+a path before you delete it. A message that names a path counts as well. A file
+that is lost itself counts too: an init script left by hand keeps what it runs
+until it goes first, and the runlevel that starts it keeps the script.
 
 The deletion never follows a symbolic link and stays within the directory that
 holds the path. When it is refused, a page tells why: a line for each use, as
