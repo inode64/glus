@@ -4,6 +4,7 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -71,9 +72,10 @@ func Buffered(out io.Writer, write func(*bufio.Writer) int) int {
 	return status
 }
 
-// WriteJSON writes value as one line of JSON to out with status, or to errOut why command could not encode it.
+// WriteJSON writes value as one line of JSON to out with status, or to errOut why command could not encode it. A nil
+// slice is an empty list, not null, for the scripts that go over it.
 func WriteJSON(out, errOut io.Writer, command string, value any, status int) int {
-	content, err := json.Marshal(value)
+	content, err := jsonv2.Marshal(value, json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false))
 	if err != nil {
 		return Fail(errOut, command, err, ExitIncomplete)
 	}

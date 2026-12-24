@@ -16,9 +16,19 @@ func TestWriteJSONWritesOneLineWithTheStatus(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 
-	status := cli.WriteJSON(&out, &errOut, "glus test", map[string]int{"found": 1}, cli.ExitFound)
+	// A list that nothing filled is an empty list, for a script to go over, and the rest is as encoding/json has it.
+	report := struct {
+		Found   *int           `json:"found"`
+		Sizes   map[string]int `json:"sizes"`
+		Text    string         `json:"text"`
+		Entries []string       `json:"entries"`
+	}{Found: nil, Sizes: map[string]int{"two": 2, "one": 1}, Text: "<a>", Entries: nil}
 
-	if status != cli.ExitFound || out.String() != "{\"found\":1}\n" || errOut.Len() != 0 {
+	status := cli.WriteJSON(&out, &errOut, "glus test", report, cli.ExitFound)
+
+	const want = `{"found":null,"sizes":{"one":1,"two":2},"text":"\u003ca\u003e","entries":[]}` + "\n"
+
+	if status != cli.ExitFound || out.String() != want || errOut.Len() != 0 {
 		t.Fatalf("status %d, stdout %q, stderr %q", status, out.String(), errOut.String())
 	}
 }
