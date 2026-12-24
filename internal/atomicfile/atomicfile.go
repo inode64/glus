@@ -63,7 +63,8 @@ func Write(name string, content []byte, like fs.FileInfo) error {
 	return nil
 }
 
-// Replace writes content over name keeping its mode, owner and group; a missing name gets DefaultMode.
+// Replace writes content over name keeping its mode, owner and group; a missing name gets DefaultMode, and so does a
+// link to what is no file, as to /dev/null, whose mode lets everyone write.
 func Replace(name string, content []byte) error {
 	info, err := os.Stat(name)
 
@@ -72,6 +73,8 @@ func Replace(name string, content []byte) error {
 		info = nil
 	case err != nil:
 		return fmt.Errorf("write %s: %w", name, err)
+	case !info.Mode().IsRegular():
+		info = nil
 	}
 
 	return Write(name, content, info)

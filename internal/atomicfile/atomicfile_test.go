@@ -51,6 +51,28 @@ func TestReplaceKeepsTheMode(t *testing.T) {
 	}
 }
 
+// A link to /dev/null, as systemd masks a unit with, gives way to a file that only its owner writes.
+func TestReplaceTakesNoModeOfADevice(t *testing.T) {
+	t.Parallel()
+
+	name := filepath.Join(t.TempDir(), "conf")
+
+	err := os.Symlink(os.DevNull, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = atomicfile.Replace(name, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Lstat(name)
+	if err != nil || info.Mode() != atomicfile.DefaultMode {
+		t.Errorf("file %v, %v; want mode 0644", info, err)
+	}
+}
+
 func TestWriteTakesTheModeOfAModel(t *testing.T) {
 	t.Parallel()
 
