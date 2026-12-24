@@ -3,6 +3,7 @@ package emergelog_test
 import (
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -161,6 +162,44 @@ func TestReadReplacements(t *testing.T) {
 				t.Fatalf("last merge = %+v; want previous %q and batch 1/2", last, test.want)
 			}
 		})
+	}
+}
+
+func TestReadTellsWhatAMergeReplacesAfterAnOldFailure(t *testing.T) {
+	t.Parallel()
+
+	// The first run was killed, so that no run settles, and the build of b-2 failed long ago.
+	log, err := emergelog.Read(strings.NewReader(`1600000000:  *** emerge app-misc/a
+1600000001:  >>> emerge (1 of 1) app-misc/a-1 to /
+1650000000:  *** emerge app-misc/b
+1650000001:  >>> emerge (1 of 1) app-misc/b-2 to /
+1650000005:  *** terminating.
+1700000000:  *** emerge --update world
+1700000001:  >>> emerge (1 of 3) app-misc/b-3 to /
+1700000050:  === (1 of 3) Merging (app-misc/b-3::/usr/portage/app-misc/b/b-3.ebuild)
+1700000060:  === Unmerging... (app-misc/b-1)
+1700000061:  >>> unmerge success: app-misc/b-1
+1700000062:  ::: completed emerge (1 of 3) app-misc/b-3 to /
+1700000070:  >>> emerge (2 of 3) app-misc/b-4 to /
+1700000071:  === (2 of 3) Merging Binary (app-misc/b-4::/var/cache/binpkgs/app-misc/b-4.gpkg.tar)
+1700000072:  === Unmerging... (app-misc/b-3)
+1700000073:  >>> unmerge success: app-misc/b-3
+1700000074:  ::: completed emerge (2 of 3) app-misc/b-4 to /
+`), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var replaced []string
+
+	for _, action := range log.Actions {
+		if action.Kind == emergelog.Merge {
+			replaced = append(replaced, action.Previous+" -> "+action.CPV.Version)
+		}
+	}
+
+	if want := []string{"1 -> 3", "3 -> 4"}; !slices.Equal(replaced, want) {
+		t.Errorf("replaced %q; want %q", replaced, want)
 	}
 }
 

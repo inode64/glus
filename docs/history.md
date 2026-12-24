@@ -41,8 +41,8 @@ package therefore shows its installation time.
 The previous version comes from successful autoclean removals during the merge,
 so a reinstall can show the same version on both sides. Revisions such as `-r1`
 are preserved. Multiple replaced versions are comma-separated. `-` means no
-replacement was recorded, or concurrent merges of the same package make it
-ambiguous. The last merge of a package is not enough to infer the old version:
+replacement was recorded, or that merges of the same package that copied their
+files at once make it ambiguous. The last merge of a package is not enough to infer the old version:
 it may belong to another slot. A removal ends in `version -> delete`.
 
 A package without a category, such as `gcc`,

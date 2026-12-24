@@ -45,6 +45,7 @@ const (
 	mergeEnd       = "  ::: completed emerge ("
 	mergePhase     = "  === ("
 	fetchPhase     = "  --- ("
+	installPhase   = "Merging ("
 	binaryPhase    = "Merging Binary ("
 	fetchBinary    = "Fetching Binary ("
 	emergeRun      = "  *** emerge "
@@ -107,10 +108,11 @@ type reader struct {
 	unmerges map[string][]started
 	// versions are the versions read so far: the log names each many times, and parsing them is most of the work.
 	versions map[string]atom.CPV
-	// binary are the merges, by their progress, that are of binary packages.
-	binary  map[string]bool
-	actions []Action
-	run     int64
+	// binary are the merges, by their progress, that are of binary packages, and installing those that copy their
+	// files to the system, the only ones that replace a version.
+	binary, installing map[string]bool
+	actions            []Action
+	run                int64
 	// A log that begins within a run ends it at its first termination.
 	open, begun int
 	// boot is when the system booted, or 0 when that is unknown or past.
@@ -127,7 +129,7 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 	state := reader{
 		merges: map[string][]started{}, unmerges: map[string][]started{}, versions: map[string]atom.CPV{},
 		mergeKeys: map[string][]string{},
-		binary:    map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, boot: 0,
+		binary:    map[string]bool{}, installing: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, boot: 0,
 	}
 
 	if !booted.IsZero() {
@@ -218,6 +220,7 @@ func (r *reader) settle() {
 	clear(r.mergeKeys)
 	clear(r.unmerges)
 	clear(r.binary)
+	clear(r.installing)
 	r.run, r.begun = 0, 0
 }
 
@@ -238,6 +241,7 @@ func (r *reader) beginMerge(when int64, key string) {
 	// A merge of the same version at the same place of another run, as when the first failed, is told anew.
 	progress := strings.TrimPrefix(count, "emerge ") + ") " + name
 	delete(r.binary, progress)
+	delete(r.installing, progress)
 
 	r.begun++
 	step, total := batch(count)
@@ -268,24 +272,28 @@ func batch(count string) (int, int) {
 	return step, total
 }
 
-// phase records a merge of a binary package from text, "(1 of 2) Merging Binary (cat/pkg-1::/path)", or from
-// "(1 of 2) Fetching Binary (cat/pkg-1::/path)".
+// phase records that a merge copies its files, or is of a binary package, from text: "(1 of 2) Merging
+// (cat/pkg-1::/path)", "(1 of 2) Merging Binary (cat/pkg-1::/path)" or "(1 of 2) Fetching Binary (cat/pkg-1::/path)".
 func (r *reader) phase(text []byte) {
 	count, rest, found := bytes.Cut(text, []byte(") "))
 	if !found {
 		return
 	}
 
-	described, merging := bytes.CutPrefix(rest, []byte(binaryPhase))
-	if !merging {
-		described, found = bytes.CutPrefix(rest, []byte(fetchBinary))
-		if !found {
-			return
+	for _, known := range []struct {
+		name               string
+		binary, installing bool
+	}{{installPhase, false, true}, {binaryPhase, true, true}, {fetchBinary, true, false}} {
+		described, matched := bytes.CutPrefix(rest, []byte(known.name))
+		if !matched {
+			continue
 		}
-	}
 
-	name, _, _ := bytes.Cut(bytes.TrimSuffix(described, []byte(")")), []byte("::"))
-	r.binary[string(count)+") "+string(name)] = true
+		name, _, _ := bytes.Cut(bytes.TrimSuffix(described, []byte(")")), []byte("::"))
+		progress := string(count) + ") " + string(name)
+		r.binary[progress] = r.binary[progress] || known.binary
+		r.installing[progress] = known.installing
+	}
 }
 
 func takeLast(actions map[string][]started, key string) (started, bool) {
@@ -370,6 +378,7 @@ func (r *reader) version(name string) (atom.CPV, bool) {
 func (r *reader) finish(begun started, end int64) {
 	action := r.action(begun)
 	delete(r.binary, begun.progress)
+	delete(r.installing, begun.progress)
 
 	// The clock went back while it ran, or the time is beyond what a Duration holds: how long it took is unknown.
 	elapsed := end - begun.at
@@ -386,9 +395,29 @@ func (r *reader) finish(begun started, end int64) {
 }
 
 // replaced associates a successful autoclean with its pending merge. Concurrent merges of the same package
-// may target different slots or roots: without an unambiguous owner, leave the previous version unknown.
+// may target different slots or roots: without an unambiguous owner, leave the previous version unknown. The builds
+// that failed stay pending, but do not copy their files; an old log does not tell which merges do.
 func (r *reader) replaced(removed started) {
-	var owner *started
+	owners := r.owners(removed, true)
+	if len(owners) == 0 {
+		owners = r.owners(removed, false)
+	}
+
+	if len(owners) != 1 {
+		return
+	}
+
+	if owners[0].previous != "" {
+		owners[0].previous += ","
+	}
+
+	owners[0].previous += strings.TrimPrefix(removed.cpv.PF(), removed.cpv.Name+"-")
+}
+
+// owners are the pending merges of the package of removed that may have replaced it, or with installing those of
+// them that copy their files.
+func (r *reader) owners(removed started, installing bool) []*started {
+	var owners []*started
 
 	for _, key := range r.mergeKeys[removed.cpv.CP()] {
 		pending := r.merges[key]
@@ -397,24 +426,12 @@ func (r *reader) replaced(removed started) {
 		}
 
 		merge := &pending[len(pending)-1]
-		if merge.order > removed.order || merge.at > removed.at {
-			continue
+		if merge.order <= removed.order && merge.at <= removed.at && (!installing || r.installing[merge.progress]) {
+			owners = append(owners, merge)
 		}
-
-		if owner != nil {
-			return
-		}
-
-		owner = merge
 	}
 
-	if owner != nil {
-		if owner.previous != "" {
-			owner.previous += ","
-		}
-
-		owner.previous += strings.TrimPrefix(removed.cpv.PF(), removed.cpv.Name+"-")
-	}
+	return owners
 }
 
 // action is the action that begun began, with no time elapsed.
