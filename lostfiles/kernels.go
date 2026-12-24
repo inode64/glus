@@ -115,10 +115,11 @@ func (s *Scanner) runningRelease() string {
 	return strings.TrimSpace(string(release))
 }
 
-// bootImages lists the kernel images in /boot and the entries of the boot loader, and tells whether they are all that
-// may boot. They are not when /boot cannot be read; when an entry names none of releases, those with modules, since an
-// entry need not tell its release; nor when /boot has no image, or the boot loader has entries, and some directory of
-// entries cannot be read: more kernels are then likely there. A tree without /boot has no images.
+// bootImages lists the kernel images in /boot, the entries of the boot loader and the kernels that the firmware boots,
+// and tells whether they are all that may boot. They are not when /boot cannot be read; when an entry names none of
+// releases, those with modules, since an entry need not tell its release; nor when /boot has no image, or there are
+// entries, and some directory of entries cannot be read: more kernels are then likely there. A tree without /boot has
+// no images.
 func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	if s.unread(bootfiles.Dir) {
 		return nil, false
@@ -141,6 +142,8 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	dirs := bootfiles.EntryDirs()
 	readable := slices.DeleteFunc(slices.Clone(dirs), s.unread)
 	entries, known := bootfiles.Entries(s.cfg.Root, readable...)
+	entries = append(entries, bootfiles.Stubs(s.cfg.Root)...)
+
 	namesNone := func(entry string) bool {
 		// kernel-install ends the name with the release, before .conf or .efi.
 		name := strings.TrimSuffix(entry, path.Ext(entry))

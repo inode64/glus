@@ -2,7 +2,6 @@
 package kernelcmd
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -228,13 +227,16 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 
 	// A directory that cannot be read counts as one without entries, as one of a partition that is not mounted.
 	entries := ""
-	if found, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...); len(found) > 0 {
-		entries = path.Dir(found[0])
+	boots, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...)
+
+	boots = append(boots, bootfiles.Stubs(root)...)
+	if len(boots) > 0 {
+		entries = path.Dir(boots[0])
 	}
 
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
-		entries: cmp.Or(entries, bootfiles.Stubs(root)), mount: kernels.BootMount(root, opts.mountInfo),
+		entries: entries, mount: kernels.BootMount(root, opts.mountInfo),
 		remove: opts.remove, partition: unmountedPartition(root, opts.mountInfo),
 		debian: database.Release.Family == distro.Debian,
 	}, nil

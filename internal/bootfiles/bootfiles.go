@@ -49,10 +49,12 @@ func Entries(root *fsroot.Root, dirs ...string) ([]string, bool) {
 	return paths, known
 }
 
-// Stubs is a directory of a vendor in an EFI partition of the tree at root that holds a kernel, or empty, as where one
-// cannot be read. installkernel puts there, as EFI/Gentoo/kernel-6.12.9-gentoo.efi, the kernels that the firmware boots
-// without a boot loader, and GRUB puts itself there too.
-func Stubs(root *fsroot.Root) string {
+// Stubs are the paths of the kernels in the directories of the vendors of an EFI partition in the tree at root, but
+// those that cannot be read. installkernel puts there, as EFI/Gentoo/kernel-6.12.9-gentoo.efi, the kernels that the
+// firmware boots without a boot loader, and GRUB puts itself there too.
+func Stubs(root *fsroot.Root) []string {
+	var paths []string
+
 	for _, partition := range []string{"/efi/EFI", "/boot/efi/EFI", "/boot/EFI"} {
 		vendors, err := root.ReadDir(partition)
 		if err != nil {
@@ -63,13 +65,19 @@ func Stubs(root *fsroot.Root) string {
 			dir := path.Join(partition, vendor.Name())
 
 			files, err := root.ReadDir(dir)
-			if err == nil && slices.ContainsFunc(files, isStub) {
-				return dir
+			if err != nil {
+				continue
+			}
+
+			for _, file := range files {
+				if isStub(file) {
+					paths = append(paths, path.Join(dir, file.Name()))
+				}
 			}
 		}
 	}
 
-	return ""
+	return paths
 }
 
 func isStub(file fs.DirEntry) bool {

@@ -200,13 +200,14 @@ These hide paths that are expected but that no rule could describe in general.
   as when fstab mounts it on demand and it is not mounted, none of the kernels
   is reported. The entries of the boot loader and the unified kernel images, in
   `loader/entries` or `EFI/Linux` under `/boot`, `/efi` or `/boot/efi`, count as
-  images when their names end with the release, as those of `kernel-install` do.
-  While one of them names no kernel with modules, or one of those directories
-  cannot be read and the others hold entries or `/boot` holds no image, none of
-  the kernels is reported. A kernel source tree that a
-  package records but no installed kernel uses is reported as one `dir` line
-  with the hint `kernel_build_outputs`, summarizing its build outputs instead
-  of listing thousands of object files.
+  images when their names end with the release, as those of `kernel-install` do,
+  and so do the kernels that the firmware boots without a boot loader, such as
+  `EFI/Gentoo/kernel-6.12.58-gentoo.efi`. While one of them names no kernel with
+  modules, or one of those directories cannot be read and the others hold
+  entries or `/boot` holds no image, none of the kernels is reported. A kernel
+  source tree that a package records but no installed kernel uses is reported as
+  one `dir` line with the hint `kernel_build_outputs`, summarizing its build
+  outputs instead of listing thousands of object files.
 * **tmpfiles.d** (`--no-tmpfiles`): what the `tmpfiles.d` entries of installed
   packages create (types `d`, `D`, `v`, `q`, `Q`, `f`, `F`, `L`, `p`, `c`, `b`
   and `C`), and the directories above it, count as recorded. The files read are
