@@ -111,9 +111,12 @@ leaves to a package, stay whatever the keys.
 `r` asks how many kernels it removes and how much room they free, and only `y`
 removes them; a kernel kept on the list keeps as well the paths it shares, as
 a source tree that built two releases, and `clean` tells it as `kept: chosen
-on the list`. Then `clean` goes on as without `-i`. With no kernel to remove,
-it shows no list. Without a terminal, through a pipe or from cron, `-i`
-removes nothing and tells what `clean` would remove, as `-p` does.
+on the list`. Then `clean` goes on as without `-i`, after it reads the system
+again: it removes nothing that the list did not tell, as when a kernel was
+installed meanwhile, or a link of `/boot` moved, and tells what stays for it as
+`kept: changed since the list showed it`. With no kernel to remove, it shows no
+list. Without a terminal, through a pipe or from cron, `-i` removes nothing and
+tells what `clean` would remove, as `-p` does.
 
 ## External modules
 

@@ -162,17 +162,17 @@ func parse(args []string) (*options, error) {
 
 // system is what glus kernel knows of the kernels of the system.
 type system struct {
-	root  *fsroot.Root
-	index *pkgdb.Index
+	root *fsroot.Root
+	// index tells the package of a path, once own read it.
+	index  *pkgdb.Index
+	remove func(string) error
 	// running is the release of the running kernel, or empty.
 	running string
 	// entries is a directory of entries of the boot loader that holds some, or empty.
-	entries string
-	remove  func(string) error
-	// kept are the releases of the kernels that the list of -i keeps, besides those that clean keeps.
-	kept    map[string]bool
-	kernels []kernels.Kernel
-	mount   kernels.Mount
+	entries  string
+	kernels  []kernels.Kernel
+	database installed.Database
+	mount    kernels.Mount
 	// debian tells that the system is a Debian or an Ubuntu, whose apt removes the kernels of its packages.
 	debian bool
 }
@@ -183,20 +183,9 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
-	found, err := kernels.Find(root)
+	sys, err := open(root, opts)
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	database, err := installed.Open(root)
-	if err != nil {
-		return fail(stderr, err, cli.ExitIncomplete)
-	}
-
-	sys := &system{
-		root: root, index: nil, kernels: found, running: kernels.Running(root), entries: bootEntries(root),
-		mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove, kept: nil,
-		debian: database.Release.Family == distro.Debian,
 	}
 
 	if opts.action == modulesAction {
@@ -204,10 +193,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 			return fail(stderr, errModulesDebian, cli.ExitUsage)
 		}
 
-		return sys.modules(ctx, database.Portage, stdout, stderr)
+		return sys.modules(ctx, sys.database.Portage, stdout, stderr)
 	}
 
-	sys.index, err = pkgdb.BuildIndex(ctx, database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
+	err = sys.own(ctx)
 	if err != nil {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
@@ -225,7 +214,35 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return sys.browse(ctx, opts, stdout, stderr)
 	}
 
-	return sys.clean(ctx, opts, stdout, stderr)
+	return sys.clean(ctx, opts, sys.plan(opts.keep), stdout, stderr)
+}
+
+// open reads the kernels of the system at root, and opens the database of its packages.
+func open(root *fsroot.Root, opts *options) (*system, error) {
+	found, err := kernels.Find(root)
+	if err != nil {
+		return nil, err
+	}
+
+	database, err := installed.Open(root)
+	if err != nil {
+		return nil, err
+	}
+
+	return &system{
+		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
+		entries: bootEntries(root), mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
+		debian: database.Release.Family == distro.Debian,
+	}, nil
+}
+
+// own reads which paths the packages of the system installed.
+func (s *system) own(ctx context.Context) error {
+	var err error
+
+	s.index, err = pkgdb.BuildIndex(ctx, s.database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
+
+	return err
 }
 
 // bootEntries is the first directory of entryDirs that holds an entry, or empty.
@@ -272,10 +289,6 @@ func (s *system) reasons(item kernels.Kernel, position, keep int) []string {
 
 	if item.Selected {
 		reasons = append(reasons, "eselect kernel selects its sources")
-	}
-
-	if s.kept[item.Release] {
-		reasons = append(reasons, keptOnTheList)
 	}
 
 	return reasons

@@ -261,8 +261,9 @@ func (c *cleaning) stop(ctx context.Context) bool {
 	return c.stopped
 }
 
-// clean removes the kernels that are not kept, or tells what it would remove. Once ctx ends, it leaves the rest.
-func (s *system) clean(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
+// clean removes the kernels of plans that are not kept, or tells what it would remove. Once ctx ends, it leaves the
+// rest.
+func (s *system) clean(ctx context.Context, opts *options, plans []kernelPlan, stdout, stderr io.Writer) int {
 	run := &cleaning{
 		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, failed: 0, freed: 0, status: cli.ExitOK,
 		pretend: opts.pretend, bootChanged: false, stopped: false,
@@ -271,7 +272,7 @@ func (s *system) clean(ctx context.Context, opts *options, stdout, stderr io.Wri
 		run.verb = "Would remove "
 	}
 
-	for _, plan := range s.plan(opts.keep) {
+	for _, plan := range plans {
 		if run.stop(ctx) {
 			break
 		}

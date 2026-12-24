@@ -26,6 +26,13 @@ const (
 func interactive(t *testing.T, dir string, keys ...string) (result, string) {
 	t.Helper()
 
+	return whileListed(t, dir, func() {}, keys...)
+}
+
+// whileListed is interactive with change run once glus kernel read the system, and before the first key.
+func whileListed(t *testing.T, dir string, change func(), keys ...string) (result, string) {
+	t.Helper()
+
 	opts, err := parse([]string{"-i", cleanAction})
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +40,11 @@ func interactive(t *testing.T, dir string, keys ...string) (result, string) {
 
 	console := tuitest.New(rows, columns, keys...)
 	opts.root, opts.mountInfo = dir, filepath.Join(dir, mountInfo)
-	opts.console = console.Opener()
+	opts.console = func() (tui.Console, error) {
+		change()
+
+		return console, nil
+	}
 
 	var stdout, stderr bytes.Buffer
 
@@ -131,6 +142,71 @@ func TestDetailsCountTheKernelsKeptOnTheList(t *testing.T) {
 	} {
 		if !strings.Contains(screen, text) {
 			t.Errorf("the screen lacks %q", text)
+		}
+	}
+}
+
+func TestWhatChangedWhileTheListShowedStays(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		change func(t *testing.T, dir string)
+		stdout string
+		stderr string
+		// stays is a path that clean would remove from what the list knew.
+		stays  string
+		status int
+	}{
+		"vmlinuz.old leads to a kernel of the removal": {
+			change: func(t *testing.T, dir string) {
+				t.Helper()
+
+				err := os.Remove(filepath.Join(dir, "boot", "vmlinuz.old"))
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				vdbtest.Link(t, dir, "/boot/vmlinuz.old", "vmlinuz-"+removed)
+			},
+			// The kernel that it led to was not in the removal.
+			stdout: removed + ": kept: vmlinuz.old leads to it\n6.6.0-gentoo: kept: changed since the list showed it\n",
+			stderr: "", stays: "/boot/vmlinuz-" + removed, status: cli.ExitOK,
+		},
+		"a newer kernel": {
+			change: func(t *testing.T, dir string) {
+				t.Helper()
+				vdbtest.File(t, dir, "/boot/vmlinuz-6.13.0-gentoo", "kernel")
+			},
+			stdout: "6.12.4-gentoo: kept: changed since the list showed it\n",
+			stderr: "", stays: "/boot/vmlinuz-6.12.4-gentoo", status: cli.ExitOK,
+		},
+		"a package installs the sources": {
+			change: func(t *testing.T, dir string) {
+				t.Helper()
+				vdbtest.Install(t, dir, "sys-kernel/gentoo-sources-6.6.1", "6.6.1", "dir "+sources,
+					"obj "+sources+"/Makefile 0 1")
+			},
+			stdout: "  " + sources + " (5), of sys-kernel/gentoo-sources-6.6.1: left\n",
+			stderr: "", stays: sources, status: cli.ExitOK,
+		},
+		"boot is not mounted": {
+			change: func(t *testing.T, dir string) {
+				t.Helper()
+				vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /boot ext4 noauto,noatime 0 2\n")
+			},
+			stdout: "", stderr: "glus kernel: " + errNotMounted.Error() + "\n",
+			stays: modules + removed, status: cli.ExitIncomplete,
+		},
+	} {
+		dir := newSystem(t)
+
+		got, _ := whileListed(t, dir, func() { test.change(t, dir) }, "r", "y")
+		if got.status != test.status || got.stderr != test.stderr || !strings.Contains(got.stdout, test.stdout) {
+			t.Errorf("%s: %+v", name, got)
+		}
+
+		if !exists(t, dir, test.stays) {
+			t.Errorf("%s: %s went", name, test.stays)
 		}
 	}
 }
