@@ -498,7 +498,8 @@ func (d *document) render(keepOrder bool) string {
 
 // orderMatters tells whether ordering the rules by atom swaps two that may decide for the same package: of two atoms
 // as specific, Portage applies the first written last, and it groups those with wildcards by category and name in
-// the order written. Whether a package matches both today does not count, as one that does may come later.
+// the order written. Whether a package matches both today does not count, as one that does may come later, unless
+// none can.
 func (d *document) orderMatters() bool {
 	if d.whole() {
 		return false
@@ -514,7 +515,11 @@ func (d *document) orderMatters() bool {
 		key := d.orderKey(item, true)
 
 		for _, earlier := range groups[key] {
-			alike := item.dep.Wildcard || specificity(earlier.dep) == specificity(item.dep)
+			alike := specificity(earlier.dep) == specificity(item.dep)
+			if item.dep.Wildcard {
+				alike = overlap(earlier.dep.Category, item.dep.Category) && overlap(earlier.dep.Name, item.dep.Name)
+			}
+
 			if alike && d.orderKey(earlier, false) > d.orderKey(item, false) {
 				return true
 			}
@@ -524,6 +529,14 @@ func (d *document) orderMatters() bool {
 	}
 
 	return false
+}
+
+// overlap tells whether a name may match two patterns, by what each has before its first "*".
+func overlap(first, second string) bool {
+	first, _, _ = strings.Cut(first, "*")
+	second, _, _ = strings.Cut(second, "*")
+
+	return strings.HasPrefix(first, second) || strings.HasPrefix(second, first)
 }
 
 // orderKey is what the rules are ordered by: their atom, or with keepOrder their package, none for those with

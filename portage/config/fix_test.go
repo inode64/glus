@@ -200,6 +200,28 @@ func TestFixKeepsTheOrderForPackagesToCome(t *testing.T) {
 	}
 }
 
+// TestFixOrdersTheRulesThatNoPackageShares holds Fix to the order by atom of rules with wildcards when no package can
+// match two of those that it swaps.
+func TestFixOrdersTheRulesThatNoPackageShares(t *testing.T) {
+	t.Parallel()
+
+	const keywords = "/etc/portage/package.accept_keywords"
+
+	for content, want := range map[string]string{
+		"gnome-base/*\nmedia-libs/libfoo*\napp-misc/foo\nmedia-libs/gst*\n": "app-misc/foo\ngnome-base/*\nmedia-libs/gst*\n" +
+			"media-libs/libfoo*\n",
+		// A package named gst-libfoo would match both.
+		"media-libs/gst*\napp-misc/foo\nmedia-libs/*foo\n":  "media-libs/gst*\nmedia-libs/*foo\napp-misc/foo\n",
+		"media-libs/gst-*\nmedia-libs/gst*\napp-misc/foo\n": "media-libs/gst-*\nmedia-libs/gst*\napp-misc/foo\n",
+		"media-*/gst*\nmedia-libs/*\ndev-*/*\n":             "dev-*/*\nmedia-*/gst*\nmedia-libs/*\n",
+	} {
+		tree := portagetest.New(t)
+		tree.File(keywords, content)
+
+		assertFixed(t, fix(t, tree, false), keywords, want)
+	}
+}
+
 // TestFixKeepsWhatPackageEnvDecides holds Fix to the flags of package.use that the files of package.env make needed:
 // those of a "*/*" line come below package.use, and each file of a package adds to those before it; and to the flag
 // test, which FEATURES and RESTRICT set too.

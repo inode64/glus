@@ -116,9 +116,9 @@ shared by several systems, so that a file that both write stays alike:
 * The lines of an atom join in one rule, as Portage joins them, and the rules
   are ordered by atom, the operators at its start, such as `>=` and `~`, aside.
   Of two atoms as specific, Portage takes the first written: where the order by
-  atom would swap two with wildcards, or two of a package such as `:2` and `:1`
-  or `<3` and `>=2`, the rules with wildcards come first and those of each
-  package together, all in the order written.
+  atom would swap two with wildcards that a package may match, or two of a
+  package such as `:2` and `:1` or `<3` and `>=2`, the rules with wildcards come
+  first and those of each package together, all in the order written.
 * The values of `package.use`, `package.accept_keywords` and `package.license`
   are ordered by name, the sign aside, and what comes before the last `-*` goes;
   a rule of `package.license` that takes away a license beside `*` or a group
