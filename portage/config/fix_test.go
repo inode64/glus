@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -188,6 +189,28 @@ func TestFixSkips(t *testing.T) {
 
 	if len(fixes) != 1 || fixes[0].File != localUse || fixes[0].Kept != "it is a link" {
 		t.Errorf("fixes %+v, want %s kept as a link", fixes, localUse)
+	}
+}
+
+// TestFixOfAFileOfTwoPaths holds Fix to a file that two paths of /etc/portage lead to: it is fixed once, and a flag
+// that it seems to repeat, as Portage reads it twice, stays.
+func TestFixOfAFileOfTwoPaths(t *testing.T) {
+	t.Parallel()
+
+	const words = "/etc/portage/package.keywords/words"
+
+	tree := fixTree(t)
+	tree.File(words, "app-misc/foo ~amd64\napp-misc/bar ~amd64\n")
+	vdbtest.Link(t, tree.Dir, "/etc/portage/package.accept_keywords", "package.keywords")
+	tree.File(globalUse, "app-misc/foo static\n")
+	tree.File(localUse, "")
+	vdbtest.Link(t, tree.Dir, "/etc/portage/package.use/20_link.conf", "10_global.conf")
+
+	fixes := fix(t, tree, false)
+	assertFixed(t, fixes, words, "app-misc/bar ~amd64\napp-misc/foo ~amd64\n")
+
+	if len(fixes) != 3 || fixes[1].After != "app-misc/foo static\n" {
+		t.Errorf("fixes %+v, want one of %s and one of %s, that keeps static", fixes, words, globalUse)
 	}
 }
 

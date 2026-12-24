@@ -183,7 +183,9 @@ that would change any of them is left as it is, and the summary says why. A
 file that is a link is not changed, nor one that `config_readonly` of
 `glus.yml` matches, such as those that a configuration manager writes, nor one
 that is not UTF-8 text or that `--fix` cannot write: the summary says so too,
-and the other files are judged with these as they are.
+and the other files are judged with these as they are. A file that Portage
+reads by two paths, as below a `package.accept_keywords` that is a link to
+`package.keywords`, is told and rewritten once.
 
 `--fix` copies each file that it changes into
 `/etc/portage.before-config-fix-DATE`, below the path it has in

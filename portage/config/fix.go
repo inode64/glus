@@ -88,9 +88,12 @@ func fixFiles() [][2]string {
 // Fix leaves them: a flag that two files set alike goes from the later, as a local file that repeats a shared one.
 // It judges them all again while a flag goes, so that a second Fix finds nothing to take away.
 func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
+	cfg := *c
+	cfg.twins = c.twinFiles()
+
 	fixer := &fixer{
-		cfg: c, ebuilds: opts.Ebuilds, declaring: nil, baseline: nil, all: nil, uses: map[string]*fixedUse{},
-		confs: map[string]*fixedConf{}, changes: 0, opts: opts,
+		cfg: &cfg, ebuilds: opts.Ebuilds, declaring: nil, baseline: nil, all: nil, uses: map[string]*fixedUse{},
+		confs: map[string]*fixedConf{}, done: map[string]bool{}, changes: 0, opts: opts,
 	}
 	if fixer.ebuilds == nil {
 		fixer.ebuilds = NewEbuilds()
@@ -109,18 +112,8 @@ func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
 				return fixes, fmt.Errorf("fix the configuration: %w", err)
 			}
 
-			reason, skip := opts.Skip(file)
-
-			switch {
-			case !skip && pair[1] == makeConfKind:
-				fixes = append(fixes, fixer.makeConf(ctx, file))
-			case !skip:
-				fixes = append(fixes, fixer.file(pair[1], file))
-			case reason != "":
-				fixes = append(
-					fixes,
-					FileFix{File: file, Before: "", After: "", Kept: reason, Findings: nil, Notes: nil},
-				)
+			if fix, told := fixer.fix(ctx, pair[1], file); told {
+				fixes = append(fixes, fix)
 			}
 		}
 	}
@@ -154,6 +147,33 @@ func (c *Config) packageFiles(name string) []string {
 	return files
 }
 
+// twinFiles are, by file that Fix rewrites, the paths that lead to it when there are several, as those below
+// package.accept_keywords when it is a link to package.keywords: Portage reads such a file once by each.
+func (c *Config) twinFiles() map[string][]string {
+	paths := map[string][]string{}
+
+	for _, pair := range fixFiles() {
+		for _, file := range c.packageFiles(pair[0]) {
+			resolved, err := c.root.Realpath(file)
+			if err == nil {
+				paths[resolved] = append(paths[resolved], file)
+			}
+		}
+	}
+
+	twins := map[string][]string{}
+
+	for _, files := range paths {
+		if len(files) > 1 {
+			for _, file := range files {
+				twins[file] = files
+			}
+		}
+	}
+
+	return twins
+}
+
 type fixer struct {
 	cfg     *Config
 	ebuilds *Ebuilds
@@ -164,11 +184,36 @@ type fixer struct {
 	baseline map[int]string
 	// uses and confs are the files of package.use and make.conf that the fix judged, for another round; changes
 	// counts the files that it changed, as each round judges again those judged before the last change.
-	uses    map[string]*fixedUse
-	confs   map[string]*fixedConf
+	uses  map[string]*fixedUse
+	confs map[string]*fixedConf
+	// done are the files that a path led to already, by each of their paths.
+	done    map[string]bool
 	all     []Version
 	opts    FixOptions
 	changes int
+}
+
+// fix fixes file, of kind, and tells whether there is something to tell of it: not of a file that is left without a
+// reason, nor of one that a path before this one led to.
+func (f *fixer) fix(ctx context.Context, kind, file string) (FileFix, bool) {
+	reason, skip := f.opts.Skip(file)
+
+	switch {
+	case skip:
+		return FileFix{File: file, Before: "", After: "", Kept: reason, Findings: nil, Notes: nil}, reason != ""
+	case f.done[file]:
+		return FileFix{File: "", Before: "", After: "", Kept: "", Findings: nil, Notes: nil}, false
+	}
+
+	for _, twin := range f.cfg.twins[file] {
+		f.done[twin] = true
+	}
+
+	if kind == makeConfKind {
+		return f.makeConf(ctx, file), true
+	}
+
+	return f.file(kind, file), true
 }
 
 // again judges the flags of the files of fixes once more, as long as one goes: a flag that a file needed while

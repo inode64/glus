@@ -46,6 +46,8 @@ type Config struct {
 	// overrides hold, by file, what a fix would write in package files of /etc/portage and in make.conf, which the
 	// configuration takes in place of what they hold.
 	overrides map[string]string
+	// twins are, by file of overrides, the paths that lead to it when there are several.
+	twins map[string][]string
 	// layers are the variables of each source, which the USE of a package is computed from.
 	layers varLayers
 	// nodes are the directories of the profile, from the base up.
@@ -114,7 +116,8 @@ func Load(root *fsroot.Root) (*Config, error) {
 		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
 		keywords: nil, acceptLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil, userDefaultKeywords: nil,
 		configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil, useExpandUnprefixed: nil,
-		layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil, overrides: nil, nodes: nodes,
+		layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil, overrides: nil, twins: nil,
+		nodes: nodes,
 	}
 
 	err = cfg.loadVars(globals, nodes)
@@ -509,6 +512,10 @@ func (c *Config) overridden(file, content string) Config {
 	}
 
 	clone.overrides[file] = content
+	for _, twin := range c.twins[file] {
+		clone.overrides[twin] = content
+	}
+
 	clone.Warnings = slices.Clone(c.Warnings)
 
 	return clone
