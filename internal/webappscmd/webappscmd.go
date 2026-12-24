@@ -28,10 +28,10 @@ Brings the web applications up to date after their packages update, as the defin
 upgrades the copies that webapp-config installed to the newest version that Portage installed in
 /usr/share/webapps, with the commands that the application needs around the upgrade, and runs emerge --config,
 or other commands, again for the packages that need them after each update. Packages without a definition are
-not touched; their copies
-that could be upgraded are listed. APP limits the run to some applications, by name or as category/name, such as
-nextcloud or www-apps/nextcloud. Unless webapps: false in /etc/portage/glus.yml, glus update and glus maintain
-run it after the updates, even after one that fails, so that the packages merged before it are configured.
+not touched; their copies that could be upgraded are listed. APP limits the run to some applications, by name or
+as category/name, such as nextcloud or www-apps/nextcloud. Unless webapps: false in /etc/portage/glus.yml, glus
+update and glus maintain run it after the updates, even after one that fails, so that the packages merged before
+it are configured.
 
 Options:
   -p, --pretend         tell what would run, and run nothing

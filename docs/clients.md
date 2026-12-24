@@ -14,11 +14,10 @@ glus clients --clients-clean # and remove what nothing needs from each
 ```
 
 The clients build nothing: they need `emerge`, `glus` for the check of their
-libraries with `glus revdep`, `rsync` for the copy of the configuration, and
-the POSIX tools that the check of what is in use runs (`sh`, `awk`, `readlink`
-and `find`; those of BusyBox do). They install the
-packages from the trees of the host, which their `fstab` mounts, over NFS or
-Sermo.
+libraries with `glus revdep`, `rsync` for the copy of the configuration, and the
+POSIX tools that the check of what is in use runs (`sh`, `awk`, `readlink` and
+`find`; those of BusyBox do). They install the packages from the trees of the
+host, which their `fstab` mounts, over NFS or Sermo.
 
 `glus clients` takes the lock, the logs, the summary and the notifications of
 the other commands. Its run directories are named `clients-…`, and the

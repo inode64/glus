@@ -134,10 +134,10 @@ in (`shells`, `login.defs`, `securetty`, `pam.d`, `security`, `nsswitch.conf`,
 `init.d`, `conf.d`, `local.d`, `profile`, `profile.d`, `bash/bashrc`,
 `environment`, `ld.so.conf`, `ld.so.preload`, `fstab`, `make.conf` and the
 `bashrc` of Portage, and on Debian and Ubuntu `bash.bashrc` and the sources,
-keys, preferences and settings of apt in `/etc/apt`). Their group may be any but for `shadow` and `gshadow`,
-`root` or `shadow`. A crontab of `/var/spool/cron/crontabs` may belong to the
-account of its name. A link is no file of its own: the file it points to counts
-where a rule names it.
+keys, preferences and settings of apt in `/etc/apt`). Their group may be any but
+for `shadow` and `gshadow`, `root` or `shadow`. A crontab of
+`/var/spool/cron/crontabs` may belong to the account of its name. A link is no
+file of its own: the file it points to counts where a rule names it.
 
 `sshd` runs the server's `sshd -T`, which tells the settings in effect, and
 reports `PermitEmptyPasswords yes`, `PermitRootLogin yes`, `StrictModes no`,
