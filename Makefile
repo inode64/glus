@@ -9,6 +9,7 @@ prefix ?= /usr
 
 exec_prefix ?= $(prefix)
 sbindir ?= $(exec_prefix)/sbin
+datadir ?= $(prefix)/share
 sysconfdir ?= /etc
 gentoodir ?= $(sysconfdir)/portage
 # confdir is where glus reads its settings: Portage's directory on Gentoo, and /etc/glus on Debian and Ubuntu, where
@@ -194,9 +195,10 @@ markdown:
 # so a new copy would replace them. A glus.conf counts as the settings: glus reads it while there is no glus.yml,
 # and an empty glus.yml would hide it.
 install:
-	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(confdir)'
+	mkdir -p '$(DESTDIR)$(sbindir)' '$(DESTDIR)$(confdir)' '$(DESTDIR)$(datadir)/mcp-programs'
 	$(INSTALL_PROGRAM) '$(BUILD_DIR)/glus' '$(DESTDIR)$(sbindir)'/glus
 	ln -sfn glus '$(DESTDIR)$(sbindir)'/glus.sh
+	$(INSTALL_DATA) ./conf/mcp-programs/glus.yml '$(DESTDIR)$(datadir)'/mcp-programs/glus.yml
 	test -e '$(DESTDIR)$(confdir)'/glus.yml || test -e '$(DESTDIR)$(confdir)'/glus.conf || \
 		$(INSTALL_DATA) ./conf/glus.yml '$(DESTDIR)$(confdir)'/glus.yml
 	test -e '$(DESTDIR)$(confdir)'/lostfiles.yml || \
@@ -210,5 +212,6 @@ install-mcp-policy:
 
 uninstall:
 	rm -f '$(DESTDIR)$(sbindir)'/glus '$(DESTDIR)$(sbindir)'/glus.sh
+	rm -f '$(DESTDIR)$(datadir)'/mcp-programs/glus.yml
 	rm -f '$(DESTDIR)$(confdir)'/glus.yml
 	rm -f '$(DESTDIR)$(confdir)'/lostfiles.yml

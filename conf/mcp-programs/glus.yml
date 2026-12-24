@@ -1,0 +1,9 @@
+# What a tool that shows programs with MCP needs to start glus, read from
+# /usr/share/mcp-programs. See docs/mcp.md.
+contract: 1
+name: glus
+title: Package maintenance
+icon: package
+program: /usr/sbin/glus
+actions: [mcp, --client, "{client}"]
+metrics: [metrics]

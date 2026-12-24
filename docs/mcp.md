@@ -421,6 +421,24 @@ applies that client's level. Anyone who can run the helper can therefore name
 any client: every key of the account needs such a forced command, and the
 account no shell, password or unrestricted key.
 
+## Description for other tools
+
+A tool that shows the programs of a host can find glus by
+`/usr/share/mcp-programs/glus.yml`, which `make install` puts there from
+[conf/mcp-programs/glus.yml](../conf/mcp-programs/glus.yml):
+
+| Key | Value |
+| --- | --- |
+| `contract` | The version of this format, `1` |
+| `name`, `title`, `icon` | The program, its title for people and the name of a [Lucide](https://lucide.dev) icon |
+| `program` | The path of the program |
+| `actions` | The arguments that start its MCP server; the tool puts its client in place of `{client}` |
+| `metrics` | The arguments that write its [metrics](metrics.md) |
+
+It grants nothing: glus refuses to start for a client that the policy does not
+name under `clients`. The tool has to start it as an unprivileged user, whose
+read permissions the diagnostics have, as the file does not ask for `--sudo`.
+
 ## Troubleshooting
 
 | Symptom | Check or action |

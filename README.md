@@ -653,7 +653,9 @@ Building needs Go 1.27.5 or newer. `make build` writes a static binary,
 [`conf/lostfiles.yml`](conf/lostfiles.yml) as `/etc/portage/glus.yml` and
 `/etc/portage/lostfiles.yml` unless the system already has them, or has the
 `glus.conf` of `glus.sh`, which `glus` still reads (see
-[docs/update.md](docs/update.md#glusconf)):
+[docs/update.md](docs/update.md#glusconf)). It also installs
+`/usr/share/mcp-programs/glus.yml`, which [describes glus to other
+tools](docs/mcp.md#description-for-other-tools):
 
 ```sh
 git clone https://github.com/inode64/glus.git

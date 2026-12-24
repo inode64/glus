@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/internal/yamlconf"
 )
 
 var (
@@ -102,5 +104,43 @@ func TestDocumentationNamesEveryCommand(t *testing.T) {
 		if !strings.Contains(all, "glus "+name) {
 			t.Errorf("neither README.md nor docs tell of glus %s", name)
 		}
+	}
+}
+
+// TestTheDescriptionNamesCommandsThatRun checks the file that tells other tools how to start glus, on every
+// distribution, as one file serves them all.
+func TestTheDescriptionNamesCommandsThatRun(t *testing.T) {
+	t.Parallel()
+
+	const name = "conf/mcp-programs/glus.yml"
+
+	content, err := fs.ReadFile(repository(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := yamlconf.Parse(name, string(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lists := 0
+
+	for _, entry := range entries {
+		if entry.Kind != yamlconf.List {
+			continue
+		}
+
+		lists++
+
+		for _, help := range []string{gentooUsage, debianUsage} {
+			if !listed(help, entry.Items[0].Value) {
+				t.Errorf("%s: %s runs glus %s, which is no command", name, entry.Key, entry.Items[0].Value)
+			}
+		}
+	}
+
+	if lists != 2 {
+		t.Errorf("%s holds %d command lines; want those of actions and metrics", name, lists)
 	}
 }
