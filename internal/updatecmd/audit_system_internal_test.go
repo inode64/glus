@@ -121,6 +121,27 @@ func TestAuditTellsTheKernelTheSocketsAndTheCapabilities(t *testing.T) {
 		"\n               tcp 127.0.0.1:8080: no process found\n")
 }
 
+// A program that deleted its own file, or that never had one, is not one that an update replaced.
+func TestAuditTellsTheDeletedProgramsOfNoPackage(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/proc/net/tcp", socketHeader+socketLine("00000000:1F90", tcpListen, "1001")+
+		socketLine("00000000:1F91", tcpListen, "1002"), 0o644)
+	tree.process("100", "update", "/tmp/.x/update (deleted)", tree.dir, "1001")
+	tree.process("200", "memory", "/memfd:x (deleted)", tree.dir, "1002")
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(
+		t,
+		got.stdout,
+		"\n  attention  listening: 2 sockets wait; 2 held by a program that no package installed",
+		"\n               tcp 0.0.0.0:8080: update: /tmp/.x/update, of no package and deleted since it started\n",
+		"\n               tcp 0.0.0.0:8081: memory: /memfd:x, of no package and deleted since it started\n",
+	)
+}
+
 func TestCapabilityWordsReadsEveryRevision(t *testing.T) {
 	t.Parallel()
 

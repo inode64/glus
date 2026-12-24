@@ -340,15 +340,11 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 		return process{words: words + " (pid " + pid + ")", alien: false}
 	}
 
-	program, replaced := strings.CutSuffix(program, stale.Deleted)
+	program, deleted := strings.CutSuffix(program, stale.Deleted)
 
 	root, err := os.Stat(filepath.Join(dir, "root"))
 	if err == nil && ownRoot != nil && !os.SameFile(root, ownRoot) {
 		return process{words: words + ": " + program + " in a container", alien: false}
-	}
-
-	if replaced {
-		return process{words: words + ": " + program + ", replaced since it started", alien: false}
 	}
 
 	index, err := a.packageIndex(ctx)
@@ -359,8 +355,14 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 	owner, recorded := index.Lookup(pkgdb.Canonical(a.root, program))
 
 	switch {
+	// An update that replaces a program leaves its path to a package: one that has none was only deleted, as a
+	// program that hides itself does.
+	case deleted && (!recorded || owner.Flags&pkgdb.FlagObj == 0):
+		return process{words: words + ": " + program + ", of no package and deleted since it started", alien: true}
 	case !recorded || owner.Flags&pkgdb.FlagObj == 0:
 		return process{words: words + ": " + program + ", of no package", alien: true}
+	case deleted:
+		return process{words: words + ": " + program + ", replaced since it started", alien: false}
 	case owner.Package == pkgdb.SeveralPackages:
 		return process{words: words + ": " + program, alien: false}
 	default:
