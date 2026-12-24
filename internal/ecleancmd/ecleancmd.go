@@ -57,6 +57,8 @@ var (
 	errEmaint = errors.New("emaint binhost --fix failed; the index of the binary packages may name removed ones")
 	// errCleaned refuses to keep a package that a line with ! of the exclusion file cleans all the same.
 	errCleaned = errors.New("the exclusion file cleans the package all the same: drop that line first")
+	// errUnnamed refuses to keep a distfile whose name no line tells, as one that starts with # does.
+	errUnnamed = errors.New("no line of an exclusion file keeps such a name")
 )
 
 // exitFailed tells that something could not be removed, or that emaint failed.

@@ -195,7 +195,7 @@ func (s *screen) exclude(index int) {
 		return
 	}
 
-	name, err := s.addExclusion(line)
+	name, err := s.addExclusion(line, file)
 	if err != nil {
 		s.Status = "not kept: " + err.Error()
 
@@ -215,8 +215,9 @@ func (s *screen) exclude(index int) {
 	s.Status = "added " + line + " to " + name
 }
 
-// addExclusion adds line to the exclusion file, that of -e or else that of the system, and tells its name.
-func (s *screen) addExclusion(line string) (string, error) {
+// addExclusion adds line, which keeps file, to the exclusion file, that of -e or else that of the system, and tells
+// its name.
+func (s *screen) addExclusion(line string, file eclean.File) (string, error) {
 	name, host, err := s.exclusionFile()
 	if err != nil {
 		return "", err
@@ -242,9 +243,14 @@ func (s *screen) addExclusion(line string) (string, error) {
 
 	content = append(content, line+"\n"...)
 
-	// A line "!category/name" cleans the package all the same, whatever comes after it.
-	if s.opts.what == whatPackages && !eclean.ParseExclusions(string(content)).Keeps(line) {
+	exclusions := eclean.ParseExclusions(string(content))
+
+	switch {
+	case s.opts.what == whatPackages && !exclusions.Keeps(line):
+		// A line "!category/name" cleans the package all the same, whatever comes after it.
 		return "", fmt.Errorf("%s: !%s: %w", name, line, errCleaned)
+	case s.opts.what != whatPackages && !exclusions.KeepsFile(file.Name):
+		return "", fmt.Errorf("%s: %s: %w", name, cli.Quote(file.Name), errUnnamed)
 	}
 
 	return name, atomicfile.Write(host, content, info)

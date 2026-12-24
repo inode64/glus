@@ -43,7 +43,7 @@ func (s *System) Distfiles(ctx context.Context, excl *Exclusions) ([]File, error
 
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.Type().IsRegular() || excl.keepsFile(name) || keptByName(name, names) {
+		if !entry.Type().IsRegular() || excl.KeepsFile(name) || keptByName(name, names) {
 			continue
 		}
 

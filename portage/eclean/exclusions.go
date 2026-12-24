@@ -110,8 +110,8 @@ func (e *Exclusions) Keeps(name string) bool {
 	return kept || keptCategory
 }
 
-// keepsFile tells whether a pattern keeps the distfile name.
-func (e *Exclusions) keepsFile(name string) bool {
+// KeepsFile tells whether a regular expression of the exclusions keeps the distfile name.
+func (e *Exclusions) KeepsFile(name string) bool {
 	return slices.ContainsFunc(e.files, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
 }
 

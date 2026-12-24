@@ -93,8 +93,9 @@ and creates `/etc/eclean` when it lacks it: for a distfile, its name as a
 regular expression, such as `PhpStorm-2026\.3\.0\.1\.tar\.gz$`, which keeps it
 alone; for a binary package or its debug tarball, its package, such as
 `app-misc/foo`, which keeps the others of the package too. The checkouts of
-`git3-src`, and the files that are not valid binary packages, have no such
-line. On quitting, glus tells each line it added.
+`git3-src`, the files that are not valid binary packages, and a distfile whose
+name starts with `#`, as a comment does, have no such line. On quitting, glus
+tells each line it added.
 
 `r` asks before it removes: the files go, each told with its size as without
 `-i`, and `emaint binhost --fix` follows for binary packages. Without a

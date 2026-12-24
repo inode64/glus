@@ -237,6 +237,25 @@ func TestListQuotesWhatTheTerminalWouldRun(t *testing.T) {
 	}
 }
 
+func TestADoesNotKeepADistfileThatNoLineKeeps(t *testing.T) {
+	t.Parallel()
+
+	// A line that starts with # is a comment, and the spaces around one are not of the name.
+	for _, name := range []string{"#" + zap + "#", " " + zap} {
+		fix := withDistfiles(t)
+		fix.tree.File(path.Join(distdir, name), "1234")
+
+		console := tuitest.New(rows, columns, "a", "q")
+
+		got := fix.interactive(t, console, distfiles)
+		if got.status != cli.ExitOK || got.stderr != "" || fix.exists("/etc/eclean/distfiles.exclude") ||
+			!strings.Contains(console.Screen.String(),
+				"not kept: /etc/eclean/distfiles.exclude: "+name+": "+errUnnamed.Error()) {
+			t.Errorf("glus eclean -i distfiles, a on %q = %+v", name, got)
+		}
+	}
+}
+
 func TestADoesNotKeepAPackageThatALineWithBangCleans(t *testing.T) {
 	t.Parallel()
 
