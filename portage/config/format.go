@@ -462,7 +462,7 @@ func (d *document) render(keepOrder bool) string {
 
 	rules := slices.Clone(d.rules)
 	slices.SortStableFunc(rules, func(first, second rule) int {
-		return strings.Compare(orderKey(first, keepOrder), orderKey(second, keepOrder))
+		return strings.Compare(d.orderKey(first, keepOrder), d.orderKey(second, keepOrder))
 	})
 
 	if len(out) > 0 && len(rules) > 0 {
@@ -491,72 +491,39 @@ func (d *document) render(keepOrder bool) string {
 	return strings.Join(out, "\n") + "\n"
 }
 
-// wildOrderMatters tells whether ordering the rules by atom swaps two rules with wildcards that may say different
-// things of a package that both match: of two atoms as specific, Portage applies the first written last. The
-// packages they match may not be installed, nor named in the file, so the values tell.
-func (d *document) wildOrderMatters() bool {
-	var wild []rule
-
-	for _, item := range d.rules {
-		if item.verbatim == "" && item.dep.Wildcard {
-			wild = append(wild, item)
-		}
-	}
-
-	sorted := slices.Clone(wild)
-	slices.SortStableFunc(sorted, func(first, second rule) int {
-		return strings.Compare(orderKey(first, false), orderKey(second, false))
-	})
-
-	position := map[int]int{}
-	for index, item := range sorted {
-		position[item.number] = index
-	}
-
-	for index, first := range wild {
-		for _, second := range wild[index+1:] {
-			if position[first.number] > position[second.number] && d.mayConflict(first, second) {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// mayConflict tells whether two rules may say different things of a package: the files of package.env always do,
-// as they apply in order, and else rules that name the same value, or one that stands for others.
-func (d *document) mayConflict(first, second rule) bool {
-	switch d.kind {
-	case envFile:
-		return true
-	case maskFile, unmaskFile, providedFile:
+// orderMatters tells whether ordering the rules by atom swaps two that may decide for the same package: of two atoms
+// as specific, Portage applies the first written last, and it groups those with wildcards by category and name in
+// the order written. Whether a package matches both today does not count, as one that does may come later.
+func (d *document) orderMatters() bool {
+	if d.whole() {
 		return false
 	}
 
-	names := map[string]bool{}
+	groups := map[string][]rule{}
 
-	for _, tok := range slices.Concat(first.tokens, second.tokens) {
-		name := tok.name()
-		if tok.reset() || strings.HasSuffix(name, "*") || strings.HasPrefix(name, "@") {
-			return true
+	for _, item := range d.rules {
+		if item.verbatim != "" || item.dep.Name == "" {
+			continue
 		}
-	}
 
-	for _, tok := range first.tokens {
-		names[tok.name()] = true
-	}
+		key := d.orderKey(item, true)
 
-	for _, tok := range second.tokens {
-		if names[tok.name()] {
-			return true
+		for _, earlier := range groups[key] {
+			alike := item.dep.Wildcard || specificity(earlier.dep) == specificity(item.dep)
+			if alike && d.orderKey(earlier, false) > d.orderKey(item, false) {
+				return true
+			}
 		}
+
+		groups[key] = append(groups[key], item)
 	}
 
 	return false
 }
 
-func orderKey(item rule, keepOrder bool) string {
+// orderKey is what the rules are ordered by: their atom, or with keepOrder their package, none for those with
+// wildcards.
+func (d *document) orderKey(item rule, keepOrder bool) string {
 	// Only package.provided keeps a "-*" atom, which drops those before it.
 	if item.atom == resetToken {
 		return ""
@@ -570,7 +537,13 @@ func orderKey(item rule, keepOrder bool) string {
 		return item.dep.CP()
 	}
 
-	return strings.TrimLeft(item.atom, atomOperators)
+	key := strings.TrimLeft(item.atom, atomOperators)
+	if d.whole() {
+		// "-atom" takes back atom::repo before it: the two stay in order.
+		return withoutRepo(key)
+	}
+
+	return key
 }
 
 // lines are the lines of a rule, as long as lineWidth allows.
@@ -597,9 +570,11 @@ func (d *document) lines(item rule) []string {
 }
 
 // mixesGroups tells whether a rule of package.license takes away a license or a group and adds another: as a group
-// stands for its licenses, which comes first matters.
+// stands for its licenses, and "*" for all, which comes first matters.
 func mixesGroups(tokens []token) bool {
-	group := slices.ContainsFunc(tokens, func(tok token) bool { return strings.HasPrefix(tok.name(), "@") })
+	group := slices.ContainsFunc(tokens, func(tok token) bool {
+		return strings.HasPrefix(tok.name(), "@") || tok.value == "*"
+	})
 	away := slices.ContainsFunc(tokens, func(tok token) bool {
 		return tok.value != resetToken && strings.HasPrefix(tok.value, "-")
 	})

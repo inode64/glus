@@ -165,6 +165,25 @@ func TestFixKeepsTheOrderThatDecides(t *testing.T) {
 	assertFixed(t, fix(t, tree, false), localUse, "app-misc/* doc\n*/foo -doc\ndev-lang/go doc\n")
 }
 
+// TestFixKeepsTheOrderForPackagesToCome holds Fix to the order of the rules and licenses that may decide for a version
+// that is not installed nor in the repositories: of two atoms as specific, Portage takes the first written.
+func TestFixKeepsTheOrderForPackagesToCome(t *testing.T) {
+	t.Parallel()
+
+	for name, content := range map[string]string{
+		"package.accept_keywords": "dev-python/*\n*/numpy -~amd64\n",
+		"package.license":         "app-misc/* -E1 *\n",
+		"package.mask":            "app-misc/*::gentoo\n-app-misc/*\n>=dev-lang/go-2::gentoo\n->=dev-lang/go-2\n",
+		"package.use":             "app-misc/foo:1 -ssl\n>=app-misc/foo-1.9:1 ssl\n",
+		"package.use/shared":      "app-misc/* doc\n*/foo ssl\n",
+	} {
+		tree := portagetest.New(t)
+		tree.File("/etc/portage/"+name, content)
+
+		assertFixed(t, fix(t, tree, false), "/etc/portage/"+name, content)
+	}
+}
+
 // TestFixKeepsWhatPackageEnvDecides holds Fix to the flags of package.use that the files of package.env make needed:
 // those of a "*/*" line come below package.use, and each file of a package adds to those before it; and to the flag
 // test, which FEATURES and RESTRICT set too.

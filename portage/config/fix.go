@@ -311,22 +311,14 @@ func (f *fixer) file(kind, file string) FileFix {
 }
 
 // render writes doc in place of before, and tells what it would change for the versions named: sorted by atom, or
-// else with the rules of a package and those with wildcards in their order.
+// else with the rules of a package and those with wildcards in their order, when it may decide.
 func (f *fixer) render(doc *document, file, before string, named []Version) (string, string) {
-	keepOrder := doc.wildOrderMatters()
-
-	after := doc.render(keepOrder)
+	after := doc.render(doc.orderMatters())
 	if after == before {
 		return after, ""
 	}
 
-	change := f.change(doc.kind, file, after, named)
-	if change != "" && !keepOrder {
-		after = doc.render(true)
-		change = f.change(doc.kind, file, after, named)
-	}
-
-	return after, change
+	return after, f.change(doc.kind, file, after, named)
 }
 
 // fixedUse is a file of package.use as a fix leaves it, with the versions that it names, and the files that the
