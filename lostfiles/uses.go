@@ -135,7 +135,7 @@ func (s *Scanner) descriptorDetail(pid int, names []string, isDir bool) string {
 	dir := path.Join(procDir, strconv.Itoa(pid))
 	detail := ""
 
-	for fd, target := range openDescriptors(s.cfg.Root, dir) {
+	for fd, target := range openDescriptors(s.cfg.Root, dir, "", nil) {
 		name := inTree(s.cfg.Root, target)
 		if !slices.Contains(names, name) && (!isDir || !fsroot.WithinAny(name, names...)) {
 			continue

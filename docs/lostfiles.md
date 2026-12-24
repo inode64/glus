@@ -246,13 +246,14 @@ These hide paths that are expected but that no rule could describe in general.
   package that records the script
   it runs, of none when an argument names a file that no package records, as
   a script copied by hand, and else of its own package; a relative argument
-  names a file of the working directory of the process. What counts is what
-  the service may write: the descriptors it opened for writing and the files
-  it maps shared and writable. What it only reads may be another program's,
-  as the logs that a log shipper reads; neither its working directory nor
-  the code it maps, such as a library or a plugin, counts either. `--explain` names the service, as in
-  `held open by app-misc/foo-1 (food, pid 812)`; a file that a package
-  records keeps that reason, and the scan itself vouches for nothing. A scan
+  names a file of the working directory of the process. What counts is what the
+  service may write: the descriptors it opened for writing, the UNIX sockets it
+  listens on and the files it maps shared and writable. What it only reads may
+  be another program's, as the logs that a log shipper reads; neither its
+  working directory nor the code it maps, such as a library or a plugin, counts
+  either. `--explain` names the service, as in `held open by app-misc/foo-1
+  (food, pid 812)`; a file that a package records keeps that reason, and the
+  scan itself vouches for nothing. A scan
   sees only the files open at that moment: what a service opens now and then
   is still reported.
 
@@ -523,10 +524,11 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   holds none, nor is it what a bind mount shows at another path too; it is not
   an active swap file, the file behind a loop device nor a directory that the
   NFS server exports, as `/proc/fs/nfs/exports` lists them while it runs; no
-  running process holds it open, as a descriptor, a working directory or a
-  mapped file (only root sees the processes of every user); and no file of
-  OpenRC or systemd names it or links to it, whichever of them boots the system,
-  unless its service neither runs nor starts ([below](#services-that-do-not-run)):
+  running process holds it open, as a descriptor, a working directory, a mapped
+  file or the UNIX socket that it listens on (only root sees the processes of
+  every user); and no file of OpenRC or systemd names it or links to it,
+  whichever of them boots the system, unless its service neither runs nor starts
+  ([below](#services-that-do-not-run)):
   the init scripts, their settings and the local scripts of `/etc/init.d`,
   `/etc/conf.d` and `/etc/local.d`, the runlevels of `/etc/runlevels`, and the
   units, their drop-ins and the links that start them below `/etc/systemd`,
@@ -667,12 +669,13 @@ Hints:
 
 `--in-use` reads `/proc` of the running system, so it goes with `--root /` and
 needs root to see every process. For each lost path it names up to five
-programs that hold it open: as a descriptor, a working directory or a mapped
-file, in the mount namespace of the scan (containers see other files under the
-same paths). A program is its executable, and the script it runs when an
-argument names a file that a package records, with the packages that record
-them. No other argument is reported, since it might hold a password. A lost
-path in use is rarely garbage: it tells which program a rule belongs to.
+programs that hold it open: as a descriptor, a working directory, a mapped file
+or the UNIX socket that they listen on, in the mount namespace of the scan
+(containers see other files under the same paths). A program is its executable,
+and the script it runs when an argument names a file that a package records,
+with the packages that record them. No other argument is reported, since it
+might hold a password. A lost path in use is rarely garbage: it tells which
+program a rule belongs to.
 
 `--heartbeat` writes a heartbeat line at the given interval. When the line
 cannot be written, as when the SSH connection that reads the output is gone,

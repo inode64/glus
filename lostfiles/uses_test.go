@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/lostfiles/lostfilestest"
@@ -70,6 +72,70 @@ func TestRemoveRefusesWhatProcessesHold(t *testing.T) {
 	_, err := scanner.Remove(t.Context(), fifoPath, seen[fifoPath])
 	if err != nil {
 		t.Errorf("Remove(%s), which no process holds = %v", fifoPath, err)
+	}
+}
+
+// The kernel shows a socket that a process listens on by its inode alone: its path is in the table of the UNIX sockets
+// of the network namespace of the process, as it was bound.
+func TestRemoveRefusesTheSocketsOfProcesses(t *testing.T) {
+	t.Parallel()
+
+	const (
+		linked   = "/usr/bin/app.sock"
+		below    = leftover + "/my app.sock"
+		relative = "/usr/share/foo/run.sock"
+		abstract = "/usr/share/foo/abstract.sock"
+		clients  = "/proc/210"
+	)
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	for _, name := range []string{linked, below, relative, abstract} {
+		err := unix.Mknod(tree.root.Host(name), unix.S_IFSOCK|0o600, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	for name, target := range map[string]string{
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": hostNamespace,
+		daemonProc + "/ns/net": "net:[1]",
+		daemonProc + "/exe":    daemonPath,
+		daemonProc + "/fd/3":   "socket:[7]",
+		daemonProc + "/fd/4":   "socket:[8]",
+		daemonProc + "/fd/5":   "socket:[9]",
+		clients + "/ns/mnt":    hostNamespace,
+		clients + "/ns/net":    "net:[2]",
+		clients + "/exe":       bashPath,
+		clients + "/cwd":       "/usr/share/foo",
+		clients + "/fd/3":      "socket:[4242]",
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	const head = "Num       RefCount Protocol Flags    Type St Inode Path\n"
+
+	vdbtest.File(t, dir, daemonProc+"/comm", "daemond\n")
+	vdbtest.File(t, dir, clients+"/comm", "bash\n")
+	vdbtest.File(t, dir, daemonProc+"/net/unix", head+
+		"000000005b0d644c: 00000002 00000000 00010000 0001 01     7 /bin/app.sock\n"+
+		"000000007b3b82ac: 00000002 00000000 00010000 0001 01     8 "+below+"\n"+
+		"0000000015b836d8: 00000002 00000000 00010000 0001 01     9 @"+abstract+"\n"+
+		"000000003fae593d: 00000003 00000000 00000000 0001 03    44\n")
+	vdbtest.File(t, dir, clients+"/net/unix", head+
+		"000000003fae593d: 00000002 00000000 00010000 0001 01  4242 run.sock\n")
+
+	refusedAsUsed(t, scanner, tree.root, linked, seen[linked], "held open by daemond (pid 110)")
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "held open by daemond (pid 110)")
+	refusedAsUsed(t, scanner, tree.root, relative, seen[relative], "held open by bash (pid 210)")
+
+	_, err := scanner.Remove(t.Context(), abstract, seen[abstract])
+	if err != nil {
+		t.Errorf("Remove(%s), which no process holds = %v", abstract, err)
 	}
 }
 

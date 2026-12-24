@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"iter"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,11 +25,17 @@ const (
 	deletedSuffix = " (deleted)"
 	procDir       = "/proc"
 	smallLimit    = 64 << 10
-	// mapsLimit bounds /proc/PID/maps, which a large program fills with thousands of mappings.
+	// mapsLimit bounds /proc/PID/maps, which a large program fills with thousands of mappings, and /proc/PID/net/unix,
+	// which has a line for each end of a connection.
 	mapsLimit = 16 << 20
 	// ttyField is the position of tty_nr among the fields of /proc/PID/stat after the name of the program.
 	ttyField = 4
 )
+
+// boundSocket is a line of /proc/PID/net/unix of a socket bound to a path, which may hold spaces: the inode of the
+// socket, which is not that of its file, comes before it. The path of an abstract one, which has no file, starts
+// with "@".
+var boundSocket = regexp.MustCompile(`^(?:\S+\s+){6}(\d+) ([^@\n].*)`)
 
 // Process is a running program that holds a lost path, or a path below a lost directory, open.
 type Process struct {
@@ -48,7 +55,9 @@ type Process struct {
 type openFiles struct {
 	holders map[string][]int
 	// accepted are the files that services of installed packages hold, with the service that vouches for each.
-	accepted  map[string]string
+	accepted map[string]string
+	// sockets are the paths of the bound UNIX sockets of each network namespace, as boundSockets gives them.
+	sockets   map[string]map[string]string
 	paths     []string
 	processes []Process
 }
@@ -68,7 +77,10 @@ type held struct {
 // same paths and are left out; those that end or cannot be read meanwhile are left out too. With accept it also
 // collects the files that services of installed packages hold, as servicePackage tells them.
 func readOpenFiles(root *fsroot.Root, index *pkgdb.Index, accept, everyNamespace bool) *openFiles {
-	open := &openFiles{holders: map[string][]int{}, accepted: map[string]string{}, paths: nil, processes: nil}
+	open := &openFiles{
+		holders: map[string][]int{}, accepted: map[string]string{}, sockets: map[string]map[string]string{},
+		paths: nil, processes: nil,
+	}
 
 	namespace, err := root.Readlink(procDir + "/self/ns/mnt")
 	if err != nil {
@@ -120,7 +132,7 @@ func (o *openFiles) read(root *fsroot.Root, index *pkgdb.Index, name, namespace 
 		return
 	}
 
-	files := readHeld(root, dir, accept)
+	files := readHeld(root, dir, o.socketsOf(root, dir), accept)
 
 	all := files.all()
 	if len(all) == 0 {
@@ -204,8 +216,38 @@ func (o *openFiles) held(name string, isDir bool) []Process {
 	return processes
 }
 
-// readHeld reads what the process at dir holds open: its working directory, descriptors and mapped files.
-func readHeld(root *fsroot.Root, dir string, accept bool) held {
+// socketsOf are the bound UNIX sockets of the network namespace of the process at dir, which many share.
+func (o *openFiles) socketsOf(root *fsroot.Root, dir string) map[string]string {
+	namespace, err := root.Readlink(dir + "/ns/net")
+	if err != nil {
+		namespace = dir
+	}
+
+	if o.sockets[namespace] == nil {
+		o.sockets[namespace] = boundSockets(root, dir)
+	}
+
+	return o.sockets[namespace]
+}
+
+// boundSockets are the paths that the UNIX sockets which the process at dir sees were bound to, as they were given,
+// by the links of their descriptors, which do not tell the path.
+func boundSockets(root *fsroot.Root, dir string) map[string]string {
+	bound := map[string]string{}
+
+	for line := range strings.Lines(string(readSmall(root, dir+"/net/unix", mapsLimit))) {
+		fields := boundSocket.FindStringSubmatch(line)
+		if fields != nil {
+			bound["socket:["+fields[1]+"]"] = fields[2]
+		}
+	}
+
+	return bound
+}
+
+// readHeld reads what the process at dir holds open: its working directory, descriptors, with the paths of sockets,
+// and mapped files.
+func readHeld(root *fsroot.Root, dir string, sockets map[string]string, accept bool) held {
 	files := held{cwd: "", descriptors: nil, data: nil, code: nil, written: nil}
 
 	cwd, err := root.Readlink(dir + "/cwd")
@@ -213,7 +255,7 @@ func readHeld(root *fsroot.Root, dir string, accept bool) held {
 		files.cwd = path.Clean(cwd)
 	}
 
-	for fd, name := range openDescriptors(root, dir) {
+	for fd, name := range openDescriptors(root, dir, files.cwd, sockets) {
 		files.descriptors = append(files.descriptors, name)
 
 		if accept {
@@ -240,8 +282,9 @@ func readHeld(root *fsroot.Root, dir string, accept bool) held {
 	return files
 }
 
-// openDescriptors yields the descriptor number and path for each file the process at dir holds open.
-func openDescriptors(root *fsroot.Root, dir string) iter.Seq2[string, string] {
+// openDescriptors yields the descriptor number and path for each file the process at dir holds open, and for each
+// socket of sockets, as boundSockets gives them for a process that works in cwd.
+func openDescriptors(root *fsroot.Root, dir, cwd string, sockets map[string]string) iter.Seq2[string, string] {
 	return func(yield func(string, string) bool) {
 		descriptors, err := root.ReadDir(dir + "/fd")
 		if err != nil {
@@ -252,11 +295,25 @@ func openDescriptors(root *fsroot.Root, dir string) iter.Seq2[string, string] {
 			fd := descriptor.Name()
 
 			target, err := root.Readlink(path.Join(dir, "fd", fd))
+			if bound, isBound := sockets[target]; isBound {
+				target = socketPath(root, bound, cwd)
+			}
+
 			if err == nil && keptPath(target) && !yield(fd, path.Clean(target)) {
 				return
 			}
 		}
 	}
+}
+
+// socketPath is the file of a socket that a process working in cwd bound to the path bound, which may be relative, or
+// lead through links, as /var/run to /run.
+func socketPath(root *fsroot.Root, bound, cwd string) string {
+	if !path.IsAbs(bound) {
+		bound = path.Join(cwd, bound)
+	}
+
+	return pkgdb.Canonical(root, bound)
 }
 
 // all are the paths the process holds, sorted, each once.
