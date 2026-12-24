@@ -28,6 +28,9 @@ const (
 
 func levelNames() []string { return []string{"none", "read", "backup", "write", "admin"} }
 
+// String is the name of the level.
+func (l Level) String() string { return levelNames()[l] }
+
 // UnmarshalJSON reads a level from its name.
 func (l *Level) UnmarshalJSON(data []byte) error {
 	var name string

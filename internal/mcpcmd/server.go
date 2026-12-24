@@ -18,6 +18,10 @@ import (
 
 const command = "glus mcp"
 
+// accessMetaKey is the key of the _meta of a tool that holds its access level. The annotations cannot tell it: every
+// tool is read-only, but the results of those of the level backup can hold account data or secrets.
+const accessMetaKey = "io.github.inode64/access"
+
 const usage = `usage: glus mcp [--sudo] [--client NAME]
 
 Serve read-only diagnostic tools over MCP stdio as an unprivileged user.
@@ -119,6 +123,7 @@ func newServer(policy mcpbridge.Policy, client, root string, call caller) *mcp.S
 
 		closedWorld := false
 		tool := &mcp.Tool{ //nolint:exhaustruct_v5 // No optional presentation fields or output schema.
+			Meta: mcp.Meta{accessMetaKey: definition.Level.String()},
 			Name: definition.Name, Description: definition.Description, InputSchema: definition.Schema(),
 			Annotations: &mcp.ToolAnnotations{ //nolint:exhaustruct_v5 // Other annotations have their defaults.
 				ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closedWorld,

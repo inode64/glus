@@ -25,7 +25,8 @@ All argument values are strings. Unknown arguments, invalid packages,
 unsupported choices and control characters are rejected before execution.
 No arguments are needed unless the table says they are required. Each tool
 needs an [access level](#access-levels); the server offers only those the
-level of its client reaches.
+level of its client reaches, and gives the level of each one in its `_meta`,
+under `io.github.inode64/access`.
 
 | Tool | Level | Arguments and operation |
 | --- | --- | --- |

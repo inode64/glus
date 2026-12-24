@@ -3,6 +3,7 @@ package mcpcmd
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -19,19 +20,23 @@ const (
 	statusTool = "status"
 	rootFlag   = "--root"
 	helpdesk   = "helpdesk"
+	maintainer = "maintainer"
 )
 
-// connect serves a policy that offers nothing without a client, and the client helpdesk the level read, and checks
-// the requests for a system that Portage keeps.
+// readTools are the tools of the level read.
+func readTools() []string { return []string{"doctor", "history", "query", "security", statusTool} }
+
+// connect serves a policy that offers nothing without a client, the client helpdesk the level read and maintainer the
+// level backup, and checks the requests for a system that Portage keeps.
 func connect(t *testing.T, version, name string, call caller) *mcp.ClientSession {
 	t.Helper()
 
 	gentoo := t.TempDir()
 	vdbtest.Dir(t, gentoo, "/var/db/pkg")
 
-	read := mcpbridge.LevelRead
+	read, backup := mcpbridge.LevelRead, mcpbridge.LevelBackup
 	policy := mcpbridge.Policy{
-		Clients:        map[string]mcpbridge.Client{helpdesk: {Access: &read}},
+		Clients:        map[string]mcpbridge.Client{helpdesk: {Access: &read}, maintainer: {Access: &backup}},
 		Redact:         nil,
 		Access:         mcpbridge.LevelNone,
 		TimeoutSeconds: 1,
@@ -110,7 +115,7 @@ func TestMCPDiscoveryAndFindings(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 
-	if !slices.Equal(names, []string{"doctor", "history", "query", "security", statusTool}) {
+	if !slices.Equal(names, readTools()) {
 		t.Fatalf("tools of the level read = %v", names)
 	}
 
@@ -209,6 +214,29 @@ func TestMCPRejectsDisabledToolsAndUnknownArguments(t *testing.T) {
 	)
 	if err == nil || calls.Load() != 0 {
 		t.Fatalf("disabled tool ran: %v", err)
+	}
+}
+
+func TestMCPTellsTheLevelOfEachTool(t *testing.T) {
+	t.Parallel()
+
+	client := connect(t, "2026-07-28", maintainer, func(context.Context, mcpbridge.Request) (mcpbridge.Result, error) {
+		return mcpbridge.Result{}, nil
+	})
+
+	listed, err := client.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tools := map[any][]string{}
+	for _, tool := range listed.Tools {
+		tools[tool.Meta[accessMetaKey]] = append(tools[tool.Meta[accessMetaKey]], tool.Name)
+	}
+
+	want := map[any][]string{"read": readTools(), "backup": {"audit", "logs", "plan"}}
+	if !maps.EqualFunc(tools, want, slices.Equal) {
+		t.Errorf("tools by their level = %v; want %v", tools, want)
 	}
 }
 
