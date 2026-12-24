@@ -104,7 +104,7 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 			return strings.TrimPrefix(err.Error(), cli.Quote(file)+" "), true
 		}
 
-		if reason := readonlyReason(readonly, file); reason != "" {
+		if reason := readonlyReason(root, readonly, file); reason != "" {
 			return reason, true
 		}
 
@@ -120,9 +120,14 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 }
 
 // readonlyReason tells why the patterns of config_readonly keep glus from changing file, or nothing when they do not.
-func readonlyReason(patterns []string, file string) string {
+// The pattern and the file may name a directory by two paths, as package.accept_keywords and package.keywords when one
+// is a link to the other.
+func readonlyReason(root *fsroot.Root, patterns []string, file string) string {
 	for _, pattern := range patterns {
 		matched, err := path.Match(pattern, file)
+		if err == nil && !matched {
+			matched, err = path.Match(realDir(root, pattern), realDir(root, file))
+		}
 
 		switch {
 		case err != nil:
@@ -133,6 +138,16 @@ func readonlyReason(patterns []string, file string) string {
 	}
 
 	return ""
+}
+
+// realDir is name with the links of its directory resolved, or as it is when there is no such directory.
+func realDir(root *fsroot.Root, name string) string {
+	dir, err := root.Realpath(path.Dir(name))
+	if err != nil {
+		return name
+	}
+
+	return path.Join(dir, path.Base(name))
 }
 
 // newFixReport is what fixes change and leave, with the ebuilds that kept them from judging a rule.

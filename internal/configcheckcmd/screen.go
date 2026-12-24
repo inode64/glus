@@ -189,7 +189,7 @@ func (s *screen) changeable() (config.Finding, bool) {
 		return found, false
 	}
 
-	if reason := readonlyReason(s.readonly, found.File); reason != "" {
+	if reason := readonlyReason(s.root, s.readonly, found.File); reason != "" {
 		s.status = "not changed: " + cli.Quote(found.File) + " " + reason
 
 		return found, false

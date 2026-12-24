@@ -116,6 +116,33 @@ func TestFixLeavesLinksAndReadonlyFiles(t *testing.T) {
 	}
 }
 
+// TestFixLeavesAReadonlyFileByEachPath holds --fix to the files of config_readonly by the other path that leads to
+// them, with a link among the directories of /etc/portage.
+func TestFixLeavesAReadonlyFileByEachPath(t *testing.T) {
+	t.Parallel()
+
+	const words = "app-misc/foo ~amd64\napp-misc/bar ~amd64\n"
+
+	for _, name := range []string{"/etc/portage/package.keywords", accepted} {
+		tree := system(t)
+		tree.File("/etc/portage/package.keywords/shared", words)
+
+		err := os.Remove(filepath.Join(tree.Dir, accepted))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.Dir, accepted, "package.keywords")
+		tree.File("/etc/portage/glus.yml", "config_readonly:\n  - "+name+"/*\n")
+
+		status, stdout, stderr := run(t, rootFlag, tree.Dir, fixArg)
+		if status != cli.ExitOK || !strings.Contains(stderr, "shared left as it is: matches config_readonly") ||
+			read(t, tree, "/etc/portage/package.keywords/shared") != words {
+			t.Errorf("--fix with %s in config_readonly = %d, stdout %q, stderr %q", name, status, stdout, stderr)
+		}
+	}
+}
+
 // TestFixJudgesWithTheFilesItCannotChange holds --fix to the USE of a package whose flags two files set apart, when the
 // first cannot be read as text or written: the second is judged with that one as it stays.
 func TestFixJudgesWithTheFilesItCannotChange(t *testing.T) {
