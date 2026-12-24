@@ -98,6 +98,10 @@ func (d *doctor) ebuildPermissions(ctx context.Context) finding {
 		return found(name, stateUnknown, "could not read Portage settings", "", nil)
 	}
 
+	if !slices.Contains(strings.Fields(d.portage[featuresVar]), "userpriv") {
+		return found(name, stateSkipped, "root builds: no userpriv in FEATURES", "", nil)
+	}
+
 	locations, err := repo.Locations(d.root, d.portage)
 	if err != nil {
 		return unknown(name, err)
@@ -143,6 +147,10 @@ func (scan *ebuildScan) finding(name, username, away string) finding {
 	if scan.files == 0 && len(scan.denied) == 0 && len(scan.unread) == 0 {
 		return found(name, stateUnknown, "no ebuilds found in the configured repositories", "", nil)
 	}
+
+	// Several overlays may lie below one directory that keeps the build user out.
+	slices.Sort(scan.denied)
+	scan.denied = slices.Compact(scan.denied)
 
 	summary := username + " can read " + cli.Plural(scan.files, "ebuild", "ebuilds")
 	result := tally(name, summary, "inaccessible path", "inaccessible paths",

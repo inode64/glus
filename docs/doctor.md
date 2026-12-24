@@ -94,9 +94,10 @@ versions that have never been installed. It uses the file modes and the local
 account and groups of the build user (`portage` by default, configurable with
 `PORTAGE_USERNAME` and `PORTAGE_GRPNAME`). Both `0644` and `0664` allow reading
 an ebuild. A more restrictive mode can work too, depending on the owner and
-group. Each finding gives the path and mode. The check does not evaluate ACLs
-or run ebuilds. It skips unmounted repositories and reports an incomplete
-scan if it cannot inspect a path.
+group. Each finding gives the path and mode. Without `userpriv` in `FEATURES`,
+root builds and the check is `skipped`. It does not evaluate ACLs or run
+ebuilds. It skips unmounted repositories and reports an incomplete scan if it
+cannot inspect a path.
 
 `eapi` counts the packages of an EAPI that `layout.conf` deprecates, which the
 tree still uses, without asking for attention: building them again changes
@@ -130,11 +131,11 @@ clean](kernel.md) removes the old ones.
 
 On a system whose tree another host shares, listed in fstab for glus update to
 mount while it runs (`mount: auto`), the checks that read the tree, `profile`,
-`tree`, `etc-update`, `no-ebuild`, `masked`, `eapi` and `binpkgs`, are `skipped` while it is not
-mounted: below the mount point is no tree, or an old one. So is `binpkgs` while
-a shared tree that holds `PKGDIR` is not mounted. `free-space` leaves
-out the directories below it, and a shared tree that is too old asks for the
-host that shares it, which syncs it.
+`tree`, `etc-update`, `ebuild-permissions`, `no-ebuild`, `masked`, `eapi` and
+`binpkgs`, are `skipped` while it is not mounted: below the mount point is no
+tree, or an old one. So is `binpkgs` while a shared tree that holds `PKGDIR` is
+not mounted. `free-space` leaves out the directories below it, and a shared tree
+that is too old asks for the host that shares it, which syncs it.
 
 `masked` tells the installed packages that a `package.mask` masks, of a
 repository, of the profile or of `/etc/portage`: a repository masks a package

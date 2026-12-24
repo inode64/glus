@@ -44,7 +44,7 @@ func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 	fix := newFixture(t, conf)
 	fix.sys.root = tree.Dir
 	fix.sys.owner = func(fs.FileInfo) (uint32, uint32) { return 250, 250 }
-	fix.portageSettings(t, "sandbox\n\n\n\n\n")
+	fix.portageSettings(t, "sandbox userpriv\n\n\n\n\n")
 
 	return fix, tree
 }
@@ -152,6 +152,39 @@ func TestDoctorChecksEbuildsAsTheBuildUser(t *testing.T) {
 		overlay+"/app-misc/group/group-1.ebuild (mode 0604): portage cannot read")
 	assertLacks(t, got.stdout, "public-1.ebuild", "shared-1.ebuild", "writable-1.ebuild", "kept-1.ebuild",
 		"other-1.ebuild", "example-1.ebuild")
+}
+
+func TestDoctorChecksEbuildsForTheBuildsWithoutPrivileges(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	fix.sys.owner = func(info fs.FileInfo) (uint32, uint32) {
+		if info.Name() == "closed" {
+			return 0, 0
+		}
+
+		return 250, 250
+	}
+
+	for _, name := range []string{"one", "two"} {
+		tree.Repo(name, "/srv/closed/"+name, portagetest.Main)
+		tree.Ebuild(name, "app-misc/kept-1", nil)
+	}
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "attention  ebuild-permissions: 1 inaccessible path;")
+
+	if count := strings.Count(got.stdout, "/srv/closed (mode 0700): portage cannot enter"); count != 1 {
+		t.Errorf("the closed directory shows %d times in:\n%s", count, got.stdout)
+	}
+
+	// Without userpriv, root builds, who reads every ebuild.
+	fix.portageSettings(t, "sandbox\n\n\n\n\n")
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "skipped    ebuild-permissions: root builds: no userpriv in FEATURES")
 }
 
 func TestDoctorChecksTheTargetOfAnEbuildInALegacyOverlay(t *testing.T) {
@@ -290,7 +323,7 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	fix.write(t, "packages/app-misc/leaving-2.gpkg.tar", "")
 	fix.write(t, "packages/app-misc/other/other-2-1.gpkg.tar", "")
 	fix.write(t, "packages/Packages", "")
-	fix.portageSettings(t, "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
+	fix.portageSettings(t, "sandbox userpriv buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n"+
 		filepath.Join(
 			fix.dir,
 			"distfiles",
@@ -412,7 +445,7 @@ func TestDoctorLeavesATreeThatIsNotMountedAlone(t *testing.T) {
 	fix, tree := doctorFixture(t, "")
 	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
 		time.Now().Add(-10*24*time.Hour).Format(time.RFC1123Z)+"\n")
-	fix.portageSettings(t, "sandbox\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
+	fix.portageSettings(t, "sandbox userpriv\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
 	fix.behave(t, "findmnt", `case "$*" in
 *'--output TARGET'*) printf '%s\n' /home `+portagetest.MainLocation+` ;;
 *'--output FSTYPE'*) printf 'nfs\n' ;;
@@ -492,7 +525,7 @@ func TestDoctorTellsTheBinaryPackagesThatAClientLacks(t *testing.T) {
 	fix.write(t, "packages/app-misc/kept-1.gpkg.tar", "")
 	fix.write(t, "packages/app-misc/other/other-3-1.gpkg.tar", "")
 	fix.write(t, "packages/app-misc/other-2.1.tbz2", "")
-	fix.portageSettings(t, "sandbox\n"+packages+"\n\n\n--usepkg-exclude app-misc/local\n")
+	fix.portageSettings(t, "sandbox userpriv\n"+packages+"\n\n\n--usepkg-exclude app-misc/local\n")
 
 	// The versions that have a binary package tell an update to install from a package that never had one.
 	got := fix.doctor(t)
@@ -519,7 +552,7 @@ func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
 	const packages = "/var/cache/binpkgs"
 
 	fix, _ := doctorFixture(t, "")
-	fix.portageSettings(t, "sandbox buildpkg\n"+packages+"\n\n\n\n")
+	fix.portageSettings(t, "sandbox userpriv buildpkg\n"+packages+"\n\n\n\n")
 	fix.behave(t, "findmnt", `case "$*" in
 *'--output TARGET'*) printf '%s\n' /home `+packages+` ;;
 *'--output FSTYPE'*) printf 'nfs\n' ;;
@@ -556,7 +589,7 @@ func TestDoctorFindsTheBinaryPackagesThroughALinkedPkgdir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fix.portageSettings(t, "sandbox buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n\n\n\n")
+	fix.portageSettings(t, "sandbox userpriv buildpkg\n"+filepath.Join(fix.dir, "packages")+"\n\n\n\n")
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  ok         binpkgs: every installed package has its binary package in ")
