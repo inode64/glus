@@ -42,14 +42,14 @@ and with --no-interactive or --json, it writes them and changes nothing.
     aside; in package.use the flags of each NAME: come after the others, and in make.conf ${USE} first; lines
     are 130 columns at most, with each comment above its rule;
   - it takes away a value that a later one undoes or repeats, what comes before "-*", a line that repeats
-    another, the USE flags that no version of the package declares, or no ebuild for make.conf, and unless
-    --keep-redundant, those whose USE the rest of the configuration already gives;
+    another but in package.env, the USE flags that no version of the package declares, or no ebuild for
+    make.conf, and unless --keep-redundant, those whose USE the rest of the configuration already gives;
   - it leaves a file whose new content would change, as glus computes it, the USE, keywords, masks, licenses or
     files of package.env of a version, and links, the files of config_readonly and those it cannot read as text
     or write.
 It copies the files it changes into /etc/portage.before-config-fix-DATE first. It writes them all or none: when one
-of them changed since the review, or cannot be written, the others stay as they are. While the metadata of an
-ebuild of the repositories cannot be read, no flag of make.conf is taken away.
+of them changed since the review, or cannot be written, the others stay as they are. It leaves the flags of
+make.conf that an ebuild whose metadata cannot be read may declare, and those of package.use for its package.
 
 Options:
   --root DIR          review the system mounted at DIR instead of /
@@ -66,7 +66,7 @@ follows on standard error, after the lines that the list deleted and the files i
 
 Keys of the list: ↑↓ PgUp PgDn Home End move, Enter edits the file at the line of the finding, d deletes the line,
 q quits. The editor saves with Ctrl-S and leaves with Esc. The files that config_readonly of glus.yml matches are
-shown and not changed.
+shown and not changed, neither here nor by --fix.
 
 Exit status: 0 nothing to review, 1 some lines to review, or with --diff and --fix, changes not written, 2 usage
 or configuration errors, 3 incomplete: the ebuilds of a package could not be read, and its entries were not

@@ -106,7 +106,7 @@ func WorldKeep(dir string) ([]string, error) {
 }
 
 // ConfigReadonly are the shell patterns of config_readonly in glus.yml in dir, or else glus.conf: the package files
-// that the list of glus config-check shows but does not change, such as those that a configuration manager writes.
+// that glus config-check shows but does not change, such as those that a configuration manager writes.
 func ConfigReadonly(dir string) ([]string, error) {
 	return listSetting(dir, "config_readonly")
 }

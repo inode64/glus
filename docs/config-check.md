@@ -62,8 +62,9 @@ glus config-check: 3 lines to review, of 526 lines
 
 The files that a configuration manager writes, and that a change by hand would
 set apart from it, can be shown and not changed: `config_readonly` in
-`glus.yml` lists them as shell patterns, and the list refuses Enter and `d` on
-them with a note. When `glus.yml` cannot be read, it changes no file:
+`glus.yml` lists them as shell patterns, the list refuses Enter and `d` on them
+with a note, and `--fix` leaves them. When `glus.yml` cannot be read, glus
+changes no file:
 
 ```yaml
 config_readonly:
