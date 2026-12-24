@@ -259,17 +259,8 @@ func (s *screen) addExclusion(line string, file eclean.File) (string, error) {
 		return "", err
 	}
 
-	info, err := os.Stat(host)
-	if errors.Is(err, fs.ErrNotExist) {
-		info, err = nil, nil
-	}
-
-	var content []byte
-	if err == nil && info != nil {
-		content, err = os.ReadFile(host) //nolint:gosec // The exclusion file of the system, or the one of -e.
-	}
-
-	if err != nil {
+	content, err := os.ReadFile(host) //nolint:gosec // The exclusion file of the system, or the one of -e.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 
@@ -289,7 +280,7 @@ func (s *screen) addExclusion(line string, file eclean.File) (string, error) {
 		return "", fmt.Errorf("%s: %s: %w", name, cli.Quote(file.Name), errUnnamed)
 	}
 
-	return name, atomicfile.Write(host, content, info)
+	return name, atomicfile.Replace(host, content)
 }
 
 // exclusionFile is the name of the exclusion file that a adds to, and its path on the running system. The links of
