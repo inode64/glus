@@ -47,14 +47,18 @@ the directory of its category, or under another name than its version.
 ## The exclusion file
 
 `/etc/eclean/distfiles.exclude` and `/etc/eclean/packages.exclude` keep the
-files of the packages that they name, one a line:
+files of the packages that they name, one a line. A comment is a line of its
+own:
 
 ```text
-# a comment
-app-misc/foo        # this package
-dev-util            # a category; dev-util/* too
-!dev-util/spare     # a package of a kept category that goes all the same
-^firmware-          # a distfile whose name starts with this
+# this package
+app-misc/foo
+# a category; dev-util/* too
+dev-util
+# a package of a kept category that goes all the same
+!dev-util/spare
+# a distfile whose name starts with this
+^firmware-
 ```
 
 A line that names no category or package is a regular expression that keeps
