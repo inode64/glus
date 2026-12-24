@@ -313,14 +313,20 @@ func (d *doctor) unattended(ctx context.Context) finding {
 		return found(name, stateOK, "not installed: only glus update upgrades the system", "", nil)
 	}
 
-	output, succeeded := runOutput(ctx, d.env, d.sys.aptConfig, "shell", "ENABLED", "APT::Periodic::Unattended-Upgrade")
+	output, succeeded := runOutput(ctx, d.env, d.sys.aptConfig, "shell", "DAILY", "APT::Periodic::Enable", "ENABLED",
+		"APT::Periodic::Unattended-Upgrade")
 	if !succeeded {
 		return found(name, stateUnknown, "apt-config failed", "", nil)
 	}
 
-	// apt-config shell writes ENABLED='1' for a value, and nothing without one.
-	value := strings.Trim(strings.TrimPrefix(strings.TrimSpace(output), "ENABLED="), "'")
-	if value == "" || value == "0" {
+	// apt-config shell writes ENABLED='1' for a value, and nothing without one. The daily run of apt starts
+	// unattended-upgrades, unless its own setting is 0.
+	settings := strings.Fields(output)
+	if slices.Contains(settings, "DAILY='0'") || !slices.ContainsFunc(settings, func(setting string) bool {
+		value, found := strings.CutPrefix(setting, "ENABLED=")
+
+		return found && value != "'0'" && value != "''"
+	}) {
 		return found(name, stateOK, "not enabled: only glus update upgrades the system", "", nil)
 	}
 

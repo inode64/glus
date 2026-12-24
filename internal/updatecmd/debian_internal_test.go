@@ -535,6 +535,27 @@ func TestDebianDoctorChecksAptAndDpkg(t *testing.T) {
 	}
 }
 
+// The daily run of apt, which starts unattended-upgrades, ends at once with APT::Periodic::Enable at 0.
+func TestDebianDoctorTellsWhenTheDailyRunOfAptIsOff(t *testing.T) {
+	t.Parallel()
+
+	fix := debianDoctorFixture(t)
+	fix.behave(t, aptConfigFn, `shift
+while [ $# -gt 0 ]; do
+	case $2 in
+	APT::Periodic::Enable) echo "$1='0'" ;;
+	APT::Periodic::Unattended-Upgrade) echo "$1='1'" ;;
+	esac
+	shift 2
+done`)
+
+	assertContains(
+		t,
+		fix.doctor(t).stdout,
+		"\n  ok         unattended-upgrades: not enabled: only glus update upgrades the system\n",
+	)
+}
+
 func TestDebianDoctorInAContainer(t *testing.T) {
 	t.Parallel()
 
