@@ -350,6 +350,28 @@ app-misc/stars ~*
 	}
 }
 
+// TestALineWithoutKeywordsAddsNothingToOthersOfItsAtom holds the keywords of an atom to those of all its lines, which
+// Portage joins, package.keywords first: a bare line stands for the testing keywords only when no other has any.
+func TestALineWithoutKeywordsAddsNothingToOthersOfItsAtom(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywordsVar: testingKeywords})
+	tree.Ebuild(portagetest.Main, "app-misc/bar-1", map[string]string{keywordsVar: testingKeywords})
+	tree.File("/etc/portage/package.keywords", "app-misc/foo\napp-misc/bar\n")
+	tree.File("/etc/portage/package.accept_keywords", "app-misc/foo ~arm\napp-misc/bar\n")
+
+	cfg := load(t, tree)
+
+	if got := masks(t, cfg, "app-misc/foo-1", portagetest.Main); got != "keyword "+testingKeywords {
+		t.Errorf("foo-1: %q; want ~arm alone accepted", got)
+	}
+
+	if got := masks(t, cfg, "app-misc/bar-1", portagetest.Main); got != "" {
+		t.Errorf("bar-1: %q; want it accepted", got)
+	}
+}
+
 func TestEbuildWithoutKeywordsNeedsDoubleStar(t *testing.T) {
 	t.Parallel()
 

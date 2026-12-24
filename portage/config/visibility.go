@@ -97,8 +97,8 @@ func (c *Config) missingKeywordsFrom(match atom.Match, keywords []string, user b
 
 	var extra []string
 
-	// A line without keywords accepts the testing keywords of the stable ones: those of ACCEPT_KEYWORDS for the
-	// profile's lines, those of the profile for the user's, as in Portage.
+	// An atom without keywords in any of its lines accepts the testing keywords of the stable ones: those of
+	// ACCEPT_KEYWORDS for the profile's lines, those of the profile for the user's, as in Portage.
 	defaults := map[*depIndex][]string{c.acceptKeywords: c.userDefaultKeywords}
 	for _, index := range c.profileAcceptKeywords {
 		defaults[index] = testingOf(c.keywords)
@@ -110,11 +110,14 @@ func (c *Config) missingKeywordsFrom(match atom.Match, keywords []string, user b
 	}
 
 	for _, index := range indexes {
-		for _, found := range index.bySpecificity(match) {
-			if len(found.values) == 0 {
+		entries := index.bySpecificity(match)
+		for _, found := range entries {
+			extra = append(extra, found.values...)
+
+			if !slices.ContainsFunc(entries, func(other entry) bool {
+				return other.first == found.first && len(other.values) > 0
+			}) {
 				extra = append(extra, defaults[index]...)
-			} else {
-				extra = append(extra, found.values...)
 			}
 		}
 	}
