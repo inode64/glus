@@ -341,25 +341,40 @@ func (j *job) clientPackages() ([]string, bool) {
 	for _, destination := range fields(j.set.clients) {
 		host := machine{destination: destination}
 
-		list, status := j.read(host.argv("find", vdb.DatabaseDir, "-mindepth", "2", "-maxdepth", "2", "-type", "d"), 0)
-		if status != 0 {
+		// find follows a link that it gets as its argument only when a slash ends it.
+		list, status := j.read(
+			host.argv("find", vdb.DatabaseDir+"/", "-mindepth", "2", "-maxdepth", "2", "-type", "d"), 0,
+		)
+		packages := installedIn(list)
+
+		// Every client has packages: one that names none did not tell them. A plan asks no client.
+		if status != 0 || len(packages) == 0 && !j.run.dryRun && !j.run.debug {
 			j.run.error(destination + ": unable to tell its installed packages")
 
 			return nil, false
 		}
 
-		for line := range strings.Lines(list) {
-			cpv, err := parseInstalled(strings.TrimSpace(line))
-			if err == nil {
-				theirs = append(theirs, cpv.CP())
-			}
-		}
+		theirs = append(theirs, packages...)
 	}
 
 	slices.Sort(theirs)
 	j.theirs, j.clientsRead = slices.Compact(theirs), true
 
 	return j.theirs, true
+}
+
+// installedIn are the packages, as category/name, of list, a directory of the installed-package database a line.
+func installedIn(list string) []string {
+	var packages []string
+
+	for line := range strings.Lines(list) {
+		cpv, err := parseInstalled(strings.TrimSpace(line))
+		if err == nil {
+			packages = append(packages, cpv.CP())
+		}
+	}
+
+	return packages
 }
 
 // parseInstalled reads a directory of the installed-package database, as /var/db/pkg/category/name-version.

@@ -153,5 +153,5 @@ installed (`--exclude=category/name`), since the host builds it for them, and
 clients have (`glus eclean -e`), after those of
 `/etc/eclean/packages.exclude`, which `-e` would no longer read; see
 [eclean.md](eclean.md). The packages of each client are read before the host is
-cleaned: a client that cannot tell them stops the cleaning, and nothing is
-removed.
+cleaned: a client that cannot tell them, or that names none, stops the
+cleaning, and nothing is removed.

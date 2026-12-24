@@ -46,7 +46,7 @@ printf '%s: %s\n' "$dest" "$*" >>"$FAKES/remote"
 [ ! -f "$FAKES/client.sh" ] || . "$FAKES/client.sh"
 case "$*" in
 /usr/local/sbin/keeps) exit 1 ;;
-"find /var/db/pkg "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
+"find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
 "findmnt "*) printf '/usr/portage\n/home\n' ;;
 "mountpoint "* | "command -v sermoctl") exit 1 ;;
 "glus revdep "*) printf 'Your system is consistent\n' ;;
@@ -478,7 +478,7 @@ func TestTheHostKeepsThePackagesWhateverTheirNames(t *testing.T) {
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
 	fix.sys.root = root
 	fix.write(t, "client.sh", `case "$*" in
-"find /var/db/pkg "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
+"find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
 esac`)
 	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
@@ -499,6 +499,21 @@ func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 	assertStatus(t, got, refused)
 	assertContains(t, got.stderr, vm1+": unable to tell its installed packages", "Depclean skipped")
 	assertLacks(t, allCalls(t, fix), "--depclean")
+}
+
+// A client that answers without a package, as find does for a link that no slash ends, would have the host remove
+// what it builds for it.
+func TestTheHostCleansNothingWhenAClientTellsNoPackages(t *testing.T) {
+	t.Parallel()
+
+	fix := localDepclean(t, twoClients, "")
+	fix.write(t, "client.sh", `case "$*" in "find "*) exit 0 ;; esac`)
+
+	got := fix.run(t, colorOff, quietFlag)
+	assertStatus(t, got, refused)
+	assertContains(t, got.stderr, vm1+": unable to tell its installed packages", "Depclean skipped")
+	assertLacks(t, allCalls(t, fix), "--depclean", ecleanCall)
+	assertContains(t, fix.read(t, "remote"), "find /var/db/pkg/ -mindepth 2")
 }
 
 func TestRemoteWords(t *testing.T) {
