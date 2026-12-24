@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -309,11 +310,15 @@ func (s *system) local() ([]setting, error) {
 // keepInit keeps the init of sysvinit in /sbin while systemd has not started the system: the profiles of systemd
 // put that of systemd there, and with it neither OpenRC would start the system again nor reboot would work.
 func (s *system) keepInit() ([]setting, error) {
-	for _, pkg := range s.packages {
-		if pkg.CPV.CP() != systemdPackage {
-			continue
-		}
+	installed := vdb.ByCP(s.packages)[systemdPackage]
+	if len(installed) == 0 {
+		// The first conversion installs it: the lines of package.use for its newest version are those that count.
+		category, name, _ := strings.Cut(systemdPackage, "/")
+		newest := atom.CPV{Category: category, Name: name, Version: "9999", Revision: ""}
+		installed = []vdb.Package{{CPV: newest, Slot: atom.Slot{Main: "0", Sub: ""}, Repo: ""}}
+	}
 
+	for _, pkg := range installed {
 		if s.turnedOff(pkg, sysvUtils) != "" ||
 			slices.Contains(s.database.Flags(pkg), vdb.Flag{Name: sysvUtils, Enabled: true}) {
 			return nil, nil

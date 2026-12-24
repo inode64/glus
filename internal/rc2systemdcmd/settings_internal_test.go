@@ -187,10 +187,15 @@ func TestPackageUseKeepsItsLines(t *testing.T) {
 	const line = "sys-apps/systemd -sysv-utils\n"
 
 	for text, want := range map[string]string{
-		"":                         line,
-		"app-misc/tool flag":       "app-misc/tool flag\n" + line,
-		"app-misc/tool -flag\n":    "app-misc/tool -flag\n" + line,
-		line + "app-misc/tool a\n": line + "app-misc/tool a\n" + line,
+		"":                       line,
+		"app-misc/tool flag":     "app-misc/tool flag\n" + line,
+		"app-misc/tool -flag\n":  "app-misc/tool -flag\n" + line,
+		"sys-apps/systemd ssl\n": "sys-apps/systemd ssl\n" + line,
+		// The configuration already keeps the flag off, before systemd is installed.
+		line + "app-misc/tool a\n":             "",
+		"*/* -sysv-utils\n":                    "",
+		">=sys-apps/systemd-250 -sysv-utils\n": "",
+		line + "sys-apps/systemd sysv-utils\n": line + "sys-apps/systemd sysv-utils\n" + line,
 	} {
 		fix := newFixture(t)
 		fix.tree.File(packageUse, text)
