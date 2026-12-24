@@ -26,10 +26,7 @@ const (
 	Systemd = "systemd"
 )
 
-const (
-	mergingPrefix = "-MERGING-"
-	stateDirMode  = 0o755
-)
+const stateDirMode = 0o755
 
 // Installed is the newest installed version of pkg, a "category/name", in the tree at root, or empty.
 func Installed(root *fsroot.Root, pkg string) (string, error) {
@@ -47,10 +44,6 @@ func Installed(root *fsroot.Root, pkg string) (string, error) {
 	newest := ""
 
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), mergingPrefix) {
-			continue
-		}
-
 		cpv, err := atom.ParsePF(category, entry.Name())
 		if err != nil || cpv.Name != name {
 			continue

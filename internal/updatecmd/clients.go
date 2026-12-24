@@ -2,7 +2,6 @@ package updatecmd
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
@@ -473,18 +471,7 @@ func (j *job) ecleanExclusions(only []string) (string, error) {
 
 // installedHere are the packages, as category/name, that this system has installed.
 func (j *job) installedHere() ([]string, error) {
-	root, err := fsroot.New(j.sys.root)
-	if err != nil {
-		return nil, err
-	}
-
-	database, err := vdb.Open(root)
-	if err != nil {
-		return nil, err
-	}
-
-	// Reading the packages takes moments: the run stops between its commands, not within them.
-	packages, err := database.Packages(context.Background())
+	packages, err := installedPackages(j.sys.root)
 	if err != nil {
 		return nil, err
 	}
