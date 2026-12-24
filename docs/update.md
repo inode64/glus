@@ -243,7 +243,7 @@ does, and how long the merges that the command listed and have not begun are
 expected to take, one after another:
 
 ```text
-Running: step 6, for 25m10s: emerge -v -1 --keep-going --fail-clean y -uDN world --complete-graph=y --with-bdeps=y
+Running: step 6, for 25m10s: emerge -v -1 --keep-going --fail-clean y --ask=n -uDN world --complete-graph=y --with-bdeps=y
   Log: /var/log/glus/run-20261204T020000Z-812/command-6-1823641.log
   Merge of sys-devel/gcc-14.3.0 (3 of 12), for 10m0s: about 20m25s left by the median of its last 3 merges of 14.3.0
   Still to merge: about 41m30s for 8 of 9 packages, merged one after another
