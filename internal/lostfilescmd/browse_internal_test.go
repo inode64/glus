@@ -776,6 +776,31 @@ func TestListDeletesTheSelection(t *testing.T) {
 	}
 }
 
+// A selected link goes before the unit that it leads to, here through the link /lib, and before the directory of the
+// unit, whatever the order of the list.
+func TestListDeletesAServiceLinkBeforeItsUnit(t *testing.T) {
+	t.Parallel()
+
+	// From Z to A, the unit comes first; from the oldest, its directory.
+	for _, order := range [][]string{{"n", "g"}, {"t", "t", "g"}} {
+		dir, mountinfo := lostfilestest.Tree(t)
+		vdbtest.File(t, dir, "/usr/lib/systemd/system/old.service", "[Service]\nExecStart=/bin/true\n")
+		vdbtest.Link(t, dir, "/etc/systemd/system/multi-user.target.wants/old.service",
+			"/lib/systemd/system/old.service")
+
+		list, root, scanner := scanList(t, dir, mountinfo, "--expand", "--no-default-rules", "/etc/systemd",
+			"/usr/lib/systemd")
+		list.actions = systemActions{scanner: scanner, root: root}
+
+		press(t, list, order...)
+		press(t, list, tui.KeyShiftEnd, "d", "y")
+
+		if list.status != "deleted 5 paths" {
+			t.Errorf("in the order %q: %q", order, list.status)
+		}
+	}
+}
+
 // With --expand, the paths that a directory holds are selected with it, and go with it.
 func TestListDeletesADirectoryWithItsSelectedContents(t *testing.T) {
 	t.Parallel()

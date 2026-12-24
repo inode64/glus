@@ -93,7 +93,9 @@ type page struct {
 // item is a lost path of the list, with its owner as names.
 type item struct {
 	owner string
-	event lostfiles.Event
+	// target is the path that a symbolic link leads to, with the links above it resolved, as those of the scan are.
+	target string
+	event  lostfiles.Event
 }
 
 // idleNames is what names a deleted path in services that neither run nor start.
@@ -573,64 +575,54 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 // removeMany deletes the selected paths from first to last, one after the other: each is checked as a deletion of
 // one path, and a refused one stays on the list.
 func (b *browser) removeMany(ctx context.Context, first, last int, redraw func()) {
-	events := make([]lostfiles.Event, 0, last-first+1)
-	for _, entry := range b.items[first : last+1] {
-		events = append(events, entry.event)
-	}
-
-	amount := cli.Human(bytesIn(b.items[first : last+1]))
-	what := countPaths(len(events)) + ", " + amount + " in all"
+	items := slices.Clone(b.items[first : last+1])
+	amount := cli.Human(bytesIn(items))
+	what := countPaths(len(items)) + ", " + amount + " in all"
 
 	removal := &question{
 		text: "delete " + what,
 		run: func(ctx context.Context, redraw func()) string {
-			deleted, gone, refused, idle := b.removeEach(ctx, events, redraw)
+			deleted, gone, refused, idle := b.removeEach(ctx, items, redraw)
 			// The path after the deleted ones takes the place of the first.
 			b.cursor = max(min(first, len(b.items)-1), 0)
 
 			switch {
 			case len(refused) > 0:
-				b.showDeletions(fmt.Sprintf("%d of %d paths not deleted", len(refused), len(events)), refused, idle)
+				b.showDeletions(fmt.Sprintf("%d of %d paths not deleted", len(refused), len(items)), refused, idle)
 			case len(idle) > 0:
 				b.showDeletions("deleted "+countPaths(deleted)+", some "+namedByIdle, nil, idle)
 			}
 
-			return deletedSummary(deleted, gone, len(events), refused)
+			return deletedSummary(deleted, gone, len(items), refused)
 		},
 	}
 
 	b.remove(
 		ctx,
 		removal,
-		"Delete the "+strconv.Itoa(len(events))+" selected paths, "+amount+" in all?",
+		"Delete the "+strconv.Itoa(len(items))+" selected paths, "+amount+" in all?",
 		redraw,
 	)
 }
 
-// A link may point to a child of a selected directory. Only the selected entry can be scheduled.
-func selectedLinks(events []lostfiles.Event) map[int][]int {
-	selected := make(map[string]int, len(events))
-	for index, event := range events {
-		selected[event.Path] = index
+// selectedLinks tells, by their indices, which links of items lead to each other one or, for a directory, to a path
+// below it: with one of them left, its deletion would be refused as in use.
+func selectedLinks(items []item) map[int][]int {
+	selected := make(map[string]int, len(items))
+	for index, entry := range items {
+		selected[entry.event.Path] = index
 	}
 
 	links := map[int][]int{}
 
-	for index, event := range events {
-		target := event.Target
-		if target == "" {
+	for index, entry := range items {
+		if entry.target == "" {
 			continue
 		}
 
-		if !path.IsAbs(target) {
-			target = path.Join(path.Dir(event.Path), target)
-		}
-
-		for name := range fsroot.Up(path.Clean(target)) {
+		for name := range fsroot.Up(entry.target) {
 			if dest, found := selected[name]; found {
 				links[dest] = append(links[dest], index)
-
-				break
 			}
 		}
 	}
@@ -640,14 +632,14 @@ func selectedLinks(events []lostfiles.Event) map[int][]int {
 
 // A selected service link can keep another selected path in use. Visit the link first even when it points
 // to another link. The scan only determines the order: each deletion still checks the live tree.
-func removalOrder(events []lostfiles.Event) []lostfiles.Event {
-	links := selectedLinks(events)
+func removalOrder(items []item) []item {
+	links := selectedLinks(items)
 	if len(links) == 0 {
-		return events
+		return items
 	}
 
-	ordered := make([]lostfiles.Event, 0, len(events))
-	seen := make([]bool, len(events))
+	ordered := make([]item, 0, len(items))
+	seen := make([]bool, len(items))
 
 	var visit func(int)
 
@@ -662,9 +654,9 @@ func removalOrder(events []lostfiles.Event) []lostfiles.Event {
 			visit(link)
 		}
 
-		ordered = append(ordered, events[index])
+		ordered = append(ordered, items[index])
 	}
-	for index := range events {
+	for index := range items {
 		visit(index)
 	}
 
@@ -674,7 +666,7 @@ func removalOrder(events []lostfiles.Event) []lostfiles.Event {
 // removeEach reports how many entries it deleted, those that went with a directory above them included, how many links
 // had already gone, why it did not delete the others, and what names the deleted ones in services that do not run. It
 // stops when ctx ends.
-func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, int, []error,
+func (b *browser) removeEach(ctx context.Context, items []item, redraw func()) (int, int, []error,
 	[]idleNames,
 ) {
 	var (
@@ -685,12 +677,14 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 
 	removed := map[string]bool{}
 
-	for index, event := range removalOrder(events) {
+	for index, entry := range removalOrder(items) {
+		event := entry.event
+
 		if ctx.Err() != nil {
 			break
 		}
 
-		b.status = fmt.Sprintf("working: delete %d of %d, %s", index+1, len(events), displayName(event))
+		b.status = fmt.Sprintf("working: delete %d of %d, %s", index+1, len(items), displayName(event))
 
 		redraw()
 

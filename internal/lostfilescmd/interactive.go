@@ -19,6 +19,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/pkgdb"
 )
 
 var errLinkGone = errors.New("link already absent")
@@ -209,7 +210,12 @@ func collect(ctx context.Context, scanner *lostfiles.Scanner, root *fsroot.Root,
 			return notes.event(event)
 		}
 
-		list.items = append(list.items, item{owner: names.Of(event.Info), event: event})
+		target := event.Target
+		if target != "" {
+			target = pkgdb.LinkTarget(root, event.Path, target)
+		}
+
+		list.items = append(list.items, item{owner: names.Of(event.Info), target: target, event: event})
 
 		return nil
 	})
