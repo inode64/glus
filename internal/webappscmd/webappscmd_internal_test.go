@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	cloudDir   = "/var/www/cloud/htdocs"
-	mailDir    = "/var/www/mail/htdocs"
-	erpDir     = "/var/www/erp/htdocs"
-	pretendArg = "--pretend"
-	occUpgrade = "php occ upgrade"
+	cloudDir     = "/var/www/cloud/htdocs"
+	mailDir      = "/var/www/mail/htdocs"
+	erpDir       = "/var/www/erp/htdocs"
+	pretendArg   = "--pretend"
+	configDirArg = "--config-dir"
+	occUpgrade   = "php occ upgrade"
 	// maintenanceOff ends the maintenance mode that occ upgrade keeps when it found it on.
 	maintenanceOff = "php occ maintenance:mode --off"
 	stopCmd        = "rc-service listmonk stop"
@@ -110,7 +111,7 @@ func runFixture(ctx context.Context, t *testing.T, dir string, exec *fakeExecuto
 
 	var stdout, stderr bytes.Buffer
 
-	args = append([]string{"--config-dir", dir + webapps.DefaultConfigDir}, args...)
+	args = append([]string{configDirArg, dir + webapps.DefaultConfigDir}, args...)
 	status := run(ctx, args, &stdout, &stderr, system{exec: exec, client: nil, root: dir, env: nil})
 
 	return result{stdout: stdout.String(), stderr: stderr.String(), ran: exec.ran, status: status}
@@ -415,23 +416,23 @@ func TestInterruptedRunStops(t *testing.T) {
 	}
 }
 
-// cancellingExecutor cancels the run when it runs the command cancelAt.
-type cancellingExecutor struct {
-	cancel   context.CancelFunc
-	fake     *fakeExecutor
-	cancelAt string
+// hookedExecutor calls hook when it runs the command hookAt.
+type hookedExecutor struct {
+	hook   func()
+	fake   *fakeExecutor
+	hookAt string
 }
 
-func (c *cancellingExecutor) run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error) {
-	if cmd.String() == c.cancelAt {
-		c.cancel()
+func (h *hookedExecutor) run(ctx context.Context, cmd *command, out, errOut io.Writer) (int, error) {
+	if cmd.String() == h.hookAt {
+		h.hook()
 	}
 
-	return c.fake.run(ctx, cmd, out, errOut)
+	return h.fake.run(ctx, cmd, out, errOut)
 }
 
-func (c *cancellingExecutor) succeeds(cmd *command) bool {
-	return c.fake.succeeds(cmd)
+func (h *hookedExecutor) succeeds(cmd *command) bool {
+	return h.fake.succeeds(cmd)
 }
 
 func TestAnInterruptStartsTheStoppedServices(t *testing.T) {
@@ -441,16 +442,42 @@ func TestAnInterruptStartsTheStoppedServices(t *testing.T) {
 	defer cancel()
 
 	fake := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
-	exec := &cancellingExecutor{cancel: cancel, fake: fake, cancelAt: stopCmd}
+	exec := &hookedExecutor{hook: cancel, fake: fake, hookAt: stopCmd}
 
 	var stdout bytes.Buffer
 
 	dir := fixture(t)
-	status := run(ctx, []string{"--config-dir", dir + webapps.DefaultConfigDir, "listmonk-bin"}, &stdout, io.Discard,
+	status := run(ctx, []string{configDirArg, dir + webapps.DefaultConfigDir, "listmonk-bin"}, &stdout, io.Discard,
 		system{exec: exec, client: nil, root: dir, env: nil})
 
 	if status != cli.ExitIncomplete || !slices.Equal(fake.ran, []string{stopCmd, startCmd}) {
 		t.Errorf("status %d, ran %v:\n%s", status, fake.ran, stdout.String())
+	}
+}
+
+func TestAServiceThatAFailedStopEndedStartsAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		// after are the status commands that succeed after the failed stop.
+		after, ran []string
+	}{
+		{after: nil, ran: []string{stopCmd, startCmd}},
+		{after: []string{statusCmd}, ran: []string{stopCmd}},
+	} {
+		fake := &fakeExecutor{status: map[string]int{stopCmd: 1}, running: []string{statusCmd}, ran: nil}
+		exec := &hookedExecutor{hook: func() { fake.running = test.after }, fake: fake, hookAt: stopCmd}
+
+		var stdout bytes.Buffer
+
+		dir := fixture(t)
+		status := run(t.Context(), []string{configDirArg, dir + webapps.DefaultConfigDir, "listmonk-bin"}, &stdout,
+			io.Discard, system{exec: exec, client: nil, root: dir, env: nil})
+
+		if status != cli.ExitFound || !slices.Equal(fake.ran, test.ran) ||
+			!strings.Contains(stdout.String(), stopCmd+" exited with 1\n") {
+			t.Errorf("status %d, ran %q; want %q:\n%s", status, fake.ran, test.ran, stdout.String())
+		}
 	}
 }
 

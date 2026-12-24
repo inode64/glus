@@ -426,7 +426,8 @@ func (s *session) configure(ctx context.Context, definition *webapps.Definition,
 	s.notef(configuredNote, "%s", subject)
 }
 
-// stopServices stops the services that run, and returns them; false tells that one did not stop.
+// stopServices stops the services that run, and returns them; false tells that the command of one failed. That one is
+// among them when it runs no longer, as after a stop that ran out of time.
 func (s *session) stopServices(ctx context.Context, subject string, services []string) ([]string, bool) {
 	var stopped []string
 
@@ -437,6 +438,10 @@ func (s *session) stopServices(ctx context.Context, subject string, services []s
 		}
 
 		if !s.runAll(ctx, subject, []command{serviceCommand(s.init, service, stopAction)}) {
+			if !s.exec.succeeds(&status) {
+				stopped = append(stopped, service)
+			}
+
 			return stopped, false
 		}
 

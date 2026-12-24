@@ -135,6 +135,8 @@ after:
   chose is a version that the application does not run on.
 * `services`: services stopped while the application is brought up to date,
   those that run, and started again after it, even when the run is interrupted.
+  When the command that stops one fails, the application is not brought up to
+  date, and the service starts again if it no longer runs.
 
 The commands of a copy get `WEBAPP_NAME`, the application; `WEBAPP_DIR`, the
 directory of the copy; `WEBAPP_HOST`, its host; and `WEBAPP_FROM` and
