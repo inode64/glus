@@ -57,8 +57,12 @@ func TestPackagesOnlyStaysSet(t *testing.T) {
 	t.Parallel()
 
 	set, err := parsed(t, nil, packagesOnlyFlag, "a/b", "-p", "c/d")
-	if err != nil || !set.packagesOnly || set.packages != "c/d" {
-		t.Fatalf("got %v, %v, %q", err, set.packagesOnly, set.packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !set.packagesOnly || set.packages != "c/d" {
+		t.Fatalf("got %v, %q", set.packagesOnly, set.packages)
 	}
 }
 
