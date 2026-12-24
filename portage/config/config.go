@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/repo"
@@ -467,10 +466,8 @@ func (c *Config) withMakeConf(file, content string) (*Config, error) {
 		return nil, err
 	}
 
-	// The files of package.env expand ${USE} with the variables, so they are read again.
 	use := *c.use
-	use.conf = without(conf, stackVar(keyProfileOnly, c.layers.nodes))
-	use.envFiles, use.envLock = map[string]map[string]string{}, &sync.Mutex{}
+	use.setConf(c, conf)
 	clone.layers.conf, clone.use, clone.Vars = conf, &use, merge(c.Vars, conf)
 
 	return &clone, nil

@@ -31,6 +31,8 @@ const (
 	keyUseExpandValues          = "USE_EXPAND_VALUES_"
 	keyProfileOnly              = "PROFILE_ONLY_VARIABLES"
 	keyArch                     = "ARCH"
+	keyFeatures                 = "FEATURES"
+	testFlag                    = "test"
 	defaultUseOrder             = "env:pkg:conf:defaults:pkginternal:features:repo:env.d"
 	globalAtom                  = "*/*"
 	wildcardSuffix              = "_*"
@@ -92,25 +94,29 @@ type useConfig struct {
 	// repoDefaults are the make.defaults of the profiles directory of each repository.
 	repoDefaults map[string]map[string]string
 	// user is package.use of /etc/portage but the "*/*" lines, which Portage moves into the USE of make.conf as
-	// global; env is package.env.
+	// global; env is package.env but the "*/*" lines, whose files it folds into make.conf, and envGlobal those files.
 	user, env *depIndex
-	// envFiles caches the variables of the files of /etc/portage/env, under envLock: a fix computes USE from several
-	// goroutines.
-	envFiles map[string]map[string]string
-	envLock  *sync.Mutex
-	// envD and conf are the variables of env.d and make.conf, without those that only a profile may set; defaults
-	// are those of the profile, stacked.
+	envGlobal []string
+	// envSets caches the variables that files of /etc/portage/env set together, by their names, under envLock: a fix
+	// computes USE from several goroutines. envExpand are the variables that the first of them expands.
+	envSets   map[string]map[string]string
+	envLock   *sync.Mutex
+	envExpand map[string]string
+	// envD and conf are the variables of env.d and make.conf, without those that only a profile may set, profileOnly;
+	// defaults are those of the profile, stacked.
 	envD, conf, defaults map[string]string
+	profileOnly          []string
 	nodes                []useNode
 	// order are the layers of USE_ORDER, from the lowest to the highest.
 	order []string
 	// expand and unprefixed are USE_EXPAND and USE_EXPAND_UNPREFIXED, and effective is IUSE_EFFECTIVE without the
 	// flags of each package.
 	expand, unprefixed, effective []string
-	// global are the flags of the "*/*" lines of package.use.
-	global []string
-	// test is set when FEATURES holds test, which adds the flag test to every package.
-	test bool
+	// global are the flags of the "*/*" lines of package.use, and envUse those of the files of envGlobal, which come
+	// after them.
+	global, envUse []string
+	// features are FEATURES but for package.env, whose test adds the flag test, and envFeatures those of envGlobal.
+	features, envFeatures []string
 }
 
 // useLayer is one of the layers of USE_ORDER for a package: its USE and its variables.
@@ -146,11 +152,11 @@ func (c *Config) loadUse(nodes []profileNode) {
 
 	use := &useConfig{
 		repos: map[string]usePolicy{}, repoDefaults: map[string]map[string]string{}, user: nil, env: nil,
-		envFiles: map[string]map[string]string{}, envLock: &sync.Mutex{}, envD: without(c.layers.envD, profileOnly),
-		conf: without(c.layers.conf, profileOnly), defaults: map[string]string{}, nodes: nil,
+		envGlobal: nil, envSets: nil, envLock: nil, envExpand: nil, envD: without(c.layers.envD, profileOnly),
+		conf: nil, defaults: map[string]string{}, profileOnly: profileOnly, nodes: nil,
 		order: useOrder(c.Vars["USE_ORDER"]), expand: stackVar(keyUseExpand, all),
-		unprefixed: c.useExpandUnprefixed, effective: nil, global: nil,
-		test: slices.Contains(stackVar("FEATURES", all), "test"),
+		unprefixed: c.useExpandUnprefixed, effective: nil, global: nil, envUse: nil,
+		features: stackVar(keyFeatures, all), envFeatures: nil,
 	}
 
 	for _, layer := range profileLayers {
@@ -179,8 +185,30 @@ func (c *Config) loadUse(nodes []profileNode) {
 	}
 
 	use.user, use.global = c.userPackageUse()
-	use.env = newIndex(c.userLines(envFile), true, syntax{whole: false, noUse: true, build: true}, ignoreLine)
+
+	env, global := splitGlobal(c.userLines(envFile))
+	use.env = newIndex(env, true, syntax{whole: false, noUse: true, build: true}, ignoreLine)
+	use.envGlobal = slices.Concat(global...)
+	use.setConf(c, c.layers.conf)
 	c.use = use
+}
+
+// setConf takes conf as the variables of make.conf, and folds into them those of the files of the "*/*" lines of
+// package.env, as Portage does. The files of the other lines expand both.
+func (u *useConfig) setConf(cfg *Config, conf map[string]string) {
+	u.conf = without(conf, u.profileOnly)
+	u.envSets, u.envLock = map[string]map[string]string{}, &sync.Mutex{}
+	u.envExpand = merge(confExpand(cfg.layers.globals, u.defaults, cfg.layers.nodes), conf)
+
+	global := u.envVars(cfg, u.envGlobal)
+	u.envExpand = merge(u.envExpand, global)
+	u.envUse, u.envFeatures = strings.Fields(global[keyUse]), strings.Fields(global[keyFeatures])
+
+	for name, value := range global {
+		if !incrementalEnv(name) {
+			u.conf[name] = value
+		}
+	}
 }
 
 // userPackageUse indexes package.use of /etc/portage, and returns apart the flags of its "*/*" lines, which Portage
@@ -191,23 +219,34 @@ func (c *Config) userPackageUse() (*depIndex, []string) {
 
 // splitPackageUse indexes lines of package.use of /etc/portage, and returns apart the flags of its "*/*" lines.
 func splitPackageUse(lines []line) (*depIndex, []string) {
+	kept, values := splitGlobal(lines)
+
+	global := make([]string, 0, len(values))
+	for _, flags := range values {
+		global = append(global, expandUse(flags, true, false)...)
+	}
+
+	return newIndex(kept, true, syntax{whole: false, noUse: true, build: true}, ignoreLine), global
+}
+
+// splitGlobal parts lines of a file of /etc/portage into those of an atom and the values of each "*/*" line, which
+// Portage takes as those of a variable of make.conf.
+func splitGlobal(lines []line) ([]line, [][]string) {
 	var (
 		kept   []line
-		global []string
+		global [][]string
 	)
 
 	for _, item := range lines {
 		words := strings.Fields(item.text)
 		if words[0] == globalAtom {
-			global = append(global, expandUse(words[1:], true, false)...)
-
-			continue
+			global = append(global, words[1:])
+		} else {
+			kept = append(kept, item)
 		}
-
-		kept = append(kept, item)
 	}
 
-	return newIndex(kept, true, syntax{whole: false, noUse: true, build: true}, ignoreLine), global
+	return kept, global
 }
 
 // readUsePolicy reads the use.* and package.use.* files of dir, a profile directory of eapi. extended is the syntax
@@ -261,12 +300,13 @@ func (u *useConfig) compute(cfg *Config, target Version, user *depIndex) []strin
 		layerFeatures: {vars: nil, use: nil},
 		layerInternal: {vars: nil, use: internalUse(target.IUSEDefaults)},
 		layerDefault:  u.defaultsLayer(target, stable),
-		layerConf:     {vars: u.conf, use: slices.Concat(strings.Fields(u.conf[keyUse]), u.global)},
+		layerConf:     {vars: u.conf, use: slices.Concat(strings.Fields(u.conf[keyUse]), u.global, u.envUse)},
 		layerPkg:      u.pkgLayer(cfg, target, user),
 	}
 
-	if u.test {
-		layers[layerFeatures] = useLayer{vars: nil, use: []string{"test"}}
+	features := slices.Concat(u.features, u.envFeatures, strings.Fields(layers[layerPkg].vars[keyFeatures]))
+	if slices.Contains(incremental(features), testFlag) {
+		layers[layerFeatures] = useLayer{vars: nil, use: []string{testFlag}}
 	}
 
 	flags := u.regenerate(layers, target.IUSE)
@@ -541,45 +581,64 @@ func (u *useConfig) defaultsLayer(target Version, stable bool) useLayer {
 // pkgLayer is the layer "pkg" of target: the variables of the files that package.env names for it, and after their
 // USE the flags of package.use, as setcpv puts them.
 func (u *useConfig) pkgLayer(cfg *Config, target Version, user *depIndex) useLayer {
-	layer := useLayer{vars: map[string]string{}, use: nil}
+	var names []string
+	for _, found := range u.env.bySpecificity(target.Match) {
+		names = append(names, found.values...)
+	}
+
+	vars := u.envVars(cfg, names)
+	use := strings.Fields(vars[keyUse])
 
 	for _, found := range user.bySpecificity(target.Match) {
-		layer.use = append(layer.use, expandUse(found.values, true, false)...)
+		use = append(use, expandUse(found.values, true, false)...)
 	}
 
-	var envUse []string
-
-	for _, found := range u.env.bySpecificity(target.Match) {
-		for _, name := range found.values {
-			values := u.envFile(cfg, name)
-			envUse = append(envUse, strings.Fields(values[keyUse])...)
-			maps.Copy(layer.vars, values)
-		}
-	}
-
-	delete(layer.vars, keyUse)
-	layer.use = append(envUse, layer.use...)
-
-	return layer
+	return useLayer{vars: vars, use: use}
 }
 
-// envFile reads a file of /etc/portage/env once.
-func (u *useConfig) envFile(cfg *Config, name string) map[string]string {
+// envVars are the variables that the files names of /etc/portage/env set together, as Portage's _grab_pkg_env reads
+// them: each expands those that the files before it set, USE and FEATURES add to theirs, and one that only a profile
+// may set is left out. It reads the same names once.
+func (u *useConfig) envVars(cfg *Config, names []string) map[string]string {
+	if len(names) == 0 {
+		return nil
+	}
+
 	u.envLock.Lock()
 	defer u.envLock.Unlock()
 
-	values, found := u.envFiles[name]
-	if !found {
-		read, err := readVars(cfg.root, path.Join(userConfigDir, "env", name), cfg.Vars)
-		if err != nil {
-			read = map[string]string{}
-		}
-
-		values = read
-		u.envFiles[name] = values
+	key := strings.Join(names, "\x00")
+	if values, found := u.envSets[key]; found {
+		return values
 	}
 
+	values, expand := map[string]string{}, u.envExpand
+
+	for _, name := range names {
+		read, err := readVars(cfg.root, path.Join(userConfigDir, "env", name), expand)
+		if err != nil {
+			continue
+		}
+
+		expand = merge(expand, read)
+
+		for variable, value := range without(read, u.profileOnly) {
+			if incrementalEnv(variable) {
+				value = values[variable] + " " + value
+			}
+
+			values[variable] = value
+		}
+	}
+
+	u.envSets[key] = values
+
 	return values
+}
+
+// incrementalEnv tells whether the files of package.env add to the variable name, of those that USE comes from.
+func incrementalEnv(name string) bool {
+	return name == keyUse || name == keyFeatures
 }
 
 // policyFlags stacks the flags that pick takes of each policy that applies to target: those of the profiles

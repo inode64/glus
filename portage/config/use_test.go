@@ -84,6 +84,37 @@ func TestUseAsPortage(t *testing.T) {
 
 	compareInstalledUse(t, tree, cfg, answers)
 
+	compareUse(t, cfg, answers)
+}
+
+// TestPackageEnvAsPortage holds Use to PORTAGE_USE of Portage with the files of package.env: those of the "*/*" lines
+// count as make.conf, below package.use; those of a package apply in order, each expanding the variables of the ones
+// before it; FEATURES of either tells whether the flag test is set; and none sets a variable of the profile.
+func TestPackageEnvAsPortage(t *testing.T) {
+	t.Parallel()
+
+	tree := useTree(t, portageGlobals(t))
+
+	for name, content := range map[string]string{
+		"/etc/portage/package.env": "app-misc/delta useenv.conf chain.conf\n*/* global.conf\n*/* l10n.conf\n" +
+			"app-misc/beta chain.conf test.conf\napp-misc/alpha:1 test.conf notest.conf\n",
+		"/etc/portage/env/global.conf": "USE=\"-conf1 -globalflag off1\"\nPYTHON_TARGETS=\"python3_11\"\nARCH=\"x86\"\n" +
+			"FEATURES=\"test\"\n",
+		"/etc/portage/env/l10n.conf":   "USE=\"${USE} def2\"\nL10N=\"fr\"\nFEATURES=\"-test\"\n",
+		"/etc/portage/env/chain.conf":  "USE=\"${USE} -def1\"\nL10N=\"${L10N} en\"\nARCH=\"x86\"\n",
+		"/etc/portage/env/test.conf":   "FEATURES=\"test\"\n",
+		"/etc/portage/env/notest.conf": "FEATURES=\"${FEATURES} -test\"\n",
+	} {
+		tree.File(name, content)
+	}
+
+	compareUse(t, load(t, tree), useOfPortage(t, tree))
+}
+
+// compareUse holds Use of the ebuilds of the main repository and the overlay to answers.
+func compareUse(t *testing.T, cfg *config.Config, answers map[string]string) {
+	t.Helper()
+
 	for _, cp := range []string{"app-misc/alpha", "app-misc/beta", "app-misc/gamma", "app-misc/delta"} {
 		ebuilds, errs := cfg.Repos().Ebuilds(cp)
 		if len(errs) > 0 {

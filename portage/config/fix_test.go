@@ -165,6 +165,33 @@ func TestFixKeepsTheOrderThatDecides(t *testing.T) {
 	assertFixed(t, fix(t, tree, false), localUse, "app-misc/* doc\n*/foo -doc\ndev-lang/go doc\n")
 }
 
+// TestFixKeepsWhatPackageEnvDecides holds Fix to the flags of package.use that the files of package.env make needed:
+// those of a "*/*" line come below package.use, and each file of a package adds to those before it; and to the flag
+// test, which FEATURES and RESTRICT set too.
+func TestFixKeepsWhatPackageEnvDecides(t *testing.T) {
+	t.Parallel()
+
+	for flags, files := range map[string]struct{ conf, packageEnv, env string }{
+		"L10N: es": {conf: "", packageEnv: "*/* a.conf", env: "L10N=\"en\""},
+		"zlib":     {conf: "USE=\"zlib\"", packageEnv: "app-misc/foo a.conf b.conf", env: "USE=\"-zlib\""},
+		"-test":    {conf: "", packageEnv: "app-misc/foo a.conf", env: "FEATURES=\"test\""},
+		"test":     {conf: "FEATURES=\"test\"", packageEnv: "", env: ""},
+	} {
+		tree := portagetest.New(t)
+		tree.File(baseProfile+"/make.defaults", "USE_EXPAND=\"L10N\"\n")
+		tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{
+			iuseVar: "doc zlib test l10n_en l10n_es", keywordsVar: stableKeywords, "RESTRICT": "test",
+		})
+		tree.File(makeConfFile, files.conf+"\n")
+		tree.File("/etc/portage/package.env", files.packageEnv+"\n")
+		tree.File("/etc/portage/env/a.conf", files.env+"\n")
+		tree.File("/etc/portage/env/b.conf", "USE=\"${USE} doc\"\n")
+		tree.File(localUse, "app-misc/foo "+flags+"\n")
+
+		assertFixed(t, fix(t, tree, false), localUse, "app-misc/foo "+flags+"\n")
+	}
+}
+
 // TestFixSkips holds Fix to the files it is told to leave: with a reason it tells it, without one it says nothing.
 func TestFixSkips(t *testing.T) {
 	t.Parallel()

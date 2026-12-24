@@ -439,7 +439,7 @@ func effect(cfg *Config, kind string, version Version) string {
 
 		return strconv.FormatBool(masked)
 	case envFile:
-		var names []string
+		names := slices.Clone(cfg.use.envGlobal)
 		for _, found := range cfg.use.env.bySpecificity(version.Match) {
 			names = append(names, found.values...)
 		}
@@ -481,10 +481,11 @@ func (f *fixer) simplify(doc *document) {
 	})
 }
 
-// judged tells whether simplify judges the flag tok: not "-*", a "name_*", or one of a NAME: kept whole.
+// judged tells whether simplify judges the flag tok: not "-*", a "name_*", or one of a NAME: kept whole, nor test,
+// which RESTRICT of the ebuild turns off too, and Use leaves that aside.
 func judged(tok token) bool {
 	name := tok.name()
-	if tok.reset() || strings.HasSuffix(name, "*") {
+	if tok.reset() || strings.HasSuffix(name, "*") || name == testFlag {
 		return false
 	}
 
