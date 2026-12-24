@@ -41,6 +41,9 @@ Debian and Ubuntu:
   Python and LLVM that nothing needs, services to restart, a pending reboot, a
   `/boot` that is not mounted or is full, and too little free space, as text or
   JSON. See [docs/doctor.md](docs/doctor.md);
+* `glus metrics`, which writes how the last runs ended and how old the system and
+  its repositories are as metrics of Prometheus. See
+  [docs/metrics.md](docs/metrics.md);
 * `glus audit`, which checks the security of the system without changing
   anything: the owners and modes of the base directories and of the files that
   decide who logs in and what root runs; the settings of the kernel that harden
@@ -260,7 +263,7 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `etc-update` | The `.dpkg-dist`, `.dpkg-new`, `.ucf-dist` and `.ucf-new` files that dpkg and ucf set aside |
 | `history` | What dpkg installed, upgraded and removed, from `dpkg.log`, without durations |
 | `inventory` | The release, the architecture, and each package with its version, whether asked for and whether held |
-| `status`, `logs`, `mcp` | As on Gentoo |
+| `status`, `logs`, `metrics`, `mcp` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
 `config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,

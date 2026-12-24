@@ -137,9 +137,15 @@ type places struct {
 
 // The commands that read the runs.
 const (
-	statusCommand = "glus status"
-	logsCommand   = "glus logs"
+	statusCommand  = "glus status"
+	logsCommand    = "glus logs"
+	metricsCommand = "glus metrics"
 )
+
+// runCommands are the commands whose runs keep logs.
+func runCommands() []string {
+	return []string{updateCommand, syncCommand, cleanCommand, maintainCommand, clientsCommand}
+}
 
 // The commands that check the system, by their names after glus and in full, and those that doctor proposes.
 const (
@@ -722,7 +728,7 @@ func matchRuns(runs []runRecord, ref string) []runRecord {
 		return runs[len(runs)-1:]
 	}
 
-	if slices.Contains([]string{updateCommand, syncCommand, cleanCommand, maintainCommand, clientsCommand}, ref) {
+	if slices.Contains(runCommands(), ref) {
 		for _, run := range slices.Backward(runs) {
 			if run.command == ref {
 				return []runRecord{run}

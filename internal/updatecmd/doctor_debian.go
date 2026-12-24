@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 )
 
@@ -79,12 +80,31 @@ func (d *doctor) support() finding {
 func (d *doctor) lists() finding {
 	const name = "lists"
 
-	entries, err := d.root.ReadDir(aptLists)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	updated, err := listsTime(d.root)
+	if err != nil {
 		return unknown(name, err)
 	}
 
-	// The modification times are those of the host, which its administrator reads.
+	if updated.IsZero() {
+		return found(name, stateAttention, "apt has no package lists", syncHint, nil)
+	}
+
+	summary := "published " + updated.Format(timeOfDayLayout) + ", " + ago(time.Since(updated))
+	if time.Since(updated) > staleAge {
+		return found(name, stateAttention, summary, syncHint, nil)
+	}
+
+	return found(name, stateOK, summary, "", nil)
+}
+
+// listsTime is when the newest package list was published, in the time of the host, which its administrator reads:
+// the zero time without lists.
+func listsTime(root *fsroot.Root) (time.Time, error) {
+	entries, err := root.ReadDir(aptLists)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return time.Time{}, err
+	}
+
 	var updated time.Time
 
 	for _, entry := range entries {
@@ -98,16 +118,7 @@ func (d *doctor) lists() finding {
 		}
 	}
 
-	if updated.IsZero() {
-		return found(name, stateAttention, "apt has no package lists", syncHint, nil)
-	}
-
-	summary := "published " + updated.Format(timeOfDayLayout) + ", " + ago(time.Since(updated))
-	if time.Since(updated) > staleAge {
-		return found(name, stateAttention, summary, syncHint, nil)
-	}
-
-	return found(name, stateOK, summary, "", nil)
+	return updated, nil
 }
 
 // simulateUpgrade asks apt-get what glus update would upgrade. It takes no lock, as it changes nothing, and runs in

@@ -73,6 +73,7 @@ const gentooUsage = usageHead +
   maintain      check the system and rebuild what updates broke, without updating packages
   mcp           serve bounded read-only diagnostics over MCP stdio as an unprivileged user
   mcp-helper    answer one validated diagnostic request for the MCP server
+  metrics       write how the last runs ended, and how old the system is, as metrics of Prometheus
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
   query         list installed packages and query ownership, dependencies, paths, sizes and USE flags
@@ -99,6 +100,7 @@ const debianUsage = usageHead +
   maintain      configure what dpkg left unfinished and check the system, without upgrading packages
   mcp           serve bounded read-only diagnostics over MCP stdio as an unprivileged user
   mcp-helper    answer one validated diagnostic request for the MCP server
+  metrics       write how the last runs ended, and how old the system is, as metrics of Prometheus
   qcheck        check that the files of the installed packages are as dpkg recorded them
   query         list installed packages and query ownership, dependencies, paths and sizes
   security      tell the installed packages that a security archive offers upgrades of, and the upgrades
@@ -158,6 +160,7 @@ func commands() map[string]command {
 		"maintain":     maintenance("maintain"),
 		"mcp":          mcpcmd.Run,
 		"mcp-helper":   mcpHelper,
+		"metrics":      updatecmd.Metrics,
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,

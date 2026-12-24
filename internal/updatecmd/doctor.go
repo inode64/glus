@@ -95,7 +95,9 @@ type doctor struct {
 	away string
 	// packagesErr tells why packages could not be read.
 	packagesErr error
-	env         []string
+	// lockErr tells why the lock could not be read: locked is then false.
+	lockErr error
+	env     []string
 	// unmounted are the shared trees that glus update mounts and are not mounted.
 	unmounted []string
 	// packages are those that dpkg knows of on Debian and Ubuntu.
@@ -122,10 +124,12 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 		return cli.Usage(stdout, stderr, doctorCommand, doctorUsage, err)
 	}
 
-	examined, problem := newDoctor(ctx, env, stderr, sys, *logDir)
+	examined, problem := newDoctor(doctorCommand, env, stderr, sys, *logDir)
 	if examined == nil {
 		return cli.Write(stderr, doctorCommand+": "+problem+"\n", cli.ExitUsage)
 	}
+
+	examined.inspect(ctx)
 
 	return writeReport(doctorName, examined.checks(ctx), *asJSON, stdout, stderr)
 }
@@ -156,13 +160,12 @@ func writeReport(command string, checks []finding, asJSON bool, stdout, stderr i
 	return cli.Write(stdout, wordReport(command, report), status)
 }
 
-// newDoctor reads glus.yml, the lock, the variables of Portage and the installed packages. Without glus.yml, it
-// tells why.
-func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system, logDir string) (*doctor, string) {
+// newDoctor reads glus.yml and the lock for command. Without glus.yml, it tells why.
+func newDoctor(command string, env []string, stderr io.Writer, sys *system, logDir string) (*doctor, string) {
 	vars := variables(env)
 
 	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, doctorCommand+": "+text+"\n")
+		say(stderr, command+": "+text+"\n")
 	})
 	if err != nil {
 		return nil, err.Error()
@@ -181,33 +184,37 @@ func newDoctor(ctx context.Context, env []string, stderr io.Writer, sys *system,
 		return nil, err.Error()
 	}
 
-	examined := &doctor{
-		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
-		portage: nil, env: env, locked: false, away: "", unmounted: nil, main: nil, mainProblem: "",
-		packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian, compared: nil,
-		compareErr: nil, didCompare: false,
-	}
-
 	holder, err := lockHolder(procLocks, lockPath(sys, vars))
-	examined.locked = err == nil && holder != 0
 
-	if examined.debian {
-		examined.installedDpkg(ctx)
+	return &doctor{
+		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
+		portage: nil, env: env, lockErr: err, locked: err == nil && holder != 0, away: "", unmounted: nil, main: nil,
+		mainProblem: "", packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian, compared: nil,
+		compareErr: nil, didCompare: false,
+	}, ""
+}
 
-		return examined, ""
+// inspect reads the variables of Portage, the repositories and the installed packages.
+func (d *doctor) inspect(ctx context.Context) {
+	if d.debian {
+		d.installedDpkg(ctx)
+
+		return
 	}
 
-	examined.portage = portageVars(sys.root, env)
-	examined.main, examined.mainProblem = mainRepository(root)
+	d.portage = portageVars(d.sys.root, d.env)
+	d.findTree(ctx)
+	d.checker, d.checkErr = update.New(ctx, d.root)
+}
 
-	if set.mount == auto {
-		examined.unmounted = unmountedTrees(ctx, env)
-		examined.away = examined.awayTree()
+// findTree finds the main repository, and the shared trees that are not mounted.
+func (d *doctor) findTree(ctx context.Context) {
+	d.main, d.mainProblem = mainRepository(d.root)
+
+	if d.set.mount == auto {
+		d.unmounted = unmountedTrees(ctx, d.env)
+		d.away = d.awayTree()
 	}
-
-	examined.checker, examined.checkErr = update.New(ctx, root)
-
-	return examined, ""
 }
 
 // unmountedTrees are the shared trees of fstab, which glus update mounts while it runs, that are not mounted.

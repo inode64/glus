@@ -15,6 +15,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/kernels"
@@ -30,6 +31,8 @@ const (
 	preservedLibs   = "/var/lib/portage/preserved_libs_registry"
 	defaultPkgdir   = "/var/cache/binpkgs"
 	timeOfDayLayout = "2006-01-02 15:04"
+	// timestampFile is the file of a repository that tells when it was synced.
+	timestampFile = "metadata/timestamp.chk"
 )
 
 func found(name, state, summary, hint string, items []string) finding {
@@ -98,16 +101,14 @@ func (d *doctor) tree(ctx context.Context) finding {
 		return found(name, stateUnknown, d.mainProblem, "", nil)
 	}
 
-	stamp := path.Join(main.Location, "metadata", "timestamp.chk")
+	stamp := path.Join(main.Location, timestampFile)
 
 	content, err := d.root.ReadFile(stamp)
 	if err != nil {
 		return found(name, stateSkipped, "no "+stamp, "", nil)
 	}
 
-	line, _, _ := strings.Cut(string(content), "\n")
-
-	synced, err := time.Parse(time.RFC1123Z, strings.TrimSpace(line))
+	synced, err := syncTime(content)
 	if err != nil {
 		return found(name, stateUnknown, stamp+": "+err.Error(), "", nil)
 	}
@@ -133,6 +134,18 @@ func (d *doctor) tree(ctx context.Context) finding {
 	return found(name, stateOK, summary, "", nil)
 }
 
+// syncTime is when a repository was synced, as content, its timestampFile, says.
+func syncTime(content []byte) (time.Time, error) {
+	line, _, _ := strings.Cut(string(content), "\n")
+
+	synced, err := time.Parse(time.RFC1123Z, strings.TrimSpace(line))
+	if err != nil {
+		return time.Time{}, err //nolint:wrapcheck // The callers name the file.
+	}
+
+	return synced, nil
+}
+
 // lastUpdate tells how the last glus update ended, and when the last one succeeded, or when emerge updated the system
 // after it: some systems are updated by hand, or by the host that builds their packages.
 func (d *doctor) lastUpdate() finding {
@@ -143,17 +156,7 @@ func (d *doctor) lastUpdate() finding {
 		return unknown(name, err)
 	}
 
-	var last, success *runRecord
-
-	for index := range runs {
-		// A run in pretend mode, or of some packages, does not tell how up to date the system is.
-		if runs[index].command == updateCommand && runs[index].state != stateRunning && !runs[index].partial {
-			last = &runs[index]
-			if last.state == "success" {
-				success = last
-			}
-		}
-	}
+	last, success := lastRuns(runs, updateCommand)
 
 	if updated, found := d.emergeUpdate(last); found {
 		return updated
@@ -177,6 +180,34 @@ func (d *doctor) lastUpdate() finding {
 	}
 }
 
+// lastRuns are the last run of command that ended and the last one that succeeded, or nil. A run in pretend mode, or
+// of some packages, is left out: it does not tell how up to date the system is.
+func lastRuns(runs []runRecord, command string) (*runRecord, *runRecord) {
+	var last, success *runRecord
+
+	for index := range runs {
+		if runs[index].command == command && runs[index].state != stateRunning && !runs[index].partial {
+			last = &runs[index]
+			if last.state == "success" {
+				success = last
+			}
+		}
+	}
+
+	return last, success
+}
+
+// updatedByEmerge is when emerge updated the system after last, the last glus update or nil: the zero time when it
+// did not.
+func updatedByEmerge(root *fsroot.Root, last *runRecord) (time.Time, error) {
+	updated, err := historycmd.LastUpdate(root)
+	if err != nil || last != nil && !updated.After(last.ended()) {
+		return time.Time{}, err
+	}
+
+	return updated, nil
+}
+
 // emergeUpdate tells when emerge updated the system after last, the last glus update or nil, and whether it did.
 func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
 	const name = "update"
@@ -185,12 +216,12 @@ func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
 		return finding{}, false
 	}
 
-	updated, err := historycmd.LastUpdate(d.root)
+	updated, err := updatedByEmerge(d.root, last)
 
 	switch {
 	case err != nil && last == nil:
 		return unknown(name, err), true
-	case err != nil || updated.IsZero() || last != nil && !updated.After(last.ended()):
+	case err != nil || updated.IsZero():
 		return finding{}, false
 	}
 
