@@ -6,16 +6,17 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/bootfiles"
 )
 
 const (
 	modulesDir = "/lib/modules"
 	sourcesDir = "/usr/src"
-	bootDir    = "/boot"
 	// runningRelease is read only when the tree is the running system.
 	runningRelease = "/proc/sys/kernel/osrelease"
 	// HintKernelBuild marks a kernel source tree that no installed kernel uses: the lost path stands for the
@@ -24,7 +25,8 @@ const (
 )
 
 // noteKernels prunes the modules and the build trees of the kernels the system can boot: the running one and
-// those with an image in /boot. "make modules_install" and kernel builds leave these files unrecorded.
+// those with an image in /boot, or all while bootImages cannot tell them. "make modules_install" and kernel builds
+// leave these files unrecorded.
 func (s *Scanner) noteKernels() {
 	modules, err := s.cfg.Root.Realpath(modulesDir)
 	if err != nil {
@@ -43,7 +45,7 @@ func (s *Scanner) noteKernels() {
 	images, known := s.bootImages()
 
 	for _, entry := range releases {
-		// Without the images of /boot, any kernel may boot.
+		// While the images of /boot do not tell every kernel, any may boot.
 		release := entry.Name()
 		if !entry.IsDir() || (known && release != running && !bootable(images, release)) {
 			continue
@@ -113,35 +115,54 @@ func (s *Scanner) runningRelease() string {
 	return strings.TrimSpace(string(release))
 }
 
-// bootImages lists the kernel images in /boot, and tells whether it could: not when /boot is a mount that a scan
-// would not enter, lies below one that fstab mounts on demand and that is not mounted, whose empty directory tells
-// nothing, or cannot be read. A tree without /boot has no images.
+// bootImages lists the kernel images in /boot, and tells whether they are all that may boot. They are not when /boot
+// cannot be read, nor when the boot loader has entries, whose names need not tell a release, or when /boot has no
+// image and the entries cannot be read: the kernels are then likely there. A tree without /boot has no images.
 func (s *Scanner) bootImages() ([]string, bool) {
-	if fsType, mounted := s.mounts[bootDir]; mounted && !localFS(fsType) {
+	if s.unread(bootfiles.Dir) {
 		return nil, false
 	}
 
-	if fsroot.WithinAny(bootDir, s.unmounted...) {
+	files, err := s.cfg.Root.ReadDir(bootfiles.Dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, false
-	}
-
-	entries, err := s.cfg.Root.ReadDir(bootDir)
-	if err != nil {
-		return nil, errors.Is(err, fs.ErrNotExist)
 	}
 
 	var images []string
 
-	for _, entry := range entries {
-		name := entry.Name()
-		for _, prefix := range []string{"vmlinuz-", "vmlinux-", "kernel-", "bzImage-"} {
-			if strings.HasPrefix(name, prefix) && !entry.IsDir() {
-				images = append(images, name)
-			}
+	for _, file := range files {
+		hasPrefix := func(prefix string) bool { return strings.HasPrefix(file.Name(), prefix) }
+		if !file.IsDir() && slices.ContainsFunc(bootfiles.ImagePrefixes(), hasPrefix) {
+			images = append(images, file.Name())
 		}
 	}
 
+	dirs := bootfiles.EntryDirs()
+	readable := slices.DeleteFunc(slices.Clone(dirs), s.unread)
+	entries, known := bootfiles.Entries(s.cfg.Root, readable...)
+
+	if entries != "" || len(images) == 0 && (!known || len(readable) < len(dirs)) {
+		return nil, false
+	}
+
 	return images, true
+}
+
+// unread tells whether dir lies on a file system that is not there to read: one that a scan would not enter, as an
+// automount point, or one that fstab mounts on demand and that is not mounted, whose empty directory tells nothing.
+func (s *Scanner) unread(dir string) bool {
+	if fsroot.WithinAny(dir, s.unmounted...) {
+		return true
+	}
+
+	// The root is the system itself, on whatever file system, as the overlay of a container.
+	for name := range fsroot.Up(dir) {
+		if fsType, mounted := s.mounts[name]; mounted && name != "/" {
+			return !localFS(fsType)
+		}
+	}
+
+	return false
 }
 
 // bootable reports whether an image names release: "kernel-6.6.13-gentoo" and "vmlinuz-6.6.13-gentoo.old" do,

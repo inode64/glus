@@ -254,6 +254,73 @@ func TestScanKeepsEveryKernelWhenBootIsNotMounted(t *testing.T) {
 	}
 }
 
+const (
+	noautoESP = "noauto"
+	autofsESP = "autofs"
+)
+
+// bootConfig is that of a scan of the fixture with the file name, or the directory when it ends in "/", with the EFI
+// system partition of /efi as esp tells, and without the image in /boot unless hasImage.
+func bootConfig(t *testing.T, name, esp string, hasImage bool) lostfiles.Config {
+	t.Helper()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	cfg := tree.config(t)
+
+	if strings.HasSuffix(name, "/") {
+		vdbtest.Dir(t, dir, name)
+	} else {
+		vdbtest.File(t, dir, name, "")
+	}
+
+	switch esp {
+	case noautoESP:
+		vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat noauto,noatime 0 2\n")
+	case autofsESP:
+		cfg.MountInfo = lostfilestest.MountInfo(t, "40 22 0:43 / "+dir+"/efi rw - autofs systemd-1 rw\n")
+	}
+
+	if !hasImage {
+		err := os.Remove(tree.root.Host("/boot/kernel-6.6.1-gentoo"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return cfg
+}
+
+// The entries of the boot loader and the unified kernel images name their kernels in their own ways: none of the
+// modules reads as lost then, nor when nothing in /boot tells which kernels boot and the entries cannot be read.
+func TestScanKeepsEveryKernelWithBootEntries(t *testing.T) {
+	t.Parallel()
+
+	const (
+		none = "/boot/EFI/Linux/"
+		old  = "dir /usr/lib/modules/5.0.0-old"
+	)
+
+	for _, test := range []struct {
+		name, esp, want string
+		hasImage        bool
+	}{
+		{name: "/boot/EFI/Linux/gentoo-5.0.0-old.efi", esp: "", want: "", hasImage: true},
+		{name: "/efi/loader/entries/0123456789abcdef-5.0.0-old.conf", esp: "", want: "", hasImage: true},
+		// The directory that bootctl install leaves empty, or the partition of GRUB, tells of no other kernel.
+		{name: none, esp: "", want: old, hasImage: true},
+		{name: none, esp: noautoESP, want: old, hasImage: true},
+		{name: none, esp: noautoESP, want: "", hasImage: false},
+		{name: none, esp: autofsESP, want: "", hasImage: false},
+		{name: none, esp: "", want: old + "\ndir /usr/lib/modules/6.6.1-gentoo", hasImage: false},
+	} {
+		events, _ := scan(t, bootConfig(t, test.name, test.esp, test.hasImage), "/usr/lib/modules")
+		if got := strings.Join(events.lost, "\n"); got != test.want {
+			t.Errorf("%s, /efi %q, image %t: lost:\n%s\nwant:\n%s", test.name, test.esp, test.hasImage, got, test.want)
+		}
+	}
+}
+
 func TestSystemdStateCountsOnlyUnderSystemd(t *testing.T) {
 	t.Parallel()
 

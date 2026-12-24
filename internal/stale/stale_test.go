@@ -194,6 +194,16 @@ func kernelCases() []kernelCase {
 			newest: revisedKernel, pending: false, isGone: false,
 		},
 		{
+			name:    "uncompressed",
+			running: oldKernel,
+			boot:    []string{"vmlinuz-" + oldKernel, "vmlinux-" + currentKernel},
+			modules: []string{oldKernel},
+			loaded:  loadedModules,
+			newest:  currentKernel,
+			pending: true,
+			isGone:  false,
+		},
+		{
 			name: "no modules", running: genKernel, boot: []string{"bzImage-" + genKernel},
 			modules: nil, loaded: "",
 			newest: genKernel, pending: false, isGone: false,

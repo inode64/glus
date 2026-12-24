@@ -14,6 +14,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/bootfiles"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/installed"
@@ -87,15 +88,6 @@ var (
 		"the boot loader has entries, whose kernels clean does not tell: kernel-install removes them",
 	)
 )
-
-// entryDirs hold the kernels that kernel-install and systemd-boot install as entries of the boot loader, or as
-// unified kernel images, which glus kernel does not tell apart.
-func entryDirs() []string {
-	return []string{
-		"/boot/loader/entries", "/efi/loader/entries", "/boot/efi/loader/entries",
-		"/boot/EFI/Linux", "/efi/EFI/Linux", "/boot/efi/EFI/Linux",
-	}
-}
 
 type options struct {
 	// remove removes a path of the host, a file or a tree: tests make it fail.
@@ -229,9 +221,12 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 		return nil, err
 	}
 
+	// A directory that cannot be read counts as one without entries, as one of a partition that is not mounted.
+	entries, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...)
+
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
-		entries: bootEntries(root), mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
+		entries: entries, mount: kernels.BootMount(root, opts.mountInfo), remove: opts.remove,
 		debian: database.Release.Family == distro.Debian,
 	}, nil
 }
@@ -243,18 +238,6 @@ func (s *system) own(ctx context.Context) error {
 	s.index, err = pkgdb.BuildIndex(ctx, s.database.Source, pkgdb.IndexOptions{StatePrefixes: nil})
 
 	return err
-}
-
-// bootEntries is the first directory of entryDirs that holds an entry, or empty.
-func bootEntries(root *fsroot.Root) string {
-	for _, dir := range entryDirs() {
-		entries, err := root.ReadDir(dir)
-		if err == nil && len(entries) > 0 {
-			return dir
-		}
-	}
-
-	return ""
 }
 
 // refuse tells why clean cannot tell the kernels that the system boots.

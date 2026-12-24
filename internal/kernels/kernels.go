@@ -13,12 +13,13 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/bootfiles"
 	"github.com/inode64/glus/lostfiles"
 )
 
 // The directories that hold the kernels.
 const (
-	BootDir    = "/boot"
+	BootDir    = bootfiles.Dir
 	ModulesDir = "/lib/modules"
 	SourcesDir = "/usr/src"
 	// SelectedLink is the source tree that eselect kernel selects, which external modules build against.
@@ -51,9 +52,9 @@ type Kernel struct {
 // bootPrefixes start the names of the files of /boot that make install, installkernel, dracut, ugrd and genkernel
 // write for a release.
 func bootPrefixes() []string {
-	return []string{
-		"vmlinuz-", "vmlinux-", "kernel-", "bzImage-", "System.map-", "config-", "initramfs-", "initrd-", "initrd.img-",
-	}
+	return append(bootfiles.ImagePrefixes(),
+		"System.map-", "config-", "initramfs-", "initrd-", "initrd.img-",
+	)
 }
 
 // Find lists the kernels of the system at root, the newest first. A kernel may have only some of its paths, such as
