@@ -64,12 +64,14 @@ type Config struct {
 	// Arch is the profile's ARCH.
 	Arch string
 	// Warnings are lines Portage would also skip with a warning, such as invalid atoms.
-	Warnings      []string
-	keywords      []string
-	acceptLicense []string
-	systemSet     []line
-	profileSet    []line
-	profileDirs   []string
+	Warnings []string
+	keywords []string
+	// acceptLicense is the effective ACCEPT_LICENSE, with the "*/*" lines of package.license, and confLicense the one
+	// without them.
+	acceptLicense, confLicense []string
+	systemSet                  []line
+	profileSet                 []line
+	profileDirs                []string
 	// userDefaultKeywords are what a package.accept_keywords line of /etc/portage without keywords accepts.
 	userDefaultKeywords []string
 	configProtect       []string
@@ -113,10 +115,10 @@ func Load(root *fsroot.Root) (*Config, error) {
 	cfg := &Config{
 		root: root, repos: repos, Vars: nil, licenseGroups: map[string][]string{}, masks: nil, unmasks: nil,
 		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
-		keywords: nil, acceptLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil, userDefaultKeywords: nil,
-		configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil, useExpandUnprefixed: nil,
-		layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil, overrides: nil, twins: nil,
-		nodes: nodes,
+		keywords: nil, acceptLicense: nil, confLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil,
+		userDefaultKeywords: nil, configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil,
+		useExpandUnprefixed: nil, layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil,
+		overrides: nil, twins: nil, nodes: nodes,
 	}
 
 	err = cfg.loadVars(globals, nodes)
@@ -298,15 +300,8 @@ func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error 
 	// As in Portage, the profile's keywords, not make.conf's, decide what the lines of /etc/portage accept.
 	c.userDefaultKeywords = testingOf(profileKeywords)
 
-	licenseTokens := slices.Concat(strings.Fields(globals[keyAcceptLicense]),
+	c.confLicense = slices.Concat(strings.Fields(globals[keyAcceptLicense]),
 		strings.Fields(defaults[keyAcceptLicense]), strings.Fields(conf[keyAcceptLicense]))
-	licenseTokens = pruneIncremental(licenseTokens)
-
-	if len(licenseTokens) == 0 {
-		licenseTokens = strings.Fields(defaultAcceptLicense)
-	}
-
-	c.acceptLicense = licenseTokens
 
 	return nil
 }
@@ -437,8 +432,14 @@ func (c *Config) loadPackageFiles(nodes []profileNode) {
 	userKeywords := slices.Concat(c.userLines(keywordsFile), c.userLines(keywordsGroup))
 
 	c.acceptKeywords = newIndex(userKeywords, true, syntax{whole: false, noUse: true, build: true}, c.warn)
-	c.packageLicense = newIndex(c.userLines(licenseFile), true, syntax{whole: false, noUse: false, build: false},
-		c.warn)
+
+	licenses, global := splitGlobal(c.userLines(licenseFile))
+	c.packageLicense = newIndex(licenses, true, syntax{whole: false, noUse: false, build: false}, c.warn)
+
+	c.acceptLicense = pruneIncremental(slices.Concat(c.confLicense, slices.Concat(global...)))
+	if len(c.acceptLicense) == 0 {
+		c.acceptLicense = strings.Fields(defaultAcceptLicense)
+	}
 }
 
 // userLines are the lines of the package file or directory name of /etc/portage.

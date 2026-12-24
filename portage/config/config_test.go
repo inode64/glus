@@ -528,6 +528,28 @@ func TestSpecificPackageLicenseOverridesWildcards(t *testing.T) {
 	}
 }
 
+// TestGlobalPackageLicenseIsAcceptLicense holds the "*/*" lines of package.license to ACCEPT_LICENSE, which they add
+// to, and below those with other wildcards, wherever each is written.
+func TestGlobalPackageLicenseIsAcceptLicense(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/eula-1", map[string]string{keywordsVar: stableKeywords, licenseVar: eula})
+	tree.Ebuild(portagetest.Main, "app-misc/free-1",
+		map[string]string{keywordsVar: stableKeywords, licenseVar: mitLicense})
+	tree.File("/etc/portage/package.license", "*/* -EULA\n*/eula EULA\n*/* -MIT\n")
+
+	cfg := load(t, tree)
+
+	if got := masks(t, cfg, "app-misc/eula-1", portagetest.Main); got != "" {
+		t.Errorf("eula-1: %q; want its license accepted", got)
+	}
+
+	if got := masks(t, cfg, "app-misc/free-1", portagetest.Main); got != "license MIT" {
+		t.Errorf("free-1: %q; want its license refused", got)
+	}
+}
+
 func TestLicenses(t *testing.T) {
 	t.Parallel()
 
