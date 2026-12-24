@@ -2,6 +2,8 @@ package kernelcmd
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -231,25 +233,42 @@ type cleaning struct {
 	status      int
 	pretend     bool
 	bootChanged bool
+	// stopped tells that the run ended before clean looked at every path.
+	stopped bool
 }
 
 func (c *cleaning) say(text string) {
 	c.status = max(c.status, cli.Write(c.out, text, cli.ExitOK))
 }
 
-// clean removes the kernels that are not kept, or tells what it would remove.
-func (s *system) clean(opts *options, stdout, stderr io.Writer) int {
+// stop reports whether ctx ended, which leaves the paths that clean did not reach, and tells it once.
+func (c *cleaning) stop(ctx context.Context) bool {
+	err := ctx.Err()
+	if err != nil && !c.stopped {
+		c.stopped = true
+		c.status = max(c.status, fail(c.errOut, fmt.Errorf("remove the kernels: %w", err), cli.ExitIncomplete))
+	}
+
+	return c.stopped
+}
+
+// clean removes the kernels that are not kept, or tells what it would remove. Once ctx ends, it leaves the rest.
+func (s *system) clean(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	run := &cleaning{
 		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, failed: 0, freed: 0, status: cli.ExitOK,
-		pretend: opts.pretend, bootChanged: false,
+		pretend: opts.pretend, bootChanged: false, stopped: false,
 	}
 	if opts.pretend {
 		run.verb = "Would remove "
 	}
 
 	for _, plan := range s.plan(opts.keep) {
+		if run.stop(ctx) {
+			break
+		}
+
 		if plan.removes() {
-			s.cleanKernel(run, plan)
+			s.cleanKernel(ctx, run, plan)
 
 			continue
 		}
@@ -272,7 +291,7 @@ func (s *system) clean(opts *options, stdout, stderr io.Writer) int {
 }
 
 // cleanKernel removes the paths of the kernel of plan that are its own.
-func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
+func (s *system) cleanKernel(ctx context.Context, run *cleaning, plan kernelPlan) {
 	run.say(run.verb + plan.release + ":\n")
 
 	whole := true
@@ -283,6 +302,12 @@ func (s *system) cleanKernel(run *cleaning, plan kernelPlan) {
 			run.say(strings.TrimSuffix(pathLine(item), "\n") + ": left\n")
 
 			continue
+		}
+
+		if run.stop(ctx) {
+			whole = false
+
+			break
 		}
 
 		if !run.pretend {
@@ -316,7 +341,7 @@ func kernelCount(count int) string {
 // and that the boot loader needs its menu updated when it removed files of /boot.
 func (s *system) cleanSummary(run *cleaning) int {
 	text := "No kernel to remove\n"
-	if run.removed+run.failed > 0 {
+	if run.removed+run.failed > 0 || run.stopped {
 		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed)
 		if run.failed > 0 {
 			text += "; " + kernelCount(run.failed) + " not removed whole"

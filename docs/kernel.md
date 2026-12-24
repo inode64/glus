@@ -178,7 +178,8 @@ the boot partitions that Proxmox VE copies the kernels to, or else
 The exit status is 0 when done, 1 when something could not be removed, or
 `modules` found a package without the modules of the newest kernel, 2 for usage
 errors, and 3 when the system could not be read, or `clean` refused to
-run.
+run or was stopped. Ctrl-C or a SIGTERM stops it at the next path: it tells what
+it removed, and the kernel that it did not remove whole.
 
 `glus doctor` tells when `/boot` is not mounted, or has no room for another
 kernel, and points here; its `modules` check tells the packages without the

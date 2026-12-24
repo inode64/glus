@@ -19,7 +19,7 @@ const keptOnTheList = "chosen on the list"
 func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 	plans := s.plan(opts.keep)
 	if !slices.ContainsFunc(plans, func(plan kernelPlan) bool { return plan.removes() }) {
-		return s.clean(opts, stdout, stderr)
+		return s.clean(ctx, opts, stdout, stderr)
 	}
 
 	term, err := tui.Console(nil), tui.ErrNoTerminal
@@ -32,7 +32,7 @@ func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Wr
 		pretend.pretend = true
 		status := cli.Write(stderr, command+": -i needs a terminal: nothing is removed\n", cli.ExitOK)
 
-		return max(status, s.clean(&pretend, stdout, stderr))
+		return max(status, s.clean(ctx, &pretend, stdout, stderr))
 	}
 
 	list := s.newScreen(opts, plans)
@@ -47,7 +47,7 @@ func (s *system) browse(ctx context.Context, opts *options, stdout, stderr io.Wr
 	default:
 		s.keepOut(list, plans)
 
-		return s.clean(opts, stdout, stderr)
+		return s.clean(ctx, opts, stdout, stderr)
 	}
 }
 

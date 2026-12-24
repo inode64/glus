@@ -2,6 +2,7 @@ package kernelcmd
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -212,6 +213,42 @@ func TestCleanTellsTheKernelsThatItCouldNotRemove(t *testing.T) {
 	if got.status != exitFailed || got.stderr != "glus kernel: remove the kernel: permission denied\n" ||
 		!strings.Contains(got.stdout, "\nRemoved 2 kernels, 42; 1 kernel not removed whole\n") {
 		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
+func TestAStoppedCleanLeavesTheOtherPaths(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+
+	opts, err := parse([]string{cleanAction})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	opts.root, opts.mountInfo = dir, filepath.Join(dir, mountInfo)
+	// Ctrl-C while the first path goes.
+	opts.remove = func(name string) error {
+		cancel()
+
+		return os.RemoveAll(name)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(ctx, opts, &stdout, &stderr)
+	if status != cli.ExitIncomplete || stderr.String() != "glus kernel: remove the kernels: context canceled\n" ||
+		!strings.Contains(stdout.String(), "\nRemoved 6.6.1-gentoo:\n  /boot/System.map-6.6.1-gentoo (3)\n"+
+			"Removed 0 kernels, 3; 1 kernel not removed whole\n"+
+			"Update the menu of the boot loader: grub-mkconfig -o /boot/grub/grub.cfg\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", status, stderr.String(), stdout.String())
+	}
+
+	for _, name := range []string{"/boot/vmlinuz-6.6.1-gentoo", modules + "5.15.0-gentoo", modules + "5.10.0-gentoo"} {
+		if !exists(t, dir, name) {
+			t.Errorf("%s went after the run was stopped", name)
+		}
 	}
 }
 

@@ -55,8 +55,8 @@ Options:
   -k, --keep N       keep the N newest kernels, 2 by default, besides the running one
 
 Exit status: 0 done; 1 something could not be removed, or modules found a package without the modules of the
-newest kernel; 2 usage errors; 3 incomplete: the system could not be read,
-fstab mounts /boot and it is not mounted, or the kernels are entries of the boot loader, which clean leaves alone.
+newest kernel; 2 usage errors; 3 incomplete: the system could not be read, fstab mounts /boot and it is not mounted,
+the kernels are entries of the boot loader, which clean leaves alone, or clean was stopped, which leaves the others.
 `
 
 const (
@@ -225,7 +225,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return sys.browse(ctx, opts, stdout, stderr)
 	}
 
-	return sys.clean(opts, stdout, stderr)
+	return sys.clean(ctx, opts, stdout, stderr)
 }
 
 // bootEntries is the first directory of entryDirs that holds an entry, or empty.
