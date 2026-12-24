@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,7 +17,8 @@ import (
 )
 
 const (
-	useFile = "/etc/portage/package.use"
+	useFile  = "/etc/portage/package.use"
+	makeConf = "/etc/portage/make.conf"
 	// unfixed is a package.use whose lines of bar join in one, with ssl once and without gone, which no version of
 	// bar declares.
 	unfixed = "app-misc/bar ssl gone\napp-misc/bar ssl\n"
@@ -139,7 +141,7 @@ func assertSecondStays(t *testing.T, tree *portagetest.Tree, comment, reason str
 
 	shared := sharedUse + "/use"
 
-	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, "IUSE": "+ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: "+ssl"})
 	tree.File(shared, comment+"app-misc/baz -ssl\n")
 	tree.File(local, "app-misc/baz ssl\n")
 
@@ -211,7 +213,7 @@ func TestFixTellsTheEbuildsItCannotRead(t *testing.T) {
 	tree.Ebuild(portagetest.Main, "app-misc/baz-1", nil)
 	tree.Ebuild(portagetest.Main, "app-misc/other-1", nil)
 	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
-	tree.File("/etc/portage/make.conf", "USE=\"ssl\"\n")
+	tree.File(makeConf, "USE=\"ssl\"\n")
 	tree.File(accepted, "app-misc/baz ~amd64\n")
 	tree.File(useFile, "app-misc/bar ssl\napp-misc/baz ssl\n")
 
@@ -251,6 +253,48 @@ func TestReviewTellsTheFormat(t *testing.T) {
 	if list.status != "not deleted: glus config-check --fix rewrites the file" ||
 		content(t, tree) != "=app-misc/foo-2\napp-misc/bar\n" {
 		t.Fatalf("after d: status %q, file %q", list.status, content(t, tree))
+	}
+}
+
+// TestDeleteLeavesALineOfMoreFlags holds d to the lines that hold more than the flag of their finding, in package.use
+// and in make.conf, which it does not delete, and to one that holds that flag alone, which it does.
+func TestDeleteLeavesALineOfMoreFlags(t *testing.T) {
+	t.Parallel()
+
+	const (
+		more = "app-misc/qux opus x264\n"
+		list = "USE=\"gone\"\n"
+	)
+
+	tree := system(t)
+	tree.File(accepted, left)
+	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: "+ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/qux-1", map[string]string{keywords: stable, iuse: "+opus x264"})
+	tree.File(useFile, "app-misc/baz ssl\n"+more)
+	tree.File(makeConf, list)
+
+	shown := screenOf(t, tree)
+
+	const kept = "not deleted: glus config-check --fix takes away this flag of the line alone"
+
+	for _, test := range []struct{ entry, status string }{
+		{entry: "app-misc/qux opus", status: kept},
+		{entry: "USE gone", status: kept},
+		{entry: "app-misc/baz ssl", status: "deleted " + useFile + ":1: app-misc/baz ssl"},
+	} {
+		shown.cursor = slices.IndexFunc(shown.review.Findings, func(found config.Finding) bool {
+			return found.Entry == test.entry
+		})
+		press(t, shown, "d")
+
+		if shown.status != test.status {
+			t.Errorf("d on %s: status %q; want %q", test.entry, shown.status, test.status)
+		}
+	}
+
+	if read(t, tree, useFile) != more || read(t, tree, makeConf) != list {
+		t.Errorf("after d: %q, %q", read(t, tree, useFile), read(t, tree, makeConf))
 	}
 }
 

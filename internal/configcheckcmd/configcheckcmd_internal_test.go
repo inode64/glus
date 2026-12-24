@@ -14,6 +14,7 @@ import (
 const (
 	rootFlag = "--root"
 	keywords = "KEYWORDS"
+	iuse     = "IUSE"
 	stable   = "amd64"
 	unmask   = "/etc/portage/package.unmask"
 	// oneLine is the summary of the review of system.
@@ -28,7 +29,7 @@ func system(t *testing.T) *portagetest.Tree {
 	tree := portagetest.New(t)
 	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywords: stable})
 	tree.Ebuild(portagetest.Main, "app-misc/foo-2", map[string]string{keywords: "~amd64"})
-	tree.Ebuild(portagetest.Main, "app-misc/bar-1", map[string]string{keywords: stable, "IUSE": "ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/bar-1", map[string]string{keywords: stable, iuse: "ssl"})
 	tree.Installed("app-misc/foo-1", "0", nil)
 	tree.File("/etc/portage/package.accept_keywords", "app-misc/foo\n=app-misc/foo-1\n")
 

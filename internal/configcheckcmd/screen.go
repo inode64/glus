@@ -270,7 +270,11 @@ func (s *screen) deleteLine() {
 
 	index := found.Line - 1
 	if index >= len(lines) || !sameEntry(lines[index], found.Entry) {
-		s.checkAgain(where + " changed since the review: reviewed again")
+		if flagFinding(found) {
+			s.status = "not deleted: glus config-check --fix takes away this flag of the line alone"
+		} else {
+			s.checkAgain(where + " changed since the review: reviewed again")
+		}
 
 		return
 	}

@@ -76,7 +76,8 @@ Through a pipe, from cron or from a script, and with `--no-interactive` or
 it shows no list either, only the summary.
 
 `d` does not delete the line of a `format` finding, which stands for the whole
-file: `--fix` rewrites it.
+file: `--fix` rewrites it. Nor does it delete a line that holds more than the
+flag of its finding, as one of `make.conf`: `--fix` takes the flag away.
 
 ## Fixing the files
 

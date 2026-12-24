@@ -293,7 +293,7 @@ func fixFindings(fixes []config.FileFix) []config.Finding {
 		}
 
 		for _, taken := range item.Findings {
-			if taken.Kind == config.FindingRedundant || taken.Kind == config.FindingUnused && !packageFile(item.File) {
+			if flagFinding(taken) {
 				found = append(found, taken)
 			}
 		}
@@ -308,9 +308,11 @@ func fixFindings(fixes []config.FileFix) []config.Finding {
 	return found
 }
 
-// packageFile tells whether file is a package file, whose USE flags that no version declares the review tells.
-func packageFile(file string) bool {
-	return !strings.HasPrefix(file, portageDir+"/make.conf")
+// flagFinding tells whether found is of a flag that a fix takes away, which its line may hold with others: one that
+// changes no USE, or one of make.conf that no ebuild declares. Those of a package file are told line by line.
+func flagFinding(found config.Finding) bool {
+	return found.Kind == config.FindingRedundant ||
+		found.Kind == config.FindingUnused && strings.HasPrefix(found.File, portageDir+"/make.conf")
 }
 
 // firstChange is the number and the text of the first line of before that after changes.
