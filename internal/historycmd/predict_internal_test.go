@@ -2,10 +2,12 @@ package historycmd
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
@@ -192,10 +194,12 @@ func TestPredictTellsWhatItCannot(t *testing.T) {
 		t.Fatalf("history --predict --json of nothing = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 
-	status, _, stderr = runOn(t, builds(t, "[ebuild  N ] "+strings.Repeat("x", maxPretendLine), "", false),
-		rootFlag, dir, predictFlag, "-")
+	broken := builds(t, "", "", false)
+	broken.stdin = iotest.ErrReader(io.ErrClosedPipe)
+
+	status, _, stderr = runOn(t, broken, rootFlag, dir, predictFlag, "-")
 	if status != cli.ExitUsage || !strings.HasPrefix(stderr, "glus history: read what emerge --pretend lists: ") {
-		t.Fatalf("history --predict of a line too long = %d, stderr %q", status, stderr)
+		t.Fatalf("history --predict of a list that cannot be read = %d, stderr %q", status, stderr)
 	}
 }
 

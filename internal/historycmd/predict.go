@@ -2,6 +2,7 @@ package historycmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -22,8 +23,9 @@ const recent = 3
 // halves splits the sorted times at their median.
 const halves = 2
 
-// maxPretendLine bounds a line that emerge --pretend writes, which lists the USE flags of a package.
-const maxPretendLine = 1 << 20
+// resumed is what emerge --keep-going tells after a failure, before it lists again what it goes on with: without
+// the package that failed and those that need it.
+const resumed = "*** Resuming merge..."
 
 // pretendLine is a package that emerge --pretend lists to merge, built or binary:
 // "[ebuild  N    ] cat/pkg-1:0::gentoo  USE=...".
@@ -116,44 +118,61 @@ func predictTargets(opts options, stdin io.Reader) ([]target, error) {
 	return append(targets, listed...), nil
 }
 
-// readPretend reads the packages that emerge --pretend lists to merge.
+// readPretend reads the packages that emerge --pretend lists to merge, or the last list of an emerge that lists
+// again what it goes on with after a failure.
 func readPretend(input io.Reader) ([]target, error) {
-	var targets []target
+	var (
+		targets []target
+		again   bool
+	)
 
-	scanner := bufio.NewScanner(input)
-	scanner.Buffer(nil, maxPretendLine)
+	reader := bufio.NewReader(input)
 
-	for scanner.Scan() {
-		parts := pretendLine.FindStringSubmatch(scanner.Text())
-		if parts == nil {
-			continue
+	for {
+		// The output of a build may hold lines of any length, such as those of a progress bar.
+		line, err := reader.ReadString('\n')
+		again = again || strings.Contains(line, resumed)
+
+		if wanted, listed := listedMerge(line); listed {
+			if again {
+				targets, again = nil, false
+			}
+
+			targets = append(targets, wanted)
 		}
 
-		how := fromEbuild
-		if parts[1] == "binary" {
-			how = fromBinary
-		}
-
-		cpv, err := atom.ParseCPV(parts[2])
-		if err != nil && how == fromBinary {
-			cpv, err = atom.ParseCPV(atom.WithoutBuildID(parts[2]))
+		if errors.Is(err, io.EOF) {
+			return targets, nil
 		}
 
 		if err != nil {
-			continue
-		}
-
-		if wanted, valid := mergeOf(cpv, how); valid {
-			targets = append(targets, wanted)
+			return nil, fmt.Errorf("read what emerge --pretend lists: %w", err)
 		}
 	}
+}
 
-	err := scanner.Err()
+// listedMerge is the merge that line, one of emerge --pretend, lists, and whether it lists one.
+func listedMerge(line string) (target, bool) {
+	parts := pretendLine.FindStringSubmatch(line)
+	if parts == nil {
+		return target{}, false
+	}
+
+	how := fromEbuild
+	if parts[1] == "binary" {
+		how = fromBinary
+	}
+
+	cpv, err := atom.ParseCPV(parts[2])
+	if err != nil && how == fromBinary {
+		cpv, err = atom.ParseCPV(atom.WithoutBuildID(parts[2]))
+	}
+
 	if err != nil {
-		return nil, fmt.Errorf("read what emerge --pretend lists: %w", err)
+		return target{}, false
 	}
 
-	return targets, nil
+	return mergeOf(cpv, how)
 }
 
 // mergeOf is the merge of cpv to predict, and whether its name is one of a package.

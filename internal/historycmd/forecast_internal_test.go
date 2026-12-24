@@ -1,12 +1,15 @@
 package historycmd
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 // The merges that buildsLog leaves running, as glus status tells them at 1h48m20s after gcc began.
@@ -77,6 +80,41 @@ func TestFollowTellsWhatRunsAndWhatIsLeft(t *testing.T) {
 	progress, err := follow(root, builds(t, "Calculating dependencies... done!\n", t.TempDir(), true), began)
 	if err != nil || progress.Left.Packages != 0 || len(progress.Running) != 0 {
 		t.Errorf("follow without a list = %+v, %v", progress, err)
+	}
+}
+
+func TestFollowGoesByTheListOfWhatEmergeGoesOnWith(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/a-1 to /\n"+
+		"1700000100:  ::: completed emerge (1 of 1) app-misc/a-1 to /\n"+
+		"1700600000:  *** emerge --verbose --keep-going --update world\n"+
+		"1700600001:  >>> emerge (1 of 5) app-misc/bad-3.1 to /\n"+
+		"1700600002:  >>> emerge (2 of 5) app-misc/bad-4.1 to /\n"+
+		"1700600010:  >>> emerge (1 of 2) app-misc/b-2 to /\n")
+
+	// emerge dropped needsbad with bad, and lists again what it goes on with; the line of a progress bar is long.
+	listed := "[ebuild     U  ] app-misc/bad-3.1:3::gentoo [3.0:3::gentoo]\n" +
+		"[ebuild     U  ] app-misc/bad-4.1:4::gentoo [4.0:4::gentoo]\n" +
+		"[ebuild     U  ] app-misc/needsbad-2::gentoo [1::gentoo]\n" +
+		"[ebuild     U  ] app-misc/b-2::gentoo [1::gentoo]\n" +
+		"[ebuild     U  ] app-misc/a-2::gentoo [1::gentoo]\n" + strings.Repeat("progress\r", 1<<17) + "\n" +
+		"%s"
+	again := "*** Resuming merge...\n\n[ebuild     U  ] app-misc/b-2::gentoo [1::gentoo]\n" +
+		"[ebuild     U  ] app-misc/a-2::gentoo [1::gentoo]\n"
+
+	for _, test := range []struct {
+		resumed string
+		want    int
+	}{{"", 2}, {again, 1}} {
+		progress, err := follow(vdbtest.Root(t, dir), host{
+			now: time.Unix(1700600050, 0), stdin: strings.NewReader(fmt.Sprintf(listed, test.resumed)),
+			proc: t.TempDir(), privileged: true,
+		}, time.Unix(1700600000, 0))
+		if err != nil || progress.Left.Packages != test.want {
+			t.Errorf("%q: left %+v, %v; want %d packages", test.resumed, progress.Left, err, test.want)
+		}
 	}
 }
 

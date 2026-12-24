@@ -84,20 +84,14 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 	// begun are the versions that the command merged, merges, or failed to merge.
 	begun := map[string]bool{}
 
-	for _, action := range log.Actions {
+	for _, action := range slices.Concat(log.Actions, log.Unfinished) {
 		if action.Kind == emergelog.Merge && !action.Started.Before(since) {
 			begun[action.CPV.String()] = true
 		}
 	}
 
 	for _, action := range unfinished(log.Unfinished, options{}, sys.now) {
-		if action.Started.Before(since) {
-			continue
-		}
-
-		begun[action.CPV.String()] = true
-
-		if !view.complete || view.builds[action.CPV.CP()] {
+		if !action.Started.Before(since) && (!view.complete || view.builds[action.CPV.CP()]) {
 			progress.Running = append(
 				progress.Running,
 				describeProgress(action, reportRunning(action, log.Actions, sys.now)),
