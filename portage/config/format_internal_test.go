@@ -112,8 +112,8 @@ func TestFormatOtherFiles(t *testing.T) {
 		{
 			kind:     envFile,
 			content:  "app-misc/foo b.conf a.conf\napp-misc/foo b.conf a.conf\napp-misc/foo c.conf\napp-misc/foo b.conf\n",
-			want:     "app-misc/foo b.conf a.conf c.conf b.conf\n",
-			findings: []string{"2 app-misc/foo b.conf a.conf: repeats line 1"},
+			want:     "app-misc/foo b.conf a.conf b.conf a.conf c.conf b.conf\n",
+			findings: nil,
 		},
 		{
 			kind: maskFile,
@@ -305,12 +305,12 @@ func effectUniverse(lines [][]token) []string {
 	return slices.Sorted(maps.Keys(universe))
 }
 
-// effectOf is what the lines of an atom do: in package.env what the files set; in the other files the names left
-// set and unset.
+// effectOf is what the lines of an atom do: in package.env the files in order; in the other files the names left set
+// and unset.
 func effectOf(kind string, lines [][]token, universe []string) []string {
 	tokens := slices.Concat(lines...)
 	if kind == envFile {
-		return envEffect(tokenValues(tokens))
+		return tokenValues(tokens)
 	}
 
 	state := map[string]string{}
@@ -338,33 +338,6 @@ func effectOf(kind string, lines [][]token, universe []string) []string {
 	}
 
 	return effect
-}
-
-// envEffect applies files of package.env as Portage does, each a stand-in that a hash picks: it sets one of three
-// variables to its name, the last file that sets one winning, and adds its name to an incremental variable or takes
-// another name away.
-func envEffect(files []string) []string {
-	variables := map[string]string{}
-	incremental := map[string]bool{}
-
-	for _, file := range files {
-		sum := fnvHash(file)
-
-		variables[strconv.Itoa(int(sum%3))] = file
-		if sum%2 == 0 {
-			incremental[file] = true
-		} else {
-			delete(incremental, strconv.Itoa(int(sum%5)))
-			incremental[strconv.Itoa(int(sum%7))] = true
-		}
-	}
-
-	effect := make([]string, 0, len(variables)+len(incremental))
-	for _, variable := range slices.Sorted(maps.Keys(variables)) {
-		effect = append(effect, variable+"="+variables[variable])
-	}
-
-	return append(effect, slices.Sorted(maps.Keys(incremental))...)
 }
 
 // covers tells whether tok acts on name: "-*" on all, "name_*" of package.use on the flags that start with name_,

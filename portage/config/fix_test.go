@@ -227,6 +227,20 @@ func TestFixKeepsWhatPackageEnvDecides(t *testing.T) {
 	}
 }
 
+// TestFixKeepsRepeatedEnvFiles holds Fix to the files of package.env as often as they are named: each sees the
+// variables of those before it, so that CFLAGS="${CFLAGS} -g" twice is not once.
+func TestFixKeepsRepeatedEnvFiles(t *testing.T) {
+	t.Parallel()
+
+	const packageEnv = "/etc/portage/package.env"
+
+	tree := fixTree(t)
+	tree.File(packageEnv, "app-misc/foo a.conf b.conf\napp-misc/bar a.conf\napp-misc/foo a.conf b.conf\n")
+
+	fixes := fix(t, tree, false)
+	assertFixed(t, fixes, packageEnv, "app-misc/bar a.conf\napp-misc/foo a.conf b.conf a.conf b.conf\n")
+}
+
 // TestStaleMetadataIsNotRead holds Check and Fix to an ebuild that changed since its entry of the cache was written,
 // which Portage does not take: the lines of its package are not judged, and the flags of make.conf that its code names
 // stay.

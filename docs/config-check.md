@@ -143,7 +143,8 @@ What goes:
 
 * a value that a later one of its rule repeats or undoes, as `ssl -ssl`: the
   last one is what Portage applies;
-* a line that repeats another of its file word for word;
+* a line that repeats another of its file word for word, but in `package.env`,
+  where each file sees the variables of those before it;
 * a flag of `package.use` that no version it matches declares, among those of
   the repositories and those installed;
 * a flag of `package.use` whose USE the rest of the configuration already gives

@@ -88,7 +88,7 @@ type segment struct {
 
 // parseDocument reads content, the file source of the package directory kind of /etc/portage, into rules. Portage
 // joins the lines of an atom in order, and so does it: then it drops the values that those after them undo, as
-// "-*" does all before it, and in package.env a line that repeats the one before it for its atom.
+// "-*" does all before it, but those of package.env.
 func parseDocument(source, kind, content string) *document {
 	doc := &document{source: source, kind: kind, header: nil, rules: nil, trailer: nil, findings: nil}
 
@@ -253,11 +253,8 @@ func (d *document) join() {
 	d.rules = joined[:0]
 
 	for _, item := range joined {
-		switch {
-		case item.verbatim != "":
-		case d.kind == envFile:
-			item.tokens = d.squash(item)
-		default:
+		// Each file of package.env expands the variables of those before it: one named twice is not one named once.
+		if item.verbatim == "" && d.kind != envFile {
 			item.tokens = d.resolve(item)
 		}
 
@@ -269,32 +266,6 @@ func (d *document) join() {
 
 		d.rules = append(d.rules, item)
 	}
-}
-
-// squash drops from the files of a rule of package.env a run that repeats the run just before it: applying the
-// same files again changes nothing, as Portage expands each file with the variables of the system, not with those
-// that the files before it set.
-func (d *document) squash(item rule) []token {
-	tokens := item.tokens
-
-	for size := 1; size <= len(tokens)/2; size++ {
-		for start := 0; start+2*size <= len(tokens); start++ {
-			first, again := tokens[start:start+size], tokens[start+size:start+2*size]
-			if !slices.EqualFunc(first, again, sameValue) {
-				continue
-			}
-
-			d.drop(item.atom+" "+strings.Join(tokenValues(again), " "), again[0].number, FindingDuplicate,
-				"repeats line "+strconv.Itoa(first[0].number))
-
-			tokens = slices.Delete(slices.Clone(tokens), start+size, start+2*size)
-
-			// A run of any size may repeat now: look again from the shortest.
-			size, start = 0, len(tokens)
-		}
-	}
-
-	return tokens
 }
 
 // joinWhole drops a line of package.mask, package.unmask or package.provided that changes nothing, as Portage
@@ -781,10 +752,6 @@ func wrapComments(comments []string) []string {
 	}
 
 	return out
-}
-
-func sameValue(first, second token) bool {
-	return first.value == second.value
 }
 
 func tokenValues(tokens []token) []string {
