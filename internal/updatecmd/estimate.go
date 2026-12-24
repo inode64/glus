@@ -77,7 +77,7 @@ func (j *job) worldForecast(root *fsroot.Root) (historycmd.Forecast, error) {
 	}
 
 	results, err := checker.CheckWithOptions(ctx, []string{"@world"}, update.Options{
-		Deep: true, WithBdeps: cmp.Or(j.set.withBdeps, "y") == "y", IgnoreBuiltSlotOperatorDeps: false,
+		Deep: true, WithBdeps: j.set.bdeps() == "y", IgnoreBuiltSlotOperatorDeps: false,
 		IncludeReverseRebuilds: true,
 	})
 	if err != nil {

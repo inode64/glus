@@ -340,6 +340,14 @@ func mergeNoun(binary bool) string {
 	return "merge"
 }
 
+func actionNoun(action emergelog.Action) string {
+	if action.Kind != emergelog.Merge {
+		return "unmerge"
+	}
+
+	return mergeNoun(action.Binary)
+}
+
 func reportPredictions(predictions []prediction) predictionsReport {
 	report := predictionsReport{Packages: make([]predictionReport, 0, len(predictions)), Total: 0, Unknown: 0}
 

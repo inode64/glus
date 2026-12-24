@@ -91,7 +91,7 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 	}
 
 	for _, action := range unfinished(log.Unfinished, options{}, sys.now) {
-		if !action.Started.Before(since) && (!view.complete || view.builds[action.CPV.CP()]) {
+		if !action.Started.Before(since) && view.mayRun(action) {
 			progress.Running = append(
 				progress.Running,
 				describeProgress(action, reportRunning(action, log.Actions, sys.now)),
@@ -145,10 +145,7 @@ func forecast(actions []emergelog.Action, targets []target) Forecast {
 // describeProgress tells an action that runs, as "Merge of sys-devel/gcc-14.3.0 (1 of 3), for 10m0s: about 20m0s
 // left by the median of its last 3 merges of 14.3.0".
 func describeProgress(action emergelog.Action, report runningReport) string {
-	noun := mergeNoun(action.Binary)
-	if action.Kind != emergelog.Merge {
-		noun = "unmerge"
-	}
+	noun := actionNoun(action)
 
 	line := strings.ToUpper(noun[:1]) + noun[1:] + " of " + report.Package
 	if action.Total > 0 {

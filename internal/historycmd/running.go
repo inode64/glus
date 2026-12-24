@@ -44,11 +44,17 @@ type procView struct {
 	complete bool
 }
 
+// mayRun tells whether action, which the log leaves unfinished, may go on: that no build of its package is seen
+// proves that it does not only when every build is.
+func (v procView) mayRun(action emergelog.Action) bool {
+	return !v.complete || v.builds[action.CPV.CP()]
+}
+
 // showRunning writes what emerge is merging and unmerging now, from the actions of the log that have not finished.
 func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Writer) int {
 	view := viewProc(sys.proc, sys.privileged)
 	candidates := slices.DeleteFunc(unfinished(log.Unfinished, opts, sys.now), func(action emergelog.Action) bool {
-		return view.complete && !view.builds[action.CPV.CP()]
+		return !view.mayRun(action)
 	})
 
 	var notes []string
@@ -126,10 +132,7 @@ func reportRunning(action emergelog.Action, history []emergelog.Action, now time
 		Basis: "", Expected: nil, Seconds: int64(elapsed / time.Second), Binary: action.Binary,
 	}
 
-	noun := mergeNoun(action.Binary)
-	if action.Kind != emergelog.Merge {
-		noun = "unmerge"
-	}
+	noun := actionNoun(action)
 
 	like := slices.DeleteFunc(slices.Clone(history), func(done emergelog.Action) bool {
 		return done.CPV.CP() != action.CPV.CP() || (done.Kind == emergelog.Merge) != (action.Kind == emergelog.Merge) ||
