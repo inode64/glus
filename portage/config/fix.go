@@ -493,9 +493,7 @@ func (f *fixer) simplify(doc *document) {
 		}
 	}
 
-	doc.rules = slices.DeleteFunc(doc.rules, func(item rule) bool {
-		return item.verbatim == "" && len(item.tokens) == 0
-	})
+	doc.dropEmpty()
 }
 
 // judged tells whether simplify judges the flag tok: not "-*", a "name_*", or one of a NAME: kept whole, nor test,

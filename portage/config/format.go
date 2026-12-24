@@ -250,22 +250,50 @@ func (d *document) join() {
 		}
 	}
 
-	d.rules = joined[:0]
+	d.rules = joined
 
-	for _, item := range joined {
-		// Each file of package.env expands the variables of those before it: one named twice is not one named once.
-		if item.verbatim == "" && d.kind != envFile {
-			item.tokens = d.resolve(item)
+	// Each file of package.env expands the variables of those before it: one named twice is not one named once.
+	if d.kind != envFile {
+		for index := range d.rules {
+			if d.rules[index].verbatim == "" {
+				d.rules[index].tokens = d.resolve(d.rules[index])
+			}
 		}
-
-		if item.verbatim == "" && len(item.tokens) == 0 && d.kind != keywordsFile && d.kind != keywordsGroup {
-			d.drop(item.atom, item.number, FindingNotNeeded, "it sets nothing")
-
-			continue
-		}
-
-		d.rules = append(d.rules, item)
 	}
+
+	if d.kind == keywordsFile || d.kind == keywordsGroup {
+		return
+	}
+
+	for _, item := range d.dropEmpty() {
+		d.drop(item.atom, item.number, FindingNotNeeded, "it sets nothing")
+	}
+}
+
+// dropEmpty takes away the rules without values, and returns them. Their comments go to the rule after them, or to the
+// end: they may be of the lines that follow, or say what the administrator still wants to know.
+func (d *document) dropEmpty() []rule {
+	var (
+		empty   []rule
+		pending []string
+	)
+
+	kept := make([]rule, 0, len(d.rules))
+
+	for _, item := range d.rules {
+		item.comments = slices.Concat(pending, item.comments)
+		pending = nil
+
+		if item.verbatim == "" && len(item.tokens) == 0 {
+			empty, pending = append(empty, item), item.comments
+		} else {
+			kept = append(kept, item)
+		}
+	}
+
+	d.rules, d.trailer = kept, slices.Concat(pending, d.trailer)
+
+	return empty
 }
 
 // joinWhole drops a line of package.mask, package.unmask or package.provided that changes nothing, as Portage
@@ -282,11 +310,16 @@ func (d *document) joinWhole() {
 	for _, item := range d.rules {
 		text := item.text()
 		if provided && text == resetToken {
+			var comments []string
+
 			for _, earlier := range kept {
 				d.drop(earlier.text(), earlier.number, FindingDuplicate,
 					resetToken+" on line "+strconv.Itoa(item.number)+" drops it")
+
+				comments = append(comments, earlier.comments...)
 			}
 
+			item.comments = append(comments, item.comments...)
 			kept, states = append(kept[:0], item), map[string]*stackState{}
 
 			continue

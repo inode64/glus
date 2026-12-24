@@ -227,6 +227,24 @@ func TestFixKeepsWhatPackageEnvDecides(t *testing.T) {
 	}
 }
 
+// TestFixKeepsTheCommentsOfWhatGoes holds Fix to the comments above a line that it takes away, which stay above the
+// rule after it, or at the end.
+func TestFixKeepsTheCommentsOfWhatGoes(t *testing.T) {
+	t.Parallel()
+
+	const provided = "/etc/portage/profile/package.provided"
+
+	tree := fixTree(t)
+	tree.File(globalUse, "# Title.\napp-misc/foo zlib\n# Of bar.\napp-misc/bar doc\n# Last.\napp-misc/none\n")
+	tree.File(localUse, "# Local.\napp-misc/foo gone\n")
+	tree.File(provided, "# Old.\napp-misc/old-1\n# None.\n-*\napp-misc/new-1\n")
+
+	fixes := fix(t, tree, false)
+	assertFixed(t, fixes, globalUse, "# Title.\n# Of bar.\napp-misc/bar doc\n# Last.\n")
+	assertFixed(t, fixes, localUse, "# Local.\n")
+	assertFixed(t, fixes, provided, "# Old.\n# None.\n-*\napp-misc/new-1\n")
+}
+
 // TestFixKeepsRepeatedEnvFiles holds Fix to the files of package.env as often as they are named: each sees the
 // variables of those before it, so that CFLAGS="${CFLAGS} -g" twice is not once.
 func TestFixKeepsRepeatedEnvFiles(t *testing.T) {

@@ -129,7 +129,8 @@ shared by several systems, so that a file that both write stays alike:
   atom, and its `NAME:`.
 * A comment goes with the rule after it, a block of comments at the top of the
   file parted from the rest by a blank line stays at the top, and those after
-  the last rule stay after it. Other blank lines go.
+  the last rule stay after it. Those of a rule that goes stay too, with the rule
+  after it. Other blank lines go.
 * A line that Portage skips stays as it is, and is still told as `invalid`.
 * In `make.conf`, the assignments of `USE` and of the variables of `USE_EXPAND`
   whose value is a list of words, in double quotes or not: `${USE}` first, then
