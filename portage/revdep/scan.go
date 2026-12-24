@@ -7,10 +7,9 @@ import (
 	"io"
 	"path"
 	"runtime"
-	"sync"
-	"sync/atomic"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/parallel"
 )
 
 // object is a program or library: an ELF file.
@@ -34,20 +33,9 @@ func (s *search) scan(ctx context.Context, names []string) ([]object, error) {
 	objects := make([]object, len(names))
 	read := make([]bool, len(names))
 
-	var (
-		next  atomic.Int64
-		group sync.WaitGroup
-	)
-
-	for range runtime.GOMAXPROCS(0) {
-		group.Go(func() {
-			for index := int(next.Add(1) - 1); index < len(names) && ctx.Err() == nil; index = int(next.Add(1) - 1) {
-				objects[index], read[index] = readObject(s.root, names[index])
-			}
-		})
-	}
-
-	group.Wait()
+	parallel.Each(ctx, runtime.GOMAXPROCS(0), len(names), func(index int) {
+		objects[index], read[index] = readObject(s.root, names[index])
+	})
 
 	err := ctx.Err()
 	if err != nil {
@@ -151,15 +139,7 @@ func (s *search) isFile(library string) bool {
 		return false
 	}
 
-	resolved, err := s.root.Realpath(library)
-	if err != nil {
-		return false
-	}
+	info, err := s.root.Stat(library)
 
-	info, err := s.root.Lstat(resolved)
-	if err != nil {
-		return false
-	}
-
-	return info.Mode().IsRegular()
+	return err == nil && info.Mode().IsRegular()
 }

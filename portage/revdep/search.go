@@ -274,12 +274,7 @@ func (s *search) follow(name string, entry fs.DirEntry) (fs.FileInfo, bool) {
 		return info, false
 	}
 
-	resolved, err := s.root.Realpath(name)
-	if err != nil {
-		return nil, true
-	}
-
-	info, err := s.root.Lstat(resolved)
+	info, err := s.root.Stat(name)
 	if err != nil {
 		return nil, true
 	}

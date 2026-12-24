@@ -109,7 +109,10 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 	for _, pkg := range packages {
 		record := inspect(ctx, root, database, pkg)
 
-		record.Selected = opts.IncludeUnknown && record.Unknown || intersects(families, record.Compilers)
+		record.Selected = opts.IncludeUnknown && record.Unknown ||
+			slices.ContainsFunc(families, func(family string) bool {
+				return slices.Contains(record.Compilers, family)
+			})
 		if record.Selected && strings.HasSuffix(pkg.CPV.Name, "-bin") {
 			record.Blocked = "binary recipe (-bin); a source recipe must be chosen separately"
 		}
@@ -178,13 +181,7 @@ func selectPackages(checker *update.Checker, words, excludes []string) ([]vdb.Pa
 	}
 
 	return slices.DeleteFunc(slices.Clone(packages), func(pkg vdb.Package) bool {
-		for _, dep := range excluded {
-			if dep.Matches(pkg.Match()) {
-				return true
-			}
-		}
-
-		return false
+		return slices.ContainsFunc(excluded, func(dep atom.Dep) bool { return dep.Matches(pkg.Match()) })
 	}), nil
 }
 
@@ -199,16 +196,6 @@ func exact(pkg vdb.Package) string {
 	}
 
 	return value
-}
-
-func intersects(one, other []string) bool {
-	for _, value := range one {
-		if slices.Contains(other, value) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // Targets returns exact atoms; an incomplete or blocked plan must never execute partially.
