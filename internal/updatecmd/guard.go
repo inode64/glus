@@ -29,7 +29,7 @@ func (j *job) simulateDepclean(host machine, emerge string, options, targets []s
 	simulation := host.argv(emerge, concat(options, []string{"--pretend", "--depclean"}, targets)...)
 
 	status := j.run.command(
-		commandFlags{pretendSafe: true, discard: false, warning: 0},
+		commandFlags{pretendSafe: true, discard: false},
 		simulation,
 		func(out io.Writer) int {
 			return j.run.exec(simulation, nil, io.MultiWriter(out, &simulated), out)

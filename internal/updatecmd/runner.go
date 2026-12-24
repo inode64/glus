@@ -44,11 +44,9 @@ type palette struct {
 }
 
 // commandFlags change how command runs one: pretendSafe runs it in pretend mode too, discard keeps its output off
-// the terminal, in the log alone. warning is an exit status that the caller tells as a warning: command reports it
-// as no failure, and 0 leaves every other status a failure.
+// the terminal, in the log alone.
 type commandFlags struct {
 	pretendSafe, discard bool
-	warning              int
 }
 
 // The log of a command is command-STEP-RANDOM.log, in the logs of its run, and its .meta file tells the command and
@@ -138,7 +136,7 @@ func (r *runner) tagged(color, label, text string) string {
 
 // pretendCommand runs args, a command that honors the pretend mode of the run itself, in pretend mode too.
 func (r *runner) pretendCommand(args []string) int {
-	return r.command(commandFlags{pretendSafe: true, discard: false, warning: 0}, args, nil)
+	return r.command(commandFlags{pretendSafe: true, discard: false}, args, nil)
 }
 
 // command runs args, or internal when it is set, as glus.sh's "command" did, and returns their exit status. A
@@ -201,10 +199,10 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	return status
 }
 
-// reportFailure tells that a command ended with status, unless that is 0 or the warning that its caller tells; in a
-// quiet run, or with discard, with the end of its log.
+// reportFailure tells that a command ended with status, unless that is 0; in a quiet run, or with discard, with the
+// end of its log.
 func (r *runner) reportFailure(flags commandFlags, status int, text, log string) {
-	if status == 0 || status == flags.warning {
+	if status == 0 {
 		return
 	}
 

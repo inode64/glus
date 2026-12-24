@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"fmt"
+	"io"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -193,6 +194,19 @@ func TestRetainedWorldSelectionsDoNotFailTheRun(t *testing.T) {
 			assertContains(t, got.stderr, "[ERROR] Command failed (exit 3): ", retained)
 			assertContains(t, steps, "\tfailed\t3\t")
 		}
+	}
+}
+
+// The status of a command that could not start is that of glus world with selections to review.
+func TestAWorldReviewThatDoesNotRunFails(t *testing.T) {
+	t.Parallel()
+
+	run, _, stderr := testRunner(t)
+	run.logs = filepath.Join(run.logs, "missing")
+
+	status := newJob(newSettings(nil), newFixture(t, "").sys, run, io.Discard).maintainWorld()
+	if status != refused || strings.Contains(stderr.String(), "retains") {
+		t.Errorf("maintainWorld() = %d, %q", status, stderr)
 	}
 }
 
