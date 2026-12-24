@@ -73,14 +73,14 @@ After it removes files of `/boot`, it tells to update the menu of GRUB, when
 
 `clean` refuses to run when `fstab` mounts `/boot` and it is not mounted, as
 with `noauto`: the kernels of `/boot` would not count, and clean would remove
-their modules. Mount `/boot` first. The same goes for an EFI partition, `/efi`
-or `/boot/efi`, that `fstab` mounts with `noauto`, when clean would remove a
-kernel without an image in `/boot`: the partition may hold it, as a unified
-kernel image. When it only holds GRUB, and `/boot` the images, it may stay
-unmounted. `clean` refuses as well when the boot loader has entries, in
+their modules. Mount `/boot` first. The same goes for an EFI partition, `/efi`,
+`/boot/efi` or `/boot/EFI`, that `fstab` mounts with `noauto`, when clean would
+remove a kernel without an image in `/boot`: the partition may hold it, as a
+unified kernel image. When it only holds GRUB, and `/boot` the images, it may
+stay unmounted. `clean` refuses as well when the boot loader has entries, in
 `/boot/loader/entries`, `/efi/loader/entries`, `/boot/efi/loader/entries`, or
-`EFI/Linux` under `/boot`, `/efi` or `/boot/efi`, and when one of these holds
-kernels that the firmware boots without a boot loader, as
+`EFI/Linux` under `/boot`, `/efi`, `/boot/efi` or `/boot/EFI`, and when one of
+these holds kernels that the firmware boots without a boot loader, as
 `EFI/Gentoo/kernel-6.12.58-gentoo.efi`: `kernel-install` installs those kernels
 and removes them. `list` tells which directory and goes on.
 

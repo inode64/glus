@@ -26,7 +26,7 @@ func ImagePrefixes() []string {
 func EntryDirs() []string {
 	return []string{
 		"/boot/loader/entries", "/efi/loader/entries", "/boot/efi/loader/entries",
-		"/boot/EFI/Linux", "/efi/EFI/Linux", "/boot/efi/EFI/Linux",
+		"/boot/EFI/Linux", "/efi/EFI/Linux", "/boot/efi/EFI/Linux", "/boot/EFI/EFI/Linux",
 	}
 }
 
@@ -55,7 +55,7 @@ func Entries(root *fsroot.Root, dirs ...string) ([]string, bool) {
 func Stubs(root *fsroot.Root) []string {
 	var paths []string
 
-	for _, partition := range []string{"/efi/EFI", "/boot/efi/EFI", "/boot/EFI"} {
+	for _, partition := range []string{"/efi/EFI", "/boot/efi/EFI", "/boot/EFI", "/boot/EFI/EFI"} {
 		vendors, err := root.ReadDir(partition)
 		if err != nil {
 			continue

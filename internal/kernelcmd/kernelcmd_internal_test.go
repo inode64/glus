@@ -364,6 +364,32 @@ func TestCleanLeavesTheKernelsThatTheFirmwareBoots(t *testing.T) {
 	}
 }
 
+// installkernel looks for the EFI partition on /boot/EFI before the other places.
+func TestCleanFindsTheEFIPartitionOnBootEFI(t *testing.T) {
+	t.Parallel()
+
+	for _, image := range []string{
+		"/boot/EFI/EFI/Gentoo/kernel-5.15.0-gentoo.efi", "/boot/EFI/EFI/Linux/gentoo-5.15.0-gentoo.efi",
+	} {
+		dir := newSystem(t)
+		vdbtest.File(t, dir, image, "kernel")
+
+		got := runKernel(t, dir, "clean")
+		if got.status != cli.ExitIncomplete || !exists(t, dir, modules+"5.15.0-gentoo") {
+			t.Errorf("%s: status %d, stderr %q", image, got.status, got.stderr)
+		}
+	}
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /boot/EFI vfat noauto,noatime 0 2\n")
+	vdbtest.Dir(t, dir, "/boot/EFI")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || !exists(t, dir, modules+"5.15.0-gentoo") {
+		t.Errorf("not mounted: status %d, stderr %q", got.status, got.stderr)
+	}
+}
+
 func TestKernelArguments(t *testing.T) {
 	t.Parallel()
 

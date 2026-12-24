@@ -244,7 +244,7 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 
 // unmountedPartition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
 func unmountedPartition(root *fsroot.Root, mountInfo string) string {
-	for _, point := range []string{"/efi", "/boot/efi"} {
+	for _, point := range []string{"/efi", "/boot/efi", "/boot/EFI"} {
 		if errors.Is(fstab.Check(root, mountInfo, point), fstab.ErrNotMounted) {
 			return point
 		}

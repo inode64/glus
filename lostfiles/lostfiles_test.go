@@ -310,10 +310,12 @@ func TestScanKeepsEveryKernelWithBootEntries(t *testing.T) {
 		// Entries that each name the modules of a kernel tell which kernels boot, as the images do.
 		{name: "/boot/EFI/Linux/gentoo-6.6.1-gentoo.efi", esp: "", want: old, hasImage: false},
 		{name: "/boot/loader/entries/0123456789abcdef-6.6.1-gentoo.conf", esp: noautoESP, want: "", hasImage: true},
+		{name: "/boot/EFI/EFI/Linux/gentoo-5.0.0-old.efi", esp: "", want: "", hasImage: true},
 		{name: "/efi/loader/entries/rescue.conf", esp: "", want: "", hasImage: true},
 		{name: "/efi/EFI/Linux/linux-6.6.1-gentoo-0123456789abcdef.efi", esp: "", want: "", hasImage: true},
 		// The firmware boots the kernels beside the loaders of the EFI partition, where GRUB alone tells of none.
 		{name: "/efi/EFI/Gentoo/kernel-5.0.0-old.efi", esp: "", want: "", hasImage: true},
+		{name: "/boot/EFI/EFI/Gentoo/kernel-5.0.0-old.efi", esp: "", want: "", hasImage: true},
 		{name: "/efi/EFI/Gentoo/vmlinuz-6.6.1-gentoo-old.efi", esp: "", want: "", hasImage: true},
 		{name: "/efi/EFI/Gentoo/kernel-6.6.1-gentoo.efi", esp: "", want: old, hasImage: false},
 		{name: "/efi/EFI/Gentoo/grubx64.efi", esp: "", want: old, hasImage: true},
