@@ -317,6 +317,8 @@ func TestCheckDeepFollowsTheAlternativeThatEmergeTakes(t *testing.T) {
 	for _, test := range []struct{ dep, want string }{
 		// The blocker of an installed package does not rule its alternative out.
 		{dep: "|| ( ( app-misc/alt-a !app-misc/blocked ) app-misc/alt-b )", want: "app-misc/alt-a"},
+		// Without y, the first alternative asks for nothing, and Portage drops it.
+		{dep: "|| ( x? ( y? ( app-misc/alt-a ) ) app-misc/alt-b )", want: "app-misc/alt-b"},
 	} {
 		tree := portagetest.New(t)
 		tree.Installed(top+"-1", "0", map[string]string{rdepend: test.dep, "USE": "x"})

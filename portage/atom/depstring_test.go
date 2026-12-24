@@ -60,6 +60,30 @@ func TestParseDepStringGroups(t *testing.T) {
 	}
 }
 
+func TestReduceDropsTheGroupsLeftEmpty(t *testing.T) {
+	t.Parallel()
+
+	// As the use_reduce of Portage does. An any-of group left without alternatives stays: from EAPI 7 on, none
+	// satisfies it.
+	for spec, want := range map[string]int{
+		"|| ( x? ( y? ( a/a ) ) b/b )":        1,
+		"|| ( ( y? ( a/a ) ) b/b )":           1,
+		"|| ( x? ( ( y? ( a/a ) ) ) b/b )":    1,
+		"|| ( x? ( a/a y? ( c/c ) ) b/b )":    2,
+		"|| ( x? ( || ( y? ( a/a ) ) ) b/b )": 2,
+	} {
+		tree, err := atom.ParseDepString(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		reduced := tree.Reduce(func(flag string) bool { return flag == "x" })
+		if len(reduced.Children) != 1 || len(reduced.Children[0].Children) != want {
+			t.Errorf("%s reduces to %+v; want %d alternatives", spec, reduced, want)
+		}
+	}
+}
+
 func TestParseDepStringRejects(t *testing.T) {
 	t.Parallel()
 

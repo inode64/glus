@@ -98,7 +98,8 @@ func parseOpenGroup(tokens []string) (Node, []string, error) {
 }
 
 // Reduce resolves the USE-conditional groups: a group whose condition holds for enabled becomes a plain group,
-// and one whose condition does not hold is dropped.
+// and one whose condition does not hold is dropped, as is a group that this leaves empty, which would else satisfy
+// the any-of group around it.
 func (n Node) Reduce(enabled func(flag string) bool) Node {
 	if n.Leaf != "" {
 		return n
@@ -114,7 +115,12 @@ func (n Node) Reduce(enabled func(flag string) bool) Node {
 			}
 		}
 
-		reduced.Children = append(reduced.Children, child.Reduce(enabled))
+		child = child.Reduce(enabled)
+		if child.Leaf == "" && !child.AnyOf && len(child.Children) == 0 {
+			continue
+		}
+
+		reduced.Children = append(reduced.Children, child)
 	}
 
 	return reduced

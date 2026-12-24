@@ -18,6 +18,7 @@ const (
 	top     = "app-misc/top"
 	lib     = "dev-libs/lib"
 	rdepend = "RDEPEND"
+	useVar  = "USE"
 	backup  = "/var/lib/portage/world.copy"
 )
 
@@ -84,16 +85,20 @@ func TestRedundantEntriesAreThoseOthersNeed(t *testing.T) {
 		},
 		{name: "build dependency", vars: map[string]string{"BDEPEND": lib}, ebuild: nil, profile: "", want: ""},
 		{
-			name: "flag off", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", "USE": "doc"}, ebuild: nil,
+			name: "flag off", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", useVar: "doc"}, ebuild: nil,
 			profile: "", want: "",
 		},
 		{
-			name: "flag on", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", "USE": "ssl"}, ebuild: nil,
+			name: "flag on", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", useVar: "ssl"}, ebuild: nil,
 			profile: "", want: lib,
 		},
 		{
 			name: "one alternative", vars: map[string]string{rdepend: "|| ( dev-libs/none " + lib + " )"}, ebuild: nil,
 			profile: "", want: lib,
+		},
+		{
+			name: "alternative without its flags", ebuild: nil, profile: "", want: lib,
+			vars: map[string]string{rdepend: "|| ( doc? ( ssl? ( dev-libs/none ) ) " + lib + " )", useVar: "doc"},
 		},
 		{name: "ebuild adds it", vars: nil, ebuild: map[string]string{rdepend: lib}, profile: "", want: lib},
 		{
