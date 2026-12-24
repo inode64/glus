@@ -336,7 +336,7 @@ func listFlag(name string, word token) string {
 // makeConf fixes file, a file of make.conf: it sorts its lists of flags, and takes away what a later word of a list
 // undoes or repeats, the flags that no ebuild declares, and those whose USE the rest of the configuration gives.
 func (f *fixer) makeConf(ctx context.Context, file string) FileFix {
-	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil}
+	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil}
 
 	content, err := f.cfg.root.ReadFile(file)
 	if err != nil {
@@ -613,11 +613,11 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 	var ebuilds []*repo.EbuildError
 
 	for index, name := range packages {
-		e.versions[name], e.unread[name] = found[index], len(errs[index]) > 0
+		e.versions[name], e.unread[name] = found[index], errorTexts(errs[index])
+
+		e.errs = append(e.errs, e.unread[name]...)
 
 		for _, unread := range errs[index] {
-			e.errs = append(e.errs, unread.Error())
-
 			// Of what is not an ebuild without metadata, there is no code to read.
 			if ebuild, is := errors.AsType[*repo.EbuildError](unread); is {
 				ebuilds = append(ebuilds, ebuild)

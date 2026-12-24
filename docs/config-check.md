@@ -174,6 +174,10 @@ What goes:
   left. When it cannot tell that code, as with an eclass that is missing or
   named with an expansion, it takes no flag of `make.conf` away.
 
+In `package.use`, the flags of a package with an ebuild whose metadata cannot be
+read are left, and the summary names that ebuild, as it does for any package
+that the files name.
+
 Once a flag goes, another that was there to undo it may change nothing: a
 local `ssl` that undid a shared `-ssl`, or a flag of `package.use` that undid
 one of `make.conf`. glus judges the files again as long as a flag goes, so that
@@ -317,8 +321,8 @@ whose ebuilds could not be read:
 
 With `--diff` or `--fix`, it has instead each file that a fix changes or
 leaves, with its `diff`, the `findings` of what goes, its `notes`, why it is
-`kept` as it is and whether it was `written`, and the `backup` of the files
-before the fix:
+`kept` as it is and whether it was `written`, the `backup` of the files before
+the fix, and the `problems` as above:
 
 ```json
 {"backup": "/etc/portage.before-config-fix-20261212-103015", "files": [{

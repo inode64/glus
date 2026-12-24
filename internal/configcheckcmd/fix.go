@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -125,7 +126,7 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 	}
 }
 
-// newFixReport is what fixes change and leave.
+// newFixReport is what fixes change and leave, with the ebuilds that kept them from judging a rule.
 func newFixReport(fixes []config.FileFix) fixReport {
 	out := fixReport{Backup: "", Files: make([]fileFix, 0, len(fixes)), Problems: []string{}}
 
@@ -146,6 +147,13 @@ func newFixReport(fixes []config.FileFix) fixReport {
 		}
 
 		out.Files = append(out.Files, file)
+
+		// Several files name the same package.
+		for _, ebuild := range item.Unread {
+			if !slices.Contains(out.Problems, ebuild) {
+				out.Problems = append(out.Problems, ebuild)
+			}
+		}
 	}
 
 	return out

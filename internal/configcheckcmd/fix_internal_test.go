@@ -185,8 +185,8 @@ func TestFixLeavesAllWhenOneChanged(t *testing.T) {
 	tree.File(unmask, "app-misc/bar\n")
 
 	fixes := []config.FileFix{
-		{File: useFile, Before: unfixed, After: fixed, Kept: "", Findings: nil, Notes: nil},
-		{File: unmask, Before: "app-misc/foo\n", After: "", Kept: "", Findings: nil, Notes: nil},
+		{File: useFile, Before: unfixed, After: fixed, Kept: "", Findings: nil, Notes: nil, Unread: nil},
+		{File: unmask, Before: "app-misc/foo\n", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil},
 	}
 	out := newFixReport(fixes)
 	write(tree.Root(), fixes, &out)
@@ -199,6 +199,35 @@ func TestFixLeavesAllWhenOneChanged(t *testing.T) {
 
 	if out.Backup != "" || read(t, tree, useFile) != unfixed || read(t, tree, unmask) != "app-misc/bar\n" {
 		t.Errorf("backup %q, files %q and %q", out.Backup, read(t, tree, useFile), read(t, tree, unmask))
+	}
+}
+
+// TestFixTellsTheEbuildsItCannotRead holds --diff and --fix to the ebuilds of the packages that the files name whose
+// metadata cannot be read, once each, and not to those of other packages.
+func TestFixTellsTheEbuildsItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", nil)
+	tree.Ebuild(portagetest.Main, "app-misc/other-1", nil)
+	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
+	tree.File("/etc/portage/make.conf", "USE=\"ssl\"\n")
+	tree.File(accepted, "app-misc/baz ~amd64\n")
+	tree.File(useFile, "app-misc/bar ssl\napp-misc/baz ssl\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, diffArg, "--json")
+
+	var got fixReport
+
+	err := json.Unmarshal([]byte(stdout), &got)
+	if status != cli.ExitIncomplete || err != nil || stderr != "" || len(got.Problems) != 1 ||
+		!strings.HasPrefix(got.Problems[0], "app-misc/baz-1::gentoo: ") {
+		t.Fatalf("--diff --json = %d, stdout %q, stderr %q: %v", status, stdout, stderr, err)
+	}
+
+	status, _, stderr = run(t, rootFlag, tree.Dir, fixArg)
+	if status != cli.ExitIncomplete || !strings.Contains(stderr, "glus config-check: "+got.Problems[0]+"\n") {
+		t.Fatalf("--fix = %d, stderr %q", status, stderr)
 	}
 }
 

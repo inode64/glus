@@ -29,10 +29,10 @@ type FixOptions struct {
 
 // Ebuilds are the ebuilds of the repositories that Fix has read. One Fix at a time may use them.
 type Ebuilds struct {
-	// versions are the versions of the repositories by package, and unread the packages whose ebuilds could not be
-	// read: their rules are not judged.
+	// versions are the versions of the repositories by package, and unread the ebuilds of each package that could not
+	// be read, and why: its rules are not judged.
 	versions map[string][]Version
-	unread   map[string]bool
+	unread   map[string][]string
 	// every holds every version of the repositories once a fix of make.conf read them, and errs the ebuilds that it
 	// could not read.
 	every []Version
@@ -48,7 +48,7 @@ type Ebuilds struct {
 // NewEbuilds keeps the ebuilds that Fix reads.
 func NewEbuilds() *Ebuilds {
 	return &Ebuilds{
-		versions: map[string][]Version{}, unread: map[string]bool{}, every: nil, errs: nil, code: nil, lower: nil,
+		versions: map[string][]Version{}, unread: map[string][]string{}, every: nil, errs: nil, code: nil, lower: nil,
 		whole: false, opaque: false,
 	}
 }
@@ -63,6 +63,9 @@ type FileFix struct {
 	Findings []Finding
 	// Notes tell what Fix leaves in the file without judging it, and why.
 	Notes []string
+	// Unread are the ebuilds of the packages that the rules of the file name whose metadata could not be read, and why:
+	// Fix does not judge the flags of those rules.
+	Unread []string
 }
 
 // fixFiles are the files that Fix rewrites, in /etc/portage, with the kind of file each is: the package files, then
@@ -200,9 +203,17 @@ func (f *fixer) fix(ctx context.Context, kind, file string) (FileFix, bool) {
 
 	switch {
 	case skip:
-		return FileFix{File: file, Before: "", After: "", Kept: reason, Findings: nil, Notes: nil}, reason != ""
+		return FileFix{
+			File:     file,
+			Before:   "",
+			After:    "",
+			Kept:     reason,
+			Findings: nil,
+			Notes:    nil,
+			Unread:   nil,
+		}, reason != ""
 	case f.done[file]:
-		return FileFix{File: "", Before: "", After: "", Kept: "", Findings: nil, Notes: nil}, false
+		return FileFix{File: "", Before: "", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil}, false
 	}
 
 	for _, twin := range f.cfg.twins[file] {
@@ -274,7 +285,7 @@ func (f *fixer) apply(cfg *Config) {
 
 // file fixes file, a package file of kind.
 func (f *fixer) file(kind, file string) FileFix {
-	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil}
+	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil}
 
 	content, err := f.cfg.root.ReadFile(file)
 	if err != nil {
@@ -284,7 +295,8 @@ func (f *fixer) file(kind, file string) FileFix {
 	}
 
 	fix.Before, fix.After = string(content), string(content)
-	named := f.named(parseDocument(file, kind, fix.Before))
+	named, unread := f.named(parseDocument(file, kind, fix.Before))
+	fix.Unread = unread
 
 	doc := parseDocument(file, kind, fix.Before)
 	if kind == useFile {
@@ -337,9 +349,12 @@ type fixedConf struct {
 }
 
 // named are the versions that the rules of doc may apply to: those of the packages it names, and with a rule with
-// wildcards every installed package.
-func (f *fixer) named(doc *document) []Version {
-	var versions []Version
+// wildcards every installed package. It returns too the ebuilds of those packages that could not be read.
+func (f *fixer) named(doc *document) ([]Version, []string) {
+	var (
+		versions []Version
+		unread   []string
+	)
 
 	seen := map[string]bool{}
 	wild := false
@@ -353,6 +368,7 @@ func (f *fixer) named(doc *document) []Version {
 			seen[item.dep.CP()] = true
 			ebuilds, _ := f.versionsOf(item.dep.CP())
 			versions = append(versions, ebuilds...)
+			unread = append(unread, f.ebuilds.unread[item.dep.CP()]...)
 		}
 	}
 
@@ -362,7 +378,16 @@ func (f *fixer) named(doc *document) []Version {
 		}
 	}
 
-	return versions
+	return versions, unread
+}
+
+func errorTexts(errs []error) []string {
+	texts := make([]string, 0, len(errs))
+	for _, err := range errs {
+		texts = append(texts, err.Error())
+	}
+
+	return texts
 }
 
 // versionsOf are the versions of the package name, "category/name", in the repositories, and whether all of them
@@ -376,10 +401,10 @@ func (f *fixer) versionsOf(name string) ([]Version, bool) {
 		}
 
 		f.ebuilds.versions[name] = versions
-		f.ebuilds.unread[name] = len(errs) > 0
+		f.ebuilds.unread[name] = errorTexts(errs)
 	}
 
-	return versions, !f.ebuilds.unread[name]
+	return versions, len(f.ebuilds.unread[name]) == 0
 }
 
 // matching are the versions, of the repositories and installed, that dep matches, and whether all of them could be
