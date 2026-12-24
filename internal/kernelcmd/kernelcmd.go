@@ -222,7 +222,10 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 	}
 
 	// A directory that cannot be read counts as one without entries, as one of a partition that is not mounted.
-	entries, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...)
+	entries := ""
+	if found, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...); len(found) > 0 {
+		entries = path.Dir(found[0])
+	}
 
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),

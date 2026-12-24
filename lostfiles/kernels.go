@@ -42,7 +42,7 @@ func (s *Scanner) noteKernels() {
 	s.known[modules] = "modules directory of the kernels"
 
 	running := s.runningRelease()
-	images, known := s.bootImages()
+	images, known := s.bootImages(releases)
 
 	for _, entry := range releases {
 		// While the images of /boot do not tell every kernel, any may boot.
@@ -115,10 +115,11 @@ func (s *Scanner) runningRelease() string {
 	return strings.TrimSpace(string(release))
 }
 
-// bootImages lists the kernel images in /boot, and tells whether they are all that may boot. They are not when /boot
-// cannot be read, nor when the boot loader has entries, whose names need not tell a release, or when /boot has no
-// image and the entries cannot be read: the kernels are then likely there. A tree without /boot has no images.
-func (s *Scanner) bootImages() ([]string, bool) {
+// bootImages lists the kernel images in /boot and the entries of the boot loader, and tells whether they are all that
+// may boot. They are not when /boot cannot be read; when an entry names none of releases, those with modules, since an
+// entry need not tell its release; nor when /boot has no image, or the boot loader has entries, and some directory of
+// entries cannot be read: more kernels are then likely there. A tree without /boot has no images.
+func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	if s.unread(bootfiles.Dir) {
 		return nil, false
 	}
@@ -140,12 +141,23 @@ func (s *Scanner) bootImages() ([]string, bool) {
 	dirs := bootfiles.EntryDirs()
 	readable := slices.DeleteFunc(slices.Clone(dirs), s.unread)
 	entries, known := bootfiles.Entries(s.cfg.Root, readable...)
+	namesNone := func(entry string) bool {
+		// kernel-install ends the name with the release, before .conf or .efi.
+		name := strings.TrimSuffix(entry, path.Ext(entry))
 
-	if entries != "" || len(images) == 0 && (!known || len(readable) < len(dirs)) {
-		return nil, false
+		return !slices.ContainsFunc(releases, func(release fs.DirEntry) bool {
+			return strings.HasSuffix(name, "-"+release.Name())
+		})
 	}
 
-	return images, true
+	switch {
+	case slices.ContainsFunc(entries, namesNone):
+		return nil, false
+	case len(images) > 0 && len(entries) == 0:
+		return images, true
+	default:
+		return append(images, entries...), known && len(readable) == len(dirs)
+	}
 }
 
 // unread tells whether dir lies on a file system that is not there to read: one that a scan would not enter, as an

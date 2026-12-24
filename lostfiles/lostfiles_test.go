@@ -291,8 +291,8 @@ func bootConfig(t *testing.T, name, esp string, hasImage bool) lostfiles.Config 
 	return cfg
 }
 
-// The entries of the boot loader and the unified kernel images name their kernels in their own ways: none of the
-// modules reads as lost then, nor when nothing in /boot tells which kernels boot and the entries cannot be read.
+// The entries of the boot loader and the unified kernel images may name their kernels in their own ways: none of the
+// modules reads as lost while one does, nor when some entries cannot be read and only they may tell what boots.
 func TestScanKeepsEveryKernelWithBootEntries(t *testing.T) {
 	t.Parallel()
 
@@ -307,6 +307,11 @@ func TestScanKeepsEveryKernelWithBootEntries(t *testing.T) {
 	}{
 		{name: "/boot/EFI/Linux/gentoo-5.0.0-old.efi", esp: "", want: "", hasImage: true},
 		{name: "/efi/loader/entries/0123456789abcdef-5.0.0-old.conf", esp: "", want: "", hasImage: true},
+		// Entries that each name the modules of a kernel tell which kernels boot, as the images do.
+		{name: "/boot/EFI/Linux/gentoo-6.6.1-gentoo.efi", esp: "", want: old, hasImage: false},
+		{name: "/boot/loader/entries/0123456789abcdef-6.6.1-gentoo.conf", esp: noautoESP, want: "", hasImage: true},
+		{name: "/efi/loader/entries/rescue.conf", esp: "", want: "", hasImage: true},
+		{name: "/efi/EFI/Linux/linux-6.6.1-gentoo-0123456789abcdef.efi", esp: "", want: "", hasImage: true},
 		// The directory that bootctl install leaves empty, or the partition of GRUB, tells of no other kernel.
 		{name: none, esp: "", want: old, hasImage: true},
 		{name: none, esp: noautoESP, want: old, hasImage: true},

@@ -198,10 +198,12 @@ These hide paths that are expected but that no rule could describe in general.
   running kernel and of every kernel with an image in `/boot`, and the source
   trees they were built from, are not reported. When `/boot` cannot be read,
   as when fstab mounts it on demand and it is not mounted, none of the kernels
-  is reported. Nor is any while the boot loader has entries or unified kernel
-  images, whose names need not tell the release: in `loader/entries` or
-  `EFI/Linux` under `/boot`, `/efi` or `/boot/efi`, or in one of those that
-  cannot be read, when `/boot` holds no image. A kernel source tree that a
+  is reported. The entries of the boot loader and the unified kernel images, in
+  `loader/entries` or `EFI/Linux` under `/boot`, `/efi` or `/boot/efi`, count as
+  images when their names end with the release, as those of `kernel-install` do.
+  While one of them names no kernel with modules, or one of those directories
+  cannot be read and the others hold entries or `/boot` holds no image, none of
+  the kernels is reported. A kernel source tree that a
   package records but no installed kernel uses is reported as one `dir` line
   with the hint `kernel_build_outputs`, summarizing its build outputs instead
   of listing thousands of object files.

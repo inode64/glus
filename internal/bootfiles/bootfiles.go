@@ -5,6 +5,7 @@ package bootfiles
 import (
 	"errors"
 	"io/fs"
+	"path"
 
 	"github.com/inode64/glus/fsroot"
 )
@@ -27,19 +28,21 @@ func EntryDirs() []string {
 	}
 }
 
-// Entries is the first of dirs that holds an entry in the tree at root, or empty, and whether it could read those
-// before it. One that does not exist, or that bootctl left empty, holds none.
-func Entries(root *fsroot.Root, dirs ...string) (string, bool) {
+// Entries are the paths of the entries that dirs hold in the tree at root, and whether it could read every one of dirs.
+// One that does not exist, or that bootctl left empty, holds none.
+func Entries(root *fsroot.Root, dirs ...string) ([]string, bool) {
+	var paths []string
+
 	known := true
 
 	for _, dir := range dirs {
 		entries, err := root.ReadDir(dir)
-		if len(entries) > 0 {
-			return dir, known
+		for _, entry := range entries {
+			paths = append(paths, path.Join(dir, entry.Name()))
 		}
 
 		known = known && (err == nil || errors.Is(err, fs.ErrNotExist))
 	}
 
-	return "", known
+	return paths, known
 }
