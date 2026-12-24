@@ -67,7 +67,33 @@ func TestPlanDoesNotEstimateBelowATreeThatTheRunMounts(t *testing.T) {
 	got := fix.run(t, planFlag, colorOff, noSec, worldFlag)
 
 	assertStatus(t, got, 0)
-	assertContains(t, got.stdout, "] Duration not estimated: the run mounts "+portageTree+" "+packages+" first\n")
+	assertContains(t, got.stdout, "] Duration not estimated: the run mounts "+portageTree+" first\n")
+}
+
+// A share without a repository, or one that others hold mounted, leaves the tree of the estimate as it is.
+func TestPlanEstimatesWithTheTreeInPlace(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File(emergeLog, merged("app-misc/kept-1", time.Now().Add(-24*time.Hour), 30))
+	tree.File(worldFile, "app-misc/kept\n")
+	tree.Ebuild(portagetest.Main, "app-misc/kept-2", keywordsStable)
+
+	fix.fake(t, sermoctlFn)
+	fix.behave(t, sermoctlFn, "printf 'mounted: true\\nrefcount: 1\\n'")
+
+	for _, test := range []struct{ shared, mounted, want string }{
+		{"/var/cache/distfiles", "1", "] Estimated duration: about 30s for 1 package"},
+		{portagetest.MainLocation, "1", "] Duration not estimated: the run mounts " + portagetest.MainLocation + " first"},
+		{portagetest.MainLocation, "0", "] Estimated duration: about 30s for 1 package"},
+	} {
+		fix.behave(t, "findmnt", "case \"$*\" in *'--output TARGET'*) echo "+test.shared+" ;; esac")
+		fix.behave(t, "mountpoint", "exit "+test.mounted)
+
+		got := fix.run(t, planFlag, colorOff, noSec, worldFlag)
+		assertStatus(t, got, 0)
+		assertContains(t, got.stdout, test.want)
+	}
 }
 
 func TestStatusTellsWhatIsLeftToMerge(t *testing.T) {

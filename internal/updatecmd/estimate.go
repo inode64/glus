@@ -10,6 +10,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/update"
 )
 
@@ -30,14 +31,29 @@ func (j *job) estimateWorld() {
 		return
 	}
 
-	// Below the mount point of a shared tree is no tree, or an old one.
-	if len(j.mounted) > 0 {
-		j.run.info("Duration not estimated: the run mounts " + strings.Join(j.mounted, " ") + " first")
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		j.run.info("Duration not estimated: " + err.Error())
 
 		return
 	}
 
-	forecast, err := j.worldForecast()
+	// Below the mount point of a shared tree is no tree, or an old one. With Sermo, the run also takes a tree that
+	// others hold mounted, which is in place.
+	trees := config.Dirs(root)
+
+	missing := slices.DeleteFunc(slices.Clone(j.mounted), func(target string) bool {
+		holds := slices.ContainsFunc(trees, func(tree string) bool { return fsroot.Within(tree, target) })
+
+		return !holds || j.on(here(), mountpointProgram, "-q", "--", target)
+	})
+	if len(missing) > 0 {
+		j.run.info("Duration not estimated: the run mounts " + strings.Join(missing, " ") + " first")
+
+		return
+	}
+
+	forecast, err := j.worldForecast(root)
 
 	switch {
 	case err != nil:
@@ -49,16 +65,11 @@ func (j *job) estimateWorld() {
 	}
 }
 
-func (j *job) worldForecast() (historycmd.Forecast, error) {
+func (j *job) worldForecast(root *fsroot.Root) (historycmd.Forecast, error) {
 	var none historycmd.Forecast
 
 	// Reading the packages takes moments: the run stops between its commands, not within them.
 	ctx := context.Background()
-
-	root, err := fsroot.New(j.sys.root)
-	if err != nil {
-		return none, err
-	}
 
 	checker, err := update.New(ctx, root)
 	if err != nil {
