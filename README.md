@@ -619,9 +619,10 @@ The ping URL is a secret, as the webhook is: glus does not print it, and the
 commands of the run do not get it. Each ping has a 10-second connection timeout
 and a 20-second overall timeout, goes through the proxy of the environment, and
 is sent up to three times, 5 seconds apart, when the network or the server
-fails. A ping that fails is recorded in `notifications.log` and warned about,
-without changing the exit status; a run that never ends makes its check alert
-when the grace time of the check ends.
+fails. A ping that fails, or that Healthchecks ignores because it has no check
+with that URL or got too many pings, is recorded in `notifications.log` and
+warned about, without changing the exit status; a run that never ends makes its
+check alert when the grace time of the check ends.
 
 ## Prerequisites
 

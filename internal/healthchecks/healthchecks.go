@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,8 @@ const (
 	totalLimit   = 20 * time.Second
 	// maxStatus is the highest exit status that Healthchecks takes as /STATUS.
 	maxStatus = 255
+	// maxAnswer bounds what is read of an answer, "OK" with a few words at most.
+	maxAnswer = 64
 )
 
 var (
@@ -144,10 +147,10 @@ func (c *Check) send(ctx context.Context, target, body string) (bool, error) {
 		return true, fmt.Errorf("%w", err)
 	}
 
-	// The status tells whether the ping arrived: what the answer says, "OK", is not read.
-	err = response.Body.Close()
+	content, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
+	err = errors.Join(err, response.Body.Close())
 
-	code := response.StatusCode
+	code, answer := response.StatusCode, strings.TrimSpace(string(content))
 
 	switch {
 	case code >= http.StatusInternalServerError:
@@ -156,6 +159,9 @@ func (c *Check) send(ctx context.Context, target, body string) (bool, error) {
 		return false, fmt.Errorf("%w %d %s", errRefused, code, http.StatusText(code))
 	case err != nil:
 		return false, fmt.Errorf("%w", err)
+	// hc-ping.com ignores the pings of a check that it lacks, and those over its limit, but answers them with 200.
+	case answer == "OK (not found)" || answer == "OK (rate limited)":
+		return false, fmt.Errorf("%w %s", errRefused, answer)
 	default:
 		return false, nil
 	}

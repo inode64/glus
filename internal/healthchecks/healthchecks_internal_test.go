@@ -150,6 +150,35 @@ func TestDoesNotRetryWhatHealthchecksRefused(t *testing.T) {
 	}
 }
 
+// hc-ping.com answers 200 to the pings that it ignores, and tells it in the answer.
+func TestAnIgnoredPingIsAnError(t *testing.T) {
+	t.Parallel()
+
+	for answer, ignored := range map[string]bool{
+		"OK": false, "": false, "OK (not found)": true, "OK (rate limited)\n": true,
+	} {
+		pings := 0
+		listener := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			pings++
+
+			_, err := io.WriteString(writer, answer)
+			if err != nil {
+				t.Error(err)
+			}
+		}))
+		t.Cleanup(listener.Close)
+
+		err := New(Client(), listener.URL+"/ping/"+checkPath).Start(t.Context())
+		if (err != nil) != ignored || ignored && !strings.HasSuffix(err.Error(), strings.TrimSpace(answer)) {
+			t.Errorf("%q: error %v", answer, err)
+		}
+
+		if pings != 1 {
+			t.Errorf("%q: %d attempts, want 1", answer, pings)
+		}
+	}
+}
+
 func TestErrorsDoNotNameTheURL(t *testing.T) {
 	t.Parallel()
 
