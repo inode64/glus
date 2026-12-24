@@ -188,6 +188,7 @@ func TestRequestsRejectExpandedAuthority(t *testing.T) {
 		{doctorTool, strings.Repeat(" ", MaxRequest+1)},
 		{historyTool, `{"since":"7d"} {}`},
 		{historyTool, `["7d"]`},
+		{historyTool, `{"since":"7d","since":"1d"}`},
 	} {
 		_, err := ParseArguments(test.tool, json.RawMessage(test.args), gentoo)
 		if err == nil {
@@ -215,6 +216,8 @@ func TestPolicyDefaultsAndFailures(t *testing.T) {
 		`{"tools":["doctor"]}`, `{"access":"root"}`, `{"access":1}`, `{"access":null}`, `{"timeout_seconds":0}`,
 		`{"max_output_bytes":99999999}`, `{"redact":[""]}`, `{"unknown":true}`, `{} {}`, nullJSON,
 		`{"clients":{"helpdesk":{}}}`, `{"clients":{"helpdesk":{"access":null}}}`,
+		`{"access":"none","access":"admin"}`, `{"Access":"admin"}`,
+		`{"clients":{"helpdesk":{"access":"none"},"helpdesk":{"access":"admin"}}}`,
 		`{"clients":{"Help Desk":{"access":"read"}}}`, `{"clients":{"helpdesk":{"access":"read","tools":[]}}}`,
 	} {
 		err = os.WriteFile(name, []byte(content), 0o600)

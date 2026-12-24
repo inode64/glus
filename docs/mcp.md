@@ -221,12 +221,13 @@ outside this public repository.
 
 `access` is the level of a server started without `--client`; `clients` names
 the clients that `--client` selects, each with an `access` of its own that
-replaces it. Omitted fields retain their defaults. Unknown fields, unknown
-levels, a client without `access` and invalid limits reject the policy. The
-helper reloads it before every request, so revocations apply to subsequent
-queries, and a client removed from the file loses every tool. Restart the MCP
-server to refresh its advertised tools and frontend limits after changing the
-policy.
+replaces it. Omitted fields retain their defaults. Unknown fields, fields or
+clients given twice, unknown levels, a client without `access` and invalid
+limits reject the policy. Names are case-sensitive: `Access` is an unknown
+field. The helper reloads the policy before every request, so revocations apply
+to subsequent queries, and a client removed from the file loses every tool.
+Restart the MCP server to refresh its advertised tools and frontend limits after
+changing the policy.
 
 ### Access levels
 

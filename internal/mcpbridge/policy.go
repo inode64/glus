@@ -1,8 +1,9 @@
 package mcpbridge
 
 import (
-	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -174,23 +175,32 @@ func decodeLimited(input io.Reader, target any, limit int) error {
 		return fmt.Errorf("read request: %w", err)
 	}
 
-	if len(content) > limit || !bytes.HasPrefix(bytes.TrimSpace(content), []byte("{")) {
+	if len(content) > limit || jsontext.Value(content).Kind() != jsontext.KindBeginObject {
 		return errRequest
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-
-	err = decoder.Decode(target)
+	// A name given twice, or in another case, would leave two readers of a policy with two answers: v2 refuses both.
+	err = jsonv2.Unmarshal(content, target, jsonv2.RejectUnknownMembers(true),
+		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(exactNumber)))
 	if err != nil {
 		return fmt.Errorf("decode request: %w", err)
 	}
 
-	_, err = decoder.Token()
-	if !errors.Is(err, io.EOF) {
-		return errRequest
+	return nil
+}
+
+// exactNumber keeps a number of the data of a tool as it was written: a float64 rounds the large integers.
+func exactNumber(decoder *jsontext.Decoder, value *any) error {
+	if decoder.PeekKind() != jsontext.KindNumber {
+		return errors.ErrUnsupported
 	}
+
+	number, err := decoder.ReadValue()
+	if err != nil {
+		return fmt.Errorf("read number: %w", err)
+	}
+
+	*value = json.Number(number)
 
 	return nil
 }
