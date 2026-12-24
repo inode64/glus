@@ -280,9 +280,13 @@ func FuzzParseSettings(f *testing.F) {
 	for _, seed := range []string{
 		"init: auto\nexclude:\n  - /a/\n", "exclude: []\n", "- '/x''y'\n", "init: \"o\\\"\"\n", "exclude:\n-\n",
 		"---\ninit: systemd # x\n", "exclude:\n  - /a #b\n  - \"/c\" # d\n",
+		"exclude:\n-\n /0", "exclude: [/a,\n /b]\n", "exclude:\r  - /a\r",
 	} {
 		f.Add(seed)
 	}
+
+	// YAML breaks lines at each of these.
+	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
 
 	f.Fuzz(func(t *testing.T, text string) {
 		got, err := parseSettings(gentooSettings, text)
@@ -294,15 +298,15 @@ func FuzzParseSettings(f *testing.F) {
 			return
 		}
 
-		// An accepted file names a known init system, and each exclusion comes from a list item of its line.
-		lines := strings.Split(text, "\n")
+		// An accepted file names a known init system, and each exclusion comes from its line, which need not be that of
+		// the dash of its item.
+		lines := strings.Split(breaks.Replace(text), "\n")
 		if got.init != "" && !isInitSystem(got.init) {
 			t.Fatalf("parseSettings(gentooSettings, %q): init %q", text, got.init)
 		}
 
 		for _, pattern := range got.excludes {
-			if pattern.Line < 1 || pattern.Line > len(lines) ||
-				!strings.HasPrefix(strings.TrimLeft(lines[pattern.Line-1], " "), "-") {
+			if pattern.Line < 1 || pattern.Line > len(lines) || strings.TrimSpace(lines[pattern.Line-1]) == "" {
 				t.Fatalf("parseSettings(gentooSettings, %q): %q at line %d", text, pattern.Text, pattern.Line)
 			}
 		}
