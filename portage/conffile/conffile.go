@@ -11,9 +11,9 @@ import (
 )
 
 // Files yields name when it is a file, or else the files below the directory name, in its subdirectories too, in
-// name order and without hidden files and editor backups, as Portage's _recursive_file_list does; nothing when name
-// is missing. As Portage stats each path, a link to a directory is a directory. A directory that cannot be read
-// yields its error, and the walk goes on.
+// name order and without hidden files, editor backups and the directories of CVS, RCS and SCCS, as Portage's
+// _recursive_file_list does; nothing when name is missing. As Portage stats each path, a link to a directory is a
+// directory. A directory that cannot be read yields its error, and the walk goes on.
 func Files(root *fsroot.Root, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		info, err := root.Stat(name)
@@ -44,15 +44,15 @@ func walk(root *fsroot.Root, dir string, yield func(string, error) bool) bool {
 		entry := path.Join(dir, name)
 
 		info, err := root.Stat(entry)
-		if err == nil && info.IsDir() {
-			if !walk(root, entry, yield) {
+
+		switch {
+		case err != nil || !info.IsDir():
+			if !yield(entry, nil) {
 				return false
 			}
-
-			continue
-		}
-
-		if !yield(entry, nil) {
+		case name == "CVS" || name == "RCS" || name == "SCCS":
+			// The other version control systems that Portage leaves out keep theirs hidden.
+		case !walk(root, entry, yield):
 			return false
 		}
 	}

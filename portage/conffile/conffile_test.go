@@ -43,12 +43,15 @@ func TestFilesListsADirectoryAsPortage(t *testing.T) {
 	vdbtest.File(t, dir, useDir+"/a/z", "")
 	vdbtest.File(t, dir, useDir+"/c~", "")
 	vdbtest.File(t, dir, useDir+"/.hidden/y", "")
+	vdbtest.File(t, dir, useDir+"/RCS/b,v", "")
+	vdbtest.File(t, dir, useDir+"/a/CVS/Entries", "")
+	vdbtest.File(t, dir, useDir+"/SCCS", "")
 	vdbtest.File(t, dir, "/etc/portage/make.conf", "")
 
 	root := vdbtest.Root(t, dir)
 
 	files, unread := listed(t, root, useDir)
-	if want := []string{useDir + "/a/z", useDir + "/b"}; !slices.Equal(files, want) || unread != 0 {
+	if want := []string{useDir + "/SCCS", useDir + "/a/z", useDir + "/b"}; !slices.Equal(files, want) || unread != 0 {
 		t.Errorf("files %v and %d unread directories; want %v", files, unread, want)
 	}
 
