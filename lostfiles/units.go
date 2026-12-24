@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 )
 
 const (
@@ -39,7 +40,7 @@ func unitDirectoryBase(key string) string {
 // later directories. Those below /run are left out, since the running system generates what they hold.
 func UnitDirs() []string {
 	return []string{
-		"/etc/systemd/system", "/usr/local/lib/systemd/system", "/usr/lib/systemd/system",
+		initsys.Units, "/usr/local/lib/systemd/system", "/usr/lib/systemd/system",
 		"/lib/systemd/system",
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/initsys"
 )
 
 const command = "glus rc2systemd"
@@ -52,15 +53,12 @@ Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in 
 const (
 	// exitBlocked tells that something is in the way of the conversion, or that a change failed.
 	exitBlocked = 1
-	// systemdBooted is a directory while systemd runs the system, as sd_booted(3) checks.
-	systemdBooted = "/run/systemd/system"
-	runlevelsDir  = "/etc/runlevels"
 )
 
 var (
 	errUnit    = errors.New("--unit takes SERVICE=UNIT[,UNIT...], with the suffix of the units, such as .service")
 	errSkip    = errors.New("--skip takes the name of a service")
-	errInit    = errors.New("no runlevels in " + runlevelsDir + ": it converts a system that starts with OpenRC")
+	errInit    = errors.New("no runlevels in " + initsys.Runlevels + ": it converts a system that starts with OpenRC")
 	errPretend = errors.New("put --dry-run before -- to simulate the whole conversion")
 	// With -p in a group such as -pv, emerge alone would pretend, after glus had already changed the system.
 	emergePretend = regexp.MustCompile(`^(-[a-zA-Z]*p[a-zA-Z0-9]*|--(pretend|dry-run)(=.*)?)$`)
@@ -155,11 +153,11 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	if isDir(root, systemdBooted) {
+	if initsys.Systemd(root) {
 		return cli.Write(stdout, "systemd runs this system: nothing to convert\n", cli.ExitOK)
 	}
 
-	if !isDir(root, runlevelsDir) {
+	if !isDir(root, initsys.Runlevels) {
 		return fail(stderr, errInit, cli.ExitIncomplete)
 	}
 

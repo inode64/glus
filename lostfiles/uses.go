@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/pkgdb"
 )
 
@@ -316,13 +317,13 @@ func nfsUses(root *fsroot.Root, name string) []string {
 // initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
 func initDirs() []initDir {
 	return []initDir{
-		{path: initScripts, init: initOpenRC},
-		{path: "/etc/conf.d", init: initOpenRC},
-		{path: localScripts, init: initOpenRC},
-		{path: runlevelsDir, init: initOpenRC},
-		{path: "/etc/systemd/system", init: initSystemd},
+		{path: initsys.Scripts, init: initOpenRC},
+		{path: initsys.Settings, init: initOpenRC},
+		{path: initsys.LocalScripts, init: initOpenRC},
+		{path: initsys.Runlevels, init: initOpenRC},
+		{path: initsys.Units, init: initSystemd},
 		{path: "/etc/systemd/user", init: ""},
-		{path: systemdBooted, init: initSystemd},
+		{path: initsys.SystemdBooted, init: initSystemd},
 		{path: "/run/systemd/transient", init: initSystemd},
 		{path: "/run/systemd/generator", init: initSystemd},
 		{path: "/run/systemd/generator.early", init: initSystemd},

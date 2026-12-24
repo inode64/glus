@@ -7,12 +7,10 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 )
 
 const (
-	initScripts = "/etc/init.d"
-	confDir     = "/etc/conf.d"
-	localDir    = "/etc/local.d"
 	// openRCStarted holds a link for each service that runs, and openRCTree the dependencies between the services.
 	openRCStarted = "/run/openrc/started"
 	openRCTree    = "/run/openrc/deptree"
@@ -134,7 +132,7 @@ func addLevel(root *fsroot.Root, level string, names, seen map[string]bool) {
 
 	seen[level] = true
 
-	entries, err := root.ReadDir(path.Join(runlevelsDir, level))
+	entries, err := root.ReadDir(path.Join(initsys.Runlevels, level))
 	if err != nil {
 		return
 	}
@@ -142,7 +140,7 @@ func addLevel(root *fsroot.Root, level string, names, seen map[string]bool) {
 	for _, entry := range entries {
 		switch {
 		case strings.HasPrefix(entry.Name(), "."):
-		case isDir(root, path.Join(runlevelsDir, level, entry.Name())):
+		case isDir(root, path.Join(initsys.Runlevels, level, entry.Name())):
 			addLevel(root, entry.Name(), names, seen)
 		default:
 			names[entry.Name()] = true
@@ -219,7 +217,7 @@ func needed(root *fsroot.Root, enabled []string) map[string]string {
 
 // scriptOf is the name of the script of the service, its links followed, and whether there is one.
 func scriptOf(root *fsroot.Root, name string) (string, bool) {
-	resolved, err := root.Realpath(path.Join(initScripts, name))
+	resolved, err := root.Realpath(path.Join(initsys.Scripts, name))
 	if err != nil {
 		return "", false
 	}
@@ -304,7 +302,7 @@ func gettyUnit(terminal string) string {
 func (s *system) resolve(name, neededBy string) service {
 	script, _ := scriptOf(s.root, name)
 	item := service{
-		name: name, script: script, owner: s.ownerOf(path.Join(initScripts, script)), neededBy: neededBy, why: "",
+		name: name, script: script, owner: s.ownerOf(path.Join(initsys.Scripts, script)), neededBy: neededBy, why: "",
 		units: nil, kind: unmatched,
 	}
 
@@ -316,7 +314,7 @@ func (s *system) resolve(name, neededBy string) service {
 	case len(given) > 0:
 		s.takeGiven(&item, given)
 	case name == localService && len(localScripts(s.root)) > 0:
-		item.kind, item.units = converted, []unit{{name: localUnit, file: path.Join(systemUnits, localUnit)}}
+		item.kind, item.units = converted, []unit{{name: localUnit, file: path.Join(initsys.Units, localUnit)}}
 	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings():
 		item.kind = native
 	default:
@@ -389,7 +387,7 @@ func (s *system) loopbackSettings() bool {
 
 // localScripts are the scripts of /etc/local.d that OpenRC runs when the system starts or stops.
 func localScripts(root *fsroot.Root) []string {
-	entries, err := root.ReadDir(localDir)
+	entries, err := root.ReadDir(initsys.LocalScripts)
 	if err != nil {
 		return nil
 	}
@@ -397,7 +395,7 @@ func localScripts(root *fsroot.Root) []string {
 	var names []string
 
 	for _, entry := range entries {
-		info, err := root.Stat(path.Join(localDir, entry.Name()))
+		info, err := root.Stat(path.Join(initsys.LocalScripts, entry.Name()))
 		if err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 &&
 			slices.Contains([]string{".start", ".stop"}, path.Ext(entry.Name())) {
 			names = append(names, entry.Name())
@@ -409,5 +407,5 @@ func localScripts(root *fsroot.Root) []string {
 
 // confText is the file of /etc/conf.d called name, or empty.
 func confText(root *fsroot.Root, name string) string {
-	return unitText(root, path.Join(confDir, name))
+	return unitText(root, path.Join(initsys.Settings, name))
 }

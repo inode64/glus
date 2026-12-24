@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
@@ -122,7 +123,12 @@ func (s *system) findOwners(ctx context.Context, names []string) error {
 
 	for _, name := range names {
 		script, _ := scriptOf(s.root, name)
-		targets = append(targets, path.Join(initScripts, script), path.Join(confDir, name), path.Join(confDir, script))
+		targets = append(
+			targets,
+			path.Join(initsys.Scripts, script),
+			path.Join(initsys.Settings, name),
+			path.Join(initsys.Settings, script),
+		)
 	}
 
 	slices.Sort(targets)

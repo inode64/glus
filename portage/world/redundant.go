@@ -9,17 +9,11 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
-)
-
-// The directories whose links start services at boot: those of OpenRC's runlevels, and those of the wants and
-// requires of systemd's targets.
-const (
-	runlevelsDir     = "/etc/runlevels"
-	systemdSystemDir = "/etc/systemd/system"
 )
 
 // runtimeKeys are the dependencies that keep a package installed after the build: emerge --depclean keeps the
@@ -418,7 +412,7 @@ func (g *depGraph) parents(roots, remaining map[string]string) func(pkg, entry s
 func bootDirs(root *fsroot.Root) []string {
 	var dirs []string
 
-	for _, parent := range []string{runlevelsDir, systemdSystemDir} {
+	for _, parent := range []string{initsys.Runlevels, initsys.Units} {
 		entries, err := root.ReadDir(parent)
 		if err != nil {
 			continue
@@ -426,7 +420,8 @@ func bootDirs(root *fsroot.Root) []string {
 
 		for _, entry := range entries {
 			name := entry.Name()
-			if parent == runlevelsDir || strings.HasSuffix(name, ".wants") || strings.HasSuffix(name, ".requires") {
+			if parent == initsys.Runlevels || strings.HasSuffix(name, ".wants") ||
+				strings.HasSuffix(name, ".requires") {
 				dirs = append(dirs, path.Join(parent, name))
 			}
 		}

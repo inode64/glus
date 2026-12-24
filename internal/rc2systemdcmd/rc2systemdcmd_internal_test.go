@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -25,7 +26,7 @@ const (
 	unitsDir  = "/usr/lib/systemd/system/"
 	wantedBy  = "[Service]\nExecStart=/bin/true\n[Install]\nWantedBy=multi-user.target\n"
 	static    = "[Service]\nExecStart=/bin/true\n"
-	wants     = systemUnits + "/multi-user.target.wants/"
+	wants     = initsys.Units + "/multi-user.target.wants/"
 	release   = "6.12.58-gentoo"
 	fstabFile = "/etc/fstab"
 	dataDisk  = "/dev/vg/data"
@@ -52,17 +53,24 @@ func newFixture(t *testing.T) *fixture {
 		"SIGNALFD", "SYSFS", "TIMERFD", "UNIX", "AUTOFS_FS", "BLK_DEV_BSG", "CGROUP_BPF", "FANOTIFY", "IPV6", "KCMP",
 		"SECCOMP", "SECCOMP_FILTER", "TMPFS_POSIX_ACL", "TMPFS_XATTR", "USER_NS")
 
-	fix.install(t, "sys-apps/openrc-0.64.4", "", initScripts+"/hwclock", initScripts+"/hostname", initScripts+"/local")
-	fix.install(t, "net-misc/netifrc-0.7.14", "", initScripts+"/net.lo", unitsDir+"net@.service")
-	fix.install(t, "net-misc/openssh-10.2", "", initScripts+"/sshd", unitsDir+"sshd.service")
-	fix.install(t, "sys-power/nut-2.8.3", "systemd", initScripts+"/upsd")
-	fix.install(t, "net-misc/broker-2.0", "", initScripts+"/broker", unitsDir+"broker.service")
-	fix.install(t, "net-misc/bridge-2.7", "", initScripts+"/bridge", unitsDir+"bridge.service")
+	fix.install(
+		t,
+		"sys-apps/openrc-0.64.4",
+		"",
+		initsys.Scripts+"/hwclock",
+		initsys.Scripts+"/hostname",
+		initsys.Scripts+"/local",
+	)
+	fix.install(t, "net-misc/netifrc-0.7.14", "", initsys.Scripts+"/net.lo", unitsDir+"net@.service")
+	fix.install(t, "net-misc/openssh-10.2", "", initsys.Scripts+"/sshd", unitsDir+"sshd.service")
+	fix.install(t, "sys-power/nut-2.8.3", "systemd", initsys.Scripts+"/upsd")
+	fix.install(t, "net-misc/broker-2.0", "", initsys.Scripts+"/broker", unitsDir+"broker.service")
+	fix.install(t, "net-misc/bridge-2.7", "", initsys.Scripts+"/bridge", unitsDir+"bridge.service")
 
 	tree.File(unitsDir+"net@.service", strings.Replace(wantedBy, "/bin/true", "/lib/netifrc -i %I start", 1))
 	fix.start(t, "boot", "hwclock", "hostname")
 	fix.start(t, "default", "net.eth0", "sshd", "upsd", "bridge", "local")
-	vdbtest.Link(t, tree.Dir, initScripts+"/net.eth0", "net.lo")
+	vdbtest.Link(t, tree.Dir, initsys.Scripts+"/net.eth0", "net.lo")
 
 	tree.File("/etc/conf.d/hostname", "hostname=\"server\"\n")
 	tree.File("/etc/conf.d/hwclock", "clock=\"UTC\"\n")
@@ -124,7 +132,7 @@ func (f *fixture) start(t *testing.T, level string, names ...string) {
 	t.Helper()
 
 	for _, name := range names {
-		vdbtest.Link(t, f.tree.Dir, path.Join(runlevelsDir, level, name), path.Join(initScripts, name))
+		vdbtest.Link(t, f.tree.Dir, path.Join(initsys.Runlevels, level, name), path.Join(initsys.Scripts, name))
 	}
 }
 
@@ -261,10 +269,10 @@ func TestItConvertsTheSystem(t *testing.T) {
 	root := fix.tree.Root()
 
 	for name, want := range map[string]string{
-		"/etc/portage/make.profile":                          "../.." + profiles + variant,
-		wants + "net@eth0.service":                           unitsDir + "net@.service",
-		systemUnits + "/nut.target.wants/nut-server.service": unitsDir + "nut-server.service",
-		systemUnits + "/upsd.service":                        unitsDir + "nut-server.service",
+		"/etc/portage/make.profile":                            "../.." + profiles + variant,
+		wants + "net@eth0.service":                             unitsDir + "net@.service",
+		initsys.Units + "/nut.target.wants/nut-server.service": unitsDir + "nut-server.service",
+		initsys.Units + "/upsd.service":                        unitsDir + "nut-server.service",
 	} {
 		got, linkErr := root.Readlink(name)
 		if linkErr != nil || got != want {
@@ -311,7 +319,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 		"a service without a unit": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
-				fix.install(t, "media-video/go2rtc-1.9", "", initScripts+"/go2rtc", unitsDir+"go2rtc@.service")
+				fix.install(t, "media-video/go2rtc-1.9", "", initsys.Scripts+"/go2rtc", unitsDir+"go2rtc@.service")
 				fix.start(t, "default", "go2rtc")
 			},
 			want: "\n  go2rtc: no unit has its name; those of media-video/go2rtc: go2rtc@.service\n",
@@ -319,7 +327,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 		"a script of no package": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
-				fix.tree.File(initScripts+"/own", "")
+				fix.tree.File(initsys.Scripts+"/own", "")
 				fix.start(t, "default", "own")
 			},
 			want: "\n  own: no unit has its name, and no package installed its script\n",
@@ -327,7 +335,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 		"a package without units": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
-				fix.install(t, "app-misc/old-1", "", initScripts+"/old")
+				fix.install(t, "app-misc/old-1", "", initsys.Scripts+"/old")
 				fix.start(t, "default", "old")
 			},
 			want: "\n  old: app-misc/old installs no unit for it\n",
@@ -350,7 +358,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 		"a unit of --unit that is masked": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
-				vdbtest.Link(t, fix.tree.Dir, systemUnits+"/ssh.service", masked)
+				vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/ssh.service", masked)
 				fix.opts.units["sshd"] = []string{"ssh.service"}
 			},
 			want: "\n  sshd: --unit names ssh.service, which does not exist or is masked\n",
@@ -508,8 +516,8 @@ func TestTheOptionsSettleTheServicesWithoutUnit(t *testing.T) {
 
 	fix := newFixture(t)
 	fix.opts.pretend = true
-	fix.tree.File(initScripts+"/own", "")
-	fix.tree.File(initScripts+"/cam", "")
+	fix.tree.File(initsys.Scripts+"/own", "")
+	fix.tree.File(initsys.Scripts+"/cam", "")
 	fix.tree.File(unitsDir+"cam@.service", wantedBy)
 	fix.start(t, "default", "own", "cam")
 	fix.opts.skip["own"] = true
@@ -538,8 +546,8 @@ func TestTheNotesTellWhatToLookAt(t *testing.T) {
 		"mon:2345:respawn:/usr/bin/watcher --token secret\nx:a:once:/usr/bin/startDM\n")
 	fix.tree.File(unitsDir+"serial-getty@.service", "[Install]\nWantedBy=getty.target\n")
 	vdbtest.Link(t, fix.tree.Dir, wants+"old.service", unitsDir+"old.service")
-	vdbtest.Link(t, fix.tree.Dir, systemUnits+"/getty.target.wants/getty@tty1.service", unitsDir+"getty@.service")
-	fix.install(t, "app-misc/stray-1", "", initScripts+"/stray", unitsDir+"stray.service")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/getty.target.wants/getty@tty1.service", unitsDir+"getty@.service")
+	fix.install(t, "app-misc/stray-1", "", initsys.Scripts+"/stray", unitsDir+"stray.service")
 	fix.tree.File(openRCStarted+"/stray", "")
 	fix.install(t, "sys-fs/eudev-3.2.14", "")
 
@@ -589,7 +597,7 @@ func TestOnlyASystemWithOpenRCIsConverted(t *testing.T) {
 	t.Parallel()
 
 	fix := newFixture(t)
-	vdbtest.Dir(t, fix.tree.Dir, systemdBooted)
+	vdbtest.Dir(t, fix.tree.Dir, initsys.SystemdBooted)
 
 	status, stdout, stderr := fix.run(t)
 	if status != cli.ExitOK || stdout != "systemd runs this system: nothing to convert\n" || stderr != "" {

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -13,12 +14,12 @@ func TestGo2RTCUsesTheNameOfItsConfiguration(t *testing.T) {
 	const template = unitsDir + "go2rtc@.service"
 
 	fix := newFixture(t)
-	fix.install(t, "media-video/go2rtc-1.9", "", initScripts+"/go2rtc", template)
+	fix.install(t, "media-video/go2rtc-1.9", "", initsys.Scripts+"/go2rtc", template)
 	fix.tree.File(template, "[Unit]\nDescription=Camera %I\n[Service]\n"+
 		"ExecStart=/usr/bin/go2rtc -config /etc/go2rtc/%i.yaml\n[Install]\nWantedBy=multi-user.target\n")
 	fix.tree.File("/etc/go2rtc/go2rtc.yaml", "streams: {}\n")
 	fix.tree.File("/etc/go2rtc/front-door.yaml", "streams: {}\n")
-	vdbtest.Link(t, fix.tree.Dir, initScripts+"/go2rtc.front-door", "go2rtc")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/go2rtc.front-door", "go2rtc")
 	fix.start(t, "default", "go2rtc", "go2rtc.front-door")
 
 	status, stdout, stderr := fix.run(t)
@@ -62,9 +63,9 @@ func TestOpenVPNHintKeepsTheServiceBlocked(t *testing.T) {
 	)
 
 	fix := newFixture(t)
-	fix.install(t, "net-vpn/openvpn-2.7", "", initScripts+"/openvpn",
+	fix.install(t, "net-vpn/openvpn-2.7", "", initsys.Scripts+"/openvpn",
 		unitsDir+"openvpn-client@.service", unitsDir+"openvpn-server@.service")
-	vdbtest.Link(t, fix.tree.Dir, initScripts+"/"+service, "openvpn")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/"+service, "openvpn")
 	fix.start(t, "default", service)
 	fix.tree.File(file, "client\n<auth-user-pass>\nuser\nsecret\n</auth-user-pass>\n")
 	fix.tree.File(unitsDir+"openvpn-client@.service", "[Service]\nWorkingDirectory=/etc/openvpn/client"+
@@ -82,15 +83,15 @@ func TestOpenVPNHintKeepsTheServiceBlocked(t *testing.T) {
 		}
 	}
 
-	fix.tree.File(confDir+"/"+service, "VPNDIR=/etc/other\n")
+	fix.tree.File(initsys.Settings+"/"+service, "VPNDIR=/etc/other\n")
 
 	status, stdout, _ = fix.run(t)
 	if status != exitBlocked || strings.Contains(stdout, unit) {
 		t.Errorf("run() with a different VPNDIR = %d, stdout\n%s", status, stdout)
 	}
 
-	fix.tree.File(confDir+"/"+service, "")
-	vdbtest.Link(t, fix.tree.Dir, systemUnits+"/"+unit, masked)
+	fix.tree.File(initsys.Settings+"/"+service, "")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/"+unit, masked)
 
 	status, stdout, _ = fix.run(t)
 	if status != exitBlocked || strings.Contains(stdout, unit) {

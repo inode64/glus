@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/pkgdb"
@@ -313,7 +314,7 @@ func callers(root *fsroot.Root) []string {
 
 	for _, dir := range []string{
 		"/etc/NetworkManager/dispatcher.d", "/etc/acpi", "/etc/cron.d", "/etc/cron.daily", "/etc/cron.hourly",
-		"/etc/cron.monthly", "/etc/cron.weekly", "/etc/letsencrypt/renewal-hooks", localDir, "/etc/logrotate.d",
+		"/etc/cron.monthly", "/etc/cron.weekly", "/etc/letsencrypt/renewal-hooks", initsys.LocalScripts, "/etc/logrotate.d",
 		"/etc/monit.d", "/etc/openvpn", "/etc/ppp", "/var/spool/cron", "/var/spool/fcron",
 	} {
 		for name := range root.Files(dir) {
@@ -345,7 +346,7 @@ func (s *system) ignored() []string {
 
 		names := []string{item.name, item.script}
 		for _, name := range slices.Compact(names) {
-			file := path.Join(confDir, name)
+			file := path.Join(initsys.Settings, name)
 			if s.changed(file) && !strings.Contains(text, file) {
 				found = append(found, file+", by "+unitList(item.units))
 			}
@@ -363,7 +364,7 @@ func (s *system) textOf(units []unit) string {
 
 	for _, used := range units {
 		text = append(text, unitText(s.root, used.file))
-		dir := path.Join(systemUnits, used.name+".d")
+		dir := path.Join(initsys.Units, used.name+".d")
 
 		for name := range s.root.Files(dir) {
 			text = append(text, unitText(s.root, path.Join(dir, name)))

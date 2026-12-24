@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 )
 
 const (
@@ -18,11 +19,6 @@ const (
 	initOpenRC = "openrc"
 	// openRCState is where OpenRC records the state of its services while it runs.
 	openRCState = "/run/openrc"
-	// systemdBooted is a directory while systemd runs the system, as sd_booted checks.
-	systemdBooted = "/run/systemd/system"
-	initScripts   = "/etc/init.d"
-	localScripts  = "/etc/local.d"
-	runlevelsDir  = "/etc/runlevels"
 	// maxUnits bounds the systemd units that one answer asks about, through the units that start them.
 	maxUnits = 32
 	// loadState, activeState and fileState are the properties of systemctl show that tell whether a unit has a
@@ -75,9 +71,9 @@ func serviceOf(dir initDir, resolved, file string) (service, bool) {
 	first, rest, nested := strings.Cut(strings.TrimPrefix(file, resolved+"/"), "/")
 
 	switch {
-	case dir.path == localScripts:
+	case dir.path == initsys.LocalScripts:
 		return service{init: initOpenRC, name: "local"}, true
-	case dir.path == runlevelsDir:
+	case dir.path == initsys.Runlevels:
 		// /etc/runlevels/<runlevel>/<service>.
 		return service{init: initOpenRC, name: rest}, nested && !strings.Contains(rest, "/")
 	case dir.init == initOpenRC:
@@ -102,9 +98,7 @@ func unitOf(first, rest string, nested bool) string {
 	case strings.HasSuffix(first, ".d"):
 		unit = strings.TrimSuffix(first, ".d")
 	// The links of foo.target.wants, .requires and .upholds are named after the units that foo.target starts.
-	case strings.HasSuffix(first, ".wants"),
-		strings.HasSuffix(first, ".requires"),
-		strings.HasSuffix(first, ".upholds"):
+	case initsys.StartsUnits(first):
 		unit = rest
 	default:
 		return ""
@@ -129,7 +123,7 @@ func (s *Scanner) idle(ctx context.Context, svc service, known map[service]strin
 	case svc.init == initOpenRC:
 		why = openRCIdle(s.cfg.Root, svc.name)
 	// systemctl answers for the system that runs, and the tree is that system only while systemd runs it.
-	case svc.init == initSystemd && s.showUnit != nil && isDirIn(s.cfg.Root, systemdBooted):
+	case svc.init == initSystemd && s.showUnit != nil && initsys.Systemd(s.cfg.Root):
 		why = s.unitIdle(ctx, svc.name, map[string]bool{})
 	}
 
@@ -144,7 +138,7 @@ func (s *Scanner) idle(ctx context.Context, svc service, known map[service]strin
 // net.eth0 to net.lo, is started, scheduled or in a runlevel. Only a script that openrc-run runs is a service:
 // functions.sh, which the scripts source, or settings without a script, are not.
 func openRCIdle(root *fsroot.Root, name string) string {
-	if !isDirIn(root, openRCState) && !isDirIn(root, systemdBooted) || !openRCScript(root, name) {
+	if !isDirIn(root, openRCState) && !initsys.Systemd(root) || !openRCScript(root, name) {
 		return ""
 	}
 
@@ -159,7 +153,7 @@ func openRCIdle(root *fsroot.Root, name string) string {
 
 // openRCScript tells whether /etc/init.d/name is a script that openrc-run, or runscript before it, runs.
 func openRCScript(root *fsroot.Root, name string) bool {
-	line, _, _ := strings.Cut(string(readSmall(root, path.Join(initScripts, name), smallLimit)), "\n")
+	line, _, _ := strings.Cut(string(readSmall(root, path.Join(initsys.Scripts, name), smallLimit)), "\n")
 
 	return strings.HasPrefix(line, "#!") &&
 		(strings.Contains(line, "openrc-run") || strings.Contains(line, "runscript"))
@@ -167,7 +161,7 @@ func openRCScript(root *fsroot.Root, name string) bool {
 
 // scriptLinks are the scripts of /etc/init.d that are links to the script name.
 func scriptLinks(root *fsroot.Root, name string) []string {
-	entries, err := root.ReadDir(initScripts)
+	entries, err := root.ReadDir(initsys.Scripts)
 	if err != nil {
 		return nil
 	}
@@ -179,7 +173,7 @@ func scriptLinks(root *fsroot.Root, name string) []string {
 			continue
 		}
 
-		target, err := root.Readlink(path.Join(initScripts, entry.Name()))
+		target, err := root.Readlink(path.Join(initsys.Scripts, entry.Name()))
 		if err == nil && path.Base(target) == name {
 			links = append(links, entry.Name())
 		}
@@ -200,7 +194,7 @@ func openRCStarts(root *fsroot.Root, name string) bool {
 
 	// /run/openrc/scheduled/<service>/<name> starts name after <service>, as /etc/runlevels/<runlevel>/<name> does
 	// in <runlevel>.
-	for _, dir := range []string{openRCState + "/scheduled", runlevelsDir} {
+	for _, dir := range []string{openRCState + "/scheduled", initsys.Runlevels} {
 		entries, err := root.ReadDir(dir)
 		if err != nil {
 			continue

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -42,9 +43,9 @@ func TestSettingsFollowTheFilesOfOpenRC(t *testing.T) {
 		t,
 		"sys-apps/openrc-0.64.5",
 		"",
-		initScripts+"/keymaps",
-		initScripts+"/consolefont",
-		initScripts+"/modules",
+		initsys.Scripts+"/keymaps",
+		initsys.Scripts+"/consolefont",
+		initsys.Scripts+"/modules",
 	)
 	fix.start(t, "boot", "keymaps", "consolefont", "modules")
 	fix.tree.File("/etc/conf.d/keymaps", "keymap=\"es euro2\"\n")
@@ -54,7 +55,7 @@ func TestSettingsFollowTheFilesOfOpenRC(t *testing.T) {
 	fix.tree.File(adjtime, "0.5 1700000000 0.0\n1700000000\nUTC\n")
 	fix.tree.File(sysctlConf, "vm.swappiness = 10\n")
 	fix.tree.File(machineID, "\n")
-	fix.tree.File(localDir+"/README", "")
+	fix.tree.File(initsys.LocalScripts+"/README", "")
 
 	found := fix.settings(t)
 
@@ -77,7 +78,7 @@ func TestSettingsFollowTheFilesOfOpenRC(t *testing.T) {
 		t.Errorf("machine-id = %q", got)
 	}
 
-	if _, written := found[systemUnits+"/"+localUnit]; written {
+	if _, written := found[initsys.Units+"/"+localUnit]; written {
 		t.Error("a unit runs /etc/local.d without scripts")
 	}
 }
@@ -107,15 +108,15 @@ func TestLocalScriptsGetAUnit(t *testing.T) {
 
 	fix := newFixture(t)
 
-	vdbtest.Dir(t, fix.tree.Dir, localDir)
-	fakeprogram.Write(t, fix.tree.Dir+localDir, "routes.start", "true")
+	vdbtest.Dir(t, fix.tree.Dir, initsys.LocalScripts)
+	fakeprogram.Write(t, fix.tree.Dir+initsys.LocalScripts, "routes.start", "true")
 
 	status, stdout, stderr := fix.run(t)
 	if status != 0 || stderr != "" {
 		t.Fatalf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
 	}
 
-	file := systemUnits + "/" + localUnit
+	file := initsys.Units + "/" + localUnit
 	if text := fix.read(t, file); text != localUnitText {
 		t.Errorf("%s = %q", file, text)
 	}
@@ -131,8 +132,8 @@ func TestInterfacesKeepTheirOrder(t *testing.T) {
 
 	fix := newFixture(t)
 	fix.start(t, "default", "net.ppp0", "net.br-lan")
-	vdbtest.Link(t, fix.tree.Dir, initScripts+"/net.ppp0", "net.lo")
-	vdbtest.Link(t, fix.tree.Dir, initScripts+"/net.br-lan", "net.lo")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/net.ppp0", "net.lo")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/net.br-lan", "net.lo")
 	vdbtest.Dir(t, fix.tree.Dir, "/sys/class/net/br-lan/device")
 	fix.tree.File("/etc/conf.d/net", "password_ppp0=\"secret\"\nrc_net_ppp0_need=\"net.eth0 vpn\"\n"+
 		"rc_net_ppp0_provide=\"!net\"\nrc_net_br_lan_use=\"net.eth0\"\nrc_net_br_lan_before=\"sshd\"\n")
@@ -147,7 +148,7 @@ func TestInterfacesKeepTheirOrder(t *testing.T) {
 			"Wants=net@eth0.service\nAfter=net@eth0.service\nBefore=sshd.service\n" +
 			"Wants=network.target\nBefore=network.target network-online.target\n",
 	} {
-		if got := found[systemUnits+"/"+name+".d/openrc.conf"].content; got != want {
+		if got := found[initsys.Units+"/"+name+".d/openrc.conf"].content; got != want {
 			t.Errorf("the order of %s =\n%s\nwant\n%s", name, got, want)
 		}
 	}
@@ -159,7 +160,7 @@ func TestFindUnit(t *testing.T) {
 	fix := newFixture(t)
 	fix.tree.File(unitsDir+"smb.service", wantedBy)
 	vdbtest.Link(t, fix.tree.Dir, unitsDir+"smbd.service", "smb.service")
-	vdbtest.Link(t, fix.tree.Dir, systemUnits+"/sshd.service", masked)
+	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/sshd.service", masked)
 
 	root := fix.tree.Root()
 
@@ -202,7 +203,7 @@ func TestEnablingFollowsTheInstallSection(t *testing.T) {
 		got := make([]string, 0, len(links))
 
 		for _, made := range links {
-			got = append(got, strings.TrimPrefix(made.name, systemUnits+"/"))
+			got = append(got, strings.TrimPrefix(made.name, initsys.Units+"/"))
 		}
 
 		if !slices.Equal(got, want) {
@@ -216,8 +217,8 @@ func TestStackedRunlevelsCount(t *testing.T) {
 
 	fix := newFixture(t)
 	fix.start(t, "office", "vpn")
-	vdbtest.Link(t, fix.tree.Dir, runlevelsDir+"/default/office", "../office")
-	vdbtest.Link(t, fix.tree.Dir, runlevelsDir+"/office/default", "../default")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Runlevels+"/default/office", "../office")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Runlevels+"/office/default", "../default")
 
 	want := []string{"bridge", "hostname", "hwclock", "local", "net.eth0", "sshd", "upsd", "vpn"}
 	if got := services(fix.tree.Root()); !slices.Equal(got, want) {

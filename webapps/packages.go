@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -180,8 +181,7 @@ func matchesAny(patterns []string, pkg string) bool {
 // InitSystem is the init system that runs the tree at root: systemd when it booted it, as sd_booted(3) checks,
 // else OpenRC.
 func InitSystem(root *fsroot.Root) string {
-	info, err := root.Lstat("/run/systemd/system")
-	if err == nil && info.IsDir() {
+	if initsys.Systemd(root) {
 		return Systemd
 	}
 
@@ -191,9 +191,9 @@ func InitSystem(root *fsroot.Root) string {
 // Enabled tells whether service starts at boot in the tree at root: OpenRC has it in a runlevel, systemd in the
 // wants of a unit.
 func Enabled(root *fsroot.Root, init, service string) bool {
-	dir, name := "/etc/runlevels", service
+	dir, name := initsys.Runlevels, service
 	if init == Systemd {
-		dir, name = "/etc/systemd/system", service+".service"
+		dir, name = initsys.Units, service+".service"
 	}
 
 	entries, err := root.ReadDir(dir)

@@ -7,13 +7,12 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/lostfiles"
 )
 
 const (
 	serviceSuffix = ".service"
-	// systemUnits is where the links that enable the units go, with the units and the drop-ins of the host.
-	systemUnits = "/etc/systemd/system"
 	// masked is what the link of a unit that must not start leads to.
 	masked    = "/dev/null"
 	multiUser = "multi-user.target"
@@ -188,7 +187,7 @@ func enabling(root *fsroot.Root, item unit, seen map[string]bool) []link {
 
 	for _, kind := range []string{linkKind("WantedBy"), linkKind("RequiredBy"), linkKind("UpheldBy")} {
 		for _, starter := range install.wanted[kind] {
-			links = append(links, link{name: path.Join(systemUnits, starter+kind, item.name), target: item.file})
+			links = append(links, link{name: path.Join(initsys.Units, starter+kind, item.name), target: item.file})
 		}
 	}
 
@@ -197,7 +196,7 @@ func enabling(root *fsroot.Root, item unit, seen map[string]bool) []link {
 			name = strings.Replace(name, "@.", "@"+instance+".", 1)
 		}
 
-		links = append(links, link{name: path.Join(systemUnits, name), target: item.file})
+		links = append(links, link{name: path.Join(initsys.Units, name), target: item.file})
 	}
 
 	for _, name := range install.also {
@@ -223,17 +222,17 @@ func missing(root *fsroot.Root, links []link) []link {
 func enabledUnits(root *fsroot.Root) []string {
 	var names []string
 
-	entries, err := root.ReadDir(systemUnits)
+	entries, err := root.ReadDir(initsys.Units)
 	if err != nil {
 		return nil
 	}
 
 	for _, entry := range entries {
-		if !slices.Contains([]string{".wants", ".requires", ".upholds"}, path.Ext(entry.Name())) {
+		if !initsys.StartsUnits(entry.Name()) {
 			continue
 		}
 
-		started, err := root.ReadDir(path.Join(systemUnits, entry.Name()))
+		started, err := root.ReadDir(path.Join(initsys.Units, entry.Name()))
 		if err != nil {
 			continue
 		}

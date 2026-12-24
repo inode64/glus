@@ -8,6 +8,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
 )
@@ -87,7 +88,7 @@ func (s *system) settings() ([]setting, []string) {
 
 // conf are the settings of the file of /etc/conf.d called name.
 func (s *system) conf(name string) (map[string]string, error) {
-	return config.ReadVars(s.root, path.Join(confDir, name), nil)
+	return config.ReadVars(s.root, path.Join(initsys.Settings, name), nil)
 }
 
 // lacks tells whether the file name is missing or empty.
@@ -104,7 +105,7 @@ func (s *system) hostname() ([]setting, error) {
 	}
 
 	return []setting{{
-		name: file, content: vars["hostname"] + "\n", target: "", from: path.Join(confDir, "hostname"),
+		name: file, content: vars["hostname"] + "\n", target: "", from: path.Join(initsys.Settings, "hostname"),
 	}}, nil
 }
 
@@ -140,7 +141,7 @@ func (s *system) console() ([]setting, error) {
 		}
 
 		content = append(content, source.key+"="+words[0]+"\n")
-		from = append(from, path.Join(confDir, source.service))
+		from = append(from, path.Join(initsys.Settings, source.service))
 	}
 
 	if len(content) == 0 {
@@ -181,7 +182,7 @@ func (s *system) clock() ([]setting, error) {
 
 	return []setting{{
 		name: adjtime, content: strings.Join(append(lines[:adjtimeLines-1:adjtimeLines-1], wanted), "\n") + "\n",
-		target: "", from: path.Join(confDir, service) + ", which keeps the clock in " + wanted,
+		target: "", from: path.Join(initsys.Settings, service) + ", which keeps the clock in " + wanted,
 	}}, nil
 }
 
@@ -196,7 +197,7 @@ func (s *system) modules() ([]setting, error) {
 
 	var list []setting
 
-	from := path.Join(confDir, service)
+	from := path.Join(initsys.Settings, service)
 
 	if names := strings.Fields(vars[service]); len(names) > 0 {
 		list = append(list, setting{
@@ -257,12 +258,14 @@ func (s *system) identity() ([]setting, error) {
 }
 
 func (s *system) local() ([]setting, error) {
-	file := path.Join(systemUnits, localUnit)
+	file := path.Join(initsys.Units, localUnit)
 	if !s.starts(localService) || len(localScripts(s.root)) == 0 || unitText(s.root, file) == localUnitText {
 		return nil, nil
 	}
 
-	return []setting{{name: file, content: localUnitText, target: "", from: "runs the scripts of " + localDir}}, nil
+	return []setting{
+		{name: file, content: localUnitText, target: "", from: "runs the scripts of " + initsys.LocalScripts},
+	}, nil
 }
 
 // keepInit keeps the init of sysvinit in /sbin while systemd has not started the system: the profiles of systemd
@@ -308,7 +311,7 @@ func (s *system) interfaces() ([]setting, error) {
 		}
 
 		drop := setting{
-			name:    path.Join(systemUnits, item.units[0].name+".d", "openrc.conf"),
+			name:    path.Join(initsys.Units, item.units[0].name+".d", "openrc.conf"),
 			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name,
 		}
 
@@ -322,7 +325,11 @@ func (s *system) interfaces() ([]setting, error) {
 
 // interfaceOrder is the drop-in of the unit of the interface called name.
 func (s *system) interfaceOrder(name string) string {
-	lines := []string{written + ", from " + path.Join(confDir, netifrc) + ".", "[Unit]", "After=network-pre.target"}
+	lines := []string{
+		written + ", from " + path.Join(initsys.Settings, netifrc) + ".",
+		"[Unit]",
+		"After=network-pre.target",
+	}
 	network := []string{"Wants=network.target", "Before=network.target network-online.target"}
 
 	_, err := s.root.Lstat(path.Join("/sys/class/net", name, "device"))

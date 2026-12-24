@@ -19,6 +19,7 @@ import (
 
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/installed"
 	"github.com/inode64/glus/lostfiles/rules"
 	"github.com/inode64/glus/pkgdb"
@@ -584,7 +585,7 @@ func underStatePrefix(dir string) bool {
 func DetectInit(root *fsroot.Root, isInstalled func(cp string) bool) string {
 	// A system that systemd booted has /run/systemd/system, as sd_booted(3) checks, even when the kernel command
 	// line names systemd and /sbin/init is another program; a tree that is not running has nothing in /run.
-	if isDirIn(root, systemdBooted) {
+	if initsys.Systemd(root) {
 		return initSystemd
 	}
 

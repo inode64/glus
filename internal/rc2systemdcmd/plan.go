@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/initsys"
 )
 
 // systemdProgram is the init of systemd, which init= on the command line of the kernel starts.
@@ -39,7 +40,7 @@ func (s *system) makePlan() *plan {
 		awaited: s.named(awaited),
 		blockers: slices.Concat(blockers, lacking, failing, remarks(
 			remark{
-				text: "Services without a unit: give it with --unit, write it in " + systemUnits + ", or leave the " +
+				text: "Services without a unit: give it with --unit, write it in " + initsys.Units + ", or leave the " +
 					"service with --skip",
 				items: s.named(unmatched),
 			},
@@ -132,7 +133,7 @@ func (s *system) hostNotes() []remark {
 func (s *system) enable(item service, used unit, seen map[string]bool) []link {
 	// The unit that runs /etc/local.d may not be written yet.
 	if item.name == localService && used.name == localUnit {
-		return []link{{name: path.Join(systemUnits, multiUser+linkKind("WantedBy"), used.name), target: used.file}}
+		return []link{{name: path.Join(initsys.Units, multiUser+linkKind("WantedBy"), used.name), target: used.file}}
 	}
 
 	return enabling(s.root, used, seen)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/lostfiles"
 )
 
@@ -105,7 +106,7 @@ func defaultSystem() *system {
 		sendmail:       "/usr/sbin/sendmail",
 		profile:        "/etc/profile",
 		cryptHeader:    "/usr/include/crypt.h",
-		systemd:        "/run/systemd/system",
+		systemd:        initsys.SystemdBooted,
 		lockDir:        "/run/lock",
 		glus:           thisProgram(),
 		root:           "/",
