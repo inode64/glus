@@ -35,8 +35,9 @@ Each finding is one line; the first two and the last are wrapped here.
 When standard output is a terminal, glus shows the lines to review on a
 full-screen list rather than writing them, one finding to a row. Enter opens
 the file of the finding in an editor, at its line; `d` deletes the line from its
-file, at once. After each change glus reviews the files again, which takes a
-fraction of a second, so the list never names a line that has moved:
+file, at once. After each change glus reviews the files again, so the list never
+names a line that has moved; with thousands of packages installed and long
+lists of USE flags in `make.conf`, that takes some seconds:
 
 | Key | On the list |
 | --- | --- |

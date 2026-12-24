@@ -1,8 +1,8 @@
-# Settings of the maintenance runs of glus: glus update, sync, clean and maintain,
-# read from /etc/portage/glus.yml. Each key sets the variable GLUS_ and its name in
-# capitals, which the environment of glus may also set; a key without a value
-# keeps that, or the default. The commented lines show each key with its default
-# or an example. See docs/update.md.
+# Settings of the maintenance runs of glus: glus update, sync, clean, maintain
+# and clients, read from /etc/portage/glus.yml. Each key sets the variable GLUS_
+# and its name in capitals, which the environment of glus may also set; a key
+# without a value keeps that, or the default. The commented lines show each key
+# with its default or an example. See docs/update.md.
 
 #
 # Portage options

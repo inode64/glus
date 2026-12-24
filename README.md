@@ -89,6 +89,10 @@ Debian and Ubuntu:
 * `glus mcp`, which exposes read-only diagnostics to an MCP client over
   standard input and output, with an optional restricted root helper. See
   [docs/mcp.md](docs/mcp.md) for the policy, sudo and SSH setup;
+* `glus world`, which checks the world file and `world_sets`, as `emaint world`
+  does, and repairs them with `--fix`: the entries that are invalid or not
+  installed; with `--redundant`, also those that other packages already need, on
+  a terminal on a full-screen list. See [docs/world.md](docs/world.md);
 * `glus security`, which tells the security advisories of Gentoo, the GLSAs,
   that affect the installed packages, as `glsa-check -t all` does, and the
   version that fixes each package; on a terminal, on a full-screen list from
@@ -679,12 +683,13 @@ The regular installation does not grant sudo access or start an MCP service.
         installed it uses sermoctl mount/umount.
         (default: auto)
 
-     -e, --exclude <EXCLUDE>, ${GLUS_EXCLUDE}
+     -e, -X, --exclude <EXCLUDE>, ${GLUS_EXCLUDE}
         Exclude packages.
         (default: "")
 
      -P --[no-]pretend, ${GLUS_PRETEND}
-        Instead of actually performing the merge, simply display what *would* have been installed if --pretend weren't used.
+        Instead of actually performing the merge, simply display what *would* have
+        been installed if --pretend weren't used.
         (default: "false")
 
      -c --[no-]check, ${GLUS_CHECK}
@@ -720,6 +725,16 @@ The regular installation does not grant sudo access or start an MCP service.
         Add this packages for update.
         (default: "")
 
+     -D, --[no-]deep
+        Pass --deep to emerge, including updates of installed dependencies.
+        Useful with --packages-only; --world and --full already use it.
+
+     --with-bdeps <y|n>
+        Include or omit installed build dependencies in emerge's calculation.
+        By default emerge decides, except that the updates of world and of Go
+        use y. With n, glus clean also removes what only builds packages, for
+        a host that installs binary packages.
+
      --packages-only <PACKAGES>
         Update only these packages and their required dependencies.
         Skip sync, toolchain changes, hooks and general maintenance.
@@ -730,8 +745,21 @@ The regular installation does not grant sudo access or start an MCP service.
         it can install. Skip sync, toolchain changes, hooks and general
         maintenance, as --packages-only does.
 
+     --rebuild-compiler <gcc|clang|llvm|gcc,clang>
+        Inventory compiler evidence and rebuild exact installed versions from
+        source. Skip sync, hooks, toolchain changes and general maintenance.
+        Ignore EMERGE_OPTS and EMERGE_DEFAULT_OPTS for this operation.
+        Refuse binary-only policy or an incomplete/blocked selection.
+     --include-unknown
+        Include indeterminate packages; this may also rebuild scripts and data.
+     --rebuild-packages <ATOMS>
+        Limit the compiler inventory and rebuild to these installed packages.
+        --exclude removes packages before the inventory. --plan only shows the
+        commands; --pretend also asks Portage to resolve the proposed rebuild.
+
      -g --[no-]go, ${GLUS_GO}
-        Add go lang packages for update.
+        Update Go applications and their compiler dependencies with --deep
+        and --with-bdeps=y, rebuilding applications when the Go sub-slot changes.
         (default: false)
 
      -m --[no-]modules, ${GLUS_MODULES}
@@ -900,8 +928,8 @@ which follow their runs, and `glus audit`, `glus binpkg-check`,
 `glus config-check`, `glus doctor`, `glus ebuild-diff`, `glus eclean`,
 `glus emerge`, `glus etc-update`, `glus history`, `glus inventory`,
 `glus kernel`, `glus lostfiles`, `glus mcp`, `glus perl-cleaner`,
-`glus qcheck`, `glus query`, `glus rc2systemd`, `glus revdep`, `glus security` and
-`glus webapps`. Build it with `make build`;
+`glus qcheck`, `glus query`, `glus rc2systemd`, `glus revdep`, `glus security`,
+`glus webapps` and `glus world`. Build it with `make build`;
 it lands in `bin/glus`.
 
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the

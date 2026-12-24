@@ -281,3 +281,21 @@ func TestEachCommandDescribesTheOptionsItTakes(t *testing.T) {
 		}
 	}
 }
+
+// TestReadmeTellsTheHelpOfUpdate checks that the block of the README is what glus update --help tells by default.
+func TestReadmeTellsTheHelpOfUpdate(t *testing.T) {
+	t.Parallel()
+
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, block, _ := strings.Cut(string(readme), "\n## Help\n\n```text\n")
+	block, _, _ = strings.Cut(block, "```\n")
+
+	_, options, _ := strings.Cut(newSettings(nil).help("/etc/portage/glus.yml"), "and check that it is correct.\n\n")
+	if block != options {
+		t.Errorf("the block under Help of README.md is not the help of glus update, which is:\n%s", options)
+	}
+}
