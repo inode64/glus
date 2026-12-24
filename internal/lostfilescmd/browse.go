@@ -671,8 +671,9 @@ func removalOrder(events []lostfiles.Event) []lostfiles.Event {
 	return ordered
 }
 
-// removeEach reports how many entries it deleted, how many links had already gone, why it
-// did not delete the others, and what names the deleted ones in services that do not run. It stops when ctx ends.
+// removeEach reports how many entries it deleted, those that went with a directory above them included, how many links
+// had already gone, why it did not delete the others, and what names the deleted ones in services that do not run. It
+// stops when ctx ends.
 func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redraw func()) (int, int, []error,
 	[]idleNames,
 ) {
@@ -681,6 +682,8 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 		refused       []error
 		idle          []idleNames
 	)
+
+	removed := map[string]bool{}
 
 	for index, event := range removalOrder(events) {
 		if ctx.Err() != nil {
@@ -691,32 +694,49 @@ func (b *browser) removeEach(ctx context.Context, events []lostfiles.Event, redr
 
 		redraw()
 
-		unused, err := b.actions.remove(ctx, event)
-		if errors.Is(err, errLinkGone) {
-			gone++
+		var (
+			unused []string
+			err    error
+		)
 
-			b.drop(event.Path)
-
-			continue
+		// --expand lists what a directory holds beside it.
+		if !within(event.Path, removed) {
+			unused, err = b.actions.remove(ctx, event)
 		}
 
-		if err != nil {
+		switch {
+		case errors.Is(err, errLinkGone):
+			gone++
+		case err != nil:
 			refused = append(refused, err)
 
 			continue
+		default:
+			deleted++
+			b.removed++
+			b.freed += bytesOf(event)
+			removed[event.Path] = true
 		}
 
 		if len(unused) > 0 {
 			idle = append(idle, idleNames{path: event.Path, unused: unused})
 		}
 
-		deleted++
-		b.removed++
-		b.freed += bytesOf(event)
 		b.drop(event.Path)
 	}
 
 	return deleted, gone, refused, idle
+}
+
+// within tells whether name is one of dirs or a path below one.
+func within(name string, dirs map[string]bool) bool {
+	for dir := range fsroot.Up(name) {
+		if dirs[dir] {
+			return true
+		}
+	}
+
+	return false
 }
 
 // deletedSummary tells how many of count paths were deleted, and why the first refused one was not.

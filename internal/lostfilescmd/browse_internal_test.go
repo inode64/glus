@@ -776,6 +776,29 @@ func TestListDeletesTheSelection(t *testing.T) {
 	}
 }
 
+// With --expand, the paths that a directory holds are selected with it, and go with it.
+func TestListDeletesADirectoryWithItsSelectedContents(t *testing.T) {
+	t.Parallel()
+
+	list, _, _ := fixtureList(t, "--expand")
+	actions := &fakeActions{packagesOf: nil, contents: nil, refuse: "", removed: nil, excluded: nil, unused: nil}
+	list.actions = actions
+
+	for list.items[list.cursor].event.Path != leftover {
+		press(t, list, "j")
+	}
+
+	left := len(list.items) - 4
+
+	press(t, list, tui.KeyShiftDown, tui.KeyShiftDown, tui.KeyShiftDown, "d", "y")
+
+	if !slices.Equal(actions.removed, []string{leftover}) || list.status != "deleted 4 paths" ||
+		list.removed != 4 || list.freed != 7 || list.page != nil || len(list.items) != left {
+		t.Errorf("deleted %q (%d), %q, %d left; want %s alone, for its 4 paths, and %d left", actions.removed,
+			list.removed, list.status, len(list.items), leftover, left)
+	}
+}
+
 func TestListAsksForTheSelection(t *testing.T) {
 	t.Parallel()
 
