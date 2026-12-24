@@ -62,9 +62,11 @@ records. After an upgrade, the new versions of the configuration files that
 
 ## emerge --config
 
-A definition with `config: true` runs `emerge --config =CATEGORY/NAME-VERSION`
-when the installed version is not the one for which it last ran, which
-`/var/lib/glus/webapps/CATEGORY/NAME` records. A package that never ran it under
+A definition with `config: true` runs
+`emerge --ask=n --config =CATEGORY/NAME-VERSION` when the installed version is
+not the one for which it last ran, which `/var/lib/glus/webapps/CATEGORY/NAME`
+records. emerge gets no terminal, where it refuses the `--ask` that
+`EMERGE_DEFAULT_OPTS` may hold. A package that never ran it under
 `glus webapps` runs it once. It runs only where the application is in use:
 where the path of `if_exists` exists, and where one of `services` is enabled,
 when the definition names them. The `before` and `after` commands run around it,

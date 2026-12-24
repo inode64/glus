@@ -31,7 +31,7 @@ const (
 	// maintenanceOff ends the maintenance mode that occ upgrade keeps when it found it on.
 	maintenanceOff = "php occ maintenance:mode --off"
 	stopCmd        = "rc-service listmonk stop"
-	configCmd      = "emerge --config =www-apps/listmonk-bin-6.2.0"
+	configCmd      = "emerge --ask=n --config =www-apps/listmonk-bin-6.2.0"
 	startCmd       = "rc-service listmonk start"
 	statusCmd      = "rc-service --quiet listmonk status"
 )
@@ -143,7 +143,7 @@ func TestPretendRunsNothing(t *testing.T) {
 			"  $ php occ maintenance:mode --on    (as " + currentUser(t) + ")\n" +
 			"  $ webapp-config -U nextcloud 32.0.6 -h nextcloud -d / -u root -g root\n",
 		">>> www-apps/listmonk-bin-6.2.0: emerge --config\n  $ " + stopCmd +
-			"\n  $ emerge --config =www-apps/listmonk-bin-6.2.0\n  $ " + startCmd + "\n",
+			"\n  $ emerge --ask=n --config =www-apps/listmonk-bin-6.2.0\n  $ " + startCmd + "\n",
 		"would be upgraded: nextcloud in " + cloudDir + ": 32.0.6 → 33.0.5\n",
 		"held: nextcloud 33.0.5 in " + cloudDir + ": 35.0.1 is installed, but nextcloud upgrades one major version " +
 			"at a time; install 34 first: emerge --oneshot '=www-apps/nextcloud-34*'\n",
@@ -247,7 +247,7 @@ func TestAFailedCommandStopsItsCopy(t *testing.T) {
 
 	for _, line := range []string{
 		"failed: nextcloud 31.0.9 in " + cloudDir + " → 32.0.6: php occ upgrade exited with 1\n",
-		"failed: www-apps/listmonk-bin-6.2.0: emerge --config =www-apps/listmonk-bin-6.2.0 exited with 1\n",
+		"failed: www-apps/listmonk-bin-6.2.0: emerge --ask=n --config =www-apps/listmonk-bin-6.2.0 exited with 1\n",
 	} {
 		if !strings.Contains(got.stdout, line) {
 			t.Errorf("output lacks %q:\n%s", line, got.stdout)
@@ -340,7 +340,7 @@ func TestLocalDefinitions(t *testing.T) {
 
 	want := []string{
 		"webapp-config -U dolibarr 25.0.1 -h dolibarr -d / -u root -g root", "echo done",
-		"emerge --config =www-apps/redmine-7.0.3",
+		"emerge --ask=n --config =www-apps/redmine-7.0.3",
 	}
 	if !slices.Equal(got.ran, want) || got.status != cli.ExitOK {
 		t.Errorf("status %d, ran %v", got.status, got.ran)

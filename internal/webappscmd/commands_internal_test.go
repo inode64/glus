@@ -84,7 +84,7 @@ func TestWatchedMergesConfigureAgain(t *testing.T) {
 	t.Parallel()
 
 	const (
-		redmine       = "emerge --config =www-apps/redmine-7.0.3"
+		redmine       = "emerge --ask=n --config =www-apps/redmine-7.0.3"
 		redmineConfig = "/var/lib/redmine/config/database.yml"
 	)
 
