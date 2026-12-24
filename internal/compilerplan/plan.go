@@ -103,8 +103,10 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, err
 	}
 
-	plan := &Plan{}
-	plan.Warnings = slices.Concat(checker.Config().Warnings, checker.Warnings)
+	plan := &Plan{
+		Records: make([]Record, 0, len(packages)), Problems: nil,
+		Warnings: slices.Concat(checker.Config().Warnings, checker.Warnings),
+	}
 
 	for _, pkg := range packages {
 		record := inspect(ctx, root, database, pkg)

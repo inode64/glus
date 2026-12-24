@@ -87,7 +87,7 @@ func TestCompilerExclusionSupportsListsAndRejectsInvalidAtoms(t *testing.T) {
 
 	status, stdout, stderr := run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, "--include-unknown",
 		"-X", "updated current", "--json")
-	if status != cli.ExitOK || stderr != "" || !json.Valid([]byte(stdout)) || strings.Contains(stdout, `"atom"`) {
+	if status != cli.ExitOK || stderr != "" || stdout != `{"packages":[]}`+"\n" {
 		t.Fatalf("all excluded: %d, %s %s", status, stdout, stderr)
 	}
 
