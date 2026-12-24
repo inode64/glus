@@ -43,9 +43,9 @@ the `PATH`, there is nothing to clean, and it says so. Then it:
 Each `emerge` is a line before it runs:
 
 ```text
-emerge -v --deselect -- perl-core/File-Temp
-emerge --keep-going -v --update --oneshot -- virtual/perl-File-Temp
-emerge --keep-going -v --oneshot --backtrack=200 --selective=n -- dev-perl/XML-Parser:0
+emerge --ask=n -v --deselect -- perl-core/File-Temp
+emerge --ask=n --keep-going -v --update --oneshot -- virtual/perl-File-Temp
+emerge --ask=n --keep-going -v --oneshot --backtrack=200 --selective=n -- dev-perl/XML-Parser:0
 Files that remain of other Perls, installed by hand or edited:
   /usr/lib64/perl5/vendor_perl/5.42/Local.pm
   /usr/lib64/perl5/vendor_perl/5.42/asm/ioctl.ph (known, removed)

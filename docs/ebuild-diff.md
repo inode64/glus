@@ -155,7 +155,7 @@ output on the terminal:
 
 ```text
 glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge; 2 left out of the rebuild
-emerge --oneshot --nodeps --keep-going -- =dev-libs/glib-2.88.4-r1::gentoo
+emerge --ask=n --oneshot --nodeps --keep-going -- =dev-libs/glib-2.88.4-r1::gentoo
 ```
 
 glus runs `emerge` as the `PATH` finds it, as `glus revdep` does: `glus emerge`

@@ -113,7 +113,7 @@ func TestTheSlotOfABrokenFileIsBuiltAgain(t *testing.T) {
 
 	status, stdout, stderr := fix.run(t)
 
-	want := "--keep-going -v --oneshot --complete-graph=y -- app-misc/broken:0"
+	want := "--ask=n --keep-going -v --oneshot --complete-graph=y -- app-misc/broken:0"
 	if status != cli.ExitOK || fix.emerged(t) != want || stderr != "" {
 		t.Errorf("run() = %d, %q; emerge %q, want %q", status, stderr, fix.emerged(t), want)
 	}

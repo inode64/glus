@@ -317,7 +317,7 @@ func TestInteractiveRebuildsWithEmerge(t *testing.T) {
 
 	status, stdout, stderr, emerged := rebuilt(t, changed(t), term, "0")
 
-	want := "--oneshot --nodeps --keep-going -- =app-misc/foo-1::gentoo"
+	want := "--ask=n --oneshot --nodeps --keep-going -- =app-misc/foo-1::gentoo"
 	tally := "glus ebuild-diff: 2 of 3 ebuilds changed in the repositories since the merge; 2 packages without an " +
 		"ebuild of the installed version; 1 left out of the rebuild\n"
 

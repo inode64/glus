@@ -47,7 +47,7 @@ Each broken file is a line, with the packages that record it and what it needs:
 ```text
 /usr/lib64/libfoo.so.3 (dev-libs/foo-3.1) needs libbar.so.1
 /usr/local/bin/tool (no package) needs libbar.so.1
-emerge --keep-going --oneshot --complete-graph=y -- dev-libs/foo:0
+emerge --ask=n --keep-going --oneshot --complete-graph=y -- dev-libs/foo:0
 ```
 
 It builds again each slot of those packages with `emerge --oneshot
@@ -57,6 +57,9 @@ turns it off. A slot without a version that emerge can install, such as
 that of a package that no repository has any more, is left out with a warning:
 emerge would refuse it and build nothing. A file of no package is only
 reported. Without broken files, it writes `Your system is consistent`.
+
+emerge gets no terminal to ask on, where it refuses `--ask`: the `--ask=n` turns
+off the one that `EMERGE_DEFAULT_OPTS` may have.
 
 ## The full-screen list
 

@@ -60,9 +60,9 @@ type Emerge struct {
 }
 
 // Run runs emerge with environ added to its environment, and with options, then action, then --pretend when it
-// pretends, then the targets after --, and returns its exit status; with no targets, it runs nothing. A line of
-// Stdout tells the command before it runs, and what keeps emerge from running or ending goes to Stderr, with
-// ExitIncomplete.
+// pretends, or else --ask=n before them all, then the targets after --, and returns its exit status; with no targets,
+// it runs nothing. A line of Stdout tells the command before it runs, and what keeps emerge from running or ending goes
+// to Stderr, with ExitIncomplete.
 func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []string) int {
 	if len(targets) == 0 {
 		return ExitOK
@@ -71,6 +71,9 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 	args := slices.Concat(options, action)
 	if e.Pretend {
 		args = append(args, "--pretend")
+	} else {
+		// emerge runs without a terminal, where it refuses the --ask of EMERGE_DEFAULT_OPTS.
+		args = slices.Concat([]string{"--ask=n"}, args)
 	}
 
 	args = slices.Concat(args, []string{"--"}, targets)

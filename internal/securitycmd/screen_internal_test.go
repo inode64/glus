@@ -20,7 +20,7 @@ import (
 const (
 	rows     = 12
 	columns  = 160
-	upgraded = "--oneshot --update --keep-going -- >=app-misc/foo-2:0"
+	upgraded = "--ask=n --oneshot --update --keep-going -- >=app-misc/foo-2:0"
 )
 
 // session is what a run on the full-screen list did: its exit status, what it wrote, what emerge got, empty when it
@@ -125,7 +125,7 @@ func TestSpaceLeavesAPackageOutOfEachAdvisory(t *testing.T) {
 		"app-misc/foo", "*", `<unaffected range="ge">2.5</unaffected><vulnerable range="lt">2.5</vulnerable>`))
 
 	got := interactiveOn(t, tree, "0", false, "e")
-	if got.emerged != "--oneshot --update --keep-going -- >=app-misc/foo-2:0 >=app-misc/foo-2.5:0" ||
+	if got.emerged != "--ask=n --oneshot --update --keep-going -- >=app-misc/foo-2:0 >=app-misc/foo-2.5:0" ||
 		!strings.Contains(got.screen, "  1 package to upgrade  ") {
 		t.Fatalf("%+v", got)
 	}

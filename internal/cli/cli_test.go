@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fakeprogram"
 )
 
 func TestWriteJSONWritesOneLineWithTheStatus(t *testing.T) {
@@ -167,6 +168,32 @@ func TestFailIndentsTheOtherLinesOfAnError(t *testing.T) {
 
 	if status != cli.ExitIncomplete || errOut.String() != "glus test: broken pipe\n  broken pipe\n" {
 		t.Fatalf("Fail = %d, %q", status, errOut.String())
+	}
+}
+
+func TestEmergeAsksNothingWithoutATerminal(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		want    string
+		pretend bool
+	}{
+		// Before the options, so that emerge itself refuses an --ask among them.
+		{want: "--ask=n -v --oneshot -- app-misc/foo:0", pretend: false},
+		// --pretend takes --ask out by itself.
+		{want: "-v --oneshot --pretend -- app-misc/foo:0", pretend: true},
+	} {
+		var out, errOut bytes.Buffer
+
+		emerge := &cli.Emerge{
+			Stdout: &out, Stderr: &errOut, Command: "glus test", Env: nil, Pretend: test.pretend,
+			Program: fakeprogram.Write(t, t.TempDir(), "emerge", "echo \"$@\""),
+		}
+
+		status := emerge.Run(t.Context(), nil, []string{"-v"}, []string{"--oneshot"}, []string{"app-misc/foo:0"})
+		if status != cli.ExitOK || out.String() != "emerge "+test.want+"\n"+test.want+"\n" || errOut.Len() != 0 {
+			t.Errorf("pretend %t: status %d, stdout %q, stderr %q", test.pretend, status, out.String(), errOut.String())
+		}
 	}
 }
 
