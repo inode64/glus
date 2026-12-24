@@ -24,10 +24,10 @@ const doctorUsage = `usage: glus doctor [--json] [--log-dir DIR]
 Tells what the system needs, without changing anything: a deprecated profile, a repository or an update that is
 too old, unread news, pending configuration updates, preserved libraries, interrupted merges, ebuilds the
 build user cannot read, installed packages missing from the repositories, masked, built with a banned EAPI or
-without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run replaced
-files, a newer kernel to boot, a /boot that is not mounted or has no room for another kernel, and too little
-free space for the builds. On Debian and Ubuntu, it reports a release past its support, outdated package lists,
-pending upgrades and security upgrades, packages that dpkg left unfinished, held or removed with their
+without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run
+replaced files, a newer kernel to boot, a /boot that is not mounted or has no room for another kernel, and too
+little free space for the builds. On Debian and Ubuntu, it reports a release past its support, outdated package
+lists, pending upgrades and security upgrades, packages that dpkg left unfinished, held or removed with their
 configuration files, whether unattended-upgrades runs, and the reboot that packages ask for.
 
 Options:

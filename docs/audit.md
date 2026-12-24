@@ -176,13 +176,14 @@ tells the protocol, the address and the programs, with their packages: `the
 kernel` for a socket of the kernel, as that of NFS, `replaced since it started`
 for a program that an update replaced, `of no package and deleted since it
 started` for one whose path no package has any more, as malware that deletes
-its own file or a service whose package was removed while it runs, and `in a
-container` for a process whose root is not that of the system, whose program
-the packages of the system do not tell. A service that systemd sandboxes keeps the root of the system and
-counts. A program run by an interpreter, such as a Python script, is the
-interpreter's. Those of no package come first. As a user, the processes of the
-others cannot be read: their sockets tell `no process found`, and the check is
-`unknown`.
+its own file, or a service that still runs after its package was removed or an
+update moved its program, as those of Erlang do with `beam.smp`, and `in a
+container` for a process whose root is not that of the system, whose program the
+packages of the system do not tell. A service that systemd sandboxes keeps the
+root of the system and counts. A program run by an interpreter, such as a Python
+script, is the interpreter's. Those of no package come first. As a user, the
+processes of the others cannot be read: their sockets tell `no process found`,
+and the check is `unknown`.
 
 ### The walk
 
