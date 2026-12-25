@@ -81,13 +81,13 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 		found, err := s.describe(pkgdir, file, index)
 
 		switch {
-		case errors.Is(err, errUnread), errors.Is(err, errMisplaced):
-			warnings = append(warnings, path.Join(pkgdir, file.name)+" kept: "+err.Error())
-		case err != nil:
+		case errors.Is(err, errXpak), errors.Is(err, atom.ErrInvalid):
 			warnings = append(warnings, path.Join(pkgdir, file.name)+" is not a valid binary package: "+err.Error())
 			unneeded = append(unneeded, File{
 				Base: pkgdir, Name: file.name, Package: "", Size: file.freed, Directory: false,
 			})
+		case err != nil:
+			warnings = append(warnings, path.Join(pkgdir, file.name)+" kept: "+err.Error())
 		case excl.Keeps(found.cpv.CP()):
 		case found.isBuildOf(built):
 		default:

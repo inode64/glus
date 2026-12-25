@@ -115,7 +115,7 @@ func parseXpak(file io.ReaderAt, size int64) (map[string]string, error) {
 
 	_, err := file.ReadAt(trailer, size-xpakTrailer)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errXpak, err)
+		return nil, fmt.Errorf("read the metadata: %w", err)
 	}
 
 	length := int64(binary.BigEndian.Uint32(trailer))
@@ -127,7 +127,7 @@ func parseXpak(file io.ReaderAt, size int64) (map[string]string, error) {
 
 	_, err = file.ReadAt(segment, size-xpakTrailer-length)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errXpak, err)
+		return nil, fmt.Errorf("read the metadata: %w", err)
 	}
 
 	indexLength := int64(binary.BigEndian.Uint32(segment[xpakMagic:]))

@@ -515,3 +515,27 @@ func TestDistfilesNeedWhatTellsTheFilesInUse(t *testing.T) {
 		})
 	}
 }
+
+func TestPackagesKeepWhatTheyCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+
+	tree := system(t)
+	name := "app-misc/gone-1.tbz2"
+	binpkg(t, tree, name, ecleantest.Xpak(map[string]string{category: appMisc, "PF": goneVersion}), 1000)
+
+	err := os.Chmod(filepath.Join(tree.Dir, pkgdir, name), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, warnings, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
+	if err != nil || len(files) != 0 || len(warnings) != 1 ||
+		!strings.HasPrefix(warnings[0], path.Join(pkgdir, name)+" kept: ") ||
+		!strings.HasSuffix(warnings[0], "permission denied") {
+		t.Errorf("Packages() = %q, %q, %v; want none, and a warning that tells why", describe(files), warnings, err)
+	}
+}
