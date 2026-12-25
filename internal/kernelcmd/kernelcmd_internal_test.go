@@ -334,6 +334,32 @@ func TestCleanTellsTheKernelsThatItCouldNotRemove(t *testing.T) {
 	}
 }
 
+// A kernel whose image stays, as in a /boot mounted read-only, still boots: it needs its modules.
+func TestCleanLeavesTheModulesOfAnImageThatStays(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+
+	got := runRemoving(t, dir, func(name string) error {
+		if strings.HasSuffix(name, "/boot/vmlinuz-"+removed) {
+			return fs.ErrPermission
+		}
+
+		return os.RemoveAll(name)
+	}, "clean")
+
+	if got.status != exitFailed || !strings.Contains(got.stdout, "\nRemoved "+removed+":\n"+
+		"  /boot/System.map-"+removed+" (3)\n  /boot/initramfs-"+removed+".img.old (9)\n"+
+		"  "+modules+removed+" (6): left\n  "+sources+" (5): left\n") ||
+		!strings.Contains(got.stdout, "\nRemoved 2 kernels, 30; 1 kernel not removed whole\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+
+	if !exists(t, dir, modules+removed) || !exists(t, dir, sources) {
+		t.Error("clean removed the modules or the sources of a kernel that still boots")
+	}
+}
+
 func TestAStoppedCleanLeavesTheOtherPaths(t *testing.T) {
 	t.Parallel()
 

@@ -317,14 +317,17 @@ func (s *system) clean(ctx context.Context, opts *options, plans []kernelPlan, s
 	return max(run.status, s.cleanSummary(run))
 }
 
-// cleanKernel removes the paths of the kernel of plan that are its own.
+// cleanKernel removes the paths of the kernel of plan that are its own, those of /boot first: when one of them stays,
+// as in a /boot mounted read-only, the kernel may still boot, and what is left of it stays too.
 func (s *system) cleanKernel(ctx context.Context, run *cleaning, plan kernelPlan) {
 	run.say(run.verb + plan.release + ":\n")
 
-	whole := true
+	whole, boots := true, false
 
 	for _, item := range plan.paths {
-		if !item.remove {
+		inBoot := strings.HasPrefix(item.name, kernels.BootDir+"/")
+
+		if !item.remove || boots {
 			run.left += boolCount(item.owner != "")
 			run.say(strings.TrimSuffix(pathLine(item), "\n") + ": left\n")
 
@@ -341,14 +344,14 @@ func (s *system) cleanKernel(ctx context.Context, run *cleaning, plan kernelPlan
 			err := s.removePath(item.name)
 			if err != nil {
 				run.status = max(run.status, fail(run.errOut, err, exitFailed))
-				whole = false
+				whole, boots = false, inBoot
 
 				continue
 			}
 		}
 
 		run.freed += item.size
-		run.bootChanged = run.bootChanged || strings.HasPrefix(item.name, kernels.BootDir+"/")
+		run.bootChanged = run.bootChanged || inBoot
 		run.say(pathLine(item))
 	}
 

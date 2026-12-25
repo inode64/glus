@@ -74,8 +74,10 @@ It removes the paths of the others, but:
   removes, and those that an external module such as `nvidia-drivers` built
   for it, which `emerge @module-rebuild` builds for the selected kernel.
 
-After it removes files of `/boot`, it tells to update the menu of GRUB, when
-`/boot/grub/grub.cfg` exists: `grub-mkconfig -o /boot/grub/grub.cfg`.
+When it cannot remove a file of `/boot`, as when `/boot` is mounted read-only,
+it leaves the rest of that kernel, which may still boot, and goes on with the
+others. After it removes files of `/boot`, it tells to update the menu of GRUB,
+when `/boot/grub/grub.cfg` exists: `grub-mkconfig -o /boot/grub/grub.cfg`.
 
 `clean` refuses to run when `fstab` mounts `/boot` and it is not mounted, as
 with `noauto`: the kernels of `/boot` would not count, and clean would remove
