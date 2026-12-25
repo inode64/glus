@@ -439,3 +439,27 @@ func TestExclusionsKeepTheDistfileThatALineNames(t *testing.T) {
 		t.Errorf("Distfiles() = %q; want %q", got, want)
 	}
 }
+
+func TestReadExclusionsRefusesAPatternThatItCannotMatch(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	// With the first, eclean keeps every distfile of linux but those of 6.1; the others are no regular expression for
+	// it either, and stand for themselves.
+	const python = `^linux-(?!6\.1)`
+
+	tree.File("/etc/eclean/distfiles.exclude", python+"\nfoo[1.zip\n*bar\n")
+	tree.File("/etc/eclean/packages.exclude", python+"\n")
+
+	_, err := eclean.ReadExclusions(tree.Root(), "", "distfiles")
+	if err == nil || !strings.HasSuffix(err.Error(), ": "+python) {
+		t.Errorf("ReadExclusions() of the distfiles = %v; want an error that names %s alone", err, python)
+	}
+
+	// No regular expression keeps a binary package.
+	_, err = eclean.ReadExclusions(tree.Root(), "", "packages")
+	if err != nil {
+		t.Errorf("ReadExclusions() of the packages = %v", err)
+	}
+}

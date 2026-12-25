@@ -131,6 +131,9 @@ what it removed is told, and goes out of the index of `PKGDIR` all the same.
   does not read. `emaint binhost --fix` adds it to the index.
 * It cleans `PKGDIR` alone, and not the local caches that `binrepos.conf` may
   set for binary repositories.
+* The regular expressions of the exclusion file are those of Go. It has no
+  `(?!…)`, `(?<=…)` or `\1`: a line with one of them for the distfiles is an
+  error, and nothing is removed.
 * A category that the repositories do not list is not an error. `virtual`, and
   one of an overlay without a dash in its name, written as `local/*`, keep
   their packages, where `eclean` only reads a regular expression.

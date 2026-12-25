@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
 
@@ -21,6 +22,9 @@ const ConfDir = "/etc/eclean"
 
 // virtual is the category of Gentoo whose name has no dash.
 const virtual = "virtual"
+
+// errPattern reports lines of an exclusion file that keep distfiles for eclean, and that glus cannot match.
+var errPattern = errors.New("unsupported regular expression, as one with (?!...) is")
 
 var (
 	// categoryLine is a line of an exclusion file that keeps a category, with or without "/*", as eclean reads it.
@@ -43,6 +47,8 @@ type Exclusions struct {
 	// names are those of the distfiles kept, and files match, from their start, those of others.
 	names map[string]struct{}
 	files []*regexp.Regexp
+	// unsupported are the lines that Python, and so eclean, may match and Go cannot.
+	unsupported []string
 }
 
 // ParseExclusions reads the lines of an exclusion file: a category, with or without "/*"; a package,
@@ -53,7 +59,7 @@ type Exclusions struct {
 func ParseExclusions(text string) *Exclusions {
 	excl := &Exclusions{
 		categories: map[string]struct{}{}, packages: map[string]struct{}{}, unless: map[string]struct{}{},
-		names: map[string]struct{}{}, files: nil,
+		names: map[string]struct{}{}, files: nil, unsupported: nil,
 	}
 
 	for line := range strings.Lines(text) {
@@ -79,7 +85,13 @@ func ParseExclusions(text string) *Exclusions {
 
 			// A name may mean something else as a pattern, such as gtk+-2.24.tar.xz.
 			excl.names[line] = struct{}{}
-			excl.files = append(excl.files, filePattern(line))
+
+			pattern, supported := filePattern(line)
+			excl.files = append(excl.files, pattern)
+
+			if !supported {
+				excl.unsupported = append(excl.unsupported, line)
+			}
 		}
 	}
 
@@ -87,7 +99,8 @@ func ParseExclusions(text string) *Exclusions {
 }
 
 // ReadExclusions reads the exclusion file name of the host, or, when name is empty, the exclusion file of the
-// system for what, distfiles or packages, if it has one.
+// system for what, distfiles or packages, if it has one. It refuses, for the distfiles, a regular expression that only
+// eclean can match: those that it keeps would go.
 func ReadExclusions(root *fsroot.Root, name, what string) (*Exclusions, error) {
 	var (
 		data []byte
@@ -107,7 +120,12 @@ func ReadExclusions(root *fsroot.Root, name, what string) (*Exclusions, error) {
 		return nil, fmt.Errorf("read the exclusions: %w", err)
 	}
 
-	return ParseExclusions(string(data)), nil
+	excl := ParseExclusions(string(data))
+	if what == "distfiles" && len(excl.unsupported) > 0 {
+		return nil, fmt.Errorf("read the exclusions: %w: %s", errPattern, strings.Join(excl.unsupported, ", "))
+	}
+
+	return excl, nil
 }
 
 // Keeps tells whether the exclusions keep the package name, category/name, by itself or by its category.
@@ -187,12 +205,17 @@ func keptByName(name string, names map[string]struct{}) bool {
 }
 
 // filePattern is the line of an exclusion file as a pattern of file names that matches from their start; a line
-// that is not a regular expression stands for itself.
-func filePattern(line string) *regexp.Regexp {
+// that is not a regular expression stands for itself. It is false for one that may be a regular expression of Python.
+func filePattern(line string) (*regexp.Regexp, bool) {
 	pattern, err := regexp.Compile("^(?:" + line + ")")
-	if err != nil {
-		return regexp.MustCompile("^" + regexp.QuoteMeta(line))
+	if err == nil {
+		return pattern, true
 	}
 
-	return pattern
+	problem, found := errors.AsType[*syntax.Error](err)
+	python := found && slices.Contains([]syntax.ErrorCode{
+		syntax.ErrInvalidPerlOp, syntax.ErrInvalidEscape, syntax.ErrInvalidRepeatSize,
+	}, problem.Code)
+
+	return regexp.MustCompile("^" + regexp.QuoteMeta(line)), !python
 }
