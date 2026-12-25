@@ -90,7 +90,7 @@ func (s *System) Remove(file File) error {
 	}
 
 	if err == nil && !file.Directory && path.Dir(file.Name) != "." {
-		err = removeEmpty(base, path.Dir(file.Name))
+		removeEmpty(base, path.Dir(file.Name))
 	}
 
 	closeErr := base.Close()
@@ -115,18 +115,15 @@ func (s *System) dir(name string) (string, error) {
 	return dir, nil
 }
 
-// removeEmpty removes dir, below base, if it holds nothing.
-func removeEmpty(base *os.Root, dir string) error {
+// removeEmpty removes dir, below base, if it holds nothing, and tells whether it did. One that stays does no harm, as
+// when Portage adds a package to it meanwhile: the file that it held is gone all the same.
+func removeEmpty(base *os.Root, dir string) bool {
 	entries, err := fs.ReadDir(base.FS(), dir)
 	if err == nil && len(entries) == 0 {
 		err = base.Remove(dir)
 	}
 
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-
-	return err //nolint:wrapcheck // Remove wraps it with the file removed.
+	return err == nil && len(entries) == 0
 }
 
 // freed is what removing a file with info frees: nothing while another link keeps its data.

@@ -389,6 +389,41 @@ func TestRemoveTakesTheEmptyDirectoryOfAPackageToo(t *testing.T) {
 	assertExists(t, tree.Root(), path.Join(pkgdir, appMisc), true)
 }
 
+func TestRemoveLeavesADirectoryThatItCannotRemove(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root removes any directory")
+	}
+
+	tree := system(t)
+	name := "app-misc/gone/gone-1-1.xpak"
+	tree.File(path.Join(pkgdir, name), "1")
+
+	// Nothing can be removed from the directory of the category.
+	parent := filepath.Join(tree.Dir, pkgdir, appMisc)
+	chmod(t, parent, 0o500)
+	t.Cleanup(func() { chmod(t, parent, 0o700) })
+
+	err := open(t, tree).Remove(eclean.File{
+		Base: pkgdir, Name: name, Package: appMisc + "/gone", Size: 1, Directory: false,
+	})
+	if err != nil {
+		t.Errorf("the file is gone, and Remove() = %v", err)
+	}
+
+	assertExists(t, tree.Root(), path.Join(pkgdir, name), false)
+}
+
+func chmod(t *testing.T, name string, mode os.FileMode) {
+	t.Helper()
+
+	err := os.Chmod(name, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func assertExists(t *testing.T, root *fsroot.Root, name string, want bool) {
 	t.Helper()
 
@@ -527,10 +562,7 @@ func TestPackagesKeepWhatTheyCannotRead(t *testing.T) {
 	name := "app-misc/gone-1.tbz2"
 	binpkg(t, tree, name, ecleantest.Xpak(map[string]string{category: appMisc, "PF": goneVersion}), 1000)
 
-	err := os.Chmod(filepath.Join(tree.Dir, pkgdir, name), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	chmod(t, filepath.Join(tree.Dir, pkgdir, name), 0)
 
 	files, warnings, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
 	if err != nil || len(files) != 0 || len(warnings) != 1 ||
