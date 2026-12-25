@@ -98,9 +98,35 @@ func (s *System) fetched(ctx context.Context, excl *Exclusions) (map[string]stru
 		for _, ebuild := range s.ebuilds(cp, ebuilds) {
 			addDistfiles(files, ebuild.SrcURI)
 		}
+
+		err = s.addManifests(files, cp)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	return files, names, nil
+}
+
+// addManifests adds to files the names of the distfiles that the Manifests of cp list: nothing else tells what an
+// ebuild without metadata fetches, as those of a local overlay without a cache.
+func (s *System) addManifests(files map[string]struct{}, cp string) error {
+	for _, item := range s.repos.Repos() {
+		data, err := s.root.ReadFile(path.Join(item.Location, cp, "Manifest"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("find the distfiles: %w", err)
+		}
+
+		for line := range strings.Lines(string(data)) {
+			// DIST foo-1.tar.gz 1024 BLAKE2B ... SHA512 ...
+			words := strings.Fields(line)
+			if len(words) > 1 && words[0] == "DIST" {
+				files[words[1]] = struct{}{}
+			}
+		}
+	}
+
+	return nil
 }
 
 // installedSrcURI is the SRC_URI of an installed package: that of its ebuild in the repository of highest

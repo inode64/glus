@@ -441,6 +441,24 @@ func TestExclusionsKeepTheDistfileThatALineNames(t *testing.T) {
 	}
 }
 
+func TestExclusionsKeepTheDistfilesOfAnEbuildWithoutMetadata(t *testing.T) {
+	t.Parallel()
+
+	const local = "/var/db/repos/local"
+
+	// A local overlay has no metadata cache: the Manifest tells what its ebuilds fetch.
+	tree := system(t)
+	tree.Repo("local", local, portagetest.Main)
+	tree.Ebuild("local", "app-misc/kept-3", nil)
+	tree.File(local+"/app-misc/kept/Manifest",
+		"DIST upstream.zip 1 BLAKE2B 00 SHA512 00\nMISC metadata.xml 1 BLAKE2B 00 SHA512 00\n")
+
+	got := unneededDistfiles(t, tree, "app-misc/kept\n", "upstream.zip", "metadata.xml", "other.zip")
+	if want := []string{"metadata.xml", "other.zip"}; !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
+
 func TestReadExclusionsRefusesAPatternThatItCannotMatch(t *testing.T) {
 	t.Parallel()
 
