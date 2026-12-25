@@ -85,6 +85,8 @@ var (
 	// would go.
 	errNotMounted = errors.New("fstab mounts /boot, which is not mounted: mount /boot, so that its kernels count")
 	errUnknown    = errors.New("fstab mounts /boot, and the mount table could not tell whether it is mounted")
+	// errRunning refuses to clean without knowing which kernel runs: it could be one of those to remove.
+	errRunning = errors.New(kernels.RunningFile + " does not tell the running kernel, which clean keeps")
 	// errEntries refuses to clean the kernels that kernel-install installs as entries of the boot loader or as EFI
 	// stubs.
 	errEntries = errors.New("kernels boot from there, which clean does not tell: kernel-install removes them")
@@ -272,6 +274,8 @@ func (s *system) refuse() error {
 		return errNotMounted
 	case s.entries != "":
 		return fmt.Errorf("%s: %w", s.entries, errEntries)
+	case s.running == "":
+		return errRunning
 	default:
 		return nil
 	}

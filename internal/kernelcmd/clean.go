@@ -245,6 +245,10 @@ func (s *system) notes() []string {
 		lines = append(lines, "Note: "+s.entries+" holds what boots kernels, which list does not tell\n")
 	}
 
+	if s.running == "" {
+		lines = append(lines, "Note: which kernel runs could not be told: clean removes none\n")
+	}
+
 	return lines
 }
 

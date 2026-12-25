@@ -424,6 +424,25 @@ func TestCleanNeedsTheKernelsOfBoot(t *testing.T) {
 	}
 }
 
+func TestCleanNeedsTheRunningKernel(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", "")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitIncomplete || got.stdout != "" || got.stderr != "glus kernel: /proc/sys/kernel/osrelease "+
+		"does not tell the running kernel, which clean keeps\n" || !exists(t, dir, "/boot/vmlinuz-"+running) {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+
+	got = runKernel(t, dir, "list")
+	if got.status != cli.ExitOK ||
+		!strings.HasPrefix(got.stdout, "Note: which kernel runs could not be told: clean removes none\n") {
+		t.Errorf("list: %d\n%s", got.status, got.stdout)
+	}
+}
+
 // The unified image of a kernel lies on the EFI partition: while that is not mounted, a kernel without an image in
 // /boot may still boot, and needs its modules.
 func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {

@@ -90,7 +90,9 @@ stay unmounted. `clean` refuses as well when the boot loader has entries, in
 `EFI/Linux` under `/boot`, `/efi`, `/boot/efi` or `/boot/EFI`, and when one of
 these holds kernels that the firmware boots without a boot loader, as
 `EFI/Gentoo/kernel-6.12.58-gentoo.efi`: `kernel-install` installs those kernels
-and removes them. `list` tells which directory and goes on.
+and removes them. `list` tells which directory and goes on. Nor does `clean` run
+when `/proc/sys/kernel/osrelease` does not tell which kernel runs, as in a
+chroot without `/proc`.
 
 ## Choosing on a full-screen list
 
