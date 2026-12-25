@@ -128,5 +128,9 @@ what it removed is told, and goes out of the index of `PKGDIR` all the same.
 * It cleans `PKGDIR` alone, and not the local caches that `binrepos.conf` may
   set for binary repositories.
 * A category that the repositories do not list is not an error.
+* It reads the `SRC_URI` that bash 5.3 saves as `$'\n\thttps://…'` in the
+  environment of an installed version, as when the ebuild spreads it over
+  lines. `eclean` does not, and removes the distfiles of that version once no
+  repository has its ebuild.
 * It keeps the checkouts of every installed live package, also of one that has
   other `PROPERTIES` too, which `eclean` misses.

@@ -21,8 +21,25 @@ import (
 //go:embed testdata/environment.bz2
 var environment []byte
 
+// quoted is an environment with the values that bash 5.3 escapes: the SRC_URI of an ebuild that spreads it over lines,
+// plain-1.tar.gz and, renamed, it's-1.tar.gz; and a DESCRIPTION with a backslash and characters that do not print.
+//
+//go:embed testdata/quoted.bz2
+var quoted []byte
+
 // Environment saves for cpv, installed in the tree at dir, the environment that Portage would have saved.
 func Environment(tb testing.TB, dir, cpv string) {
+	tb.Helper()
+	saveEnvironment(tb, dir, cpv, environment)
+}
+
+// QuotedEnvironment saves for cpv, as Environment does, one whose SRC_URI bash quoted as $'...'.
+func QuotedEnvironment(tb testing.TB, dir, cpv string) {
+	tb.Helper()
+	saveEnvironment(tb, dir, cpv, quoted)
+}
+
+func saveEnvironment(tb testing.TB, dir, cpv string, content []byte) {
 	tb.Helper()
 
 	parsed, err := atom.ParseCPV(cpv)
@@ -30,7 +47,7 @@ func Environment(tb testing.TB, dir, cpv string) {
 		tb.Fatal(err)
 	}
 
-	File(tb, dir, path.Join(vdb.DatabaseDir, parsed.Category, parsed.PF(), "environment.bz2"), string(environment))
+	File(tb, dir, path.Join(vdb.DatabaseDir, parsed.Category, parsed.PF(), "environment.bz2"), string(content))
 }
 
 // Install records cpv as installed in the tree at dir, with its SLOT and the given CONTENTS lines.

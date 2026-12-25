@@ -414,6 +414,32 @@ func TestEnvironmentReadsTheValuesAsPortageDoes(t *testing.T) {
 	}
 }
 
+func TestEnvironmentReadsTheValuesThatBashEscapes(t *testing.T) {
+	t.Parallel()
+
+	root, database := mergedUsr(t)
+	vdbtest.Install(t, root.Dir(), "app-misc/quoted-1", "0", "dir /opt")
+	vdbtest.QuotedEnvironment(t, root.Dir(), "app-misc/quoted-1")
+
+	pkg := vdb.Package{
+		CPV:  atom.CPV{Category: "app-misc", Name: "quoted", Version: "1", Revision: ""},
+		Slot: atom.Slot{Main: "0", Sub: ""}, Repo: "",
+	}
+
+	got, err := database.Environment(pkg, "SRC_URI", "DESCRIPTION")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		"SRC_URI":     "\n\thttps://example.org/plain-1.tar.gz\n\thttps://example.org/v1.tar.gz -> it's-1.tar.gz",
+		"DESCRIPTION": "back\\slash \x1b[1mñ\x01\xff",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("Environment() = %q; want %q", got, want)
+	}
+}
+
 func TestDependenciesFollowTheUseFlagsOfTheBuild(t *testing.T) {
 	t.Parallel()
 

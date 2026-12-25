@@ -100,21 +100,46 @@ func TestDistfilesAreThoseThatNothingFetches(t *testing.T) {
 	}
 }
 
-func TestDistfilesWithoutExclusionsKeepOnlyWhatIsFetched(t *testing.T) {
-	t.Parallel()
+// unneededDistfiles writes names in DISTDIR, a byte each, and tells those that the cleaning removes with exclusions.
+func unneededDistfiles(t *testing.T, tree *portagetest.Tree, exclusions string, names ...string) []string {
+	t.Helper()
 
-	tree := system(t)
-	tree.File(path.Join(distdir, "foo-1.tar.gz"), "1")
-	tree.File(path.Join(distdir, "kept-2.zip"), "1")
-	tree.File(path.Join(distdir, "oldname-1.0.tar.gz"), "1")
+	for _, name := range names {
+		tree.File(path.Join(distdir, name), "1")
+	}
 
-	files, err := open(t, tree).Distfiles(t.Context(), eclean.ParseExclusions(""))
+	files, err := open(t, tree).Distfiles(t.Context(), eclean.ParseExclusions(exclusions))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := []string{distdir + "/kept-2.zip 1 false", distdir + "/oldname-1.0.tar.gz 1 false"}
-	if got := describe(files); !slices.Equal(got, want) {
+	unneeded := make([]string, 0, len(files))
+	for _, file := range files {
+		unneeded = append(unneeded, file.Name)
+	}
+
+	return unneeded
+}
+
+func TestDistfilesWithoutExclusionsKeepOnlyWhatIsFetched(t *testing.T) {
+	t.Parallel()
+
+	got := unneededDistfiles(t, system(t), "", "foo-1.tar.gz", "kept-2.zip", "oldname-1.0.tar.gz")
+	if want := []string{"kept-2.zip", "oldname-1.0.tar.gz"}; !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
+
+func TestDistfilesKeepThoseOfAnEnvironmentThatBashEscapes(t *testing.T) {
+	t.Parallel()
+
+	// No repository has the installed version any more: its environment alone tells what it fetched.
+	tree := system(t)
+	tree.Installed("app-misc/quoted-1", "0", nil)
+	vdbtest.QuotedEnvironment(t, tree.Dir, "app-misc/quoted-1")
+
+	got := unneededDistfiles(t, tree, "", "plain-1.tar.gz", "it's-1.tar.gz", "other-1.tar.gz")
+	if want := []string{"other-1.tar.gz"}; !slices.Equal(got, want) {
 		t.Errorf("Distfiles() = %q; want %q", got, want)
 	}
 }

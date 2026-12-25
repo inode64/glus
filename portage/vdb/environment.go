@@ -4,11 +4,14 @@ import (
 	"compress/bzip2"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -18,12 +21,14 @@ const (
 )
 
 // assignment is a line of a saved environment that sets a variable, as Portage reads it: its name, the quote that
-// opens its value, if any, and the rest of the line.
-var assignment = regexp.MustCompile(`^(?:declare\s+-\S+\s+|declare\s+|export\s+)?([^=\s]+)=(["']?)(.*)$`)
+// opens its value, if any, and the rest of the line. bash opens with $' a value with control characters, which it
+// escapes, as the line feeds of a SRC_URI that spans lines.
+var assignment = regexp.MustCompile(`^(?:declare\s+-\S+\s+|declare\s+|export\s+)?([^=\s]+)=(\$'|["']?)(.*)$`)
 
 // Environment reads variables of the environment that Portage saved when it installed pkg, as Portage reads those
 // that it keeps no file of, such as SRC_URI: each value as written, without its quotes, and a variable that the
-// environment does not set missing from the result.
+// environment does not set missing from the result. A value that bash escaped, which Portage leaves so, is as the
+// ebuild set it.
 func (db *DB) Environment(pkg Package, names ...string) (map[string]string, error) {
 	file, err := db.root.Open(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), environmentFile))
 	if err != nil {
@@ -55,7 +60,12 @@ func environmentValues(lines, names []string) map[string]string {
 		}
 
 		value, quote := match[3], match[2]
-		if quote != "" {
+
+		switch quote {
+		case "":
+		case "$'":
+			value = unescape(value)
+		default:
 			// A quoted value runs to the line that ends with its quote; the quote goes.
 			parts := []string{value}
 			for !closesQuote(parts[len(parts)-1], quote) && index+1 < len(lines) {
@@ -73,6 +83,32 @@ func environmentValues(lines, names []string) map[string]string {
 	}
 
 	return values
+}
+
+// unescape is the value of the text that follows the $' of bash, up to the quote that ends it.
+func unescape(text string) string {
+	var value []byte
+
+	for text != "" && text[0] != '\'' {
+		char, multibyte, rest, err := strconv.UnquoteChar(text, '\'')
+
+		switch {
+		case err != nil:
+			// Go has no \E, the escape character; bash writes no other escape that Go lacks.
+			after, found := strings.CutPrefix(text, `\E`)
+			if found {
+				value, text = append(value, '\x1b'), after
+			} else {
+				value, text = append(value, text[0]), text[1:]
+			}
+		case multibyte:
+			value, text = utf8.AppendRune(value, char), rest
+		default:
+			value, text = append(value, byte(char&math.MaxUint8)), rest
+		}
+	}
+
+	return string(value)
 }
 
 // closesQuote tells whether line ends a value that quote opened: with that quote, not with an escaped double one.
