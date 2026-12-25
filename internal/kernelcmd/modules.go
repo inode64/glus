@@ -56,11 +56,11 @@ func (s *system) modules(ctx context.Context, database *vdb.DB, out, errOut io.W
 	return cli.Write(out, strings.Join(append(lines, summary+"\n"), ""), cli.CheckStatus(false, lacking > 0))
 }
 
-// newest is the release of the newest kernel that /boot holds, the one that boots next, or else of the newest
+// newest is the release of the newest kernel with an image in /boot, the one that boots next, or else of the newest
 // with modules, as when /boot is not mounted.
 func (s *system) newest() string {
 	for _, item := range s.kernels {
-		if len(item.Boot) > 0 {
+		if item.HasImage() {
 			return item.Release
 		}
 	}

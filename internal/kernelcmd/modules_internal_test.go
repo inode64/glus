@@ -38,6 +38,22 @@ func TestModulesTellAPackageWithoutTheModulesOfTheNewestKernel(t *testing.T) {
 	}
 }
 
+func TestModulesCompareWithTheNewestImage(t *testing.T) {
+	t.Parallel()
+
+	// The configuration and the initramfs that a removed kernel left boot nothing.
+	dir := newSystem(t)
+	installDriver(t, dir, newest, running)
+	vdbtest.File(t, dir, "/boot/config-6.13.0-gentoo", "config")
+	vdbtest.File(t, dir, "/boot/initramfs-6.13.0-gentoo.img", "initramfs")
+
+	got := runKernel(t, dir, modulesAction)
+	if got.status != cli.ExitOK || got.stdout != "=sys-kernel/driver-1: "+newest+", "+running+
+		"\n1 package builds kernel modules\n" {
+		t.Errorf("status %d, stdout %q, stderr %q", got.status, got.stdout, got.stderr)
+	}
+}
+
 func TestModulesForTheNewestKernelWaitForTheReboot(t *testing.T) {
 	t.Parallel()
 
