@@ -37,17 +37,19 @@ type Exclusions struct {
 	packages   map[string]struct{}
 	// unless are packages of the kept categories that are cleaned all the same.
 	unless map[string]struct{}
-	// files match, from their start, the names of the distfiles kept.
+	// names are those of the distfiles kept, and files match, from their start, those of others.
+	names map[string]struct{}
 	files []*regexp.Regexp
 }
 
 // ParseExclusions reads the lines of an exclusion file: a category, with or without "/*"; a package,
-// "category/name", or "!category/name" for one of a kept category that is cleaned all the same; else a regular
-// expression that keeps the distfiles whose names it matches from their start. Blank lines and those that start
-// with # say nothing.
+// "category/name", or "!category/name" for one of a kept category that is cleaned all the same; else the name of a
+// distfile, or a regular expression that keeps the distfiles whose names it matches from their start. Blank lines and
+// those that start with # say nothing.
 func ParseExclusions(text string) *Exclusions {
 	excl := &Exclusions{
-		categories: map[string]struct{}{}, packages: map[string]struct{}{}, unless: map[string]struct{}{}, files: nil,
+		categories: map[string]struct{}{}, packages: map[string]struct{}{}, unless: map[string]struct{}{},
+		names: map[string]struct{}{}, files: nil,
 	}
 
 	for line := range strings.Lines(text) {
@@ -66,6 +68,8 @@ func ParseExclusions(text string) *Exclusions {
 		case err == nil:
 			excl.packages[name] = struct{}{}
 		default:
+			// A name may mean something else as a pattern, such as gtk+-2.24.tar.xz.
+			excl.names[line] = struct{}{}
 			excl.files = append(excl.files, filePattern(line))
 		}
 	}
@@ -110,9 +114,11 @@ func (e *Exclusions) Keeps(name string) bool {
 	return kept || keptCategory
 }
 
-// KeepsFile tells whether a regular expression of the exclusions keeps the distfile name.
+// KeepsFile tells whether a line of the exclusions keeps the distfile name, as it is or as a regular expression.
 func (e *Exclusions) KeepsFile(name string) bool {
-	return slices.ContainsFunc(e.files, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
+	_, named := e.names[name]
+
+	return named || slices.ContainsFunc(e.files, func(pattern *regexp.Regexp) bool { return pattern.MatchString(name) })
 }
 
 // keptPackages are the packages, category/name, that the exclusions keep among those of the repositories, and the

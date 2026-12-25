@@ -57,15 +57,18 @@ app-misc/foo
 dev-util
 # a package of a kept category that goes all the same
 !dev-util/spare
-# a distfile whose name starts with this
+# a distfile
+gtk+-2.24.tar.xz
+# the distfiles whose names start with this
 ^firmware-
 ```
 
-A line that names no category or package is a regular expression that keeps
-the distfiles whose names it matches from their start. The distfiles of every
-version of a kept package in the repositories stay, and so do those whose
-names look like those of a kept package, as `eclean` keeps them. `-e FILE`
-reads FILE instead of the file of the system.
+A line that names no category or package keeps the distfile of that name, and
+is also a regular expression that keeps those whose names it matches from
+their start. The distfiles of every version of a kept package in the
+repositories stay, and so do those whose names look like those of a kept
+package, as `eclean` keeps them. `-e FILE` reads FILE instead of the file of
+the system.
 
 ## The full-screen list
 

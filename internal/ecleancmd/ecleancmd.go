@@ -32,8 +32,8 @@ debug tarballs, and those that are not valid. emaint binhost --fix then brings t
 
 The exclusion file, /etc/eclean/distfiles.exclude or /etc/eclean/packages.exclude, keeps the files of the packages
 it names, a line each: a category, category/name, or !category/name for a package of a kept category that is
-cleaned all the same. Any other line is a regular expression that keeps the distfiles whose names it matches from
-their start.
+cleaned all the same. Any other line keeps the distfile of that name, and those whose names it matches from their
+start as a regular expression.
 
 With -i, what would be removed shows on a full-screen list, the largest first: Space keeps a file for this run, a
 keeps it for good with a line of the exclusion file, s sorts by size or by name, and r removes the others after a

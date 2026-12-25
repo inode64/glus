@@ -410,3 +410,13 @@ func TestExclusionsKeepPackagesAndCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestExclusionsKeepTheDistfileThatALineNames(t *testing.T) {
+	t.Parallel()
+
+	// As a regular expression, gtk+ is one k or more: eclean compares the line with the name first.
+	got := unneededDistfiles(t, system(t), "gtk+-2.24.tar.xz\n", "gtk+-2.24.tar.xz", "gtk+-2.22.tar.xz")
+	if want := []string{"gtk+-2.22.tar.xz"}; !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
