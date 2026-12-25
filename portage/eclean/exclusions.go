@@ -150,11 +150,16 @@ func (e *Exclusions) KeepsFile(name string) bool {
 
 // keptPackages are the packages, category/name, that the exclusions keep among those of the repositories, and the
 // names of the packages that they name or whose categories they keep, those named with "!" too, as in eclean.
-func (e *Exclusions) keptPackages(root *fsroot.Root, repos *repo.Set) (map[string]struct{}, map[string]struct{}) {
+func (e *Exclusions) keptPackages(root *fsroot.Root, repos *repo.Set) (
+	map[string]struct{}, map[string]struct{}, error,
+) {
 	kept := maps.Clone(e.packages)
 	for category := range e.categories {
 		for _, item := range repos.Repos() {
-			addPackagesOf(root, item.Location, category, kept)
+			err := addPackagesOf(root, item.Location, category, kept)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 
@@ -169,14 +174,18 @@ func (e *Exclusions) keptPackages(root *fsroot.Root, repos *repo.Set) (map[strin
 		delete(kept, cp)
 	}
 
-	return kept, names
+	return kept, names, nil
 }
 
 // addPackagesOf adds to packages those of category in the repository at location, as category/name.
-func addPackagesOf(root *fsroot.Root, location, category string, packages map[string]struct{}) {
+func addPackagesOf(root *fsroot.Root, location, category string, packages map[string]struct{}) error {
 	entries, err := root.ReadDir(path.Join(location, category))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
 	if err != nil {
-		return
+		return fmt.Errorf("list the packages of the exclusions: %w", err)
 	}
 
 	for _, entry := range entries {
@@ -184,6 +193,8 @@ func addPackagesOf(root *fsroot.Root, location, category string, packages map[st
 			packages[category+"/"+entry.Name()] = struct{}{}
 		}
 	}
+
+	return nil
 }
 
 // keptByName tells whether the distfile name looks like one of the packages names.

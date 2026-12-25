@@ -19,10 +19,11 @@ import (
 )
 
 const (
-	srcURI    = "SRC_URI"
-	buildTime = "BUILD_TIME"
-	category  = "CATEGORY"
-	appMisc   = "app-misc"
+	srcURI     = "SRC_URI"
+	buildTime  = "BUILD_TIME"
+	category   = "CATEGORY"
+	properties = "PROPERTIES"
+	appMisc    = "app-misc"
 	// goneVersion is the PF of a package that is not installed.
 	goneVersion = "gone-1"
 	devUtil     = "dev-util"
@@ -47,7 +48,7 @@ func system(t *testing.T) *portagetest.Tree {
 	tree.Ebuild(portagetest.Main, "dev-util/spare-1", map[string]string{srcURI: "https://example.org/spare-1.tar"})
 	tree.Installed("app-misc/foo-1", "0", map[string]string{buildTime: "100"})
 	// A live package that no repository has any more: its environment tells what it fetched, and its checkout.
-	tree.Installed("app-misc/gone-9999", "0", map[string]string{"PROPERTIES": "live test_network"})
+	tree.Installed("app-misc/gone-9999", "0", map[string]string{properties: "live test_network"})
 	vdbtest.Environment(t, tree.Dir, "app-misc/gone-9999")
 
 	return tree
@@ -152,7 +153,7 @@ func TestDistfilesKeepTheCheckoutsOfLivePackages(t *testing.T) {
 	tree.File("/etc/portage/make.conf", "DISTDIR=\"/usr/portage/distfiles/\"\n")
 	vdbtest.Dir(t, tree.Dir, distdir)
 	vdbtest.Link(t, tree.Dir, "/usr/portage/distfiles", distdir)
-	tree.Installed("app-misc/quoted-9999", "0", map[string]string{"PROPERTIES": "live"})
+	tree.Installed("app-misc/quoted-9999", "0", map[string]string{properties: "live"})
 	vdbtest.QuotedEnvironment(t, tree.Dir, "app-misc/quoted-9999")
 
 	got := unneededDistfiles(t, tree, "", "git3-src/example_live.git/HEAD", "git3-src/?p=a.git/HEAD",
@@ -461,5 +462,38 @@ func TestReadExclusionsRefusesAPatternThatItCannotMatch(t *testing.T) {
 	_, err = eclean.ReadExclusions(tree.Root(), "", "packages")
 	if err != nil {
 		t.Errorf("ReadExclusions() of the packages = %v", err)
+	}
+}
+
+func TestDistfilesNeedWhatTellsTheFilesInUse(t *testing.T) {
+	t.Parallel()
+
+	// A directory in the place of a file, and a file in that of a directory, fail to read also for root.
+	const environment = "/var/db/pkg/app-misc/%s/environment.bz2"
+
+	for name, test := range map[string]struct{ file, content, exclusions, want string }{
+		"damaged environment": {fmt.Sprintf(environment, goneVersion), "damaged", "", "app-misc/gone-1"},
+		"environment of a live package": {
+			fmt.Sprintf(environment, "live-1"), "damaged", "", "app-misc/live-1",
+		},
+		"category that the exclusions keep": {portagetest.MainLocation + "/sys-apps", "", "sys-apps\n", "sys-apps"},
+		"checkouts":                         {distdir + "/git3-src", "", "", "git3-src"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := system(t)
+			tree.Installed(appMisc+"/"+goneVersion, "0", nil)
+			tree.Ebuild(portagetest.Main, "app-misc/live-1", nil)
+			tree.Installed("app-misc/live-1", "0", map[string]string{properties: "live"})
+			tree.File(path.Join(distdir, "other-1.tar.gz"), "1")
+			vdbtest.Dir(t, tree.Dir, distdir)
+			tree.File(test.file, test.content)
+
+			files, err := open(t, tree).Distfiles(t.Context(), eclean.ParseExclusions(test.exclusions))
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("Distfiles() = %q, %v; want an error that names %s", describe(files), err, test.want)
+			}
+		})
 	}
 }

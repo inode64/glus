@@ -131,6 +131,9 @@ what it removed is told, and goes out of the index of `PKGDIR` all the same.
   does not read. `emaint binhost --fix` adds it to the index.
 * It cleans `PKGDIR` alone, and not the local caches that `binrepos.conf` may
   set for binary repositories.
+* When it cannot read what an installed package fetched, as with a damaged
+  `environment.bz2`, it names the package and removes no distfile, as any may
+  be of that package. `eclean` goes on without it.
 * The regular expressions of the exclusion file are those of Go. It has no
   `(?!…)`, `(?<=…)` or `\1`: a line with one of them for the distfiles is an
   error, and nothing is removed.

@@ -23,7 +23,8 @@ var arrayElement = regexp.MustCompile(`\[\d+\]="((?:[^"\\]|\\.)*)"`)
 
 // Distfiles are the files of DISTDIR that no installed package fetches, nor any version of a package that excl
 // keeps, and the checkouts of its git3-src that no installed live package keeps, as eclean --deep distfiles finds
-// them. A file that a pattern of excl names, or that looks like one of a package that excl keeps, stays.
+// them. A file that a pattern of excl names, or that looks like one of a package that excl keeps, stays. It fails when
+// it cannot tell what one of those packages needs: any file may be of it.
 func (s *System) Distfiles(ctx context.Context, excl *Exclusions) ([]File, error) {
 	distdir, err := s.dir("DISTDIR")
 	if err != nil {
@@ -52,15 +53,20 @@ func (s *System) Distfiles(ctx context.Context, excl *Exclusions) ([]File, error
 			continue
 		}
 
-		info, err := entry.Info()
-		if _, needed := fetched[name]; needed || err != nil {
+		info, infoErr := entry.Info()
+		if _, needed := fetched[name]; needed || infoErr != nil {
 			continue
 		}
 
 		unneeded = append(unneeded, File{Base: distdir, Name: name, Package: "", Size: freed(info), Directory: false})
 	}
 
-	return append(unneeded, s.oldCheckouts(distdir)...), nil
+	checkouts, err := s.oldCheckouts(distdir)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(unneeded, checkouts...), nil
 }
 
 // fetched are the names of the distfiles that the installed packages fetch, and all the versions of the packages
@@ -75,10 +81,19 @@ func (s *System) fetched(ctx context.Context, excl *Exclusions) (map[string]stru
 			return nil, nil, fmt.Errorf("find the distfiles: %w", err)
 		}
 
-		addDistfiles(files, s.installedSrcURI(pkg, ebuilds))
+		srcURI, err := s.installedSrcURI(pkg, ebuilds)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		addDistfiles(files, srcURI)
 	}
 
-	kept, names := excl.keptPackages(s.root, s.repos)
+	kept, names, err := excl.keptPackages(s.root, s.repos)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	for cp := range kept {
 		for _, ebuild := range s.ebuilds(cp, ebuilds) {
 			addDistfiles(files, ebuild.SrcURI)
@@ -90,19 +105,25 @@ func (s *System) fetched(ctx context.Context, excl *Exclusions) (map[string]stru
 
 // installedSrcURI is the SRC_URI of an installed package: that of its ebuild in the repository of highest
 // priority that has one, else that of the environment that Portage saved when it installed it.
-func (s *System) installedSrcURI(pkg vdb.Package, ebuilds map[string][]repo.Ebuild) string {
+func (s *System) installedSrcURI(pkg vdb.Package, ebuilds map[string][]repo.Ebuild) (string, error) {
 	for _, ebuild := range s.ebuilds(pkg.CPV.CP(), ebuilds) {
 		if ebuild.CPV == pkg.CPV {
-			return ebuild.SrcURI
+			return ebuild.SrcURI, nil
 		}
 	}
 
-	values, err := s.db.Environment(pkg, "SRC_URI")
-	if err != nil {
-		return ""
+	return s.saved(pkg, "SRC_URI")
+}
+
+// saved is the variable name of the environment that Portage saved when it installed pkg: empty without one, as when
+// the package was removed since.
+func (s *System) saved(pkg vdb.Package, name string) (string, error) {
+	values, err := s.db.Environment(pkg, name)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("find the distfiles: %w", err)
 	}
 
-	return values["SRC_URI"]
+	return values[name], nil
 }
 
 // ebuilds are those of cp in every repository, which read reads once.
@@ -133,13 +154,20 @@ func addDistfiles(files map[string]struct{}, srcURI string) {
 }
 
 // oldCheckouts are the checkouts of DISTDIR/git3-src that no installed live package keeps.
-func (s *System) oldCheckouts(distdir string) []File {
+func (s *System) oldCheckouts(distdir string) ([]File, error) {
 	entries, err := s.root.ReadDir(path.Join(distdir, gitCheckouts))
-	if err != nil {
-		return nil
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
 	}
 
-	kept := s.liveCheckouts()
+	if err != nil {
+		return nil, fmt.Errorf("list the checkouts: %w", err)
+	}
+
+	kept, err := s.liveCheckouts()
+	if err != nil {
+		return nil, err
+	}
 
 	var old []File
 
@@ -152,12 +180,12 @@ func (s *System) oldCheckouts(distdir string) []File {
 		}
 	}
 
-	return old
+	return old, nil
 }
 
 // liveCheckouts are the names of the checkouts that the installed live packages keep, those of their EVCS_STORE_DIRS:
 // Portage records them in DISTDIR as it was then, with its links resolved.
-func (s *System) liveCheckouts() map[string]struct{} {
+func (s *System) liveCheckouts() (map[string]struct{}, error) {
 	kept := map[string]struct{}{}
 
 	for _, pkg := range s.installed {
@@ -165,15 +193,15 @@ func (s *System) liveCheckouts() map[string]struct{} {
 			continue
 		}
 
-		values, err := s.db.Environment(pkg, "EVCS_STORE_DIRS")
+		dirs, err := s.saved(pkg, "EVCS_STORE_DIRS")
 		if err != nil {
-			continue
+			return nil, err
 		}
 
-		for _, element := range arrayElement.FindAllStringSubmatch(values["EVCS_STORE_DIRS"], -1) {
+		for _, element := range arrayElement.FindAllStringSubmatch(dirs, -1) {
 			kept[path.Base(strings.ReplaceAll(element[1], `\`, ""))] = struct{}{}
 		}
 	}
 
-	return kept
+	return kept, nil
 }
