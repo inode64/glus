@@ -38,19 +38,34 @@ export PATH := $(CURDIR)/bin:$(TOOLS_VENV)/bin:$(CURDIR)/bin/node/node_modules/.
 
 include tools/versions.mk
 
+# The name of the stamp holds the pins and the Go that built the tools, so check installs them again after a change of
+# either instead of checking with old ones.
+TOOLS_STAMP := bin/.tools-$(shell { cat tools/versions.mk; $(GO) env GOVERSION; } | sha256sum | cut -c1-16)
+
+# The gate runs this many steps at once, and one by one with GATE_JOBS=1. The output of a step comes whole.
+GATE_JOBS ?= 4
+run_steps = @$(MAKE) --no-print-directory --jobs=$(GATE_JOBS) --output-sync=target
+
 .PHONY: install install-mcp-policy uninstall
 .PHONY: check check-static check-security tools tools-go tools-bench tools-python tools-node
 .PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 .PHONY: build test fuzz bench bench-base
 
-check: check-static check-security build test
+# The tests go first because they take the longest.
+check: $(TOOLS_STAMP)
+	$(run_steps) test check-static check-security build
 
 check-static: lint-config modules fmt-check lint nilaway deadcode lint-production lint-workflows yaml markdown
 
 check-security: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
 
 tools: tools-go tools-python tools-node
+	@rm -f bin/.tools-*
+	@touch $(TOOLS_STAMP)
+
+$(TOOLS_STAMP):
+	@$(MAKE) --no-print-directory tools
 
 tools-go: tools-bench
 	GOBIN=$(CURDIR)/bin $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)

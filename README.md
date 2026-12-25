@@ -951,7 +951,9 @@ make check
 ```
 
 `make check` lints, tests and scans the Go module, the GitHub workflows, YAML
-and Markdown, and looks for secrets in the tree and in the Git history.
+and Markdown, and looks for secrets in the tree and in the Git history. It runs
+four steps at once, or one by one with `GATE_JOBS=1`, and installs the tools
+again when their versions change.
 It includes `make deadcode`, which flags unreachable functions and reports
 when only tests reach command or internal code. Public Go packages can have
 callers outside glus, so their tests count as callers. `make lint-production`

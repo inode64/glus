@@ -169,14 +169,13 @@ run `markdownlint --config .markdownlint.yml` on its file.
    the first:
 
    ```sh
-   make -k -j4 -O check > "${TMPDIR:-/tmp}/glus-check.log" 2>&1; echo $?
+   make -k check > "${TMPDIR:-/tmp}/glus-check.log" 2>&1; echo $?
    grep -E '\*\*\* \[|^--- FAIL|^FAIL|\.go:[0-9]+:[0-9]+: |MD[0-9]{3}' "${TMPDIR:-/tmp}/glus-check.log"
    ```
 
    It takes under half a minute with warm caches, and minutes without them.
 
-Failures that are not of the change: "parallel golangci-lint is running" (another
-session runs it; try again), "no space left on device" (move `GOCACHE`,
+Failures that are not of the change: "no space left on device" (move `GOCACHE`,
 `GOLANGCI_LINT_CACHE` and `BUILD_DIR` elsewhere), a missing tool in `bin/`
 (`make tools`), `vuln` without the network, and the tests of full-screen lists
 with a long `TMPDIR`, whose path they show cut. Say so instead of working

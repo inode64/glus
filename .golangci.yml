@@ -7,6 +7,8 @@ run:
   timeout: 5m
   tests: true
   modules-download-mode: readonly
+  # The gate runs lint and lint-production at once.
+  allow-parallel-runners: true
 
 linters:
   default: all
