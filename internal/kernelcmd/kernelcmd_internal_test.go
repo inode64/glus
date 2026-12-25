@@ -198,6 +198,21 @@ func TestCleanRemovesTheKernelsThatNothingKeeps(t *testing.T) {
 	}
 }
 
+// A directory of /lib/modules that is not named after a release, as a copy that someone keeps there, is no kernel.
+func TestCleanLeavesADirectoryThatIsNoKernel(t *testing.T) {
+	t.Parallel()
+
+	const backup = modules + "backup"
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, backup+"/6.12.1-gentoo/kernel/a.ko", "module")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || strings.Contains(got.stdout, backup) || !exists(t, dir, backup) {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
 // A kernel with a path that clean could not remove does not count as removed.
 func TestCleanTellsTheKernelsThatItCouldNotRemove(t *testing.T) {
 	t.Parallel()

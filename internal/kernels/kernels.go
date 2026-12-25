@@ -142,12 +142,17 @@ func BootRelease(name string) (string, bool) {
 		}
 
 		release = strings.TrimSuffix(strings.TrimSuffix(release, ".old"), ".img")
-		if release != "" && release[0] >= '0' && release[0] <= '9' {
+		if isRelease(release) {
 			return release, true
 		}
 	}
 
 	return "", false
+}
+
+// isRelease tells whether name may be a release of the kernel, which begins with the number of its version.
+func isRelease(name string) bool {
+	return name != "" && name[0] >= '0' && name[0] <= '9'
 }
 
 // readModules adds the directories of /lib/modules to the kernels of their releases, with the source trees within
@@ -170,7 +175,8 @@ func readModules(root *fsroot.Root, kernel func(string) *Kernel) error {
 	sources := root.RealDir(SourcesDir)
 
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		// Another directory, as a copy that someone keeps there, holds the modules of no kernel.
+		if !entry.IsDir() || !isRelease(entry.Name()) {
 			continue
 		}
 
@@ -212,7 +218,7 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 		}
 
 		release, err := readRelease(root, path.Join(tree, releaseFile))
-		if err != nil || release == "" || strings.ContainsAny(release, "/ \t") {
+		if err != nil || !isRelease(release) || strings.ContainsAny(release, "/ \t") {
 			continue
 		}
 

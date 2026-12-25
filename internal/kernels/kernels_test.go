@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const release = "6.12.9-gentoo"
@@ -57,5 +58,38 @@ func TestCompareOrdersTheReleases(t *testing.T) {
 		if kernels.CompareVersions(pair[0], pair[1]) >= 0 {
 			t.Errorf("CompareVersions(%q, %q) >= 0; want the second newer", pair[0], pair[1])
 		}
+	}
+}
+
+// find lists the kernels of the system at dir by their releases.
+func find(t *testing.T, dir string) map[string]kernels.Kernel {
+	t.Helper()
+
+	list, err := kernels.Find(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := map[string]kernels.Kernel{}
+	for _, item := range list {
+		found[item.Release] = item
+	}
+
+	return found
+}
+
+// Another directory of /lib/modules, as a copy that someone keeps, is no kernel, and neither is what a damaged source
+// tree records as its release.
+func TestFindTakesTheReleasesAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/lib/modules/"+release+"/modules.dep", "")
+	vdbtest.File(t, dir, "/lib/modules/backup/"+release+"/modules.dep", "")
+	vdbtest.File(t, dir, "/usr/src/linux-damaged/include/config/kernel.release", "-gentoo\n")
+
+	found := find(t, dir)
+	if _, kernel := found[release]; len(found) != 1 || !kernel {
+		t.Errorf("kernels %+v, want %s alone", found, release)
 	}
 }
