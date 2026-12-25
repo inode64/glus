@@ -54,7 +54,8 @@ the paths named after it:
 * that runs;
 * among the newest, two by default, or as many as `--keep` says: the one just
   installed and the one before, to go back to when it does not boot;
-* that a link of `/boot`, such as `vmlinuz` or `vmlinuz.old`, leads to;
+* that a link of `/boot`, such as `vmlinuz` or `vmlinuz.old`, leads to; a link
+  whose file is gone keeps none;
 * built from the sources that `eselect kernel` selects, `/usr/src/linux`,
   which external modules build against.
 

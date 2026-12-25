@@ -106,12 +106,7 @@ func readBoot(root *fsroot.Root, kernel func(string) *Kernel) error {
 
 		switch {
 		case entry.Type()&fs.ModeSymlink != 0:
-			target, err := root.Readlink(name)
-			if err != nil {
-				continue
-			}
-
-			if release, isKernel := BootRelease(path.Base(target)); isKernel {
+			if release, isKernel := linkRelease(root, name); isKernel {
 				owner := kernel(release)
 				owner.Links = append(owner.Links, name)
 			}
@@ -125,6 +120,28 @@ func readBoot(root *fsroot.Root, kernel func(string) *Kernel) error {
 	}
 
 	return nil
+}
+
+// linkRelease is the release of the kernel that the link name of /boot leads to, by the name of its target or, when
+// that is another link, by that of the file at the end, and whether it leads to one. A link whose file is gone leads
+// to none.
+func linkRelease(root *fsroot.Root, name string) (string, bool) {
+	file, err := root.Realpath(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false
+	}
+
+	target, linkErr := root.Readlink(name)
+	if linkErr != nil {
+		return "", false
+	}
+
+	release, isKernel := BootRelease(path.Base(target))
+	if isKernel || err != nil {
+		return release, isKernel
+	}
+
+	return BootRelease(path.Base(file))
 }
 
 // BootRelease is the release that the name of a file of /boot holds, such as 6.12.9-gentoo for vmlinuz-6.12.9-gentoo,

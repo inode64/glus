@@ -140,6 +140,19 @@ func TestListTellsTheKernelsAndWhatKeepsThem(t *testing.T) {
 	}
 }
 
+// A link of /boot whose file is gone leads to no kernel.
+func TestListTellsNoKernelOfADanglingLink(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	vdbtest.Link(t, dir, "/boot/vmlinuz", "vmlinuz-6.13.0-gentoo")
+
+	got := runKernel(t, dir, "list")
+	if got.status != cli.ExitOK || got.stdout != listed {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
 func TestCleanRemovesTheKernelsThatNothingKeeps(t *testing.T) {
 	t.Parallel()
 

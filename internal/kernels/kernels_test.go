@@ -93,3 +93,24 @@ func TestFindTakesTheReleasesAlone(t *testing.T) {
 		t.Errorf("kernels %+v, want %s alone", found, release)
 	}
 }
+
+func TestFindFollowsTheLinksOfBootToTheirFiles(t *testing.T) {
+	t.Parallel()
+
+	const vmlinuz = "/boot/vmlinuz"
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+	vdbtest.File(t, dir, "/lib/modules/6.12.8-gentoo/modules.dep", "")
+	vdbtest.Link(t, dir, "/boot/images/current", "../vmlinuz-"+release)
+	vdbtest.Link(t, dir, vmlinuz, "images/current")
+	// The images that these led to are gone: of a kernel with its modules yet, and of one with nothing.
+	vdbtest.Link(t, dir, "/boot/vmlinuz.old", "vmlinuz-6.12.8-gentoo")
+	vdbtest.Link(t, dir, "/boot/vmlinuz.older", "vmlinuz-7.1.0-gentoo")
+
+	found := find(t, dir)
+	if len(found) != 2 || !slices.Equal(found[release].Links, []string{vmlinuz}) ||
+		len(found["6.12.8-gentoo"].Links) > 0 {
+		t.Errorf("kernels %+v, want %s, which vmlinuz leads to, and the modules of 6.12.8-gentoo", found, release)
+	}
+}
