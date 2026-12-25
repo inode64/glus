@@ -539,3 +539,17 @@ func TestPackagesKeepWhatTheyCannotRead(t *testing.T) {
 		t.Errorf("Packages() = %q, %q, %v; want none, and a warning that tells why", describe(files), warnings, err)
 	}
 }
+
+func TestPackagesKeepTheBuildsOfAnInstallationOfUnknownTime(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.Installed("app-misc/untold-1", "0", nil)
+	binpkg(t, tree, "app-misc/untold-1.tbz2",
+		ecleantest.Xpak(map[string]string{category: appMisc, "PF": "untold-1", buildTime: "50"}), 1000)
+
+	files, _, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
+	if err != nil || len(files) != 0 {
+		t.Errorf("Packages() = %q, %v; want none", describe(files), err)
+	}
+}

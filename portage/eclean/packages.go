@@ -101,11 +101,12 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 	return unneeded, warnings, nil
 }
 
-// isBuildOf tells whether the package is the build of an installed version: built at the same time.
+// isBuildOf tells whether the package is, or may be, the build of an installed version: built at the same time, or at
+// any when the database of installed packages does not tell that of the version.
 func (b binpkg) isBuildOf(built map[atom.CPV]string) bool {
 	buildTime, installed := built[b.cpv]
 
-	return installed && buildTime == b.buildTime
+	return installed && (buildTime == "" || buildTime == b.buildTime)
 }
 
 // binaryFiles are the binary packages below pkgdir, sorted by their paths below it, without following links to

@@ -27,11 +27,12 @@ Links and directories other than those checkouts stay.
 With `packages`, the binary packages of `PKGDIR`, `.tbz2`, `.xpak` and
 `.gpkg.tar`, that are not the build of an installed version: those of a
 version that is not installed, and those of an installed version that were not
-built at the same time, `BUILD_TIME`, as the installed one. The debug tarball
-of each one, in `/usr/lib/debug/.tarball`, goes with it, and so does a package
-that is not valid, without the metadata of one. A package that cannot be
-read, as for an error of the disk, stays with a warning. A directory that the
-removal leaves empty goes too. `emaint binhost --fix` then brings the index,
+built at the same time, `BUILD_TIME`, as the installed one; all those of an
+installed version without that time stay. The debug tarball of each one, in
+`/usr/lib/debug/.tarball`, goes with it, and so does a package that is not
+valid, without the metadata of one. A package that cannot be read, as for an
+error of the disk, stays with a warning. A directory that the removal leaves
+empty goes too. `emaint binhost --fix` then brings the index,
 `PKGDIR/Packages`, up to date.
 
 It reads what each binary package is from the entry of the index for it, when
