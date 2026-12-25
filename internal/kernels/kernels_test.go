@@ -114,3 +114,24 @@ func TestFindFollowsTheLinksOfBootToTheirFiles(t *testing.T) {
 		t.Errorf("kernels %+v, want %s, which vmlinuz leads to, and the modules of 6.12.8-gentoo", found, release)
 	}
 }
+
+func TestFindGivesATreeToEveryKernelBuiltFromIt(t *testing.T) {
+	t.Parallel()
+
+	const (
+		older = "6.12.8-gentoo"
+		tree  = "/usr/src/linux-6.12.8-gentoo"
+	)
+
+	// The tree was built again, for a release without modules, after those of the older one were installed.
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+	vdbtest.File(t, dir, tree+"/include/config/kernel.release", release+"\n")
+	vdbtest.File(t, dir, "/lib/modules/"+older+"/modules.dep", "")
+	vdbtest.Link(t, dir, "/lib/modules/"+older+"/build", tree)
+
+	found := find(t, dir)
+	if found[release].Sources != tree || found[older].Sources != tree {
+		t.Errorf("kernels %+v, want both with the sources %s", found, tree)
+	}
+}

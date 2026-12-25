@@ -81,7 +81,7 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 		return found[release]
 	}
 
-	err := errors.Join(readBoot(root, kernel), readModules(root, kernel), readSources(root, found, kernel))
+	err := errors.Join(readBoot(root, kernel), readModules(root, kernel), readSources(root, kernel))
 
 	selected, selectErr := root.Realpath(SelectedLink)
 
@@ -218,8 +218,9 @@ func readModules(root *fsroot.Root, kernel func(string) *Kernel) error {
 }
 
 // readSources adds the source trees of /usr/src that were built to the kernels of the releases that they record,
-// unless the modules of the release lead to another tree. A tree that was never built records no release.
-func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string) *Kernel) error {
+// unless the modules of the release lead to another tree. The modules of an older release may lead to a tree that was
+// built again since. A tree that was never built records no release.
+func readSources(root *fsroot.Root, kernel func(string) *Kernel) error {
 	dir := root.RealDir(SourcesDir)
 
 	entries, err := root.ReadDir(dir)
@@ -231,16 +232,12 @@ func readSources(root *fsroot.Root, found map[string]*Kernel, kernel func(string
 		return err
 	}
 
-	claimed := map[string]bool{}
-	for _, item := range found {
-		claimed[item.Sources] = true
-	}
-
 	for _, entry := range entries {
-		tree := path.Join(dir, entry.Name())
-		if !entry.IsDir() || claimed[tree] {
+		if !entry.IsDir() {
 			continue
 		}
+
+		tree := path.Join(dir, entry.Name())
 
 		release, err := readRelease(root, path.Join(tree, releaseFile))
 		if err != nil || !isRelease(release) || strings.ContainsAny(release, "/ \t") {

@@ -261,6 +261,46 @@ func TestCleanCountsEveryKernelWithoutImages(t *testing.T) {
 	}
 }
 
+func TestCleanKeepsTheSourcesOfAKeptKernel(t *testing.T) {
+	t.Parallel()
+
+	const (
+		monolithic = "6.6.1-monolithic"
+		tree       = "/usr/src/linux-5.4.0-gentoo"
+		output     = tree + "/output"
+	)
+
+	// The running kernel, without modules, was the last built from the tree that the modules of 6.6.1-gentoo lead to;
+	// and 6.12.5-gentoo was built with O= below the tree of 5.4.0-gentoo.
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", monolithic+"\n")
+	vdbtest.File(t, dir, "/boot/vmlinuz-"+monolithic, "kernel")
+	vdbtest.File(t, dir, sources+"/include/config/kernel.release", monolithic+"\n")
+	vdbtest.File(t, dir, modules+"5.4.0-gentoo/kernel/a.ko", "module")
+	vdbtest.Link(t, dir, modules+"5.4.0-gentoo/build", tree)
+	vdbtest.File(t, dir, output+"/Makefile", "all:\n")
+
+	link := filepath.Join(dir, modules, newest, "build")
+
+	err := os.Remove(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, dir, modules+newest+"/build", output)
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !exists(t, dir, sources) || !exists(t, dir, output) ||
+		!strings.Contains(got.stdout, "  "+sources+" (22), which "+monolithic+" uses as well: left\n") ||
+		!strings.Contains(got.stdout, "  "+tree+" (5), which "+newest+" uses as well: left\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+
+	if exists(t, dir, modules+removed) || exists(t, dir, modules+"5.4.0-gentoo") {
+		t.Error("clean left the modules of a kernel that nothing keeps")
+	}
+}
+
 // A directory of /lib/modules that is not named after a release, as a copy that someone keeps there, is no kernel.
 func TestCleanLeavesADirectoryThatIsNoKernel(t *testing.T) {
 	t.Parallel()

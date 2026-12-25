@@ -68,7 +68,7 @@ It removes the paths of the others, but:
 * a path that a package installed, as the sources of `gentoo-sources`, which
   `emerge --depclean` removes with the package;
 * a path that a kernel it keeps uses as well, as a source tree that built two
-  releases;
+  releases, or that holds the directory where one was built with `O=`;
 * a kernel whose modules hold the files of a package is left whole: those of
   `gentoo-kernel-bin` and the other distribution kernels, which their package
   removes, and those that an external module such as `nvidia-drivers` built

@@ -1,13 +1,14 @@
 package kernelcmd
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/bootfiles"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/kernels"
@@ -65,17 +66,6 @@ func (s *system) plan(keep int) []kernelPlan {
 // decide tells which paths of plans clean removes: those of a kernel that it does not keep whole, unless a package
 // installed them or a kernel kept uses them.
 func decide(plans []kernelPlan) {
-	// kept are the paths of the kernels that clean keeps whole, by the release of one of them.
-	kept := map[string]string{}
-
-	for _, plan := range plans {
-		if plan.whole() {
-			for _, item := range plan.paths {
-				kept[item.name] = cmp.Or(kept[item.name], plan.release)
-			}
-		}
-	}
-
 	for _, plan := range plans {
 		whole := plan.whole()
 
@@ -84,12 +74,25 @@ func decide(plans []kernelPlan) {
 
 			item.sharedWith = ""
 			if !whole {
-				item.sharedWith = kept[item.name]
+				item.sharedWith = user(plans, item.name)
 			}
 
 			item.remove = !whole && item.owner == "" && item.sharedWith == ""
 		}
 	}
+}
+
+// user is the newest of the kernels of plans that clean keeps whole and that use name or a path below it, as the
+// directory of a build with O= in its source tree, or empty.
+func user(plans []kernelPlan, name string) string {
+	for _, plan := range plans {
+		uses := func(item kernelPath) bool { return fsroot.Within(item.name, name) }
+		if plan.whole() && slices.ContainsFunc(plan.paths, uses) {
+			return plan.release
+		}
+	}
+
+	return ""
 }
 
 // whole tells that clean keeps the kernel whole: it is kept, or its modules hold the files of a package.
