@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,6 +16,10 @@ import (
 
 // gitCheckouts is the directory of DISTDIR that holds the checkouts of git-r3.
 const gitCheckouts = "git3-src"
+
+// arrayElement is an element of a bash array, as ([0]="/path" [1]="/path") has two. bash escapes some characters with
+// a backslash, such as $.
+var arrayElement = regexp.MustCompile(`\[\d+\]="((?:[^"\\]|\\.)*)"`)
 
 // Distfiles are the files of DISTDIR that no installed package fetches, nor any version of a package that excl
 // keeps, and the checkouts of its git3-src that no installed live package keeps, as eclean --deep distfiles finds
@@ -140,7 +145,7 @@ func (s *System) oldCheckouts(distdir string) []File {
 
 	for _, entry := range entries {
 		name := path.Join(gitCheckouts, entry.Name())
-		if _, live := kept[path.Join(distdir, name)]; entry.IsDir() && !live {
+		if _, live := kept[entry.Name()]; entry.IsDir() && !live {
 			old = append(old, File{
 				Base: distdir, Name: name, Package: "", Size: s.treeSize(path.Join(distdir, name)), Directory: true,
 			})
@@ -150,7 +155,8 @@ func (s *System) oldCheckouts(distdir string) []File {
 	return old
 }
 
-// liveCheckouts are the checkouts that the installed live packages keep: their EVCS_STORE_DIRS.
+// liveCheckouts are the names of the checkouts that the installed live packages keep, those of their EVCS_STORE_DIRS:
+// Portage records them in DISTDIR as it was then, with its links resolved.
 func (s *System) liveCheckouts() map[string]struct{} {
 	kept := map[string]struct{}{}
 
@@ -164,9 +170,8 @@ func (s *System) liveCheckouts() map[string]struct{} {
 			continue
 		}
 
-		// A bash array: ([0]="/path" [1]="/path").
-		for word := range strings.FieldsSeq(strings.Trim(values["EVCS_STORE_DIRS"], "()")) {
-			kept[strings.Trim(word[strings.LastIndex(word, "=")+1:], `"`)] = struct{}{}
+		for _, element := range arrayElement.FindAllStringSubmatch(values["EVCS_STORE_DIRS"], -1) {
+			kept[path.Base(strings.ReplaceAll(element[1], `\`, ""))] = struct{}{}
 		}
 	}
 

@@ -21,8 +21,8 @@ The `SRC_URI` of each installed version is that of its ebuild in the
 repository of highest priority that has it, with every USE conditional, else
 that of the environment that Portage saved when it installed it. It also
 removes the checkouts of `DISTDIR/git3-src` that no installed live package
-keeps in its `EVCS_STORE_DIRS`. Links and directories other than those
-checkouts stay.
+names in its `EVCS_STORE_DIRS`, wherever `DISTDIR` was when it was installed.
+Links and directories other than those checkouts stay.
 
 With `packages`, the binary packages of `PKGDIR`, `.tbz2`, `.xpak` and
 `.gpkg.tar`, that are not the build of an installed version: those of a
@@ -133,4 +133,4 @@ what it removed is told, and goes out of the index of `PKGDIR` all the same.
   lines. `eclean` does not, and removes the distfiles of that version once no
   repository has its ebuild.
 * It keeps the checkouts of every installed live package, also of one that has
-  other `PROPERTIES` too, which `eclean` misses.
+  other `PROPERTIES` too, or when `DISTDIR` is a link, which `eclean` misses.

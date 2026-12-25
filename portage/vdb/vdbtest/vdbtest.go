@@ -22,7 +22,8 @@ import (
 var environment []byte
 
 // quoted is an environment with the values that bash 5.3 escapes: the SRC_URI of an ebuild that spreads it over lines,
-// plain-1.tar.gz and, renamed, it's-1.tar.gz; and a DESCRIPTION with a backslash and characters that do not print.
+// plain-1.tar.gz and, renamed, it's-1.tar.gz; a DESCRIPTION with a backslash and characters that do not print; and
+// EVCS_STORE_DIRS, the checkouts ?p=a.git and ~me_$b.git of /var/cache/distfiles/git3-src.
 //
 //go:embed testdata/quoted.bz2
 var quoted []byte

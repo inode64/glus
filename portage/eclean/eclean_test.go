@@ -144,6 +144,24 @@ func TestDistfilesKeepThoseOfAnEnvironmentThatBashEscapes(t *testing.T) {
 	}
 }
 
+func TestDistfilesKeepTheCheckoutsOfLivePackages(t *testing.T) {
+	t.Parallel()
+
+	// Portage resolves the links of DISTDIR before it tells it to the ebuild, which records the checkouts there.
+	tree := system(t)
+	tree.File("/etc/portage/make.conf", "DISTDIR=\"/usr/portage/distfiles/\"\n")
+	vdbtest.Dir(t, tree.Dir, distdir)
+	vdbtest.Link(t, tree.Dir, "/usr/portage/distfiles", distdir)
+	tree.Installed("app-misc/quoted-9999", "0", map[string]string{"PROPERTIES": "live"})
+	vdbtest.QuotedEnvironment(t, tree.Dir, "app-misc/quoted-9999")
+
+	got := unneededDistfiles(t, tree, "", "git3-src/example_live.git/HEAD", "git3-src/?p=a.git/HEAD",
+		"git3-src/~me_$b.git/HEAD", "git3-src/old.git/HEAD")
+	if want := []string{"git3-src/old.git"}; !slices.Equal(got, want) {
+		t.Errorf("Distfiles() = %q; want %q", got, want)
+	}
+}
+
 func TestTheCleaningNeedsItsDirectories(t *testing.T) {
 	t.Parallel()
 
