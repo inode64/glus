@@ -11,7 +11,9 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/tui"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/eclean"
 )
 
@@ -159,6 +161,11 @@ type unneeded struct {
 
 // scan reads the system at root and finds the files that nothing needs and excl does not keep.
 func scan(ctx context.Context, opts *options, root *fsroot.Root, excl *eclean.Exclusions) (*unneeded, error) {
+	err := checkMounts(root, opts.what)
+	if err != nil {
+		return nil, err
+	}
+
 	system, err := eclean.Open(ctx, root)
 	if err != nil {
 		return nil, err
@@ -173,6 +180,22 @@ func scan(ctx context.Context, opts *options, root *fsroot.Root, excl *eclean.Ex
 	}
 
 	return found, err
+}
+
+// checkMounts fails when a directory that the cleaning of what reads is not mounted: without the repositories, the
+// distfiles of the packages that the exclusions keep would go.
+func checkMounts(root *fsroot.Root, what string) error {
+	vars, err := config.Vars(root)
+	if err != nil {
+		return fmt.Errorf("read the settings: %w", err)
+	}
+
+	dirs := []string{vars["PKGDIR"]}
+	if what == whatDistfiles {
+		dirs = append(config.Dirs(root), vars["DISTDIR"])
+	}
+
+	return fstab.Check(root, fstab.MountInfo, dirs...)
 }
 
 // clean removes the files of found, or with --pretend lists them, and tells what that frees. Once ctx ends, it leaves

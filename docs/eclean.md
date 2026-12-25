@@ -124,6 +124,12 @@ how much they freed. Exit status: 0 done; 1 something could not be removed, or
 the run was stopped. Ctrl-C or a SIGTERM leaves the files that it did not reach;
 what it removed is told, and goes out of the index of `PKGDIR` all the same.
 
+When `DISTDIR`, `PKGDIR` or, for the distfiles, a repository lies on an entry
+of `/etc/fstab` with `noauto` that is not mounted, such as a `/usr/portage`
+shared over NFS that `glus update` mounts only while it runs, `glus eclean`
+stops with status 3, names the mount point and removes nothing: below it lies
+an empty directory or an old copy, not the tree.
+
 ## Differences from eclean
 
 * It always cleans as `eclean --deep` does; the options that `eclean` adds to

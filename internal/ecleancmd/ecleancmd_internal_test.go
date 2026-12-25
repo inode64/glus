@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/eclean/ecleantest"
 	"github.com/inode64/glus/portage/portagetest"
 )
@@ -259,6 +260,43 @@ func TestTheExclusionFileKeepsWhatItNames(t *testing.T) {
 	got = fix.run(t, "-p", "-e", other+".absent", "distfiles")
 	if got.status != cli.ExitUsage || !strings.Contains(got.stderr, "read the exclusions") {
 		t.Errorf("with a missing -e file: %+v", got)
+	}
+}
+
+func TestCleanRefusesWhatIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		point, what string
+		refused     bool
+	}{
+		{point: distdir, what: whatDistfiles, refused: true},
+		// The repositories tell what the packages that the exclusions keep fetch.
+		{point: portagetest.MainLocation, what: whatDistfiles, refused: true},
+		{point: pkgdir, what: whatDistfiles, refused: false},
+		{point: pkgdir, what: whatPackages, refused: true},
+		{point: portagetest.MainLocation, what: whatPackages, refused: false},
+	} {
+		fix := newFixture(t, "0")
+		fix.tree.File("/etc/fstab", "server:/share "+test.point+" nfs noauto 0 0\n")
+
+		got := fix.run(t, "-p", test.what)
+
+		status, stderr := cli.ExitOK, ""
+		if test.refused {
+			status, stderr = cli.ExitIncomplete, "glus eclean: "+test.point+" "+fstab.ErrNotMounted.Error()+"\n"
+		}
+
+		if got.status != status || got.stderr != stderr || (got.stdout == "") != test.refused {
+			t.Errorf(
+				"%s with %s not mounted = %+v; want status %d, stderr %q",
+				test.what,
+				test.point,
+				got,
+				status,
+				stderr,
+			)
+		}
 	}
 }
 
