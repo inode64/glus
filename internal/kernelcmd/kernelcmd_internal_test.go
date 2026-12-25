@@ -19,6 +19,9 @@ const (
 	newest    = "6.12.5-gentoo"
 	previous  = "6.12.4-gentoo"
 	mountInfo = "/proc/self/mountinfo"
+	// The kernels of newSystem without an image in /boot: a package installed the sources of the first.
+	withSources  = "5.15.0-gentoo"
+	withoutImage = "5.10.0-gentoo"
 )
 
 type result struct {
@@ -59,8 +62,8 @@ func newSystem(t *testing.T) string {
 
 	for release, tree := range map[string]string{
 		newest: "linux-6.12.5-gentoo", previous: "linux-6.12.4-gentoo",
-		"6.6.1-gentoo": "linux-6.6.1-gentoo", "5.15.0-gentoo": "linux-5.15.0-gentoo",
-		"5.10.0-gentoo": "linux-6.12.4-gentoo",
+		"6.6.1-gentoo": "linux-6.6.1-gentoo", withSources: "linux-5.15.0-gentoo",
+		withoutImage: "linux-6.12.4-gentoo",
 	} {
 		file("/usr/src/"+tree+"/Makefile", "all:\n")
 		vdbtest.Link(t, dir, modules+release+"/build", "/usr/src/"+tree)
@@ -389,7 +392,7 @@ func TestAStoppedCleanLeavesTheOtherPaths(t *testing.T) {
 		t.Errorf("status %d, stderr %q, stdout:\n%s", status, stderr.String(), stdout.String())
 	}
 
-	for _, name := range []string{"/boot/vmlinuz-6.6.1-gentoo", modules + "5.15.0-gentoo", modules + "5.10.0-gentoo"} {
+	for _, name := range []string{"/boot/vmlinuz-6.6.1-gentoo", modules + withSources, modules + withoutImage} {
 		if !exists(t, dir, name) {
 			t.Errorf("%s went after the run was stopped", name)
 		}
@@ -460,7 +463,7 @@ func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
 
-	if !exists(t, dir, modules+"5.15.0-gentoo") {
+	if !exists(t, dir, modules+withSources) {
 		t.Error("clean removed the modules of a kernel that may boot from /efi")
 	}
 
@@ -483,6 +486,42 @@ func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {
 	}
 }
 
+// A directory of the boot loader that cannot be read may hold the kernel that has no image in /boot, which alone
+// matters: GRUB needs none of them.
+func TestCleanNeedsToReadWhatBootsTheKernels(t *testing.T) {
+	t.Parallel()
+
+	const reason = "5.15.0-gentoo, without an image in /boot, may boot from elsewhere: readdir "
+
+	for link, name := range map[string]string{
+		"/efi/loader": "/efi/loader/entries", "/efi/EFI/Gentoo": "/efi/EFI/Gentoo",
+	} {
+		// A link that leads to itself cannot be read.
+		dir := newSystem(t)
+		vdbtest.Link(t, dir, link, filepath.Base(link))
+
+		got := runKernel(t, dir, "clean")
+		if got.status != cli.ExitIncomplete || !strings.HasPrefix(got.stderr, "glus kernel: "+reason+name+": ") ||
+			!exists(t, dir, modules+withSources) {
+			t.Errorf("%s: status %d, stderr %q, stdout:\n%s", name, got.status, got.stderr, got.stdout)
+		}
+
+		got = runKernel(t, dir, "list")
+		if got.status != cli.ExitOK || !strings.HasPrefix(got.stdout, "Note: "+reason+name+": ") {
+			t.Errorf("%s: list: %d\n%s", name, got.status, got.stdout)
+		}
+
+		for _, release := range []string{withSources, withoutImage} {
+			vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+		}
+
+		got = runKernel(t, dir, "clean")
+		if got.status != cli.ExitOK || !strings.Contains(got.stdout, "\nRemoved 3 kernels, ") {
+			t.Errorf("%s, with every image: status %d, stderr %q", name, got.status, got.stderr)
+		}
+	}
+}
+
 // The kernels that GRUB boots have their images in /boot: the EFI partition, which GRUB alone uses, may stay unmounted.
 func TestCleanOfImagesInBootNeedsNoEFIPartition(t *testing.T) {
 	t.Parallel()
@@ -490,7 +529,7 @@ func TestCleanOfImagesInBootNeedsNoEFIPartition(t *testing.T) {
 	dir := newSystem(t)
 	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat noauto,noatime 0 2\n")
 
-	for _, release := range []string{"5.15.0-gentoo", "5.10.0-gentoo"} {
+	for _, release := range []string{withSources, withoutImage} {
 		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
 	}
 
@@ -522,7 +561,7 @@ func TestCleanLeavesTheKernelsThatTheFirmwareBoots(t *testing.T) {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
 
-	if !exists(t, dir, modules+"5.15.0-gentoo") {
+	if !exists(t, dir, modules+withSources) {
 		t.Error("clean removed the modules of a kernel that boots from /efi")
 	}
 }
@@ -538,7 +577,7 @@ func TestCleanFindsTheEFIPartitionOnBootEFI(t *testing.T) {
 		vdbtest.File(t, dir, image, "kernel")
 
 		got := runKernel(t, dir, "clean")
-		if got.status != cli.ExitIncomplete || !exists(t, dir, modules+"5.15.0-gentoo") {
+		if got.status != cli.ExitIncomplete || !exists(t, dir, modules+withSources) {
 			t.Errorf("%s: status %d, stderr %q", image, got.status, got.stderr)
 		}
 	}
@@ -548,7 +587,7 @@ func TestCleanFindsTheEFIPartitionOnBootEFI(t *testing.T) {
 	vdbtest.Dir(t, dir, "/boot/EFI")
 
 	got := runKernel(t, dir, "clean")
-	if got.status != cli.ExitIncomplete || !exists(t, dir, modules+"5.15.0-gentoo") {
+	if got.status != cli.ExitIncomplete || !exists(t, dir, modules+withSources) {
 		t.Errorf("not mounted: status %d, stderr %q", got.status, got.stderr)
 	}
 }

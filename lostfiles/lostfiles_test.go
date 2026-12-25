@@ -331,6 +331,15 @@ func TestScanKeepsEveryKernelWithBootEntries(t *testing.T) {
 			t.Errorf("%s, /efi %q, image %t: lost:\n%s\nwant:\n%s", test.name, test.esp, test.hasImage, got, test.want)
 		}
 	}
+
+	// A directory beside the loaders that cannot be read, as this link to itself, may hold the kernels too.
+	cfg := bootConfig(t, none, "", false)
+	vdbtest.Link(t, cfg.Root.Dir(), "/efi/EFI/Gentoo", "Gentoo")
+
+	events, _ := scan(t, cfg, "/usr/lib/modules")
+	if len(events.lost) > 0 {
+		t.Errorf("with a directory that cannot be read: lost:\n%s", strings.Join(events.lost, "\n"))
+	}
 }
 
 func TestSystemdStateCountsOnlyUnderSystemd(t *testing.T) {

@@ -189,9 +189,13 @@ func (s *system) list(out io.Writer, keep int) int {
 	plans := s.plan(keep)
 	lines := s.notes()
 
-	if release := s.unseen(plans); release != "" {
+	switch release := s.unseen(plans); {
+	case release == "":
+	case s.partition != "":
 		lines = append(lines, "Note: "+s.partition+" is not mounted: whether "+release+
 			", without an image in "+bootfiles.Dir+", boots from it could not be told; mount "+s.partition+"\n")
+	default:
+		lines = append(lines, "Note: "+s.elsewhere(release).Error()+"\n")
 	}
 
 	if len(plans) == 0 {

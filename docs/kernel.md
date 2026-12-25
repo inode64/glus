@@ -85,7 +85,8 @@ their modules. Mount `/boot` first. The same goes for an EFI partition, `/efi`,
 `/boot/efi` or `/boot/EFI`, that `fstab` mounts with `noauto`, when clean would
 remove a kernel without an image in `/boot`: the partition may hold it, as a
 unified kernel image. When it only holds GRUB, and `/boot` the images, it may
-stay unmounted. `clean` refuses as well when the boot loader has entries, in
+stay unmounted. The same goes for one of the directories below that cannot be
+read. `clean` refuses as well when the boot loader has entries, in
 `/boot/loader/entries`, `/efi/loader/entries`, `/boot/efi/loader/entries`, or
 `EFI/Linux` under `/boot`, `/efi`, `/boot/efi` or `/boot/EFI`, and when one of
 these holds kernels that the firmware boots without a boot loader, as

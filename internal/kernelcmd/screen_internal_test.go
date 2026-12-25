@@ -74,7 +74,7 @@ func TestRRemovesTheKernelsNotKept(t *testing.T) {
 
 	if got.status != cli.ExitOK || !strings.Contains(got.stdout, removed+": kept: chosen on the list\n") ||
 		!strings.Contains(got.stdout, "Removed 5.15.0-gentoo:\n") || !exists(t, dir, "/boot/vmlinuz-"+removed) ||
-		exists(t, dir, "/boot/config-5.15.0-gentoo") || exists(t, dir, modules+"5.10.0-gentoo") {
+		exists(t, dir, "/boot/config-5.15.0-gentoo") || exists(t, dir, modules+withoutImage) {
 		t.Fatalf("%+v", got)
 	}
 

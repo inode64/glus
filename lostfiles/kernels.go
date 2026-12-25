@@ -140,8 +140,9 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 
 	dirs := bootfiles.EntryDirs()
 	readable := slices.DeleteFunc(slices.Clone(dirs), s.unread)
-	entries, known := bootfiles.Entries(s.cfg.Root, readable...)
-	entries = append(entries, bootfiles.Stubs(s.cfg.Root)...)
+	entries, entriesErr := bootfiles.Entries(s.cfg.Root, readable...)
+	stubs, stubsErr := bootfiles.Stubs(s.cfg.Root)
+	entries = append(entries, stubs...)
 
 	namesNone := func(entry string) bool {
 		// kernel-install ends the name with the release, before .conf or .efi.
@@ -158,7 +159,7 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	case len(images) > 0 && len(entries) == 0:
 		return images, true
 	default:
-		return append(images, entries...), known && len(readable) == len(dirs)
+		return append(images, entries...), entriesErr == nil && stubsErr == nil && len(readable) == len(dirs)
 	}
 }
 

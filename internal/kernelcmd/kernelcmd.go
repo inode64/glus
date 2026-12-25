@@ -169,9 +169,11 @@ type system struct {
 	entries string
 	// partition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
 	partition string
-	kernels   []kernels.Kernel
-	database  installed.Database
-	mount     kernels.Mount
+	// unread is what kept it from reading a directory that may hold what boots kernels, or nil.
+	unread   error
+	kernels  []kernels.Kernel
+	database installed.Database
+	mount    kernels.Mount
 	// debian tells that the system is a Debian or an Ubuntu, whose apt removes the kernels of its packages.
 	debian bool
 }
@@ -228,19 +230,24 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 		return nil, err
 	}
 
-	// A directory that cannot be read counts as one without entries, as one of a partition that is not mounted.
+	// A directory that cannot be read counts as one of a partition that is not mounted.
 	entries := ""
-	boots, _ := bootfiles.Entries(root, bootfiles.EntryDirs()...)
+	boots, unread := bootfiles.Entries(root, bootfiles.EntryDirs()...)
+	stubs, stubsErr := bootfiles.Stubs(root)
 
-	boots = append(boots, bootfiles.Stubs(root)...)
+	boots = append(boots, stubs...)
 	if len(boots) > 0 {
 		entries = path.Dir(boots[0])
+	}
+
+	if unread == nil {
+		unread = stubsErr
 	}
 
 	return &system{
 		root: root, database: database, index: nil, kernels: found, running: kernels.Running(root),
 		entries: entries, mount: kernels.BootMount(root, opts.mountInfo),
-		remove: opts.remove, partition: unmountedPartition(root, opts.mountInfo),
+		remove: opts.remove, partition: unmountedPartition(root, opts.mountInfo), unread: unread,
 		debian: database.Release.Family == distro.Debian,
 	}, nil
 }
@@ -289,18 +296,29 @@ func (s *system) cleanable(keep int) ([]kernelPlan, error) {
 	}
 
 	plans := s.plan(keep)
-	if release := s.unseen(plans); release != "" {
+	release := s.unseen(plans)
+
+	switch {
+	case release == "":
+		return plans, nil
+	case s.partition != "":
 		return nil, fmt.Errorf("%s has no image in %s, and %s, which fstab mounts, is not mounted: %w", release,
 			bootfiles.Dir, s.partition, errPartition)
+	default:
+		return nil, s.elsewhere(release)
 	}
+}
 
-	return plans, nil
+// elsewhere tells that the kernel release may boot from a directory that could not be read.
+func (s *system) elsewhere(release string) error {
+	return fmt.Errorf("%s, without an image in %s, may boot from elsewhere: %w", release, bootfiles.Dir, s.unread)
 }
 
 // unseen is a kernel that clean would remove while its image may lie on the EFI partition that is not mounted, as
-// that of a unified kernel, or empty. GRUB alone uses the partition when /boot has the images.
+// that of a unified kernel, or in a directory that could not be read, or empty. GRUB alone uses them when /boot has the
+// images.
 func (s *system) unseen(plans []kernelPlan) string {
-	if s.partition == "" {
+	if s.partition == "" && s.unread == nil {
 		return ""
 	}
 

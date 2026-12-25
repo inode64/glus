@@ -35,12 +35,13 @@ func EntryDirs() []string {
 	}
 }
 
-// Entries are the paths of the entries that dirs hold in the tree at root, and whether it could read every one of dirs.
+// Entries are the paths of the entries that dirs hold in the tree at root, and what kept it from reading one of dirs.
 // One that does not exist, or that bootctl left empty, holds none.
-func Entries(root *fsroot.Root, dirs ...string) ([]string, bool) {
-	var paths []string
-
-	known := true
+func Entries(root *fsroot.Root, dirs ...string) ([]string, error) {
+	var (
+		paths []string
+		first error
+	)
 
 	for _, dir := range dirs {
 		entries, err := root.ReadDir(dir)
@@ -48,41 +49,31 @@ func Entries(root *fsroot.Root, dirs ...string) ([]string, bool) {
 			paths = append(paths, path.Join(dir, entry.Name()))
 		}
 
-		known = known && (err == nil || errors.Is(err, fs.ErrNotExist))
+		if first == nil && !errors.Is(err, fs.ErrNotExist) {
+			first = err
+		}
 	}
 
-	return paths, known
+	return paths, first
 }
 
-// Stubs are the paths of the kernels in the directories of the vendors of an EFI partition in the tree at root, but
-// those that cannot be read. installkernel puts there, as EFI/Gentoo/kernel-6.12.9-gentoo.efi, the kernels that the
-// firmware boots without a boot loader, and GRUB puts itself there too.
-func Stubs(root *fsroot.Root) []string {
-	var paths []string
+// Stubs are the paths of the kernels in the directories of the vendors of an EFI partition in the tree at root, and
+// what kept it from reading one of them. installkernel puts there, as EFI/Gentoo/kernel-6.12.9-gentoo.efi, the kernels
+// that the firmware boots without a boot loader, and GRUB puts itself there too.
+func Stubs(root *fsroot.Root) ([]string, error) {
+	vendors, first := Entries(root, "/efi/EFI", "/boot/efi/EFI", "/boot/EFI", "/boot/EFI/EFI")
 
-	for _, partition := range []string{"/efi/EFI", "/boot/efi/EFI", "/boot/EFI", "/boot/EFI/EFI"} {
-		vendors, err := root.ReadDir(partition)
-		if err != nil {
-			continue
-		}
+	files, err := Entries(root, slices.DeleteFunc(vendors, func(name string) bool {
+		// A file beside the directories of the vendors holds no kernel.
+		info, statErr := root.Stat(name)
 
-		for _, vendor := range vendors {
-			dir := path.Join(partition, vendor.Name())
-
-			files, err := root.ReadDir(dir)
-			if err != nil {
-				continue
-			}
-
-			for _, file := range files {
-				if isStub(file.Name()) {
-					paths = append(paths, path.Join(dir, file.Name()))
-				}
-			}
-		}
+		return statErr == nil && !info.IsDir()
+	})...)
+	if first == nil {
+		first = err
 	}
 
-	return paths
+	return slices.DeleteFunc(files, func(name string) bool { return !isStub(path.Base(name)) }), first
 }
 
 func isStub(name string) bool {
