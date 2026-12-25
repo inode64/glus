@@ -19,8 +19,11 @@ import (
 // ConfDir holds the exclusion files of the system: distfiles.exclude and packages.exclude.
 const ConfDir = "/etc/eclean"
 
+// virtual is the category of Gentoo whose name has no dash.
+const virtual = "virtual"
+
 var (
-	// categoryLine is a line of an exclusion file that keeps a category, with or without "/*".
+	// categoryLine is a line of an exclusion file that keeps a category, with or without "/*", as eclean reads it.
 	categoryLine = regexp.MustCompile(`^([a-zA-Z0-9]+-[a-zA-Z0-9]+)(?:/\*)?$`)
 	// packageDir is the name of the directory of a package in a repository.
 	packageDir = regexp.MustCompile(`^\w[-+\w]*$`)
@@ -45,7 +48,8 @@ type Exclusions struct {
 // ParseExclusions reads the lines of an exclusion file: a category, with or without "/*"; a package,
 // "category/name", or "!category/name" for one of a kept category that is cleaned all the same; else the name of a
 // distfile, or a regular expression that keeps the distfiles whose names it matches from their start. Blank lines and
-// those that start with # say nothing.
+// those that start with # say nothing. For eclean, a category without a dash is a regular expression: virtual, and any
+// other with "/*", keep the packages of the category and also the distfiles that they match.
 func ParseExclusions(text string) *Exclusions {
 	excl := &Exclusions{
 		categories: map[string]struct{}{}, packages: map[string]struct{}{}, unless: map[string]struct{}{},
@@ -68,6 +72,11 @@ func ParseExclusions(text string) *Exclusions {
 		case err == nil:
 			excl.packages[name] = struct{}{}
 		default:
+			category, all := strings.CutSuffix(line, "/*")
+			if line == virtual || all && atom.ValidCategory(category) {
+				excl.categories[category] = struct{}{}
+			}
+
 			// A name may mean something else as a pattern, such as gtk+-2.24.tar.xz.
 			excl.names[line] = struct{}{}
 			excl.files = append(excl.files, filePattern(line))

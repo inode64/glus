@@ -63,9 +63,10 @@ gtk+-2.24.tar.xz
 ^firmware-
 ```
 
-A line that names no category or package keeps the distfile of that name, and
-is also a regular expression that keeps those whose names it matches from
-their start. The distfiles of every version of a kept package in the
+A category without a dash in its name needs the `/*`, as `local/*`, except
+`virtual`. A line that names no category or package keeps the distfile of that
+name, and is also a regular expression that keeps those whose names it matches
+from their start. The distfiles of every version of a kept package in the
 repositories stay, and so do those whose names look like those of a kept
 package, as `eclean` keeps them. `-e FILE` reads FILE instead of the file of
 the system.
@@ -130,7 +131,9 @@ what it removed is told, and goes out of the index of `PKGDIR` all the same.
   does not read. `emaint binhost --fix` adds it to the index.
 * It cleans `PKGDIR` alone, and not the local caches that `binrepos.conf` may
   set for binary repositories.
-* A category that the repositories do not list is not an error.
+* A category that the repositories do not list is not an error. `virtual`, and
+  one of an overlay without a dash in its name, written as `local/*`, keep
+  their packages, where `eclean` only reads a regular expression.
 * It reads the `SRC_URI` that bash 5.3 saves as `$'\n\thttps://…'` in the
   environment of an installed version, as when the ebuild spreads it over
   lines. `eclean` does not, and removes the distfiles of that version once no

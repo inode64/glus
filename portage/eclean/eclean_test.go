@@ -411,6 +411,25 @@ func TestExclusionsKeepPackagesAndCategories(t *testing.T) {
 	}
 }
 
+func TestExclusionsKeepTheCategoriesWithoutADash(t *testing.T) {
+	t.Parallel()
+
+	const jdk = "virtual/jdk"
+
+	for text, want := range map[string]bool{
+		"virtual\n": true, "virtual/*\n": true, "virtual\n!" + jdk + "\n": false, "^virtual\n": false,
+	} {
+		if got := eclean.ParseExclusions(text).Keeps(jdk); got != want {
+			t.Errorf("%q: Keeps(%s) = %t; want %t", text, jdk, got, want)
+		}
+	}
+
+	local := eclean.ParseExclusions("local/*\n")
+	if !local.Keeps("local/tool") || !local.KeepsFile("local-1.tar.gz") {
+		t.Error("local/* does not keep local/tool, or the distfiles that it matches as eclean reads it")
+	}
+}
+
 func TestExclusionsKeepTheDistfileThatALineNames(t *testing.T) {
 	t.Parallel()
 
