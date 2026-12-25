@@ -53,7 +53,11 @@ the paths named after it:
 
 * that runs;
 * among the newest, two by default, or as many as `--keep` says: the one just
-  installed and the one before, to go back to when it does not boot;
+  installed and the one before, to go back to when it does not boot. One
+  without its image in `/boot`, such as one built and not installed, or the
+  initramfs that a removed one left, boots nothing: it does not count, but
+  stays while it is newer than one of those. Without any image in `/boot`,
+  every kernel counts;
 * that a link of `/boot`, such as `vmlinuz` or `vmlinuz.old`, leads to; a link
   whose file is gone keeps none;
 * built from the sources that `eselect kernel` selects, `/usr/src/linux`,

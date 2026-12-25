@@ -42,10 +42,11 @@ type kernelPlan struct {
 // plan tells what clean does with each kernel, the newest first.
 func (s *system) plan(keep int) []kernelPlan {
 	plans := make([]kernelPlan, 0, len(s.kernels))
+	newest := s.countNewest(keep)
 
 	for position, item := range s.kernels {
 		plan := kernelPlan{
-			release: item.Release, reasons: s.reasons(item, position, keep), modulesOwner: "",
+			release: item.Release, reasons: s.reasons(item, s.newReason(position, newest, keep)), modulesOwner: "",
 			paths: s.kernelPaths(item),
 		}
 

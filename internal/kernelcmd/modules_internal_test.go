@@ -43,7 +43,7 @@ func TestModulesForTheNewestKernelWaitForTheReboot(t *testing.T) {
 
 	// Rebuilt for the kernel that boots next: the running one cannot load them until then.
 	dir := newSystem(t)
-	installDriver(t, dir, "6.12.5-gentoo")
+	installDriver(t, dir, newest)
 
 	got := runKernel(t, dir, modulesAction)
 	if got.status != cli.ExitOK || !strings.HasPrefix(got.stdout,
@@ -75,7 +75,7 @@ func TestModulesWithoutBootTellTheNewestKernelWithModules(t *testing.T) {
 	dir := newSystem(t)
 	installDriver(t, dir, running)
 
-	for _, name := range []string{"/boot", modules + "6.12.5-gentoo"} {
+	for _, name := range []string{"/boot", modules + newest} {
 		err := os.RemoveAll(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)

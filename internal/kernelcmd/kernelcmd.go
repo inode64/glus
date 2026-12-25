@@ -30,7 +30,8 @@ const usage = `usage: glus kernel [options] list|clean|modules
 Lists the kernels of the system, or removes those it no longer needs: their files in /boot, as make install,
 installkernel and the initramfs generators name them, their modules in /lib/modules, and the source trees of
 /usr/src they were built from. A kernel is kept when it runs, is among the newest, has a file that a link of /boot
-leads to, as vmlinuz and vmlinuz.old do, or was built from the sources that eselect kernel selects.
+leads to, as vmlinuz and vmlinuz.old do, or was built from the sources that eselect kernel selects. One without its
+image in /boot does not count among the newest, but stays when it is newer than one of them.
 
 A path that a package installed, as the sources of gentoo-sources, the modules of gentoo-kernel-bin or those that
 an external module such as nvidia-drivers put there, is left to its package: emerge --depclean removes it. A kernel
@@ -308,16 +309,45 @@ func (s *system) unseen(plans []kernelPlan) string {
 	return ""
 }
 
-// reasons are why the kernel at position, among the kernels newest first, is kept, or none.
-func (s *system) reasons(item kernels.Kernel, position, keep int) []string {
+// countNewest counts the kernels, the newest first, that clean keeps for being new: keep of them, and on to the last of
+// the keep newest with an image in /boot, which are there to go back to. Those without one in between may wait to be
+// installed.
+func (s *system) countNewest(keep int) int {
+	count, images := keep, 0
+
+	for position := range s.kernels {
+		if images < keep && s.kernels[position].HasImage() {
+			images++
+			count = max(count, position+1)
+		}
+	}
+
+	return count
+}
+
+// newReason is why clean keeps for being new the kernel at position, one of the first newest of the list, or empty.
+func (s *system) newReason(position, newest, keep int) string {
+	if position >= newest {
+		return ""
+	}
+
+	if last := newest - 1; last < len(s.kernels) && s.kernels[last].HasImage() && !s.kernels[position].HasImage() {
+		return "without its image in " + kernels.BootDir + ", but newer than " + s.kernels[last].Release
+	}
+
+	return "among the " + strconv.Itoa(keep) + " newest"
+}
+
+// reasons are why the kernel is kept, or none; newReason is that of being new, or empty.
+func (s *system) reasons(item kernels.Kernel, newReason string) []string {
 	var reasons []string
 
 	if item.Release == s.running {
 		reasons = append(reasons, "running")
 	}
 
-	if position < keep {
-		reasons = append(reasons, "among the "+strconv.Itoa(keep)+" newest")
+	if newReason != "" {
+		reasons = append(reasons, newReason)
 	}
 
 	for _, link := range item.Links {

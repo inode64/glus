@@ -16,6 +16,8 @@ import (
 const (
 	modules   = "/lib/modules/"
 	running   = "6.12.3-gentoo"
+	newest    = "6.12.5-gentoo"
+	previous  = "6.12.4-gentoo"
 	mountInfo = "/proc/self/mountinfo"
 )
 
@@ -42,7 +44,7 @@ func newSystem(t *testing.T) string {
 	file(mountInfo, "")
 	file("/boot/grub/grub.cfg", "menu\n")
 
-	for _, release := range []string{"6.12.5-gentoo", "6.12.4-gentoo", running, "6.6.1-gentoo", "6.1.0-gentoo-dist"} {
+	for _, release := range []string{newest, previous, running, "6.6.1-gentoo", "6.1.0-gentoo-dist"} {
 		file("/boot/vmlinuz-"+release, "kernel")
 		file(modules+release+"/kernel/a.ko", "module")
 	}
@@ -56,7 +58,7 @@ func newSystem(t *testing.T) string {
 	file(modules+"5.10.0-gentoo/kernel/a.ko", "module")
 
 	for release, tree := range map[string]string{
-		"6.12.5-gentoo": "linux-6.12.5-gentoo", "6.12.4-gentoo": "linux-6.12.4-gentoo",
+		newest: "linux-6.12.5-gentoo", previous: "linux-6.12.4-gentoo",
 		"6.6.1-gentoo": "linux-6.6.1-gentoo", "5.15.0-gentoo": "linux-5.15.0-gentoo",
 		"5.10.0-gentoo": "linux-6.12.4-gentoo",
 	} {
@@ -208,6 +210,54 @@ func TestCleanRemovesTheKernelsThatNothingKeeps(t *testing.T) {
 	again := runKernel(t, dir, "clean", "--keep", "3")
 	if !strings.Contains(again.stdout, "\nNo kernel to remove\n") || strings.Contains(again.stdout, "grub-mkconfig") {
 		t.Errorf("again:\n%s", again.stdout)
+	}
+}
+
+// What is left of a kernel without its image boots nothing: it does not count among the newest, which are there to go
+// back to.
+func TestCleanKeepsTheNewestKernelsThatBoot(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", "6.12.5-gentoo\n")
+	vdbtest.File(t, dir, "/boot/initramfs-6.13.0-gentoo.img", "initramfs")
+	vdbtest.File(t, dir, "/boot/vmlinuz-6.13.1-gentoo.old", "kernel")
+	vdbtest.File(t, dir, modules+"6.13.2-gentoo/extra/a.ko", "module")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !strings.HasPrefix(got.stdout,
+		"6.13.2-gentoo: kept: without its image in /boot, but newer than 6.12.4-gentoo\n") ||
+		!strings.Contains(got.stdout, "\n6.12.4-gentoo: kept: among the 2 newest\nRemoved "+running+":\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+
+	if !exists(t, dir, "/boot/vmlinuz-6.12.4-gentoo") || !exists(t, dir, modules+"6.13.2-gentoo") {
+		t.Error("clean removed the kernel to go back to, or the modules of one that waits for its image")
+	}
+}
+
+// Without images in /boot, as when the firmware boots them from elsewhere, every kernel counts.
+func TestCleanCountsEveryKernelWithoutImages(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.Dir(t, dir, "/var/db/pkg")
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", running+"\n")
+
+	for _, release := range []string{newest, previous, "6.12.2-gentoo"} {
+		vdbtest.File(t, dir, modules+release+"/kernel/a.ko", "module")
+	}
+
+	for keep, want := range map[string]string{
+		"2": "6.12.5-gentoo: kept: among the 2 newest\n6.12.4-gentoo: kept: among the 2 newest\n" +
+			"Would remove 6.12.2-gentoo:\n  /lib/modules/6.12.2-gentoo (6)\nWould remove 1 kernel, 6\n",
+		"9": "6.12.5-gentoo: kept: among the 9 newest\n6.12.4-gentoo: kept: among the 9 newest\n" +
+			"6.12.2-gentoo: kept: among the 9 newest\nNo kernel to remove\n",
+	} {
+		got := runKernel(t, dir, "clean", "--pretend", "--keep", keep)
+		if got.status != cli.ExitOK || got.stdout != want {
+			t.Errorf("--keep %s: status %d, stderr %q, stdout:\n%s", keep, got.status, got.stderr, got.stdout)
+		}
 	}
 }
 

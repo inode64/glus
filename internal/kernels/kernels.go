@@ -49,6 +49,14 @@ type Kernel struct {
 	Selected bool
 }
 
+// HasImage tells whether /boot holds the image of the kernel, without which it does not boot, as one built and not
+// installed. The .old copy that make install keeps of the image before does not count.
+func (k *Kernel) HasImage() bool {
+	return slices.ContainsFunc(k.Boot, func(name string) bool {
+		return bootfiles.IsImage(path.Base(name)) && !strings.HasSuffix(name, ".old")
+	})
+}
+
 // bootPrefixes start the names of the files of /boot that make install, installkernel, dracut, ugrd and genkernel
 // write for a release.
 func bootPrefixes() []string {
