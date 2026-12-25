@@ -78,6 +78,11 @@ func (s *System) Packages(ctx context.Context, excl *Exclusions) ([]File, []stri
 	}
 
 	for _, file := range files {
+		err = ctx.Err()
+		if err != nil {
+			return nil, nil, fmt.Errorf("read the binary packages: %w", err)
+		}
+
 		found, err := s.describe(pkgdir, file, index)
 
 		switch {

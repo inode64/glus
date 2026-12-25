@@ -1,6 +1,8 @@
 package eclean_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -583,5 +585,39 @@ func TestPackagesKeepTheBuildsOfAnInstallationOfUnknownTime(t *testing.T) {
 	files, _, err := open(t, tree).Packages(t.Context(), eclean.ParseExclusions(""))
 	if err != nil || len(files) != 0 {
 		t.Errorf("Packages() = %q, %v; want none", describe(files), err)
+	}
+}
+
+// interrupted is a context that ends once it was asked for its end left times.
+type interrupted struct{ left int }
+
+func (*interrupted) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*interrupted) Done() <-chan struct{} { return nil }
+
+func (*interrupted) Value(any) any { return nil }
+
+func (c *interrupted) Err() error {
+	if c.left == 0 {
+		return context.Canceled
+	}
+
+	c.left--
+
+	return nil
+}
+
+func TestPackagesStop(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	sys := open(t, tree)
+	binpkg(t, tree, "app-misc/gone-1.tbz2",
+		ecleantest.Xpak(map[string]string{category: appMisc, "PF": goneVersion}), 1000)
+
+	// It finds the package, and is told to stop before it reads it.
+	files, _, err := sys.Packages(&interrupted{left: 1}, eclean.ParseExclusions(""))
+	if !errors.Is(err, context.Canceled) || len(files) != 0 {
+		t.Errorf("Packages() = %q, %v; want %v", describe(files), err, context.Canceled)
 	}
 }
