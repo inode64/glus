@@ -47,6 +47,9 @@ the paths named after it:
 3 kernels; clean would remove 1 of them, 1.9G
 ```
 
+A source tree that built several of the kernels removed counts once in the
+total.
+
 ## What clean keeps
 
 `clean` keeps a kernel:

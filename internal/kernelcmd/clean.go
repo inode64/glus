@@ -137,6 +137,29 @@ func (p *kernelPlan) freed() int64 {
 	return total
 }
 
+// room is how much removing paths frees. Several kernels may share a path, or have one below that of another, as the
+// directory of a build with O= in a source tree: it frees once.
+type room struct {
+	// counted are the paths, each with what it added to total.
+	counted []kernelPath
+	total   int64
+}
+
+func (r *room) add(item kernelPath) {
+	for _, other := range r.counted {
+		if fsroot.Within(item.name, other.name) {
+			return
+		}
+
+		if fsroot.Within(other.name, item.name) {
+			item.size -= other.size
+		}
+	}
+
+	r.counted = append(r.counted, item)
+	r.total += item.size
+}
+
 // owned counts the paths of the kernel that a package installed.
 func (p *kernelPlan) owned() int {
 	count := 0
@@ -221,17 +244,20 @@ func (s *system) list(out io.Writer, keep int) int {
 func removal(plans []kernelPlan) (int, int64) {
 	var (
 		removed int
-		freed   int64
+		freed   room
 	)
 
 	for _, plan := range plans {
-		if plan.removes() {
-			removed++
-			freed += plan.freed()
+		removed += boolCount(plan.removes())
+
+		for _, item := range plan.paths {
+			if item.remove {
+				freed.add(item)
+			}
 		}
 	}
 
-	return removed, freed
+	return removed, freed.total
 }
 
 // notes tell what keeps list from telling every kernel.
@@ -260,10 +286,10 @@ func (s *system) notes() []string {
 type cleaning struct {
 	out, errOut   io.Writer
 	verb          string
+	freed         room
 	removed, left int
 	// failed counts the kernels with a path that could not be removed, which do not count as removed.
 	failed      int
-	freed       int64
 	status      int
 	pretend     bool
 	bootChanged bool
@@ -290,8 +316,17 @@ func (c *cleaning) stop(ctx context.Context) bool {
 // rest.
 func (s *system) clean(ctx context.Context, opts *options, plans []kernelPlan, stdout, stderr io.Writer) int {
 	run := &cleaning{
-		out: stdout, errOut: stderr, verb: "Removed ", removed: 0, left: 0, failed: 0, freed: 0, status: cli.ExitOK,
-		pretend: opts.pretend, bootChanged: false, stopped: false,
+		out:         stdout,
+		errOut:      stderr,
+		verb:        "Removed ",
+		removed:     0,
+		left:        0,
+		failed:      0,
+		freed:       room{},
+		status:      cli.ExitOK,
+		pretend:     opts.pretend,
+		bootChanged: false,
+		stopped:     false,
 	}
 	if opts.pretend {
 		run.verb = "Would remove "
@@ -358,7 +393,7 @@ func (s *system) cleanKernel(ctx context.Context, run *cleaning, plan kernelPlan
 			}
 		}
 
-		run.freed += item.size
+		run.freed.add(item)
 		run.bootChanged = run.bootChanged || inBoot
 		run.say(pathLine(item))
 	}
@@ -380,7 +415,7 @@ func kernelCount(count int) string {
 func (s *system) cleanSummary(run *cleaning) int {
 	text := "No kernel to remove\n"
 	if run.removed+run.failed > 0 || run.stopped {
-		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed)
+		text = run.verb + kernelCount(run.removed) + ", " + cli.Human(run.freed.total)
 		if run.failed > 0 {
 			text += "; " + kernelCount(run.failed) + " not removed whole"
 		}

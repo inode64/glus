@@ -304,6 +304,38 @@ func TestCleanKeepsTheSourcesOfAKeptKernel(t *testing.T) {
 	}
 }
 
+// Kernels that go may share a source tree, or have been built with O= in that of another: its room frees once.
+func TestCleanCountsATreeOfSeveralKernelsOnce(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+
+	// 5.10.0-gentoo was built from the tree of 6.12.4-gentoo, which goes with -k 1; and these, one newer and one older
+	// than 6.6.1-gentoo, in directories of its tree.
+	for _, release := range []string{"6.6.2-gentoo", "5.4.0-gentoo"} {
+		vdbtest.File(t, dir, modules+release+"/kernel/a.ko", "module")
+		vdbtest.File(t, dir, sources+"/"+release+"/Makefile", "all:\n")
+		vdbtest.Link(t, dir, modules+release+"/build", sources+"/"+release)
+	}
+
+	got := runKernel(t, dir, "-k", "1", "list")
+	if got.status != cli.ExitOK || !strings.HasSuffix(got.stdout, "; clean would remove 6 of them, 86\n") {
+		t.Errorf("list: status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+
+	for _, args := range [][]string{{"-k", "1", cleanAction, "-p"}, {"-k", "1", cleanAction}} {
+		got = runKernel(t, dir, args...)
+		if got.status != cli.ExitOK || !strings.Contains(got.stdout, "\nWould remove 6 kernels, 86\n") &&
+			!strings.Contains(got.stdout, "\nRemoved 6 kernels, 86\n") {
+			t.Errorf("%q: status %d, stderr %q, stdout:\n%s", args, got.status, got.stderr, got.stdout)
+		}
+	}
+
+	if exists(t, dir, sources) || exists(t, dir, "/usr/src/linux-6.12.4-gentoo") {
+		t.Error("clean left a tree that no kernel uses")
+	}
+}
+
 // A directory of /lib/modules that is not named after a release, as a copy that someone keeps there, is no kernel.
 func TestCleanLeavesADirectoryThatIsNoKernel(t *testing.T) {
 	t.Parallel()
