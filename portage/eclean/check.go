@@ -57,7 +57,8 @@ type PackageCheck struct {
 	// Dir is PKGDIR.
 	Dir      string
 	Problems []Problem
-	// Unread are the binary packages whose checksums could not be computed.
+	// Unread are the binary packages whose checksums could not be computed, and those of the index that could not be
+	// looked for.
 	Unread []string
 	// Packages counts the binary packages, and Entries the entries of the index.
 	Packages int
@@ -104,11 +105,21 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 	for name, entries := range index {
 		check.Entries += len(entries)
 
-		if !found[name] {
-			check.Problems = append(check.Problems, Problem{
-				Name: name, Kind: ProblemMissing, Reason: "the index names it, but there is no such file",
-			})
+		if found[name] {
+			continue
 		}
+
+		// The walk leaves out the directories that it cannot read.
+		_, err = s.root.Lstat(path.Join(pkgdir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			check.Unread = append(check.Unread, name+": "+err.Error())
+
+			continue
+		}
+
+		check.Problems = append(check.Problems, Problem{
+			Name: name, Kind: ProblemMissing, Reason: "the index names it, but there is no such file",
+		})
 	}
 
 	slices.SortFunc(check.Problems, func(a, b Problem) int { return strings.Compare(a.Name, b.Name) })

@@ -255,3 +255,26 @@ func TestCheckPackagesComparesSizesAndTimesAsNumbers(t *testing.T) {
 		t.Fatalf("CheckPackages() = %q, %v", describeProblems(check.Problems), err)
 	}
 }
+
+func TestCheckPackagesTellsNoneMissingInADirectoryThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any directory")
+	}
+
+	tree := system(t)
+	binpkg(t, tree, goodPath, []byte(good), 1000)
+	tree.File(path.Join(pkgdir, "Packages"),
+		"PACKAGES: 1\nVERSION: 0\n\n"+indexEntry("app-misc/good-1", goodPath, "2", len(good), 1000))
+
+	dir := filepath.Join(tree.Dir, pkgdir, appMisc)
+	chmod(t, dir, 0)
+	t.Cleanup(func() { chmod(t, dir, 0o700) })
+
+	check, err := open(t, tree).CheckPackages(t.Context(), false)
+	if err != nil || len(check.Problems) != 0 || len(check.Unread) != 1 ||
+		!strings.HasPrefix(check.Unread[0], goodPath+": ") {
+		t.Errorf("CheckPackages() = %+v, %v; want %s unread", check, err, goodPath)
+	}
+}
