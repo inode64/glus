@@ -120,6 +120,17 @@ func bootSize(root *fsroot.Root, kernel kernels.Kernel) int64 {
 	return size
 }
 
+func (d *doctor) installedPackages(ctx context.Context) (*vdb.DB, []vdb.Package, error) {
+	database, err := vdb.Open(d.root)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	installed, err := database.Packages(ctx)
+
+	return database, installed, err
+}
+
 // eapi tells the installed packages built with an EAPI that the layout.conf of the main repository bans: Portage
 // drops the EAPIs that the tree no longer uses, and an installed package keeps its EAPI until it is built again.
 // Those of a deprecated EAPI, which the tree still uses, are only counted.
@@ -141,12 +152,7 @@ func (d *doctor) eapi(ctx context.Context) finding {
 		return found(name, stateSkipped, "the layout.conf of "+d.main.Name+" bans and deprecates no EAPI", "", nil)
 	}
 
-	database, err := vdb.Open(d.root)
-	if err != nil {
-		return unknown(name, err)
-	}
-
-	installed, err := database.Packages(ctx)
+	database, installed, err := d.installedPackages(ctx)
 	if err != nil {
 		return unknown(name, err)
 	}
@@ -191,12 +197,7 @@ type oldSlot struct {
 func (d *doctor) oldSlots(ctx context.Context) finding {
 	const name = "old-slots"
 
-	database, err := vdb.Open(d.root)
-	if err != nil {
-		return unknown(name, err)
-	}
-
-	installed, err := database.Packages(ctx)
+	database, installed, err := d.installedPackages(ctx)
 	if err != nil {
 		return unknown(name, err)
 	}
