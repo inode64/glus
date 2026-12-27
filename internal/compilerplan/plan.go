@@ -119,7 +119,7 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 			slices.ContainsFunc(families, func(family string) bool {
 				return slices.Contains(record.Compilers, family)
 			})
-		if record.Selected && strings.HasSuffix(pkg.CPV.Name, "-bin") {
+		if record.Selected && binaryRecipe(pkg) {
 			record.Blocked = "binary recipe (-bin); a source recipe must be chosen separately"
 		}
 
@@ -190,6 +190,9 @@ func selectPackages(checker *update.Checker, words, excludes []string) ([]vdb.Pa
 		return slices.ContainsFunc(excluded, func(dep atom.Dep) bool { return dep.Matches(pkg.Match()) })
 	}), nil
 }
+
+// binaryRecipe tells whether the name of pkg says that it installs prebuilt files.
+func binaryRecipe(pkg vdb.Package) bool { return strings.HasSuffix(pkg.CPV.Name, "-bin") }
 
 func exact(pkg vdb.Package) string {
 	value := "=" + pkg.CPV.String()

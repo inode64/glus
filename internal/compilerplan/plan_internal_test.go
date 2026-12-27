@@ -406,3 +406,61 @@ func TestPrebuiltFilesAreNotCompilerEvidence(t *testing.T) {
 		t.Fatalf("file built from source ignored: %+v", record)
 	}
 }
+
+// Most ebuilds save no CC, and Portage strips .comment and the debug information: without the default compiler the
+// inventory left out nearly everything that GCC built.
+func TestStrippedPackageWithoutSavedCompilerIsOfTheDefaultOne(t *testing.T) {
+	t.Parallel()
+
+	const (
+		native  = "app-misc/native-1"
+		scripts = "app-misc/scripts-1"
+		vendor  = "app-misc/vendor-bin-1"
+	)
+
+	tree := compilerTree(t)
+
+	environment, err := environments.ReadFile("testdata/default.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/usr/bin/script", "#!/bin/sh\n")
+
+	for name, file := range map[string]string{
+		native: "/usr/bin/stripped", scripts: "/usr/bin/script", vendor: "/usr/bin/stripped",
+	} {
+		tree.Installed(name, "0", nil)
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+		tree.File("/var/db/pkg/"+name+"/CONTENTS", "obj "+file+" hash 1\n")
+	}
+
+	for _, test := range []struct {
+		compiler string
+		want     []string
+	}{
+		{compiler: GCC, want: []string{"=" + native + ":0::gentoo"}},
+		{compiler: Clang, want: nil},
+	} {
+		plan, err := Build(t.Context(), tree.Root(), Options{
+			Compilers: test.compiler, Packages: []string{"=" + native, "=" + scripts, "=" + vendor},
+			Exclude: nil, IncludeUnknown: false,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		targets, err := plan.Targets()
+		if err != nil || !slices.Equal(targets, test.want) {
+			t.Fatalf("%s: targets %v, %v; want %v", test.compiler, targets, err, test.want)
+		}
+
+		record := plan.Records[0]
+		if record.Family != GCC || !record.Unknown || !slices.Equal(record.Evidence, []string{
+			"x86_64-pc-linux-gnu-gcc (default, as the saved configuration sets no compiler)",
+		}) {
+			t.Fatalf("default compiler not told as such: %+v", record)
+		}
+	}
+}

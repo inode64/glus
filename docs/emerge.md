@@ -240,6 +240,16 @@ used it. ELF `.comment` strings are displayed as hints only: linked startup
 objects can contribute GCC strings to an application built with another
 compiler. Dependencies on GCC, LLVM or libstdc++ do not establish provenance.
 
+Portage strips the files that it installs, so most packages keep no trace of
+their compiler, and most ebuilds save no `CC`. A package with native files, no
+other evidence and a saved environment that sets none of those variables counts as
+**built with the default compiler**, the `${CHOST}-gcc` that `toolchain-funcs` and
+`configure` take: a `CC` of `make.conf`, of the profile or of the ebuild would be in
+that environment. The inventory tells such evidence as the default, and still marks it
+as incomplete, because an ebuild may choose another compiler inside one of its
+phases, as those of the LLVM runtimes do. A `CC` that does not tell its family,
+such as `cc` or `hipcc`, and a `-bin` recipe leave the package indeterminate.
+
 Missing evidence is explicit. `--include-unknown` adds indeterminate packages,
 including archives and potentially scripts/data packages. It is intentionally
 conservative. Stripping, compressed or embedded payloads, external debug files,

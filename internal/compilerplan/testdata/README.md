@@ -1,7 +1,8 @@
 # Compiler inventory fixtures
 
-The `.bz2` fixtures contain only saved `CC`/`CXX` assignments (or `CHOST`
-for the indeterminate case), compressed with Python's `bz2.compress`.
+The `.bz2` fixtures contain only saved `CC`/`CXX` assignments, compressed with
+Python's `bz2.compress`. `default.bz2` has only `CHOST`, so the default compiler
+applies, and the `CC` of `unknown.bz2` does not tell the family of the compiler.
 `prebuilt.bz2` also sets `QA_PREBUILT`, as bash saves a value of several lines.
 
 The ELF fixtures are relocatable objects compiled from `sample.c`, with GCC

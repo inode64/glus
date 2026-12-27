@@ -24,6 +24,7 @@ import (
 const (
 	maxDebugBytes = 16 << 20
 	prebuiltVar   = "QA_PREBUILT"
+	chostVar      = "CHOST"
 )
 
 var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-[0-9.]+)?$`)
@@ -35,7 +36,7 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 
 	compilers := []string{"CC", "CXX", "FC", "F77"}
 
-	env, err := database.Environment(pkg, append(slices.Clone(compilers), prebuiltVar)...)
+	env, err := database.Environment(pkg, append(slices.Clone(compilers), prebuiltVar, chostVar)...)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		record.problem(err)
 	}
@@ -74,18 +75,28 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		record.Problems = append(record.Problems, record.Atom+": malformed CONTENTS entries")
 	}
 
-	slices.Sort(record.Compilers)
-
-	switch len(record.Compilers) {
-	case 0:
-		record.Family, record.Unknown = unknown, true
-	case 1:
-		record.Family = record.Compilers[0]
-	default:
-		record.Family = "mixed"
+	// The files of most packages keep no trace of their compiler once Portage strips them.
+	if record.NativeFiles > 0 && len(record.Compilers) == 0 && !binaryRecipe(pkg) {
+		record.addDefault(env, compilers)
 	}
 
+	record.classify()
+
 	return record
+}
+
+// classify names the family of the package once all its evidence is in.
+func (r *Record) classify() {
+	slices.Sort(r.Compilers)
+
+	switch len(r.Compilers) {
+	case 0:
+		r.Family, r.Unknown = unknown, true
+	case 1:
+		r.Family = r.Compilers[0]
+	default:
+		r.Family = "mixed"
+	}
 }
 
 // prebuiltFiles matches the files that patterns, the QA_PREBUILT of an ebuild, declares prebuilt: whoever compiled
@@ -128,6 +139,19 @@ func (r *Record) add(family, evidence string) {
 	if !slices.Contains(r.Evidence, evidence) {
 		r.Evidence = append(r.Evidence, evidence)
 	}
+}
+
+// addDefault adds the compiler of a package whose saved environment, env, sets none of the variables compilers: the
+// ${CHOST}-gcc that toolchain-funcs.eclass and configure take then. A compiler set in make.conf, by the profile or
+// by the ebuild would be in env. The evidence stays incomplete, because an ebuild may choose another compiler inside a
+// phase, as those of the LLVM runtimes do.
+func (r *Record) addDefault(env map[string]string, compilers []string) {
+	saved := slices.ContainsFunc(compilers, func(key string) bool { return env[key] != "" })
+	if saved || env[chostVar] == "" {
+		return
+	}
+
+	r.add(GCC, env[chostVar]+"-gcc (default, as the saved configuration sets no compiler)")
 }
 
 func (r *Record) problem(err error) { r.Problems = append(r.Problems, r.Atom+": "+err.Error()) }
