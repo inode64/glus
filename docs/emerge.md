@@ -55,6 +55,8 @@ rebuilds the package against the version that it chooses there.
 dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`
 and `--with-bdeps y` are accepted.
 
+`--root DIR` checks the system mounted at `DIR` instead of `/`.
+
 ### Rebuilds after a compiler or library update
 
 An installed package can be current and still need recompiling. For example,
