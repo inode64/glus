@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -164,7 +166,7 @@ func (e *Editor) answer(key string) bool {
 func (e *Editor) write() bool {
 	err := e.save(e.Text())
 	if err != nil {
-		e.status = "not saved: " + err.Error()
+		e.status = "not saved: " + cli.Quote(err.Error())
 
 		return false
 	}

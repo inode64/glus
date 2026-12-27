@@ -45,7 +45,7 @@ func explain(ctx context.Context, scanner *lostfiles.Scanner, name string, out *
 	}
 
 	if explanation.Expected != "" {
-		lines = append(lines, "expected: "+explanation.Expected)
+		lines = append(lines, "expected: "+cli.Quote(explanation.Expected))
 	}
 
 	lines = append(lines, reach(explanation)...)
@@ -92,7 +92,7 @@ func reach(explanation lostfiles.Explanation) []string {
 }
 
 func describeProcess(holder lostfiles.Process) string {
-	text := strconv.Itoa(holder.PID) + " " + holder.Comm + " (" + cli.Quote(holder.Exe)
+	text := strconv.Itoa(holder.PID) + " " + cli.Quote(holder.Comm) + " (" + cli.Quote(holder.Exe)
 	if holder.Script != "" {
 		text += " " + cli.Quote(holder.Script)
 	}

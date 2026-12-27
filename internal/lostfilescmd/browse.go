@@ -351,7 +351,7 @@ func (b *browser) showPackages(ctx context.Context, redraw func()) {
 
 	switch {
 	case err != nil:
-		b.status = "packages not read: " + err.Error()
+		b.status = "packages not read: " + cli.Quote(err.Error())
 	case len(names) == 0:
 		b.status = "no package uses " + dirName(dir)
 	default:
@@ -477,7 +477,7 @@ func (b *browser) edit() {
 
 	switch {
 	case err != nil:
-		b.status = "not read: " + err.Error()
+		b.status = "not read: " + cli.Quote(err.Error())
 
 		return
 	case !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0:
@@ -551,7 +551,7 @@ func (b *browser) removeSelected(ctx context.Context, redraw func()) {
 			if err != nil {
 				b.showDeletions("not deleted: "+displayName(event), []error{err}, nil)
 
-				return "not deleted: " + err.Error()
+				return "not deleted: " + cli.Quote(err.Error())
 			}
 
 			b.removed++
@@ -747,9 +747,9 @@ func deletedSummary(deleted, gone, count int, refused []error) string {
 	switch len(refused) {
 	case 0:
 	case 1:
-		text += "; not deleted: " + refused[0].Error()
+		text += "; not deleted: " + cli.Quote(refused[0].Error())
 	default:
-		text += fmt.Sprintf("; not deleted: %s (and %d more)", refused[0], len(refused)-1)
+		text += fmt.Sprintf("; not deleted: %s (and %d more)", cli.Quote(refused[0].Error()), len(refused)-1)
 	}
 
 	return text
@@ -764,21 +764,21 @@ func (b *browser) showDeletions(header string, refused []error, idle []idleNames
 	for _, err := range refused {
 		used, isUsed := errors.AsType[*lostfiles.UseError](err)
 		if !isUsed {
-			lines = append(lines, err.Error())
+			lines = append(lines, cli.Quote(err.Error()))
 
 			continue
 		}
 
 		lines = append(lines, cli.Quote(used.Path)+": "+lostfiles.ErrInUse.Error()+":")
 		for _, reason := range used.Reasons {
-			lines = append(lines, "  "+reason)
+			lines = append(lines, "  "+cli.Quote(reason))
 		}
 	}
 
 	for _, deleted := range idle {
 		lines = append(lines, cli.Quote(deleted.path)+": deleted, "+namedByIdle+":")
 		for _, reason := range deleted.unused {
-			lines = append(lines, "  "+reason)
+			lines = append(lines, "  "+cli.Quote(reason))
 		}
 	}
 
