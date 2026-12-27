@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/user"
@@ -153,19 +154,25 @@ func exitStatus(err error) (int, error) {
 	return 0, nil
 }
 
-// ownerOf is the account that owns name, with its primary group and the others.
+// ownerOf is the account that owns name, with its primary group and the others. It refuses a link that another account
+// made, unless root did: a web server that puts a link to a file of root in place of its own would have root run the
+// commands on code that it chose.
 func ownerOf(name string) (*account, error) {
-	info, err := os.Stat(name)
+	maker, err := uidOf(name, os.Lstat)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errCopy, err)
+		return nil, err
 	}
 
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return nil, fmt.Errorf("%w: no owner for %s", errCopy, name)
+	uid, err := uidOf(name, os.Stat)
+	if err != nil {
+		return nil, err
 	}
 
-	found, err := user.LookupId(strconv.FormatUint(uint64(stat.Uid), 10))
+	if maker != 0 && maker != uid {
+		return nil, fmt.Errorf("%w: %s is a link that neither root nor the owner of its target made", errCopy, name)
+	}
+
+	found, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
 	if err != nil {
 		return nil, fmt.Errorf("%w: the owner of %s: %w", errCopy, name, err)
 	}
@@ -192,7 +199,22 @@ func ownerOf(name string) (*account, error) {
 		groups = append(groups, uint32(number))
 	}
 
-	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: stat.Uid, gid: uint32(gid)}, nil
+	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: uid, gid: uint32(gid)}, nil
+}
+
+// uidOf is the user that owns name, as stat describes it.
+func uidOf(name string, stat func(string) (fs.FileInfo, error)) (uint32, error) {
+	info, err := stat(name)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errCopy, err)
+	}
+
+	owned, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, fmt.Errorf("%w: no owner for %s", errCopy, name)
+	}
+
+	return owned.Uid, nil
 }
 
 // userName is the name of the user uid, or uid itself when it is already a name.

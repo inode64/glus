@@ -3,6 +3,7 @@ package webappscmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -621,6 +622,33 @@ func TestOwnerRunsWithItsOwnGroup(t *testing.T) {
 	owner, err := ownerOf(file)
 	if err != nil || int(owner.gid) != os.Getgid() {
 		t.Errorf("owner = %+v, %v; want gid %d", owner, err, os.Getgid())
+	}
+}
+
+// A web server that owns config/ may put a link to a file of root in place of config.php, and would so have root run
+// the commands, in a directory where it chooses the code.
+func TestALinkOfTheOwnerDoesNotChooseAnotherAccount(t *testing.T) {
+	t.Parallel()
+
+	if os.Getuid() == 0 {
+		t.Skip("the links that root makes are trusted")
+	}
+
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.php")
+	vdbtest.Link(t, dir, "/config.php", "/")
+
+	owner, err := ownerOf(link)
+	if !errors.Is(err, errCopy) {
+		t.Errorf("owner = %+v, %v; want an error", owner, err)
+	}
+
+	vdbtest.File(t, dir, "/real.php", "")
+	vdbtest.Link(t, dir, "/own.php", "real.php")
+
+	owner, err = ownerOf(filepath.Join(dir, "own.php"))
+	if err != nil || owner.name != currentUser(t) {
+		t.Errorf("owner of a link to a file of its own = %+v, %v", owner, err)
 	}
 }
 

@@ -122,7 +122,8 @@ after:
 * `step`: `major` to upgrade one major version at a time; `any`, the default,
   to go to the newest version at once.
 * `run_as_owner_of`: a file of the copy, relative to its directory, whose owner
-  runs `before` and `after`, with its groups and home.
+  runs `before` and `after`, with its groups and home. A link that an account
+  other than root made to a file that is not its own fails the upgrade.
 * `before`, `after`: shell commands, one per item, run with `/bin/sh -c`.
 * `config`: `true` to run `emerge --config` after each update of the package.
 * `commands`: shell commands, one per item, run as root in `/` after each update
