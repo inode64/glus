@@ -25,6 +25,9 @@ const (
 // escapes, as the line feeds of a SRC_URI that spans lines.
 var assignment = regexp.MustCompile(`^(?:declare\s+-\S+\s+|declare\s+|export\s+)?([^=\s]+)=(\$'|["']?)(.*)$`)
 
+// function is the line that opens a function of a saved environment.
+var function = regexp.MustCompile(`^\S+ \(\) ?$`)
+
 // Environment reads variables of the environment that Portage saved when it installed pkg, as Portage reads those
 // that it keeps no file of, such as SRC_URI: each value as written, without its quotes, and a variable that the
 // environment does not set missing from the result. A value that bash escaped, which Portage leaves so, is as the
@@ -49,11 +52,17 @@ func (db *DB) Environment(pkg Package, names ...string) (map[string]string, erro
 	return environmentValues(strings.Split(string(data), "\n"), names), nil
 }
 
-// environmentValues are the values of the variables names that lines set; the last setting wins.
+// environmentValues are the values of the variables names that lines set; the last setting wins. Portage saves the
+// functions after all the variables, and the text of a here-document in one, such as the settings of a makefile, may
+// look like an assignment: the first function ends the reading.
 func environmentValues(lines, names []string) map[string]string {
 	values := map[string]string{}
 
 	for index := 0; index < len(lines); index++ {
+		if function.MatchString(lines[index]) {
+			break
+		}
+
 		match := assignment.FindStringSubmatch(lines[index])
 		if match == nil {
 			continue
