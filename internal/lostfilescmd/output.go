@@ -229,7 +229,7 @@ func (o *output) event(event lostfiles.Event) error {
 	case lostfiles.EventSkippedMount:
 		return o.note("skipped " + cli.Quote(event.Path) + " (" + event.Reason + " mount)")
 	case lostfiles.EventError:
-		return o.note(event.Err.Error())
+		return o.note(cli.Quote(event.Err.Error()))
 	default:
 		return nil
 	}

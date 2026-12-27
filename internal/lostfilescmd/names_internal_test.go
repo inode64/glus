@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +80,30 @@ func TestExplainQuotesTheNamesThatAUserChose(t *testing.T) {
 		if stdout.String() != want {
 			t.Errorf("explain() with AcceptOpen %t = %q; want %q", accept, stdout.String(), want)
 		}
+	}
+}
+
+func TestScanQuotesTheDirectoriesThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any directory")
+	}
+
+	dir, mountinfo := lostfilestest.Tree(t)
+	vdbtest.Dir(t, dir, heldFile)
+
+	err := os.Chmod(filepath.Join(dir, heldFile), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), []string{rootFlag, dir, "--expand"}, &stdout, &stderr, mountinfo)
+	if want := `/usr/bin/a\x1b[2J: permission denied'` + "\n"; status != cli.ExitIncomplete ||
+		!strings.Contains(stderr.String(), want) || strings.Contains(stderr.String(), "\x1b") {
+		t.Errorf("lostfiles = %d, stderr %q; want %q", status, stderr.String(), want)
 	}
 }
 
