@@ -12,6 +12,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -188,7 +189,7 @@ func Plural(count int, one, many string) string {
 // Quote returns name unchanged when a terminal shows it as is, and otherwise in the $'…' form of bash, which
 // spells control characters and bytes that are not UTF-8 as escapes.
 func Quote(name string) string {
-	if utf8.ValidString(name) && !strings.ContainsFunc(name, isControl) {
+	if utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl) {
 		return name
 	}
 
@@ -203,9 +204,11 @@ func Quote(name string) string {
 			quoted = append(quoted, hexByte(name[position])...)
 		case char == '\'' || char == '\\':
 			quoted = append(quoted, '\\', name[position])
-		case isControl(char):
-			quoted = append(quoted, `\x`...)
-			quoted = append(quoted, hexByte(name[position])...)
+		case unicode.IsControl(char):
+			for _, value := range []byte(name[position : position+size]) {
+				quoted = append(quoted, `\x`...)
+				quoted = append(quoted, hexByte(value)...)
+			}
 		default:
 			quoted = append(quoted, name[position:position+size]...)
 		}
@@ -214,10 +217,6 @@ func Quote(name string) string {
 	}
 
 	return string(append(quoted, '\''))
-}
-
-func isControl(char rune) bool {
-	return char < ' ' || char == 0x7f
 }
 
 func hexByte(value byte) string {

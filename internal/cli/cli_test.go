@@ -97,6 +97,20 @@ func TestShellWordQuotesWhatTheShellInterprets(t *testing.T) {
 	}
 }
 
+func TestQuoteEscapesWhatATerminalObeys(t *testing.T) {
+	t.Parallel()
+
+	// U+009B starts a control sequence by itself, as ESC [ does.
+	for name, want := range map[string]string{
+		"plain name": "plain name", "año": "año", "a\nb'": `$'a\x0ab\''`, "a\x7f": `$'a\x7f'`, "a\xff": `$'a\xff'`,
+		"a\u009b2Jé": `$'a\xc2\x9b2Jé'`,
+	} {
+		if got := cli.Quote(name); got != want {
+			t.Errorf("Quote(%q) = %s; want %s", name, got, want)
+		}
+	}
+}
+
 func TestCheckStatusPutsWhatWasNotCheckedFirst(t *testing.T) {
 	t.Parallel()
 
