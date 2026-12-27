@@ -30,6 +30,7 @@ const (
 	releaseFile = "include/config/kernel.release"
 	// releaseLimit bounds what is read of a file that holds a release.
 	releaseLimit = 4096
+	efiSuffix    = ".efi"
 )
 
 // Kernel is a release of the kernel and the paths of the tree that hold it.
@@ -41,7 +42,7 @@ type Kernel struct {
 	// modules leads to, or one whose build records its release.
 	Sources string
 	// Boot are the files of /boot named after the release: its image, System.map, config and initramfs, and the
-	// .old copies that make install keeps of them.
+	// .old copies that make install keeps of them, or the -old.efi one that installkernel keeps.
 	Boot []string
 	// Links are the links of /boot that lead to one of its files, such as vmlinuz and vmlinuz.old.
 	Links []string
@@ -50,10 +51,12 @@ type Kernel struct {
 }
 
 // HasImage tells whether /boot holds the image of the kernel, without which it does not boot, as one built and not
-// installed. The .old copy that make install keeps of the image before does not count.
+// installed. The copy that ImageRelease leaves out does not count.
 func (k *Kernel) HasImage() bool {
 	return slices.ContainsFunc(k.Boot, func(name string) bool {
-		return bootfiles.IsImage(path.Base(name)) && !strings.HasSuffix(name, ".old")
+		_, isImage := ImageRelease(path.Base(name))
+
+		return isImage
 	})
 }
 
@@ -153,7 +156,8 @@ func linkRelease(root *fsroot.Root, name string) (string, bool) {
 }
 
 // BootRelease is the release that the name of a file of /boot holds, such as 6.12.9-gentoo for vmlinuz-6.12.9-gentoo,
-// initramfs-6.12.9-gentoo.img.old or kernel-genkernel-x86_64-6.12.9-gentoo, and whether it names one.
+// initramfs-6.12.9-gentoo.img.old or kernel-genkernel-x86_64-6.12.9-gentoo, and whether it names one. installkernel
+// ends the name of a unified kernel image in .efi, as vmlinuz-6.12.9-gentoo.efi, and that of its copy in -old.efi.
 func BootRelease(name string) (string, bool) {
 	for _, prefix := range bootPrefixes() {
 		release, found := strings.CutPrefix(name, prefix)
@@ -166,6 +170,10 @@ func BootRelease(name string) (string, bool) {
 			_, release, _ = strings.Cut(rest, "-")
 		}
 
+		if unified, isEFI := strings.CutSuffix(release, efiSuffix); isEFI {
+			release = strings.TrimSuffix(unified, "-old")
+		}
+
 		release = strings.TrimSuffix(strings.TrimSuffix(release, ".old"), ".img")
 		if isRelease(release) {
 			return release, true
@@ -173,6 +181,16 @@ func BootRelease(name string) (string, bool) {
 	}
 
 	return "", false
+}
+
+// ImageRelease is the release of the kernel whose image is the file name of /boot, and whether it is one. The copies
+// that make install and installkernel keep of the image before, in .old or -old.efi, are not.
+func ImageRelease(name string) (string, bool) {
+	if !bootfiles.IsImage(name) || strings.HasSuffix(name, ".old") || strings.HasSuffix(name, "-old"+efiSuffix) {
+		return "", false
+	}
+
+	return BootRelease(name)
 }
 
 // isRelease tells whether name may be a release of the kernel, which begins with the number of its version.

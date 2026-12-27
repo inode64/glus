@@ -459,6 +459,33 @@ func TestCleanNeedsTheKernelsOfBoot(t *testing.T) {
 	}
 }
 
+func TestCleanKeepsTheModulesOfTheUnifiedImages(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", newest+"\n")
+	vdbtest.File(t, dir, mountInfo, "")
+	vdbtest.Install(t, dir, "sys-kernel/gentoo-sources-6.12.5", "6.12.5", "dir /usr/src/linux-6.12.5-gentoo")
+
+	for _, release := range []string{newest, previous, running} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release+".efi", "kernel")
+		vdbtest.File(t, dir, modules+release+"/kernel/a.ko", "module")
+	}
+
+	const want = `6.12.5-gentoo: kept: running, among the 2 newest
+6.12.4-gentoo: kept: among the 2 newest
+Would remove 6.12.3-gentoo:
+  /boot/vmlinuz-6.12.3-gentoo.efi (6)
+  /lib/modules/6.12.3-gentoo (6)
+Would remove 1 kernel, 12
+`
+
+	got := runKernel(t, dir, "clean", "-p")
+	if got.status != cli.ExitOK || got.stdout != want {
+		t.Errorf("status %d, stderr %q, stdout:\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
+	}
+}
+
 func TestCleanNeedsTheRunningKernel(t *testing.T) {
 	t.Parallel()
 

@@ -238,3 +238,18 @@ func TestAReplacedKernelIsTold(t *testing.T) {
 		t.Errorf("without /proc: %+v", got)
 	}
 }
+
+func TestTheNewestKernelMayBeAUnifiedImage(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	// The last one is the copy that installkernel keeps of the image before.
+	for _, release := range []string{oldKernel, currentKernel, "7.0.0-gentoo-old"} {
+		write(t, filepath.Join(root, "boot", "vmlinuz-"+release+".efi"), "")
+	}
+
+	if got := stale.ReadKernel(root).Newest; got != currentKernel {
+		t.Errorf("newest %q; want %s", got, currentKernel)
+	}
+}

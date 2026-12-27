@@ -17,6 +17,8 @@ func TestBootReleaseReadsTheNamesOfBoot(t *testing.T) {
 		"vmlinuz-" + release:                 release,
 		"initramfs-" + release + ".img.old":  release,
 		"kernel-genkernel-x86_64-" + release: release,
+		"vmlinuz-" + release + ".efi":        release,
+		"vmlinuz-" + release + "-old.efi":    release,
 		"System.map-6.1.0-gentoo-dist":       "6.1.0-gentoo-dist",
 		"initrd.img-6.6.1":                   "6.6.1",
 		"vmlinuz":                            "",

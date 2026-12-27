@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/inode64/glus/internal/bootfiles"
 	"github.com/inode64/glus/internal/kernels"
 )
 
@@ -255,22 +254,12 @@ func ReadKernel(root string) Kernel {
 	return kernel
 }
 
-// bootReleases are the releases of the kernels in dir, named after a prefix of bootfiles.ImagePrefixes, as
-// vmlinuz-RELEASE, or kernel-genkernel-ARCH-RELEASE. The copies of make install, RELEASE.old, are left out.
+// bootReleases are the releases of the kernels whose images dir holds.
 func bootReleases(dir string) []string {
 	var releases []string
 
 	for _, name := range names(dir) {
-		for _, prefix := range bootfiles.ImagePrefixes() {
-			release, found := strings.CutPrefix(name, prefix)
-			if !found || strings.HasSuffix(release, ".old") {
-				continue
-			}
-
-			if rest, genkernel := strings.CutPrefix(release, "genkernel-"); genkernel {
-				_, release, _ = strings.Cut(rest, "-")
-			}
-
+		if release, isImage := kernels.ImageRelease(name); isImage {
 			releases = append(releases, release)
 		}
 	}

@@ -23,7 +23,9 @@ the paths named after it:
 * the files of `/boot` that `make install`, `installkernel`, `dracut`, `ugrd`
   and `genkernel` write: `vmlinuz-`, `kernel-`, `bzImage-`, `System.map-`,
   `config-`, `initramfs-` and `initrd-`, with the `.old` copies that
-  `make install` keeps;
+  `make install` keeps, and the unified kernel images that `installkernel`
+  leaves there without an `EFI/Linux` directory, as
+  `vmlinuz-6.12.58-gentoo.efi`, with their `-old.efi` copies;
 * its directory of `/lib/modules`; one that is not named after a release, such
   as `backup`, is not a kernel, and `clean` leaves it;
 * the source tree of `/usr/src` it was built from: the one that the `build`
