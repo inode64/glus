@@ -24,6 +24,8 @@ const (
 	stepCompleted = "completed"
 	stepSkipped   = "skipped"
 	stepFailed    = "failed"
+	// stepInterrupted is the state of what a signal stopped.
+	stepInterrupted = "interrupted"
 	// Programs that several steps run.
 	emergeProgram     = "emerge"
 	emaintProgram     = "emaint"

@@ -45,13 +45,14 @@ func TestTheSummaryTellsTheWarningsAndErrorsOfThePackages(t *testing.T) {
 
 	want = append(want, "    … 4 more lines", "Packages with other messages: 1 (see messages.txt)")
 
-	if got := messageSummary(text); !slices.Equal(got, want) {
+	if got := messageSummary(text, palette{}); !slices.Equal(got, want) {
 		t.Errorf("summary\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
-	if got := messageSummary("not a summary.log\n" + entry("app-misc/quiet-1", "LOG: postinst", "ok")); !slices.Equal(
-		got, []string{"Packages with other messages: 1 (see messages.txt)"},
-	) {
+	want = []string{"Packages with other messages: 1 (see messages.txt)"}
+	text = "not a summary.log\n" + entry("app-misc/quiet-1", "LOG: postinst", "ok")
+
+	if got := messageSummary(text, palette{}); !slices.Equal(got, want) {
 		t.Errorf("summary %q", got)
 	}
 }

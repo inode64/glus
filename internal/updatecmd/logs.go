@@ -134,7 +134,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	switch status {
 	case 0:
 	case hangupStatus, interruptStatus, terminateStatus:
-		state = "interrupted"
+		state = stepInterrupted
 	default:
 		state = stepFailed
 	}
@@ -153,15 +153,17 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	}
 
 	failures, heads := j.failureSummary()
-	j.notes = concat(failures, memory, j.collectMessages(), news, j.staleSummary())
-	text := j.summary(state, status)
+	j.notes = concat(failures, memory, j.collectMessages(), news, j.run.colors.problems(j.staleSummary()))
+	colored := j.summary(state, status)
+	// Only a terminal shows the colors: not the file, nor the mail and the check that get the text.
+	text := escapes.ReplaceAllString(colored, "")
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)
 	if err != nil {
 		j.run.error("Unable to write the summary: " + err.Error())
 	}
 
-	say(j.run.out, text)
+	say(j.run.out, colored)
 	j.notify(ctx, status, heads)
 	j.finishCheck(ctx, status, text)
 	j.pruneLogs()
@@ -179,34 +181,91 @@ func (j *job) summary(state string, status int) string {
 	// Whatever did not complete and was not skipped failed or was interrupted.
 	failed := len(j.records) - counts[stepCompleted] - counts[stepSkipped]
 
+	colors := j.run.colors
+
+	problems := fmt.Sprintf("failed/interrupted: %d", failed)
+	if failed > 0 {
+		problems = colors.paint(colors.red, problems)
+	}
+
 	lines := []string{
-		fmt.Sprintf("%s on %s: %s (exit %d)", j.set.title(), hostName(), state, status),
+		colors.paint(
+			j.stateColor(state),
+			fmt.Sprintf("%s on %s: %s (exit %d)", j.set.title(), hostName(), state, status),
+		),
 		fmt.Sprintf("Duration: %ds", int(time.Since(j.started).Seconds())),
-		fmt.Sprintf("Completed: %d; failed/interrupted: %d; skipped: %d", counts[stepCompleted], failed,
-			counts[stepSkipped]),
+		fmt.Sprintf("Completed: %d; %s; skipped: %d", counts[stepCompleted], problems, counts[stepSkipped]),
 		"Logs: " + j.run.logs,
 	}
 
 	if len(j.unmountFailed) > 0 {
-		lines = append(lines, "Still mounted: "+strings.Join(j.unmountFailed, " "))
+		lines = append(lines, colors.paint(colors.red, "Still mounted: "+strings.Join(j.unmountFailed, " ")))
 	}
 
-	for _, result := range j.records {
-		lines = append(lines, fmt.Sprintf("  %s: %s (%ds, exit %d)", result.state, result.title, result.seconds,
-			result.status))
-	}
-
-	if len(j.run.commands) > 0 {
-		lines = append(lines, "Commands:")
-
-		for _, command := range j.run.commands {
-			lines = append(lines, fmt.Sprintf("  %s: %ds, exit %d", command.label, command.seconds, command.status))
-		}
-	}
-
-	lines = append(lines, j.notes...)
+	lines = concat(lines, j.stepLines(), j.commandLines(), j.notes)
 
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// stateColor is the color of what ended in state: that of a problem, or green.
+func (j *job) stateColor(state string) string {
+	switch state {
+	case stepFailed:
+		return j.run.colors.red
+	case stepInterrupted:
+		return j.run.colors.yellow
+	default:
+		return j.run.colors.green
+	}
+}
+
+// stepLines tell how each step ended: whole in color those that did not end well, to find them among the others.
+func (j *job) stepLines() []string {
+	colors := j.run.colors
+	lines := make([]string, 0, len(j.records))
+
+	for _, result := range j.records {
+		state, rest := result.state, fmt.Sprintf(": %s (%ds, exit %d)", result.title, result.seconds, result.status)
+
+		switch state {
+		case stepCompleted:
+			state = colors.paint(colors.green, state)
+		case stepSkipped:
+		default:
+			state, rest = colors.paint(j.stateColor(state), state+rest), ""
+		}
+
+		lines = append(lines, "  "+state+rest)
+	}
+
+	return lines
+}
+
+// commandLines tell how each command ended: in red those that failed, or in yellow when their step ended well, as with
+// a download that passed when retried.
+func (j *job) commandLines() []string {
+	if len(j.run.commands) == 0 {
+		return nil
+	}
+
+	colors := j.run.colors
+	lines := []string{"Commands:"}
+
+	for _, command := range j.run.commands {
+		line := fmt.Sprintf("%s: %ds, exit %d", command.label, command.seconds, command.status)
+
+		switch {
+		case command.status == 0:
+		case j.stepPassed(command.step):
+			line = colors.paint(colors.yellow, line)
+		default:
+			line = colors.paint(colors.red, line)
+		}
+
+		lines = append(lines, "  "+line)
+	}
+
+	return lines
 }
 
 // pruneLogs removes old runs of the command: those older than the retention, then all but the newest of the

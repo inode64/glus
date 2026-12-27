@@ -156,6 +156,7 @@ func partKills(kills []oomKill) ([]oomKill, []oomKill) {
 // many jobs of make to give their packages. The others count too: they tell who took the memory.
 func (j *job) oomSummary() []string {
 	ofBuild, others := partKills(j.oomKilled)
+	colors := j.run.colors
 
 	var lines []string
 
@@ -166,13 +167,14 @@ func (j *job) oomSummary() []string {
 			line += ", and glus built again without packages in parallel"
 		}
 
-		lines = append(lines, line+"; lower MAKEOPTS for the heaviest packages in /etc/portage/package.env")
+		line += "; lower MAKEOPTS for the heaviest packages in /etc/portage/package.env"
+		lines = append(lines, colors.paint(colors.red, line))
 		lines = concat(lines, j.killLines(ofBuild), j.jobsAdvice(ofBuild))
 	}
 
 	if len(others) > 0 {
-		lines = append(lines, "The OOM killer killed "+cli.Plural(len(others), "process", "processes")+
-			" of other programs during the builds:")
+		lines = append(lines, colors.paint(colors.yellow, "The OOM killer killed "+
+			cli.Plural(len(others), "process", "processes")+" of other programs during the builds:"))
 		lines = append(lines, j.killLines(others)...)
 	}
 

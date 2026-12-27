@@ -82,7 +82,7 @@ func (j *job) collectMessages() []string {
 		j.run.warn("Unable to keep the messages of the packages: " + err.Error())
 	}
 
-	return messageSummary(text)
+	return messageSummary(text, j.run.colors)
 }
 
 // newMessages is what summary.log at path gained since it was the file marked, offset bytes long. Portage has
@@ -148,14 +148,14 @@ type packageMessages struct {
 
 // messageSummary words the warnings and errors of the messages for the summary, a few lines for each package,
 // and counts the packages that told something else.
-func messageSummary(text string) []string {
+func messageSummary(text string, colors palette) []string {
 	var parser messageParser
 
 	for line := range strings.Lines(text) {
 		parser.read(strings.TrimRight(line, "\n"))
 	}
 
-	return wordMessages(parser.packages)
+	return wordMessages(parser.packages, colors)
 }
 
 // messageParser reads summary.log line by line.
@@ -206,7 +206,8 @@ func serious(kind string) bool {
 	return kind == "WARN" || kind == "ERROR"
 }
 
-func wordMessages(packages []*packageMessages) []string {
+// wordMessages words the messages of packages, those that tell an error in red and the others in yellow.
+func wordMessages(packages []*packageMessages, colors palette) []string {
 	var (
 		lines []string
 		quiet int
@@ -225,7 +226,12 @@ func wordMessages(packages []*packageMessages) []string {
 			lines = []string{"Package warnings and errors (all their messages are in " + messagesFile + "):"}
 		}
 
-		lines = append(lines, "  "+pkg.cpv+" ("+strings.Join(pkg.where, ", ")+")")
+		color := colors.yellow
+		if slices.ContainsFunc(pkg.where, func(where string) bool { return strings.HasPrefix(where, "ERROR") }) {
+			color = colors.red
+		}
+
+		lines = append(lines, "  "+colors.paint(color, pkg.cpv+" ("+strings.Join(pkg.where, ", ")+")"))
 		for _, line := range pkg.lines[:min(len(pkg.lines), messageLines)] {
 			lines = append(lines, "    "+line)
 		}

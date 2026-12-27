@@ -43,6 +43,21 @@ type palette struct {
 	reset, red, green, yellow string
 }
 
+// paint is text in color, one of those of the palette.
+func (p palette) paint(color, text string) string {
+	return color + text + p.reset
+}
+
+// problems are lines that tell what somebody has to do, in yellow.
+func (p palette) problems(lines []string) []string {
+	painted := make([]string, len(lines))
+	for index, line := range lines {
+		painted[index] = p.paint(p.yellow, line)
+	}
+
+	return painted
+}
+
 // commandFlags change how command runs one: pretendSafe runs it in pretend mode too, discard keeps its output off
 // the terminal, in the log alone.
 type commandFlags struct {

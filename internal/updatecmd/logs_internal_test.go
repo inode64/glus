@@ -119,6 +119,96 @@ else printf '\033[32mcolored output\033[0m\n'; fi`)
 	}
 }
 
+func TestTheSummaryShowsTheProblemsInColorOnTheTerminalAlone(t *testing.T) {
+	t.Parallel()
+
+	const (
+		red, green, yellow = "\x1b[1;31m", "\x1b[1;32m", "\x1b[1;33m"
+		reset              = "\x1b[0m"
+	)
+
+	run := func(status int) (string, string) {
+		fix := killedFixture(t, "", compilerKilled(t)+otherKilled(t), 2, status)
+		got := fix.run(t, packagesOnlyFlag, "app-misc/heavy app-misc/light", noSec, "--color=true", quietFlag)
+		assertStatus(t, got, status)
+
+		plain := fix.runFile(t, summaryTx)
+		assertLacks(t, plain, "\x1b")
+
+		// The colors are all the difference.
+		if shown := escapes.ReplaceAllString(got.stdout, ""); !strings.HasSuffix(shown, plain) {
+			t.Errorf("shown %q, and the file has %q", shown, plain)
+		}
+
+		return got.stdout, plain
+	}
+
+	shown, plain := run(1)
+	headline, _, _ := strings.Cut(plain, "\n")
+
+	assertContains(t, shown, red+headline+reset+"\n")
+	assertContains(t, shown, "; "+red+"failed/interrupted: 1"+reset+"; ")
+	assertContains(t, shown, "\n  "+red+"failed: ")
+	assertContains(t, shown, "exit 1"+reset+"\n")
+	assertContains(t, shown, "\n"+red+memorySummary+"1 process")
+	assertContains(t, shown, "\n"+yellow+"The OOM killer killed 1 process of other programs")
+
+	shown, plain = run(0)
+	headline, _, _ = strings.Cut(plain, "\n")
+
+	assertContains(t, shown, green+headline+reset+"\n")
+	assertContains(t, shown, "; failed/interrupted: 0; ")
+	assertContains(t, shown, "\n  "+green+stepCompleted+reset+": ")
+	assertLacks(t, shown, red+"failed", red+"GLUS")
+}
+
+func TestTheColorsTellAnErrorFromAWarningAndARetryFromAFailure(t *testing.T) {
+	t.Parallel()
+
+	colors := palette{reset: "<>", red: "<red>", green: "<green>", yellow: "<yellow>"}
+
+	var command job
+
+	command.run = newRunner(io.Discard, io.Discard, nil)
+	command.run.colors = colors
+	command.records = []stepRecord{
+		{state: stepCompleted, title: "one", index: 0, status: 0, seconds: 1},
+		{state: stepInterrupted, title: "two", index: 1, status: 130, seconds: 1},
+		{state: stepSkipped, title: "three", index: 2, status: 0, seconds: 0},
+	}
+
+	for _, item := range []struct {
+		step   string
+		status int
+	}{{step: "0", status: 1}, {step: "1", status: 130}, {step: "0", status: 0}} {
+		var record commandRecord
+
+		record.label, record.step, record.status = emergeFn, item.step, item.status
+		command.run.commands = append(command.run.commands, record)
+	}
+
+	want := []string{
+		"  <green>completed<>: one (1s, exit 0)", "  <yellow>interrupted: two (1s, exit 130)<>",
+		"  skipped: three (0s, exit 0)", "Commands:", "  <yellow>emerge: 0s, exit 1<>", "  <red>emerge: 0s, exit 130<>",
+		"  emerge: 0s, exit 0",
+	}
+	if got := concat(command.stepLines(), command.commandLines()); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+
+	messages := entry("app-misc/bad-1", "WARN: setup", "first") + entry("app-misc/bad-1", "ERROR: postinst", "second") +
+		entry("app-misc/fair-1", "WARN: postinst", "third")
+
+	want = []string{
+		"Package warnings and errors (all their messages are in " + messagesFile + "):",
+		"  <red>app-misc/bad-1 (WARN: setup, ERROR: postinst)<>", "    first", "    second",
+		"  <yellow>app-misc/fair-1 (WARN: postinst)<>", "    third",
+	}
+	if got := messageSummary(messages, colors); !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
 // oldRun is a finished run of glus in the log directory, from hours ago.
 func oldRun(t *testing.T, fix *fixture, name string, marked, finished bool, age time.Duration) {
 	t.Helper()

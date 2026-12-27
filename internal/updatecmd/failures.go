@@ -129,14 +129,15 @@ func (j *job) failureSummary() ([]string, []string) {
 		return nil, nil
 	}
 
-	lines := []string{"Failures (the logs of the commands tell the rest):"}
+	colors := j.run.colors
+	lines := []string{colors.paint(colors.red, "Failures (the logs of the commands tell the rest):")}
 	heads := make([]string, 0, len(found))
 
 	for index := range found {
 		item := &found[index]
 		item.classify()
 		head := item.head()
-		lines = append(lines, "  "+head)
+		lines = append(lines, "  "+colors.paint(colors.red, head))
 
 		if len(heads) < slackFailures {
 			heads = append(heads, head)

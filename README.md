@@ -410,6 +410,12 @@ they use binary packages when the `PKGDIR` that Portage resolves has a
 for plain-text logs and Healthchecks. `--color auto` does the same when output
 is not a terminal.
 
+With color, the summary that ends a run shows in red what failed: the run itself,
+its steps and commands, the packages, those with error messages, what is still
+mounted and the builds that ran out of memory. In yellow are what was interrupted
+or passed only when retried, the packages with warnings and what waits for a restart
+or a reboot. `summary.txt`, the email and Healthchecks get the same text without color.
+
 Each execution creates a private directory under `/var/log/glus`, named
 `run-<UTC timestamp>-<unique suffix>`; those of `glus sync`, `glus clean`,
 `glus maintain` and `glus clients` start with the name of the command instead of
