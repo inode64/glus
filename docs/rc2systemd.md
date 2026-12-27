@@ -33,6 +33,9 @@ or of the BMC: the system may start without its network.
    `/etc/adjtime`, `/etc/modules-load.d/openrc.conf` and
    `/etc/modprobe.d/openrc.conf`, a link to `/etc/sysctl.conf`, and
    `/etc/machine-id`, without which systemd takes the start for the first one.
+   Of the lists of modules and options that `/etc/conf.d/modules` gives for a
+   version of the kernel, such as `modules_6_12`, it keeps those that OpenRC
+   takes for the kernel that runs: systemd has one list for all kernels.
    With scripts in `/etc/local.d`, it writes `openrc-local.service`, which runs
    them.
 2. Enables the units of the services that OpenRC starts: those in the runlevels

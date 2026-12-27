@@ -1,6 +1,7 @@
 package rc2systemdcmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
@@ -227,7 +229,11 @@ func (s *system) clock() ([]setting, error) {
 
 // modules gives the modules to load, and their options.
 func (s *system) modules() ([]setting, error) {
-	const service = "modules"
+	const (
+		service = "modules"
+		prefix  = "module_"
+		suffix  = "_args"
+	)
 
 	vars, err := s.conf(service)
 	if err != nil || !s.starts(service) {
@@ -237,8 +243,9 @@ func (s *system) modules() ([]setting, error) {
 	var list []setting
 
 	from := path.Join(initsys.Settings, service)
+	release := kernels.Running(s.root)
 
-	if names := strings.Fields(vars[service]); len(names) > 0 {
+	if names := strings.Fields(versioned(vars, service, release)); len(names) > 0 {
 		list = append(list, setting{
 			name: "/etc/modules-load.d/openrc.conf", content: strings.Join(names, "\n") + "\n", target: "", from: from,
 		})
@@ -247,11 +254,21 @@ func (s *system) modules() ([]setting, error) {
 	var options []string
 
 	for _, key := range sortedKeys(vars) {
-		module, found := strings.CutPrefix(strings.TrimSuffix(key, "_args"), "module_")
-		if found && strings.HasSuffix(key, "_args") && vars[key] != "" {
-			options = append(options, "options "+module+" "+vars[key]+"\n")
+		// After the suffix comes the version of the kernel, if any.
+		module, _, hasArgs := strings.Cut(key, suffix)
+
+		module, found := strings.CutPrefix(module, prefix)
+		if !hasArgs || !found {
+			continue
+		}
+
+		if args := versioned(vars, prefix+module+suffix, release); args != "" {
+			options = append(options, "options "+module+" "+args+"\n")
 		}
 	}
+
+	// The variables of the versions of a module follow each other, and all give the same line.
+	options = slices.Compact(options)
 
 	if len(options) > 0 {
 		list = append(list, setting{
@@ -260,6 +277,22 @@ func (s *system) modules() ([]setting, error) {
 	}
 
 	return slices.DeleteFunc(list, func(item setting) bool { return !s.lacks(item.name) }), nil
+}
+
+// versioned is the value that the service modules of OpenRC takes from vars for the variable name with the kernel
+// release, as 6.12.9-gentoo: that of name_6_12_9_gentoo, name_6_12_9, name_6_12 or name_6, the first that has one,
+// or else that of name.
+func versioned(vars map[string]string, name, release string) string {
+	valueOf := func(version string) string { return vars[name+"_"+notWord.ReplaceAllString(version, "_")] }
+
+	value := valueOf(release)
+	version, _, _ := strings.Cut(release, "-")
+
+	for found := true; found && value == ""; version, _, found = strings.CutLast(version, ".") {
+		value = valueOf(version)
+	}
+
+	return cmp.Or(value, vars[name])
 }
 
 // sysctl links sysctl.conf, which systemd does not read, from a directory that it reads.

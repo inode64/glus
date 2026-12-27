@@ -83,6 +83,29 @@ func TestSettingsFollowTheFilesOfOpenRC(t *testing.T) {
 	}
 }
 
+func TestModulesOfTheKernelThatRunsAreKept(t *testing.T) {
+	t.Parallel()
+
+	// OpenRC takes the variable of the most specific version of the kernel that runs, 6.12.58-gentoo.
+	fix := newFixture(t)
+	fix.install(t, "sys-apps/openrc-0.64.5", "", initsys.Scripts+"/modules")
+	fix.start(t, "boot", "modules")
+	fix.tree.File("/etc/conf.d/modules", "modules=\"dummy\"\nmodules_6=\"loop\"\nmodules_6_12=\"nct6775 loop\"\n"+
+		"modules_6_1=\"tun\"\nmodule_loop_args=\"max_loop=8\"\nmodule_loop_args_6_12_58_gentoo=\"max_loop=64\"\n"+
+		"module_nct6775_args_6=\"fan_debounce=1\"\nmodule_tun_args_5_15=\"old=1\"\n")
+
+	found := fix.settings(t)
+
+	for name, want := range map[string]string{
+		"/etc/modules-load.d/openrc.conf": "nct6775\nloop\n",
+		"/etc/modprobe.d/openrc.conf":     "options loop max_loop=64\noptions nct6775 fan_debounce=1\n",
+	} {
+		if found[name].content != want {
+			t.Errorf("%s = %q; want %q", name, found[name].content, want)
+		}
+	}
+}
+
 func TestSettingsLeaveWhatTheSystemHas(t *testing.T) {
 	t.Parallel()
 
