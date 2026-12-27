@@ -5,11 +5,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-)
 
-// maxEdits bounds the work of Compare: past it, everything between the first and the last common lines is one
-// block, taken or kept whole. The memory of a diff grows with the square of its edits.
-const maxEdits = 1000
+	"znkr.io/diff"
+)
 
 // Kinds of the lines of a unified diff.
 const (
@@ -39,116 +37,17 @@ type Line struct {
 	Kind  byte
 }
 
-// Compare finds where update differs from current, line by line, with as few changed lines as possible. A last line
-// without "\n" differs from the same line with one, as diff tells.
+// Compare finds where update differs from current, line by line, with few changed lines: as few as possible unless
+// the files are very large. A last line without "\n" differs from the same line with one, as diff tells.
 func Compare(current, update []byte) Diff {
-	diff := Diff{Old: splitLines(current), New: splitLines(update), Blocks: nil}
+	compared := Diff{Old: splitLines(current), New: splitLines(update), Blocks: nil}
 
-	start := 0
-	for start < len(diff.Old) && start < len(diff.New) && diff.Old[start] == diff.New[start] {
-		start++
+	for _, hunk := range diff.Hunks(compared.Old, compared.New, diff.Context(0)) {
+		compared.Blocks = append(compared.Blocks,
+			Block{OldStart: hunk.PosX, OldEnd: hunk.EndX, NewStart: hunk.PosY, NewEnd: hunk.EndY})
 	}
 
-	oldEnd, newEnd := len(diff.Old), len(diff.New)
-	for oldEnd > start && newEnd > start && diff.Old[oldEnd-1] == diff.New[newEnd-1] {
-		oldEnd, newEnd = oldEnd-1, newEnd-1
-	}
-
-	// Without a shortest diff within maxEdits, no line between start and the ends is matched.
-	matches, _ := shortestMatches(diff.Old[start:oldEnd], diff.New[start:newEnd])
-	oldAt, newAt := start, start
-
-	for _, match := range matches {
-		oldLine, newLine := match[0]+start, match[1]+start
-		if oldLine > oldAt || newLine > newAt {
-			diff.Blocks = append(diff.Blocks, Block{OldStart: oldAt, OldEnd: oldLine, NewStart: newAt, NewEnd: newLine})
-		}
-
-		oldAt, newAt = oldLine+1, newLine+1
-	}
-
-	if oldEnd > oldAt || newEnd > newAt {
-		diff.Blocks = append(diff.Blocks, Block{OldStart: oldAt, OldEnd: oldEnd, NewStart: newAt, NewEnd: newEnd})
-	}
-
-	return diff
-}
-
-// shortestMatches are the pairs of equal lines of before and after that a shortest edit script keeps, in order, by
-// Myers' algorithm. It reports false when the script needs more than maxEdits edits.
-func shortestMatches(before, after []string) ([][2]int, bool) {
-	limit := min(len(before)+len(after), maxEdits)
-	// furthest[offset+k] is the furthest line of before reached on the diagonal k, the line of before minus that of
-	// after; a round reads the diagonals from -edits-1 to edits+1.
-	offset := limit + 1
-	furthest := make([]int, 2*offset+1)
-
-	var trace [][]int
-
-	for edits := 0; edits <= limit; edits++ {
-		trace = append(trace, slices.Clone(furthest[offset-edits-1:offset+edits+2]))
-
-		for diagonal := -edits; diagonal <= edits; diagonal += 2 {
-			reached := func(diagonal int) int { return furthest[offset+diagonal] }
-			line := slide(before, after, startOf(reached, diagonal, edits), diagonal)
-			furthest[offset+diagonal] = line
-
-			if line >= len(before) && line-diagonal >= len(after) {
-				return backtrack(trace, len(before), len(after)), true
-			}
-		}
-	}
-
-	return nil, false
-}
-
-// startOf is the line of before where the round edits starts on diagonal: one edit away from the furthest of its
-// neighbours, a removal from the diagonal below or an addition from the one above.
-func startOf(reached func(int) int, diagonal, edits int) int {
-	if diagonal == -edits || (diagonal != edits && reached(diagonal-1) < reached(diagonal+1)) {
-		return reached(diagonal + 1)
-	}
-
-	return reached(diagonal-1) + 1
-}
-
-// slide follows diagonal from line while the lines are equal.
-func slide(before, after []string, line, diagonal int) int {
-	for line < len(before) && line-diagonal < len(after) && before[line] == after[line-diagonal] {
-		line++
-	}
-
-	return line
-}
-
-// backtrack walks the rounds of shortestMatches back from the ends of both files, collecting the equal lines.
-func backtrack(trace [][]int, line, other int) [][2]int {
-	var matches [][2]int
-
-	for edits, round := range slices.Backward(trace) {
-		// A round starts at the diagonal -edits-1.
-		reached := func(diagonal int) int { return round[diagonal+edits+1] }
-		diagonal := line - other
-
-		previous := diagonal - 1
-		if diagonal == -edits || (diagonal != edits && reached(diagonal-1) < reached(diagonal+1)) {
-			previous = diagonal + 1
-		}
-
-		previousLine := reached(previous)
-		previousOther := previousLine - previous
-
-		for line > previousLine && other > previousOther {
-			line, other = line-1, other-1
-			matches = append(matches, [2]int{line, other})
-		}
-
-		line, other = previousLine, previousOther
-	}
-
-	slices.Reverse(matches)
-
-	return matches
+	return compared
 }
 
 // Merge is the current file with the blocks that take marks replaced by the lines of the update.

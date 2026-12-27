@@ -190,7 +190,7 @@ func TestCompareChangesAsFewLinesAsPossible(t *testing.T) {
 	}
 }
 
-func TestCompareGivesUpPastTheLimit(t *testing.T) {
+func TestCompareJoinsManyDifferentLines(t *testing.T) {
 	t.Parallel()
 
 	current := "head\n" + numbered(1, 1100) + "tail\n"
@@ -204,6 +204,24 @@ func TestCompareGivesUpPastTheLimit(t *testing.T) {
 
 	if string(diff.Merge([]bool{true})) != update {
 		t.Error("the block does not give the update")
+	}
+}
+
+func TestCompareSeparatesManyBlocks(t *testing.T) {
+	t.Parallel()
+
+	const blocks = 1200
+
+	lines := strings.SplitAfter(numbered(1, 2*blocks), "\n")
+
+	updated := slices.Clone(lines)
+	for index := range blocks {
+		updated[2*index+1] = "changed\n"
+	}
+
+	diff := etcupdate.Compare([]byte(strings.Join(lines, "")), []byte(strings.Join(updated, "")))
+	if len(diff.Blocks) != blocks {
+		t.Fatalf("%d blocks; want %d", len(diff.Blocks), blocks)
 	}
 }
 
