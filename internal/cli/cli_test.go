@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"io/fs"
 	"math"
 	"strings"
 	"testing"
@@ -182,6 +183,19 @@ func TestFailIndentsTheOtherLinesOfAnError(t *testing.T) {
 
 	if status != cli.ExitIncomplete || errOut.String() != "glus test: broken pipe\n  broken pipe\n" {
 		t.Fatalf("Fail = %d, %q", status, errOut.String())
+	}
+}
+
+func TestFailQuotesTheLinesThatCommandATerminal(t *testing.T) {
+	t.Parallel()
+
+	var errOut bytes.Buffer
+
+	err := errors.Join(errClosed, &fs.PathError{Op: "open", Path: "/tmp/a\x1b[2J", Err: errClosed})
+	cli.Fail(&errOut, "glus test", err, cli.ExitIncomplete)
+
+	if want := "glus test: broken pipe\n  $'open /tmp/a\\x1b[2J: broken pipe'\n"; errOut.String() != want {
+		t.Fatalf("Fail = %q; want %q", errOut.String(), want)
 	}
 }
 

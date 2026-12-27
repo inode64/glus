@@ -108,9 +108,14 @@ func ParseNoArgs(flags *flag.FlagSet, args []string) error {
 }
 
 // Fail writes err to stderr after the name of command, with its other lines indented under the first, and returns
-// status.
+// status. An error may name a file that a user chose: each line is quoted as Quote does.
 func Fail(stderr io.Writer, command string, err error, status int) int {
-	return Write(stderr, command+": "+strings.ReplaceAll(err.Error(), "\n", "\n  ")+"\n", status)
+	lines := strings.Split(err.Error(), "\n")
+	for index, line := range lines {
+		lines[index] = Quote(line)
+	}
+
+	return Write(stderr, command+": "+strings.Join(lines, "\n  ")+"\n", status)
 }
 
 // ParseWords parses args with flags, where words may come between the options, and returns the words: those among

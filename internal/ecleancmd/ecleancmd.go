@@ -142,7 +142,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	status := cli.ExitOK
 	for _, warning := range found.warnings {
-		status = max(status, cli.Write(stderr, command+": "+warning+"\n", cli.ExitOK))
+		status = max(status, cli.Write(stderr, command+": "+cli.Quote(warning)+"\n", cli.ExitOK))
 	}
 
 	if opts.interactive {

@@ -98,6 +98,15 @@ func (f *fixture) exists(name string) bool {
 	return err == nil
 }
 
+func (f *fixture) chmod(t *testing.T, name string, mode os.FileMode) {
+	t.Helper()
+
+	err := os.Chmod(filepath.Join(f.tree.Dir, name), mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPretendListsTheDistfilesAndRemovesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -230,6 +239,33 @@ func TestAStoppedRunLeavesTheOtherFiles(t *testing.T) {
 		// The index is brought up to date all the same: a package of it is gone.
 		if called := fix.emaint(t); called != test.called {
 			t.Errorf("%s: emaint %q; want %q", test.what, called, test.called)
+		}
+	}
+}
+
+// The accounts of the group portage choose the names of DISTDIR and PKGDIR.
+func TestTheNamesOfWhatStaysDoNotCommandTheTerminal(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root removes files from a directory that it cannot write")
+	}
+
+	const hostile = "a\x1b[2J.tbz2"
+
+	for _, test := range []struct{ what, dir, want string }{
+		{what: distfiles, dir: distdir, want: `glus eclean: $'remove ` + distdir + `/a\x1b[2J.tbz2: `},
+		{what: packagesArg, dir: pkgdir, want: `glus eclean: $'` + pkgdir + `/a\x1b[2J.tbz2 is not a valid binary package: `},
+	} {
+		fix := newFixture(t, "0")
+		fix.tree.File(path.Join(test.dir, hostile), "1")
+
+		fix.chmod(t, test.dir, 0o500)
+		got := fix.run(t, test.what)
+		fix.chmod(t, test.dir, 0o700)
+
+		if !strings.Contains(got.stderr, test.want) || strings.Contains(got.stderr, "\x1b") {
+			t.Errorf("%s: stderr %q; want %q", test.what, got.stderr, test.want)
 		}
 	}
 }
