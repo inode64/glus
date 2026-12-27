@@ -206,7 +206,6 @@ func variables(env []string) map[string]string {
 	return values
 }
 
-// accessible tells whether access(2) grants mode on name, as the shell's -x and -w tests do.
 // lineNumber is the number that follows prefix on the first line of text that starts with it and holds one, as
 // "PPid:" does in /proc/PID/status: the blanks around the line and the number do not count.
 func lineNumber(text, prefix string) (int, bool) {
@@ -225,6 +224,7 @@ func lineNumber(text, prefix string) (int, bool) {
 	return 0, false
 }
 
+// accessible tells whether access(2) grants mode on name, as the shell's -x and -w tests do.
 func accessible(name string, mode uint32) bool {
 	return syscall.Access(name, mode) == nil
 }

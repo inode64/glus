@@ -1132,7 +1132,6 @@ func TestLiteralPattern(t *testing.T) {
 	}
 }
 
-// TestInteractiveDeletesAndExcludesForReal runs --interactive on the fixture tree with the real actions.
 func TestSystemActionsPackages(t *testing.T) {
 	t.Parallel()
 
@@ -1145,6 +1144,7 @@ func TestSystemActionsPackages(t *testing.T) {
 	}
 }
 
+// TestInteractiveDeletesAndExcludesForReal runs --interactive on the fixture tree with the real actions.
 func TestInteractiveDeletesAndExcludesForReal(t *testing.T) {
 	t.Parallel()
 

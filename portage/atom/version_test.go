@@ -6,10 +6,10 @@ import (
 	"github.com/inode64/glus/portage/atom"
 )
 
-// TestCompareVersions checks cases whose expected order comes from Portage's vercmp.
 // base is the version most cases compare with.
 const base = "1.0"
 
+// TestCompareVersions checks cases whose expected order comes from Portage's vercmp.
 func TestCompareVersions(t *testing.T) {
 	t.Parallel()
 
