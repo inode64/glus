@@ -310,7 +310,8 @@ func (d *doctor) checks(ctx context.Context) []finding {
 	}
 }
 
-// wordReport writes the report of glus command as text: a line for each check, with its items below.
+// wordReport writes the report of glus command as text: a line for each check, with its items below. An item may
+// hold a name that a user chose, as that of a file that everyone can write: it must not write lines of the report.
 func wordReport(command string, report doctorReport) string {
 	headline := cli.Plural(report.Attention, "check needs", "checks need") + " attention"
 	if report.Attention == 0 {
@@ -329,7 +330,7 @@ func wordReport(command string, report doctorReport) string {
 		lines = append(lines, line)
 
 		for _, item := range check.Items[:min(len(check.Items), shownItems)] {
-			lines = append(lines, "               "+item)
+			lines = append(lines, "               "+cli.Quote(item))
 		}
 
 		if left := len(check.Items) - shownItems; left > 0 {

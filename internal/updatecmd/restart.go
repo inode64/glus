@@ -8,6 +8,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/stale"
 )
 
@@ -91,7 +92,7 @@ func rebootRequired(root *fsroot.Root) []string {
 }
 
 // staleWords name the services of the system at root that run replaced files, with their commands, and the other
-// processes that do, by PID.
+// processes that do, by PID. A process chooses the name of its command, which must not write lines of the summary.
 func staleWords(root string) ([]string, []string) {
 	var others []string
 
@@ -100,11 +101,13 @@ func staleWords(root string) ([]string, []string) {
 	services := map[string][]string{}
 
 	for _, process := range stale.Processes(root) {
+		name := cli.Quote(process.Name)
+
 		switch {
 		case process.Service == "":
-			others = append(others, strconv.Itoa(process.PID)+" ("+process.Name+")")
-		case !slices.Contains(services[process.Service], process.Name):
-			services[process.Service] = append(services[process.Service], process.Name)
+			others = append(others, strconv.Itoa(process.PID)+" ("+name+")")
+		case !slices.Contains(services[process.Service], name):
+			services[process.Service] = append(services[process.Service], name)
 		}
 	}
 

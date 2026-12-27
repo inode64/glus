@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,6 +71,21 @@ func TestTheSummaryTellsWhatRunsTheOldCode(t *testing.T) {
 			"Other processes that run replaced files: "+strings.Join(others, " ")+" … 2 more\n"+
 			"Reboot pending: the kernel 6.12.9-gentoo runs, and 6.12.10-gentoo is installed\n"+
 			"The modules of the running kernel 6.12.9-gentoo are gone: it cannot load one that it did not load yet\n")
+	}
+}
+
+func TestTheSummaryQuotesTheNamesOfTheProcesses(t *testing.T) {
+	t.Parallel()
+
+	// A process chooses its name: this one would write a line of the summary and clear the screen.
+	fix := newFixture(t, "")
+	fix.write(t, "root/proc/300/stat", "300 (a\nExit 0\x1b[2J) S 1 300 300 0\n")
+	fix.write(t, "root/proc/300/maps", "7f2a1c000000-7f2a1c021000 r-xp 00000000 08:01 1234   "+
+		"/usr/lib64/libssl.so.3 (deleted)\n")
+
+	_, others := staleWords(filepath.Join(fix.dir, "root"))
+	if want := `300 ($'a\x0aExit 0\x1b[2J')`; !slices.Equal(others, []string{want}) {
+		t.Errorf("others = %q; want %q", others, want)
 	}
 }
 

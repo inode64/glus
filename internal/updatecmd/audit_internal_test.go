@@ -519,6 +519,18 @@ func TestAuditTellsAGroupPasswordWithoutGshadow(t *testing.T) {
 		"               group extra: its password is in /etc/group, which everyone reads\n")
 }
 
+func TestAuditQuotesTheNamesThatAUserChose(t *testing.T) {
+	t.Parallel()
+
+	// A name with a line break would write a line of the report, and one with an escape would command the terminal.
+	fix, tree := auditFixture(t, "")
+	tree.file("/srv/a\n  ok         passwords: \x1b[2J", "", 0o666)
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout, "\n  attention  world-writable: 1 path; chmod o-w them, or chmod +t a directory "+
+		"that everyone shares\n               $'/srv/a\\x0a  ok         passwords: \\x1b[2J: a file, mode 0666'\n")
+}
+
 func TestAuditLeavesOutADirectoryThatOthersCanWriteButNotEnter(t *testing.T) {
 	t.Parallel()
 

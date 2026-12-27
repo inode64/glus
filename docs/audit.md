@@ -259,8 +259,10 @@ packages that root installs and the keys that it trusts them with.
 
 ## Output and exit status
 
-The text names up to 20 items of each check; `--json` gives them all, on one
-line, as `glus doctor --json` does. Spread over lines, with one check:
+The text names up to 20 items of each check, and writes one that holds control
+characters, as the name of a file that a user created may, in bash's `$'…'`
+form; `--json` gives them all, on one line, as `glus doctor --json` does. Spread
+over lines, with one check:
 
 ```json
 {
