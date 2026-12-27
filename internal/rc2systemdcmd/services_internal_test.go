@@ -104,21 +104,93 @@ func TestUnitNamesOfInstances(t *testing.T) {
 	}
 }
 
-// tunnel installs OpenVPN, with a service called name in a runlevel and its configuration.
-func (f *fixture) tunnel(t *testing.T, name, configuration string) {
+// pristine installs cpv with a script that nobody changed.
+func (f *fixture) pristine(t *testing.T, cpv, script string) {
 	t.Helper()
-
-	const script = initsys.Scripts + "/openvpn"
-
-	f.install(t, "net-vpn/openvpn-2.7", "", script, unitsDir+"openvpn-client@.service",
-		unitsDir+"openvpn-server@.service")
+	f.install(t, cpv, "", script)
 
 	sum, err := pkgdb.MD5(f.tree.Root(), script)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	f.tree.File(path.Join(vdb.DatabaseDir, "net-vpn/openvpn-2.7", "CONTENTS"), "obj "+script+" "+sum+" 1\n")
+	f.tree.File(path.Join(vdb.DatabaseDir, cpv, "CONTENTS"), "obj "+script+" "+sum+" 1\n")
+}
+
+func TestAPoolOfPHPGetsAUnit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pool = "php8.4_shop"
+		args = "/usr/lib64/php8.4/bin/php-fpm --fpm-config /etc/php/fpm-php8.4_shop/php-fpm.conf " +
+			"--pid /run/php-fpm-php8.4_shop.pid --daemonize -c /etc/php/fpm-php8.4_shop/php.ini"
+		want = "[Service]\nType=forking\nPIDFile=/run/php-fpm-php8.4_shop.pid\nUMask=007\nExecStartPre=" + args +
+			" --test\nExecStart=" + args + "\nExecReload=/bin/kill -USR2 $MAINPID\n"
+	)
+
+	fix := newFixture(t)
+	fix.pristine(t, "app-eselect/eselect-php-0.9.10", initsys.Scripts+"/php-fpm")
+	fix.install(t, "dev-lang/php-8.4.1", "systemd")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/"+pool, phpFPM)
+	fix.start(t, "default", pool)
+	fix.tree.File(initsys.Settings+"/"+pool, "PHP_FPM_UMASK=007\n")
+
+	status, stdout, _ := fix.run(t)
+	if status != exitBlocked || !strings.Contains(stdout, "reads /etc/php/fpm-php8.4_shop/php-fpm.conf, which is") {
+		t.Errorf("without its settings, run() = %d, stdout\n%s", status, stdout)
+	}
+
+	fix.tree.File("/etc/php/fpm-php8.4_shop/php-fpm.conf", "[www]\n")
+
+	status, stdout, _ = fix.run(t)
+	if got := fix.read(t, initsys.Units+"/"+pool+".service"); status != 0 || !strings.Contains(got, want) {
+		t.Errorf("run() = %d, stdout\n%s\nthe unit holds\n%s\nwithout\n%s", status, stdout, got, want)
+	}
+
+	// A script that was changed may do something else.
+	fix.tree.File(initsys.Scripts+"/php-fpm", "#!/sbin/openrc-run\nstart_pre() { x=$(/bin/test); }\ncommand=/bin/x\n")
+
+	kept := fix.read(t, initsys.Units+"/"+pool+".service")
+	fix.run(t)
+
+	if got := fix.read(t, initsys.Units+"/"+pool+".service"); got != kept {
+		t.Errorf("with another script, the unit becomes\n%s", got)
+	}
+}
+
+func TestDCCStartsItsInterfaceWithItsSettings(t *testing.T) {
+	t.Parallel()
+
+	for settings, blocked := range map[string]bool{
+		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":            false,
+		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=on\nDCCIFD_ENABLE=on\n":             true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCIFD_ENABLE=off\n":                            true,
+		"DCC_LIBEXEC=/var/dcc/libexec\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":     true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCM_ENABLE=on\nGREY_ENABLE=\nDCCIFD_ENABLE=on": true,
+	} {
+		fix := newFixture(t)
+		fix.install(t, "mail-filter/dcc-2.3", "", initsys.Scripts+"/dcc", unitsDir+"dccifd.service")
+		fix.start(t, "default", "dcc")
+		fix.tree.File("/usr/sbin/start-dccifd", "")
+		fix.tree.File(dccSettings, settings)
+
+		status, stdout, _ := fix.run(t)
+		if blocked != (status == exitBlocked) {
+			t.Errorf("with %q, run() = %d, stdout\n%s", settings, status, stdout)
+		}
+
+		got := fix.read(t, initsys.Units+"/dccifd.service.d/"+ownDropIn)
+		if !blocked && !strings.HasSuffix(got, "[Service]\nEnvironment=USER=root\nExecStart=\n"+
+			"ExecStart=/usr/sbin/start-dccifd\n") {
+			t.Errorf("the drop-in holds\n%s", got)
+		}
+	}
+}
+
+// tunnel installs OpenVPN, with a service called name in a runlevel and its configuration.
+func (f *fixture) tunnel(t *testing.T, name, configuration string) {
+	t.Helper()
+	f.pristine(t, "net-vpn/openvpn-2.7", initsys.Scripts+"/openvpn")
 	vdbtest.Link(t, f.tree.Dir, initsys.Scripts+"/openvpn."+name, "openvpn")
 	f.start(t, "default", "openvpn."+name)
 	f.tree.File("/etc/openvpn/"+name+".conf", configuration)

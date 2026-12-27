@@ -111,7 +111,9 @@ script, such as the options of the daemon: glus only
 
 For `samba`, glus enables the units of the daemons in `daemon_list`, such as
 `smb.service` and `nmb.service`. `samba.service` is another thing: it starts the
-domain controller.
+domain controller. For `dcc`, a drop-in makes `dccifd.service` start the daemon
+with the arguments of `/etc/dcc/dcc_conf`, when it is the only one that the file
+turns on.
 
 ### Units that glus writes
 
@@ -141,6 +143,9 @@ because systemd shows those of a unit to every user.
 The settings are those of the moment: systemd reads neither the script nor
 `/etc/conf.d` later. Another run writes the unit again with what has changed.
 Remove its first line, `# Written by glus rc2systemd`, to keep your own changes.
+
+A pool of PHP-FPM, as `php8.4_shop`, also gets a unit so, with the settings of
+`/etc/php/fpm-php8.4_shop`, as the package only has the unit of `php8.4`.
 
 A script that does something else cannot be followed: one that reads what a
 program tells, as `$(java-config …)`, starts several daemons, or runs something

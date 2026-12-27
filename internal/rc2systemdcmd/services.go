@@ -223,7 +223,7 @@ func unitNames(root *fsroot.Root, name, script string) [][]string {
 	names = append(names, []string{name + serviceSuffix})
 
 	// The name of a pool of its own, as php8.4_shop, does not end with the version, and no unit is for it.
-	if version := phpVersion.FindString(name); script == "php-fpm" && version != "" {
+	if version := phpVersion.FindString(name); script == phpFPM && version != "" {
 		names = append(names, []string{"php-fpm@" + version + serviceSuffix})
 	}
 

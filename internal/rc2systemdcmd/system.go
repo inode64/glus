@@ -250,8 +250,12 @@ func (s *system) unmatched(ctx context.Context, item *service) {
 		}
 	}
 
+	if item.script == dcc && s.takeDCC(item) {
+		return
+	}
+
 	owner := item.owner
-	if item.script == "php-fpm" {
+	if item.script == phpFPM && phpVersion.MatchString(item.name) {
 		owner = phpPackage
 	}
 

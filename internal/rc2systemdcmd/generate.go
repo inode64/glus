@@ -49,7 +49,7 @@ func (s *system) generate(ctx context.Context, item *service) error {
 		return unitError("has the name of a masked unit")
 	}
 
-	daemon, err := openrc.Read(ctx, s.root, item.name)
+	daemon, err := s.follow(ctx, item)
 	if err != nil {
 		return err
 	}
