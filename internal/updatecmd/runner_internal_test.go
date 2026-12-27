@@ -212,3 +212,18 @@ func TestOutputTrimsTheTrailingNewlines(t *testing.T) {
 		t.Fatalf("got %q, %d", out, status)
 	}
 }
+
+func TestACommandEndsWithTheOutputOfWhatItLeavesBehind(t *testing.T) {
+	t.Parallel()
+
+	run, _, _ := testRunner(t)
+
+	var out bytes.Buffer
+
+	script := `(sleep 0.3; echo late; echo error >&2) & echo soon; exit 3`
+
+	status := run.exec([]string{bashFn, "-c", script}, nil, &out, &out)
+	if status != 3 || out.String() != "soon\nlate\nerror\n" {
+		t.Fatalf("status %d, output %q", status, out.String())
+	}
+}

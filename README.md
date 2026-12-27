@@ -536,7 +536,10 @@ Maintenance runs in a dedicated process group. On TERM, INT or HUP, Glus sends
 TERM to the group, waits up to the grace period, then kills remaining members.
 It preserves the logs and exits with 143, 130 or 129 respectively. Hooks should
 run in the foreground and must not detach into their own session if they need
-to participate in cancellation. The instance lock remains held during shutdown.
+to participate in cancellation: a process that did, as a daemon, goes on, and
+Glus ends without waiting for its output. While nothing cancels the run, a
+command that leaves such a process with its output open is not over until the
+process closes it. The instance lock remains held during shutdown.
 Maintenance is unattended: the worker receives closed interactive input
 (`/dev/null`). Hooks and Portage options must not require terminal prompts.
 

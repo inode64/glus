@@ -211,6 +211,37 @@ func TestASignalStopsTheCommandAndWhatItStarted(t *testing.T) {
 	}
 }
 
+func TestASignalDoesNotWaitForADaemonThatACommandLeft(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	// In a process group of its own, no signal of the run reaches it, and it keeps the output of the command open.
+	fix.behave(t, emergeFn, `set -m; sleep 60 & echo "$!" >"$FAKES/child.pid"`)
+
+	signals := make(chan os.Signal, 1)
+	done := make(chan outcome, 1)
+
+	go func() { done <- fix.runWith(t, signals, noSync, noSec, colorOff) }()
+
+	child := waitForChild(t, fix)
+
+	t.Cleanup(func() {
+		err := syscall.Kill(child, syscall.SIGKILL)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	signals <- syscall.SIGTERM
+
+	select {
+	case got := <-done:
+		assertStatus(t, got, 143)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run waits for the daemon")
+	}
+}
+
 // waitForChild waits for the fake emerge's child to start, and returns its process ID.
 func waitForChild(t *testing.T, fix *fixture) int {
 	t.Helper()

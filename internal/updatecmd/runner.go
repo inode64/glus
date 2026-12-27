@@ -75,9 +75,11 @@ type commandRecord struct {
 // process group, which stop ends with everything the command started.
 type runner struct {
 	out, errOut io.Writer
-	done        chan struct{}
-	colors      palette
-	env         []string
+	// done is closed when the run is cancelled, and ended once what it ran is gone too, or outlived SIGKILL.
+	done   chan struct{}
+	ended  chan struct{}
+	colors palette
+	env    []string
 	// held is the lock of the run, which its commands hold too, as glus.sh's did: when glus dies, an emerge that
 	// goes on keeps another run from starting.
 	held     []*os.File
@@ -96,9 +98,10 @@ type runner struct {
 
 func newRunner(out, errOut io.Writer, env []string) *runner {
 	return &runner{
-		out: out, errOut: errOut, done: make(chan struct{}), colors: palette{reset: "", red: "", green: "", yellow: ""},
-		env: env, commands: nil, logs: "", step: "", lastLog: "", mu: sync.Mutex{}, active: 0, stopped: false,
-		quiet: false, debug: false, dryRun: false, pretend: false, held: nil,
+		out: out, errOut: errOut, done: make(chan struct{}), ended: make(chan struct{}),
+		colors: palette{reset: "", red: "", green: "", yellow: ""}, env: env, commands: nil, logs: "", step: "",
+		lastLog: "", mu: sync.Mutex{}, active: 0, stopped: false, quiet: false, debug: false, dryRun: false,
+		pretend: false, held: nil,
 	}
 }
 
@@ -269,7 +272,7 @@ func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		ExtraFiles: r.held,
 	}
 
-	err = r.start(cmd)
+	pipes, err := r.start(cmd)
 	if errors.Is(err, errCancelled) {
 		return refused
 	}
@@ -285,6 +288,9 @@ func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	}
 
 	err = cmd.Wait()
+	for _, item := range pipes {
+		err = errors.Join(err, item.wait(r.ended))
+	}
 
 	r.mu.Lock()
 	r.active = 0
@@ -300,23 +306,36 @@ func (r *runner) exec(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	return status
 }
 
-// start starts cmd unless the run is cancelled, and makes it the command that a cancellation stops.
-func (r *runner) start(cmd *exec.Cmd) error {
+// start starts cmd unless the run is cancelled, and makes it the command that a cancellation stops. It returns the
+// pipes that carry its output.
+func (r *runner) start(cmd *exec.Cmd) ([]*pipe, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	if r.stopped {
-		return errCancelled
+		return nil, errCancelled
 	}
 
-	err := cmd.Start()
+	pipes, err := connect(cmd)
+	if err == nil {
+		err = cmd.Start()
+	}
+
 	if err != nil {
-		return fmt.Errorf("run %s: %w", cmd.Args[0], err)
+		for _, item := range pipes {
+			err = errors.Join(err, item.writer.Close(), item.reader.Close())
+		}
+
+		return nil, fmt.Errorf("run %s: %w", cmd.Args[0], err)
 	}
 
 	r.active = cmd.Process.Pid
 
-	return nil
+	for _, item := range pipes {
+		go item.carry()
+	}
+
+	return pipes, nil
 }
 
 // output runs args and returns what they write, without the trailing newlines, as $(…) does; stderr gets their
@@ -335,8 +354,10 @@ func (r *runner) quietly(program string, args ...string) bool {
 }
 
 // stop cancels the run: no command starts any more, and the one that runs gets SIGTERM with the processes it
-// started, then SIGKILL after grace.
+// started, then SIGKILL after grace. What left their process group goes on, but no command waits for its output.
 func (r *runner) stop(grace time.Duration) {
+	defer close(r.ended)
+
 	r.mu.Lock()
 	r.stopped = true
 	group := r.active
