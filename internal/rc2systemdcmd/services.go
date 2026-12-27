@@ -65,8 +65,10 @@ type service struct {
 	// order are the settings that order its unit among the others, and lost those of its files of OpenRC that glus
 	// cannot give to its unit.
 	order, lost []string
-	units       []unit
-	kind        kind
+	// start are the settings of [Service] that make its unit start its daemon as its script does.
+	start []string
+	units []unit
+	kind  kind
 }
 
 // phpVersion is the version at the end of the name of a service of PHP-FPM, as in php8.4 or php-fpm-php8.4.
@@ -279,8 +281,9 @@ func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 	script, _ := scriptOf(s.root, name)
 	item := service{
 		name: name, script: script, owner: s.ownerOf(path.Join(initsys.Scripts, script)), neededBy: neededBy, why: "",
-		daemon: nil, settings: nil, fault: nil, order: nil, lost: nil, units: nil,
-		kind: unmatched,
+		daemon: nil, settings: nil, fault: nil, order: nil, lost: nil, start: nil,
+		units: nil,
+		kind:  unmatched,
 	}
 
 	given := s.opts.units[name]

@@ -1,111 +1,132 @@
 package rc2systemdcmd
 
 import (
+	"cmp"
+	"context"
 	"path"
-	"slices"
+	"regexp"
 	"strings"
+
+	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/openrc"
 )
 
 const (
-	openVPN   = "openvpn"
-	vpnDir    = "/etc/openvpn"
-	vpnClient = "client"
-	vpnServer = "server"
+	openVPN = "openvpn"
+	// vpnDir holds the configurations, and vpnHooks the scripts that OpenRC gives to the clients, which set the DNS.
+	vpnDir   = "/etc/openvpn"
+	vpnHooks = "/etc/openvpn/"
 )
 
-// openVPNHint only suggests a unit. The Gentoo script sets up DNS and up/down hooks for clients, and may drop
-// privileges for servers. Selecting a template alone would silently lose those settings.
-func (s *system) openVPNHint(name string) string {
-	instance := strings.TrimPrefix(name, openVPN+".")
-	if name != openVPN && instance == name {
-		return ""
+// underHome matches a file that the units of OpenVPN hide from it, among the options of its configuration.
+var underHome = regexp.MustCompile(`(?m)^[^#;\n]*[\s"'](/home|/root|/run/user)/`)
+
+// takeOpenVPN gives the service of OpenVPN the unit of its package that is for its role, and what makes it start with
+// the configuration and the arguments of the script of Gentoo. The configuration stays where OpenRC reads it, so
+// both inits can start the tunnel. It tells the unit, or empty without one, and why it cannot do as the script.
+func (s *system) takeOpenVPN(ctx context.Context, item *service) (string, error) {
+	instance := strings.TrimPrefix(item.name, openVPN+".")
+
+	settings, err := openrc.Settings(ctx, s.root, item.name)
+	if err != nil {
+		return "", unitError("reads settings that glus cannot: one of them " + err.Error())
 	}
 
-	for _, service := range slices.Compact([]string{openVPN, name}) {
-		vars, err := s.conf(service)
-		if err != nil || vars["VPNDIR"] != "" && vars["VPNDIR"] != vpnDir {
-			return ""
+	value := func(name string) string { return cmp.Or(settings.Environment[name], settings.Variables[name]) }
+	dir := cmp.Or(value("VPNDIR"), vpnDir)
+	file := path.Join(dir, instance+".conf")
+
+	content, err := s.root.ReadFileLimit(file, unitLimit)
+	if err != nil {
+		return "", unitError("reads " + file + ", which glus cannot")
+	}
+
+	options := openVPNOptions(string(content))
+	client := options["remote"] && cmp.Or(value("DETECT_CLIENT"), "yes") == "yes"
+
+	name := openVPN + "-server@" + instance + serviceSuffix
+	if client {
+		name = openVPN + "-client@" + instance + serviceSuffix
+	}
+
+	used, found := findUnit(s.root, name)
+	if !found || !unitName.MatchString(name) || !strings.Contains(unitText(s.root, used.file), "\nType=notify\n") {
+		return "", nil
+	}
+
+	switch script := path.Join(initsys.Scripts, openVPN); {
+	case s.changed(script):
+		return name, unitError("is not as its package installed it")
+	case options["daemon"], options["config"], options["inetd"]:
+		return name, unitError("reads " + file + ", which has the option daemon, config or inetd")
+	case underHome.Match(content), underHome.MatchString(" " + dir + "/"):
+		return name, unitError("reads files of a home, which the unit hides")
+	}
+
+	for _, hook := range []string{"-up.sh", "-down.sh"} {
+		_, err = s.root.Lstat(vpnHooks + item.name + hook)
+		if err == nil {
+			return name, unitError("runs " + vpnHooks + item.name + hook)
 		}
 	}
 
-	file := instance + ".conf"
-	source := path.Join(vpnDir, file)
-
-	info, err := s.root.Stat(source)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > unitLimit {
-		return ""
+	item.units = []unit{used}
+	item.start = []string{
+		"WorkingDirectory=" + specifiers(dir), "ExecStart=",
+		"ExecStart=" + commandLine(openVPNArguments(dir, file, value("PEER_DNS"), client, options)),
 	}
+	s.settle(item)
 
-	role := openVPNRole(unitText(s.root, source))
-	if role == "" {
-		return ""
-	}
-
-	nameOfUnit := "openvpn-" + role + "@" + instance + serviceSuffix
-
-	used, found := findUnit(s.root, nameOfUnit)
-	if !found || !unitName.MatchString(nameOfUnit) {
-		return ""
-	}
-
-	dir := path.Join(vpnDir, role)
-
-	text := unitText(s.root, used.file)
-	if !strings.Contains(text, "\nWorkingDirectory="+dir+"\n") || !strings.Contains(text, "--config %i.conf") {
-		return ""
-	}
-
-	return "OpenRC reads " + source + ". " + nameOfUnit + " expects " + path.Join(dir, file) +
-		". Check relative paths, DNS, hooks and privileges before using --unit " + name + "=" + nameOfUnit
+	return name, nil
 }
 
-// openVPNRole requires an explicit, unambiguous mode. A remote alone can also name a peer. Ignore inline
-// credentials and certificates, and leave configurations that include other files to the administrator.
-func openVPNRole(text string) string {
-	var (
-		client, server bool
-		end            string
-	)
+// openVPNArguments are those that the script of Gentoo gives to OpenVPN, in its order: the last one of an option
+// wins. The unit needs no --daemon, and without SVCNAME the hooks do not call the script of OpenRC again.
+func openVPNArguments(dir, file, peerDNS string, client bool, options map[string]bool) []string {
+	args := []string{"/usr/sbin/openvpn", "--suppress-timestamps", "--config", file}
+
+	if !options["cd"] {
+		args = append(args, "--cd", dir)
+	}
+
+	if client {
+		args = append(args, "--up-delay", "--up-restart", "--script-security", "2",
+			"--up", vpnHooks+"up.sh", "--down-pre", "--down", vpnHooks+"down.sh")
+	} else {
+		for _, option := range []string{"user", "group"} {
+			if !options[option] {
+				args = append(args, "--"+option, openVPN)
+			}
+		}
+	}
+
+	if peerDNS != "" {
+		args = append(args, "--setenv", "PEER_DNS", peerDNS)
+	}
+
+	return args
+}
+
+// openVPNOptions are the names of the options of the configuration text. Those of the certificates and the keys
+// that it holds do not count.
+func openVPNOptions(text string) map[string]bool {
+	found := map[string]bool{}
+	end := ""
 
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
-		if end != "" {
+
+		switch words := strings.Fields(line); {
+		case end != "":
 			if line == end {
 				end = ""
 			}
-
-			continue
-		}
-
-		if strings.HasPrefix(line, "<") {
+		case strings.HasPrefix(line, "<"):
 			end = "</" + line[1:]
-
-			continue
-		}
-
-		words := strings.Fields(strings.TrimPrefix(line, "--"))
-		if len(words) == 0 {
-			continue
-		}
-
-		switch words[0] {
-		case "config":
-			return ""
-		case vpnClient:
-			client = true
-		case vpnServer, "server-bridge":
-			server = true
-		case "mode":
-			server = server || len(words) > 1 && words[1] == vpnServer
+		case len(words) > 0:
+			found[strings.TrimPrefix(words[0], "--")] = true
 		}
 	}
 
-	switch {
-	case end != "", client == server:
-		return ""
-	case client:
-		return vpnClient
-	default:
-		return vpnServer
-	}
+	return found
 }

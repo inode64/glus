@@ -62,6 +62,23 @@ suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
 such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
 uses `%i` for the file name.
 
+### OpenVPN
+
+A service such as `openvpn.office` gets the unit of the package for its role:
+`openvpn-client@office.service` when its configuration has a `remote`, and
+`openvpn-server@office.service` otherwise, or with `DETECT_CLIENT="no"`, as the
+script of OpenRC decides. Those units look for the configuration in another
+directory and pass other options, so a drop-in makes them start OpenVPN with
+`/etc/openvpn/office.conf`, or the one in `VPNDIR`, and with the arguments of the
+script, which set the DNS of the tunnel. No file has to move, and OpenRC can
+still start the tunnel.
+
+The service stays in the way, and the plan tells why, when the unit would not do
+as the script: with an `openvpn.office-up.sh` or `openvpn.office-down.sh`, a
+configuration with `daemon` or with another one inside, files under `/home` or
+`/root`, or a script changed on this host. Give then the unit with `--unit`, with
+the configuration where it expects it, or write one.
+
 ### What OpenRC gives to the units of the packages
 
 The unit of a package does not know what the host sets for its service in
@@ -143,15 +160,6 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   the unit with `--unit`, write one in `/etc/systemd/system`, or leave the
   service out with `--skip`;
 * a file of `/etc/conf.d` that glus cannot read, as one with shell code.
-
-For an unresolved OpenVPN service such as `openvpn.office`, glus checks
-`/etc/openvpn/office.conf` for an explicit client or server mode. When it
-finds the corresponding standard template, the plan shows the unit and the
-path it expects, such as `/etc/openvpn/client/office.conf`. A `remote` line
-alone does not identify a client. The service stays blocked so you can check
-relative paths, DNS, up/down scripts and privileges before selecting the
-unit with `--unit`. This option neither moves the configuration nor copies
-the behavior of the OpenRC script.
 
 ## What it leaves to you
 

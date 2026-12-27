@@ -63,8 +63,8 @@ func (s *system) carried() ([]setting, error) {
 			lines = append(append(lines, "[Unit]"), item.order...)
 		}
 
-		if len(process)+len(variables) > 0 {
-			lines = slices.Concat(lines, []string{"[Service]"}, process, variables)
+		if own := slices.Concat(item.start, process, variables); len(own) > 0 {
+			lines = append(append(lines, "[Service]"), own...)
 		}
 
 		// With nothing to give, only a drop-in of an earlier run is written again.
@@ -105,7 +105,8 @@ func (s *system) ignored() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
+		if len(item.units) == 0 || item.daemon != nil || len(item.start) > 0 ||
+			strings.HasPrefix(item.name, netPrefix) {
 			continue
 		}
 

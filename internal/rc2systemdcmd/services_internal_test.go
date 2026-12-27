@@ -1,10 +1,13 @@
 package rc2systemdcmd
 
 import (
+	"path"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/pkgdb"
+	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -35,66 +38,113 @@ func TestGo2RTCUsesTheNameOfItsConfiguration(t *testing.T) {
 	}
 }
 
-func TestOpenVPNRole(t *testing.T) {
+// tunnel installs OpenVPN, with a service called name in a runlevel and its configuration.
+func (f *fixture) tunnel(t *testing.T, name, configuration string) {
+	t.Helper()
+
+	const script = initsys.Scripts + "/openvpn"
+
+	f.install(t, "net-vpn/openvpn-2.7", "", script, unitsDir+"openvpn-client@.service",
+		unitsDir+"openvpn-server@.service")
+
+	sum, err := pkgdb.MD5(f.tree.Root(), script)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.tree.File(path.Join(vdb.DatabaseDir, "net-vpn/openvpn-2.7", "CONTENTS"), "obj "+script+" "+sum+" 1\n")
+	vdbtest.Link(t, f.tree.Dir, initsys.Scripts+"/openvpn."+name, "openvpn")
+	f.start(t, "default", "openvpn."+name)
+	f.tree.File("/etc/openvpn/"+name+".conf", configuration)
+
+	for _, role := range []string{"client", "server"} {
+		f.tree.File(unitsDir+"openvpn-"+role+"@.service", "[Service]\nType=notify\nWorkingDirectory=/etc/openvpn/"+role+
+			"\nExecStart=/usr/sbin/openvpn --config %i.conf\n[Install]\nWantedBy=multi-user.target\n")
+	}
+}
+
+func TestOpenVPNStartsWithTheArgumentsOfOpenRC(t *testing.T) {
 	t.Parallel()
 
-	for config, want := range map[string]string{
-		"# server\n client  # vpn\n<auth-user-pass>\nserver\nsecret\n</auth-user-pass>\n": vpnClient,
-		"; client\nserver-bridge\n":   vpnServer,
-		"--mode server\n":             vpnServer,
-		"remote peer\n":               "",
-		"client\nmode server\n":       "",
-		"client\nconfig other.conf\n": "",
-		"client\n<secret>\n":          "",
+	const server = "openvpn-server@office.service"
+
+	const hooks = " --up-delay --up-restart --script-security 2 --up /etc/openvpn/up.sh --down-pre" +
+		" --down /etc/openvpn/down.sh"
+
+	for name, test := range map[string]struct {
+		configuration, settings, unit, directory, arguments string
+	}{
+		"a client": {
+			"client\n  remote vpn.example 1194\n<auth-user-pass>\nuser\ndaemon\n</auth-user-pass>\n", "PEER_DNS=yes\n",
+			"openvpn-client@office.service", vpnDir, " --cd /etc/openvpn" + hooks + " --setenv PEER_DNS yes",
+		},
+		"a server": {
+			"# remote\nmode server\nuser nobody\n", "", server, vpnDir,
+			" --cd /etc/openvpn --group openvpn",
+		},
+		"a peer that waits": {
+			"remote vpn.example\ncd /srv/vpn\n", "DETECT_CLIENT=no\n", server, vpnDir,
+			" --user openvpn --group openvpn",
+		},
+		"another directory": {
+			"", "VPNDIR=/srv/vpn\n", server, "/srv/vpn",
+			" --cd /srv/vpn --user openvpn --group openvpn",
+		},
 	} {
-		if got := openVPNRole(config); got != want {
-			t.Errorf("openVPNRole(%q) = %q; want %q", config, got, want)
+		fix := newFixture(t)
+		fix.tunnel(t, "office", test.configuration)
+		fix.tree.File("/srv/vpn/office.conf", test.configuration)
+		fix.tree.File(initsys.Settings+"/openvpn", test.settings)
+
+		status, stdout, stderr := fix.run(t)
+		if status != 0 || stderr != "" || strings.Contains(stdout, "conf.d/openvpn (") {
+			t.Fatalf("with %s, run() = %d, stderr %q, stdout\n%s", name, status, stderr, stdout)
+		}
+
+		want := "[Service]\nWorkingDirectory=" + test.directory + "\nExecStart=\nExecStart=/usr/sbin/openvpn " +
+			"--suppress-timestamps --config " + test.directory + "/office.conf" + test.arguments + "\n"
+
+		if got := fix.read(t, initsys.Units+"/"+test.unit+".d/"+ownDropIn); !strings.HasSuffix(got, "\n"+want) {
+			t.Errorf("with %s, the drop-in holds\n%s\nwithout\n%s", name, got, want)
+		}
+
+		_, err := fix.tree.Root().Readlink(wants + test.unit)
+		if err != nil {
+			t.Errorf("with %s, its unit is not enabled: %v", name, err)
 		}
 	}
 }
 
-func TestOpenVPNHintKeepsTheServiceBlocked(t *testing.T) {
+func TestOpenVPNStaysBlockedWhenTheUnitCannotDoAsOpenRC(t *testing.T) {
 	t.Parallel()
 
-	const (
-		service = "openvpn.office"
-		file    = "/etc/openvpn/office.conf"
-		unit    = "openvpn-client@office.service"
-	)
+	for _, test := range []struct{ file, content, want string }{
+		{"/etc/openvpn/openvpn.office-up.sh", "", "runs /etc/openvpn/openvpn.office-up.sh"},
+		{"/etc/openvpn/office.conf", "remote a\ndaemon\n", "which has the option daemon, config or inetd"},
+		{"/etc/openvpn/office.conf", "remote a\nkey /root/vpn.key\n", "reads files of a home, which the unit hides"},
+		{initsys.Scripts + "/openvpn", "#!/sbin/openrc-run\n:\n", "is not as its package installed it"},
+		{initsys.Settings + "/openvpn", "PEER_DNS=$(hostname)\n", "one of them runs hostname"},
+		{initsys.Settings + "/openvpn", "VPNDIR=/srv/none\n", "reads /srv/none/office.conf, which glus cannot"},
+	} {
+		fix := newFixture(t)
+		fix.tunnel(t, "office", "remote a\n")
+		fix.tree.File(test.file, test.content)
+		before := fix.snapshot(t)
 
-	fix := newFixture(t)
-	fix.install(t, "net-vpn/openvpn-2.7", "", initsys.Scripts+"/openvpn",
-		unitsDir+"openvpn-client@.service", unitsDir+"openvpn-server@.service")
-	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/"+service, "openvpn")
-	fix.start(t, "default", service)
-	fix.tree.File(file, "client\n<auth-user-pass>\nuser\nsecret\n</auth-user-pass>\n")
-	fix.tree.File(unitsDir+"openvpn-client@.service", "[Service]\nWorkingDirectory=/etc/openvpn/client"+
-		"\nExecStart=/usr/sbin/openvpn --config %i.conf\n[Install]\nWantedBy=multi-user.target\n")
-	before := fix.snapshot(t)
-
-	status, stdout, stderr := fix.run(t)
-	if status != exitBlocked || stderr != "" || strings.Contains(stdout, "secret") || fix.snapshot(t) != before {
-		t.Fatalf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
-	}
-
-	for _, want := range []string{file, "/etc/openvpn/client/office.conf", "--unit " + service + "=" + unit} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("run() does not tell %q in\n%s", want, stdout)
+		status, stdout, _ := fix.run(t)
+		if status != exitBlocked || !strings.Contains(stdout, " does not do as OpenRC: its script ") ||
+			!strings.Contains(stdout, test.want+"\n") || fix.snapshot(t) != before {
+			t.Errorf("with %s, run() = %d, without %q in\n%s", test.file, status, test.want, stdout)
 		}
 	}
 
-	fix.tree.File(initsys.Settings+"/"+service, "VPNDIR=/etc/other\n")
+	// The user may still choose the unit, for a configuration where it expects it.
+	fix := newFixture(t)
+	fix.tunnel(t, "office", "remote a\ndaemon\n")
+	fix.opts.units["openvpn.office"] = []string{"openvpn-client@office.service"}
 
-	status, stdout, _ = fix.run(t)
-	if status != exitBlocked || strings.Contains(stdout, unit) {
-		t.Errorf("run() with a different VPNDIR = %d, stdout\n%s", status, stdout)
-	}
-
-	fix.tree.File(initsys.Settings+"/"+service, "")
-	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/"+unit, masked)
-
-	status, stdout, _ = fix.run(t)
-	if status != exitBlocked || strings.Contains(stdout, unit) {
-		t.Errorf("run() with a masked unit = %d, stdout\n%s", status, stdout)
+	status, stdout, _ := fix.run(t)
+	if status != 0 || fix.read(t, initsys.Units+"/openvpn-client@office.service.d/"+ownDropIn) != "" {
+		t.Errorf("run() with --unit = %d, stdout\n%s", status, stdout)
 	}
 }

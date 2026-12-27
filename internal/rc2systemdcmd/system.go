@@ -1,6 +1,7 @@
 package rc2systemdcmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -239,9 +240,12 @@ func (s *system) turnedOff(pkg vdb.Package, flag string) string {
 // that glus writes from its script, or tells why it has none.
 func (s *system) unmatched(ctx context.Context, item *service) {
 	if item.script == openVPN {
-		if hint := s.openVPNHint(item.name); hint != "" {
-			item.why = hint
+		name, err := s.takeOpenVPN(ctx, item)
+		if err != nil {
+			item.why = cmp.Or(name, "its unit") + " does not do as OpenRC: its script " + err.Error()
+		}
 
+		if err != nil || name != "" {
 			return
 		}
 	}
