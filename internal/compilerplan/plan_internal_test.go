@@ -293,3 +293,55 @@ func TestCompilerPlanStillRefusesMissingOrStaleTargetMetadata(t *testing.T) {
 		}
 	}
 }
+
+// The sources of a removed kernel left tens of thousands of these, and one was enough to refuse every rebuild.
+func TestMissingFilesDoNotRefuseTheSelection(t *testing.T) {
+	t.Parallel()
+
+	tree := compilerTree(t)
+	tree.File("/usr/share/now-a-file", "")
+	tree.File("/var/db/pkg/"+gccPackage+"/CONTENTS",
+		"obj /usr/src/removed/Makefile hash 1\nobj /usr/share/now-a-file/below hash 1\n")
+
+	plan, err := Build(t.Context(), tree.Root(), Options{
+		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + gccPackage + ":0::gentoo"}) {
+		t.Fatalf("missing files refused the rebuild: %v, %v", targets, err)
+	}
+
+	record := plan.Records[0]
+	if record.MissingFiles != 2 || !record.Unknown || !strings.Contains(record.String(), "2 recorded files missing") {
+		t.Fatalf("missing files not told: %+v", record)
+	}
+}
+
+func TestUnreadableFilesStillRefuseTheSelection(t *testing.T) {
+	t.Parallel()
+
+	tree := compilerTree(t)
+
+	err := os.Symlink("loop", path.Join(tree.Dir, "loop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/var/db/pkg/"+gccPackage+"/CONTENTS", "obj /loop/file hash 1\n")
+
+	plan, err := Build(t.Context(), tree.Root(), Options{
+		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = plan.Targets()
+	if err == nil || plan.Records[0].MissingFiles != 0 {
+		t.Fatalf("unreadable file accepted: %+v, %v", plan, err)
+	}
+}

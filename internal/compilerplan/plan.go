@@ -70,8 +70,10 @@ type Record struct {
 	Hints       []string `json:"hints,omitempty"`
 	Problems    []string `json:"problems,omitempty"`
 	NativeFiles int      `json:"native_files"`
-	Unknown     bool     `json:"unknown"`
-	Selected    bool     `json:"selected"`
+	// MissingFiles counts the recorded files that are no longer on the system, or whose filesystem is not mounted.
+	MissingFiles int  `json:"missing_files,omitempty"`
+	Unknown      bool `json:"unknown"`
+	Selected     bool `json:"selected"`
 }
 
 // Plan keeps every inspected package, including indeterminate and excluded compiler families.

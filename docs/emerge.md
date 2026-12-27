@@ -246,13 +246,17 @@ conservative. Stripping, compressed or embedded payloads, external debug files,
 large DWARF sections (over 16 MiB) and build systems overriding compiler settings
 limit historical attribution. Files outside Portage's CONTENTS are not covered.
 A package can have both compiler evidence and an indeterminate component.
+A recorded file that is gone, such as those of the removed sources of a kernel
+or a deleted example of a configuration, gives no evidence either: the inventory
+tells how many are missing from the package, marks its evidence as incomplete and
+continues. The files of a filesystem that is not mounted count as missing too.
 
 Every inspected package is shown, with `[R]` for a selected rebuild and `[!]`
 for a blocked selection. Missing or masked installed versions, stale metadata
 and recognized `-bin` recipes block execution; the name check cannot recognize
 every recipe that installs prebuilt software. No replacement source package or
-newer version is chosen automatically. Missing files and unreadable metadata
-make the inventory incomplete. Metadata checks are limited to the selected
+newer version is chosen automatically. Files that exist but cannot be read, and
+unreadable metadata, make the inventory incomplete. Metadata checks are limited to the selected
 installed versions and their original repositories; missing cache entries for
 unrelated versions or repositories do not block these rebuilds.
 

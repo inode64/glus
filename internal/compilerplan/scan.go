@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/pkgdb"
@@ -106,7 +107,16 @@ func (r *Record) problem(err error) { r.Problems = append(r.Problems, r.Atom+": 
 
 func (r *Record) file(root *fsroot.Root, name string, configured bool) {
 	info, err := root.Lstat(name)
-	if err != nil {
+
+	switch {
+	// A file that is gone gives no evidence, but it does not hide what the rest of the package tells: the sources of
+	// a removed kernel or a deleted example of a configuration must not refuse the rebuild of everything else.
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+		r.MissingFiles++
+		r.Unknown = true
+
+		return
+	case err != nil:
 		r.problem(err)
 
 		return

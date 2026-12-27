@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 // Write presents every package and the evidence behind the selection; JSON is one complete document.
@@ -75,6 +77,10 @@ func (r *Record) String() string {
 
 	for _, hint := range r.Hints {
 		lines = append(lines, "    hint only: "+hint)
+	}
+
+	if r.MissingFiles > 0 {
+		lines = append(lines, "    "+cli.Plural(r.MissingFiles, "recorded file", "recorded files")+" missing")
 	}
 
 	if r.Blocked != "" {
