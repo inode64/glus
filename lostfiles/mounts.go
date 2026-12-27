@@ -292,9 +292,12 @@ func OnDemand(root *fsroot.Root) []string {
 	var points []string
 
 	for _, entry := range Fstab(root) {
-		// The root is the system itself, and an escaped mount point, as \040 for a space, names no tree of Portage.
-		if entry.OnDemand && entry.Point != "/" && !strings.Contains(entry.Point, `\`) {
-			points = append(points, entry.Point)
+		// fstab escapes the mount point as the mount table does, with \040 for a space.
+		point, err := unescapeMount(entry.Point)
+
+		// The root is the system itself.
+		if entry.OnDemand && err == nil && point != "/" {
+			points = append(points, point)
 		}
 	}
 
