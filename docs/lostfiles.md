@@ -41,9 +41,10 @@ A scan walks the directories that packages record. For each entry:
 4. Anything else is lost:
    * `file`: a regular file;
    * `dir`: a directory, reported alone unless `--expand` is given;
-   * `symlink`: a link to something that exists. A link to a recorded path is
-     not reported unless `--strict` is given, since `eselect` and similar tools
-     make such links;
+   * `symlink`: a link to something that exists, or whose target cannot be told
+     (see [Broken links](#broken-links)). A link to a recorded path is not
+     reported unless `--strict` is given, since `eselect` and similar tools make
+     such links;
    * `broken`: a link whose target does not exist;
    * `special`: a FIFO, socket or device node.
 

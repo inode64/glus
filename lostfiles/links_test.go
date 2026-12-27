@@ -120,6 +120,7 @@ func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
 	tree := newFixture(t)
 	dir := tree.root.Dir()
 	profile := "/etc/portage/make.profile"
+	unrecorded := "/usr/bin/overlay-tool"
 
 	// /usr/portage is shared over NFS and mounted on demand, and /srv/data at boot. The fixture mounts /usr/portage;
 	// without it, it is an empty directory.
@@ -127,6 +128,7 @@ func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
 		"/dev/sdb1 /srv/data ext4 defaults 0 2\n")
 	vdbtest.Link(t, dir, profile, "../../usr/portage/profiles/default/linux/amd64/23.0")
 	vdbtest.Link(t, dir, "/etc/data", "/srv/data/missing")
+	vdbtest.Link(t, dir, unrecorded, "/usr/portage/local/tool")
 
 	file, err := rules.Parse("portage.conf", strings.NewReader("/etc/portage/\n/etc/data\n"))
 	if err != nil {
@@ -148,10 +150,17 @@ func TestScanCannotJudgeLinksIntoFileSystemsThatAreNotMounted(t *testing.T) {
 		t.Fatalf("not mounted: broken links %q; want %q", got, want)
 	}
 
+	// No package records the link, so it is lost all the same.
+	if want := lostfiles.TypeSymlink.String() + " " + unrecorded; !slices.Contains(events.lost, want) {
+		t.Fatalf("not mounted: lost %q; want %q among them", events.lost, want)
+	}
+
 	cfg.MountInfo = tree.mountinfo
 	events, _ = scan(t, cfg)
 
-	want := []string{"broken /etc/data [expected]", "broken " + profile + " [expected]", danglingLost}
+	want := []string{
+		"broken /etc/data [expected]", "broken " + profile + " [expected]", danglingLost, "broken " + unrecorded,
+	}
 	if got := broken(events); !slices.Equal(got, want) {
 		t.Fatalf("mounted: broken links %q; want %q", got, want)
 	}

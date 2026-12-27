@@ -400,7 +400,7 @@ func (s *Scanner) lost(ctx context.Context, run *scan, name string, entry fs.Dir
 	return run.lost(event)
 }
 
-// lostLink reports a link that no package records: a broken one always, one to a recorded path only when
+// lostLink reports a link that no package records: one that leads nowhere always, one to a recorded path only when
 // strict, since eselect and similar tools make such links.
 func (s *Scanner) lostLink(run *scan, event Event) error {
 	target, err := s.cfg.Root.Readlink(event.Path)
@@ -412,14 +412,17 @@ func (s *Scanner) lostLink(run *scan, event Event) error {
 	event.Type = TypeSymlink
 
 	resolved, err := s.cfg.Root.Realpath(event.Path)
-
-	switch {
-	case err != nil:
-		event.Type = TypeBroken
-	case !s.cfg.Strict:
-		if _, owned := s.index.Lookup(resolved); owned {
-			return run.prune(event.Path, "link to "+resolved)
+	if err != nil {
+		// A target that cannot be told, as one in a file system that is not mounted, does not make the link broken.
+		if _, broken := s.brokenTarget(event.Path); broken {
+			event.Type = TypeBroken
 		}
+
+		return run.lost(event)
+	}
+
+	if _, owned := s.index.Lookup(resolved); owned && !s.cfg.Strict {
+		return run.prune(event.Path, "link to "+resolved)
 	}
 
 	return run.lost(event)
