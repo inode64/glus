@@ -104,7 +104,8 @@ func (f *follower) exec(ctx context.Context, args []string) error {
 	}
 
 	_, ignored := interp.HandlerCtx(ctx).Stdout.(silence)
-	if !ignored {
+	// The script of PHP-FPM keeps what the test of the settings tells, to show it if the test fails.
+	if !ignored && (path.Base(name) != "php-fpm" || args[len(args)-1] != "--test") {
 		return f.refuse("reads what " + name + " tells")
 	}
 

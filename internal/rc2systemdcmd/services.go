@@ -26,6 +26,7 @@ const (
 	loopback  = "net.lo"
 	nutTarget = "nut.target"
 	samba     = "samba"
+	phpFPM    = "php-fpm"
 	// treeLimit bounds how much of the tree of dependencies is read.
 	treeLimit = 16 << 20
 )

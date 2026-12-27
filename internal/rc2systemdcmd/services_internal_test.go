@@ -172,18 +172,32 @@ func TestUnitNamesOfInstances(t *testing.T) {
 	}
 }
 
-// pristine installs cpv with a script that nobody changed.
-func (f *fixture) pristine(t *testing.T, cpv, script string) {
-	t.Helper()
-	f.install(t, cpv, "", script)
-
-	sum, err := pkgdb.MD5(f.tree.Root(), script)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	f.tree.File(path.Join(vdb.DatabaseDir, cpv, "CONTENTS"), "obj "+script+" "+sum+" 1\n")
+// phpScript does what the script of PHP-FPM does, changed so that a pool of its own runs the program of its version.
+const phpScript = `#!/sbin/openrc-run
+PHP_SLOT="${SVCNAME#php-fpm-}"
+PHP_FPM_CONF="/etc/php/fpm-${PHP_SLOT}/php-fpm.conf"
+command="/usr/lib64/${PHP_SLOT%%[_-]*}/bin/php-fpm"
+pidfile="/run/php-fpm-${PHP_SLOT}.pid"
+command_args="--fpm-config ${PHP_FPM_CONF} --pid ${pidfile} --daemonize"
+start_stop_daemon_args="--wait 5000 ${PHP_FPM_UMASK:+--umask ${PHP_FPM_UMASK}}"
+configtest() {
+	OUTPUT=$( ${command} ${command_args} --test 2>&1 )
+	local exit_code=$?
+	[ $exit_code -ne 0 ] && echo "${OUTPUT}" >&2
+	eend $exit_code
 }
+start_pre() {
+	if [ "${RC_CMD}" != "restart" ] ; then
+		configtest || return $?
+	fi
+	service_set_value PHP_SLOT "${PHP_SLOT}"
+}
+reload() {
+	configtest || return $?
+	start-stop-daemon --signal USR2 --pidfile "${pidfile}"
+	eend $?
+}
+`
 
 func TestAPoolOfPHPGetsAUnit(t *testing.T) {
 	t.Parallel()
@@ -191,38 +205,27 @@ func TestAPoolOfPHPGetsAUnit(t *testing.T) {
 	const (
 		pool = "php8.4_shop"
 		args = "/usr/lib64/php8.4/bin/php-fpm --fpm-config /etc/php/fpm-php8.4_shop/php-fpm.conf " +
-			"--pid /run/php-fpm-php8.4_shop.pid --daemonize -c /etc/php/fpm-php8.4_shop/php.ini"
-		want = "[Service]\nType=forking\nPIDFile=/run/php-fpm-php8.4_shop.pid\nUMask=007\nExecStartPre=" + args +
-			" --test\nExecStart=" + args + "\nExecReload=/bin/kill -USR2 $MAINPID\n"
+			"--pid /run/php-fpm-php8.4_shop.pid --daemonize"
 	)
 
 	fix := newFixture(t)
-	fix.pristine(t, "app-eselect/eselect-php-0.9.10", initsys.Scripts+"/php-fpm")
+	fix.install(t, "app-eselect/eselect-php-0.9.10", "", initsys.Scripts+"/php-fpm")
+	fix.tree.File(initsys.Scripts+"/php-fpm", phpScript)
 	fix.install(t, "dev-lang/php-8.4.1", "systemd")
 	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/"+pool, phpFPM)
 	fix.start(t, "default", pool)
 	fix.tree.File(initsys.Settings+"/"+pool, "PHP_FPM_UMASK=007\n")
 
 	status, stdout, _ := fix.run(t)
-	if status != exitBlocked || !strings.Contains(stdout, "reads /etc/php/fpm-php8.4_shop/php-fpm.conf, which is") {
-		t.Errorf("without its settings, run() = %d, stdout\n%s", status, stdout)
-	}
+	got := fix.read(t, initsys.Units+"/"+pool+".service")
 
-	fix.tree.File("/etc/php/fpm-php8.4_shop/php-fpm.conf", "[www]\n")
-
-	status, stdout, _ = fix.run(t)
-	if got := fix.read(t, initsys.Units+"/"+pool+".service"); status != 0 || !strings.Contains(got, want) {
-		t.Errorf("run() = %d, stdout\n%s\nthe unit holds\n%s\nwithout\n%s", status, stdout, got, want)
-	}
-
-	// A script that was changed may do something else.
-	fix.tree.File(initsys.Scripts+"/php-fpm", "#!/sbin/openrc-run\nstart_pre() { x=$(/bin/test); }\ncommand=/bin/x\n")
-
-	kept := fix.read(t, initsys.Units+"/"+pool+".service")
-	fix.run(t)
-
-	if got := fix.read(t, initsys.Units+"/"+pool+".service"); got != kept {
-		t.Errorf("with another script, the unit becomes\n%s", got)
+	for _, want := range []string{
+		"Type=forking\nPIDFile=/run/php-fpm-php8.4_shop.pid\n", "UMask=007\n", "ExecStartPre=" + args + " --test\n",
+		"ExecStart=" + args + "\n", "ExecReload=" + args + " --test\nExecReload=/bin/kill -USR2 $MAINPID\n",
+	} {
+		if status != 0 || !strings.Contains(got, want) {
+			t.Errorf("run() = %d, stdout\n%s\nthe unit holds\n%s\nwithout\n%s", status, stdout, got, want)
+		}
 	}
 }
 
@@ -258,7 +261,18 @@ func TestDCCStartsItsInterfaceWithItsSettings(t *testing.T) {
 // tunnel installs OpenVPN, with a service called name in a runlevel and its configuration.
 func (f *fixture) tunnel(t *testing.T, name, configuration string) {
 	t.Helper()
-	f.pristine(t, "net-vpn/openvpn-2.7", initsys.Scripts+"/openvpn")
+
+	const script = initsys.Scripts + "/openvpn"
+
+	f.install(t, "net-vpn/openvpn-2.7", "", script, unitsDir+"openvpn-client@.service",
+		unitsDir+"openvpn-server@.service")
+
+	sum, err := pkgdb.MD5(f.tree.Root(), script)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.tree.File(path.Join(vdb.DatabaseDir, "net-vpn/openvpn-2.7", "CONTENTS"), "obj "+script+" "+sum+" 1\n")
 	vdbtest.Link(t, f.tree.Dir, initsys.Scripts+"/openvpn."+name, "openvpn")
 	f.start(t, "default", "openvpn."+name)
 	f.tree.File("/etc/openvpn/"+name+".conf", configuration)

@@ -96,7 +96,7 @@ reload() {
 			start: start, "chdir": "/srv/worker", "stdout": "/var/log/worker.mail.log", "user": "mail:mail",
 			"retry": "TERM/30/KILL/5", "respawn-max": "0", umask: "0077", "nicelevel": "5",
 		},
-		Description: "Worker of the queue mail", Reload: "HUP", Private: "",
+		Description: "Worker of the queue mail", Reload: "HUP", Checks: [][]string{}, Private: "",
 		Command: []string{program, "--queue", "two words", "--log=a", "--foreground"},
 		Prepare: []openrc.Command{
 			{Args: []string{"install", "-d", "-m", "0750", "/run/worker"}, Ignored: false},
@@ -138,8 +138,9 @@ stop() {
 			start: start, "background": "background", "make-pidfile": "make-pidfile", "pidfile": "/run/worker.pid",
 			"user": "nobody", "exec": program, umask: "027", "retry": "60", "signal": "INT",
 		},
-		Description: "", Reload: "", Private: "", Command: []string{program, "-v", "a b"}, Prepare: nil,
-		Limits: [][2]string{{"-c", "0"}}, Supervised: false, Forks: false,
+		Description: "", Reload: "", Checks: nil, Private: "", Command: []string{program, "-v", "a b"},
+		Prepare: nil,
+		Limits:  [][2]string{{"-c", "0"}}, Supervised: false, Forks: false,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Read() =\n%+v\nwant\n%+v", got, want)
@@ -159,6 +160,28 @@ func TestReadTellsADaemonThatForksFromOneInTheForeground(t *testing.T) {
 		})
 		if err != nil || got.Forks != forks || got.Supervised {
 			t.Errorf("with %q, Read() = %+v, %v; want Forks %v", settings, got, err, forks)
+		}
+	}
+}
+
+func TestReadReloadsAfterTheChecksOfTheStart(t *testing.T) {
+	t.Parallel()
+
+	const send = "start-stop-daemon --signal HUP --pidfile /run/worker.pid\n}\n"
+
+	for text, want := range map[string]string{
+		"check() { /bin/check; }\nstart_pre() { check || return 1; }\nreload() {\ncheck || return 1\n" + send: "HUP",
+		// systemd would not send the signal when a program fails that the script lets fail.
+		"start_pre() { /bin/check || true; }\nreload() {\n/bin/check || true\n" + send: "",
+		"reload() {\n/bin/prepare\n" + send:                                            "",
+	} {
+		got, err := read(t, service, map[string]string{initsys.Scripts + "/worker": shebang + command + text})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.Reload != want || want != "" && !reflect.DeepEqual(got.Checks, [][]string{{"/bin/check"}}) {
+			t.Errorf("with %q, Reload = %q after %q; want %q", text, got.Reload, got.Checks, want)
 		}
 	}
 }

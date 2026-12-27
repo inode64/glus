@@ -49,7 +49,7 @@ func (s *system) generate(ctx context.Context, item *service) error {
 		return unitError("has the name of a masked unit")
 	}
 
-	daemon, err := s.follow(ctx, item)
+	daemon, err := openrc.Read(ctx, s.root, item.name)
 	if err != nil {
 		return err
 	}
@@ -248,6 +248,10 @@ func commandLines(daemon *openrc.Daemon, user string) []string {
 	lines = append(lines, "ExecStart="+commandLine(daemon.Command))
 
 	if daemon.Reload != "" {
+		for _, check := range daemon.Checks {
+			lines = append(lines, "ExecReload="+commandLine(check))
+		}
+
 		lines = append(lines, "ExecReload=/bin/kill -"+strings.TrimPrefix(daemon.Reload, "SIG")+" $MAINPID")
 	}
 

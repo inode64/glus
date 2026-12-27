@@ -276,16 +276,26 @@ func made(run *invocation) [][]string {
 	return list
 }
 
-// signalOf is the signal that the only program of calls sends to the daemon, or empty.
-func signalOf(calls [][]string) string {
-	if len(calls) != 1 || !daemonize(calls[0]) {
-		return ""
+// reloading notes the signal that the last program of calls sends to the daemon. What runs before has to be a check
+// that the start makes too, as the one of its settings.
+func (d *Daemon) reloading(calls [][]string) {
+	last := len(calls) - 1
+	if last < 0 || !daemonize(calls[last]) {
+		return
 	}
 
-	run, err := parse(calls[0])
+	for _, call := range calls[:last] {
+		if !slices.ContainsFunc(d.Prepare, func(command Command) bool {
+			return !command.Ignored && slices.Equal(command.Args, call)
+		}) {
+			return
+		}
+	}
+
+	run, err := parse(calls[last])
 	if err != nil {
-		return ""
+		return
 	}
 
-	return run.options["signal"]
+	d.Reload, d.Checks = run.options["signal"], calls[:last]
 }

@@ -54,8 +54,10 @@ type Daemon struct {
 	Options map[string]string
 	// Description tells what the service is.
 	Description string
-	// Reload is the signal that reloads the daemon, or empty.
+	// Reload is the signal that reloads the daemon, or empty, and Checks are the commands of Prepare that have to end
+	// well before it.
 	Reload string
+	Checks [][]string
 	// Private is the file of its settings that not everyone may read, or empty.
 	Private string
 	// Command is the program of the daemon with its arguments.
@@ -212,7 +214,7 @@ func open(ctx context.Context, root *fsroot.Root, name, script string) (*followe
 func empty() *Daemon {
 	return &Daemon{
 		Environment: map[string]string{}, Variables: nil, Options: map[string]string{}, Description: "", Reload: "",
-		Private: "", Command: nil, Prepare: nil, Limits: nil, Supervised: false, Forks: false,
+		Checks: nil, Private: "", Command: nil, Prepare: nil, Limits: nil, Supervised: false, Forks: false,
 	}
 }
 
@@ -339,7 +341,7 @@ func (f *follower) daemon(ctx context.Context, runner *interp.Runner) (*Daemon, 
 	if runner.Funcs["reload"] != nil {
 		calls, err = f.run(ctx, runner.Subshell(), "reload")
 		if err == nil {
-			result.Reload = signalOf(calls)
+			result.reloading(calls)
 		}
 	}
 
