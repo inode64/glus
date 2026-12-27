@@ -2,6 +2,8 @@ package rc2systemdcmd
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"path"
 	"regexp"
 	"slices"
@@ -76,6 +78,9 @@ type service struct {
 
 // phpVersion is the version at the end of the name of a service of PHP-FPM, as in php8.4 or php-fpm-php8.4.
 var phpVersion = regexp.MustCompile(`\d+\.\d+$`)
+
+// execStart matches the program that a unit starts, or a line that takes back those before it.
+var execStart = regexp.MustCompile(`(?m)^[ \t]*ExecStart[ \t]*=[ \t]*(\S*)`)
 
 // loopbackSettings matches a setting of netifrc that gives lo more than the addresses that systemd gives it.
 var loopbackSettings = regexp.MustCompile(`(?m)^\s*(config|routes)_lo=`)
@@ -351,6 +356,12 @@ func (s *system) match(ctx context.Context, item *service) {
 			continue
 		}
 
+		if program := s.lacksProgram(units); program != "" {
+			item.why = unitList(units) + " starts " + program + ", which is missing"
+
+			continue
+		}
+
 		if strings.HasPrefix(unitText(s.root, units[0].file), written) && s.generate(ctx, item) == nil {
 			return
 		}
@@ -408,6 +419,46 @@ func findUnits(root *fsroot.Root, names []string) ([]unit, string) {
 	}
 
 	return units, ""
+}
+
+// lacksProgram is the first program that the units start and that is missing: some packages install a unit without the
+// script that it runs. A unit in the directory of the administrator is left as it is, since glus would write its own
+// in its place.
+func (s *system) lacksProgram(units []unit) string {
+	for _, used := range units {
+		if path.Dir(used.file) == initsys.Units {
+			continue
+		}
+
+		for _, program := range programs(s.textOf([]unit{used})) {
+			_, err := s.root.Stat(program)
+			if errors.Is(err, fs.ErrNotExist) {
+				return program
+			}
+		}
+	}
+
+	return ""
+}
+
+// programs are the paths of the programs that a unit has to start. systemd goes on without one that a dash opens.
+func programs(text string) []string {
+	lines := execStart.FindAllStringSubmatch(text, -1)
+	found := make([]string, 0, len(lines))
+
+	for _, line := range lines {
+		program := strings.TrimLeft(line[1], "@:+!|")
+
+		switch {
+		// An empty line takes back those before it.
+		case line[1] == "":
+			found = found[:0]
+		case path.IsAbs(program) && !strings.ContainsAny(program, `%$\`):
+			found = append(found, program)
+		}
+	}
+
+	return found
 }
 
 // settle tells whether the units of the service need enabling.

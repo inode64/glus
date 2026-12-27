@@ -67,6 +67,8 @@ func newFixture(t *testing.T) *fixture {
 	fix.install(t, "net-misc/broker-2.0", "", initsys.Scripts+"/broker", unitsDir+"broker.service")
 	fix.install(t, "net-misc/bridge-2.7", "", initsys.Scripts+"/bridge", unitsDir+"bridge.service")
 
+	tree.File("/bin/true", "")
+	tree.File("/lib/netifrc", "")
 	tree.File(unitsDir+"net@.service", strings.Replace(wantedBy, "/bin/true", "/lib/netifrc -i %I start", 1))
 	fix.start(t, "boot", "hwclock", "hostname")
 	fix.start(t, "default", "net.eth0", "sshd", "upsd", "bridge", "local")

@@ -117,8 +117,9 @@ turns on.
 
 ### Units that glus writes
 
-A script of one's own has no unit, and neither do those of some packages. When
-such a script does no more than start a daemon, glus writes
+A script of one's own has no unit, and neither do those of some packages. A few
+packages install one that cannot start, because its program is missing, which
+counts as none. When such a script does no more than start a daemon, glus writes
 `/etc/systemd/system/SERVICE.service` to start it as OpenRC does. To know how, it
 follows the script with `/etc/rc.conf` and its files of `/etc/conf.d`, in an
 interpreter that runs no program and writes no file. The unit gets:

@@ -266,13 +266,16 @@ func (s *system) unmatched(ctx context.Context, item *service) {
 		return
 	}
 
-	item.why = "no unit has its name, and no package installed its script"
-	if item.owner != "" {
-		item.why = item.owner + " installs no unit for it"
+	others := s.unitsOf(item.owner)
 
-		if others := s.unitsOf(item.owner); len(others) > 0 {
-			item.why = "no unit has its name; those of " + item.owner + ": " + strings.Join(others, ", ")
-		}
+	switch {
+	case item.why != "":
+	case item.owner == "":
+		item.why = "no unit has its name, and no package installed its script"
+	case len(others) > 0:
+		item.why = "no unit has its name; those of " + item.owner + ": " + strings.Join(others, ", ")
+	default:
+		item.why = item.owner + " installs no unit for it"
 	}
 
 	err := s.generate(ctx, item)

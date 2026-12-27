@@ -19,7 +19,7 @@ func TestGo2RTCUsesTheNameOfItsConfiguration(t *testing.T) {
 	const template = unitsDir + "go2rtc@.service"
 
 	fix := newFixture(t)
-	fix.install(t, "media-video/go2rtc-1.9", "", initsys.Scripts+"/go2rtc", template)
+	fix.install(t, "media-video/go2rtc-1.9", "", initsys.Scripts+"/go2rtc", template, "/usr/bin/go2rtc")
 	fix.tree.File(template, "[Unit]\nDescription=Camera %I\n[Service]\n"+
 		"ExecStart=/usr/bin/go2rtc -config /etc/go2rtc/%i.yaml\n[Install]\nWantedBy=multi-user.target\n")
 	fix.tree.File("/etc/go2rtc/go2rtc.yaml", "streams: {}\n")
@@ -76,6 +76,74 @@ func TestSambaGetsTheUnitsOfItsDaemons(t *testing.T) {
 				t.Errorf("%s with %q: the link of %s: %v", service, test.settings, used, err)
 			}
 		}
+	}
+}
+
+func TestAUnitWithoutItsProgramGivesWayToTheScript(t *testing.T) {
+	t.Parallel()
+
+	const (
+		program = "/usr/libexec/worker-start"
+		dropIn  = initsys.Units + "/worker.service.d/start.conf"
+	)
+
+	for name, test := range map[string]struct {
+		line string
+		// file is one more file of the system, with its text.
+		file, text string
+		replaced   bool
+	}{
+		"missing":             {"ExecStart=" + program + " -d", "", "", true},
+		"missing, as root":    {"ExecStart=+" + program, "", "", true},
+		"there":               {"ExecStart=" + program, program, "#!/bin/sh\n", false},
+		"not needed":          {"ExecStart=-" + program, "", "", false},
+		"found by its name":   {"ExecStart=worker", "", "", false},
+		"told by an instance": {"ExecStart=/usr/libexec/%i", "", "", false},
+		"given by a drop-in":  {"ExecStart=" + program, dropIn, "[Service]\nExecStart=\nExecStart=worker\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fix := newFixture(t)
+			fix.worker(t)
+			fix.tree.File(unitsDir+"worker.service", "[Service]\n"+test.line+"\n"+wantedBy)
+
+			if test.file != "" {
+				fix.tree.File(test.file, test.text)
+			}
+
+			status, stdout, _ := fix.run(t)
+			got := fix.read(t, workerUnit)
+
+			if status != 0 || test.replaced != strings.Contains(got, "ExecStart=/usr/bin/worker") {
+				t.Errorf("run() = %d, stdout\n%s\nthe unit of glus holds\n%s", status, stdout, got)
+			}
+		})
+	}
+}
+
+func TestAUnitWithoutItsProgramIsInTheWay(t *testing.T) {
+	t.Parallel()
+
+	const line = "[Service]\nExecStart=/usr/libexec/worker-start\n" + wantedBy
+
+	fix := newFixture(t)
+	fix.worker(t)
+	fix.tree.File(initsys.Scripts+"/worker", runScript+"start() { /bin/worker & }\n")
+	fix.tree.File(unitsDir+"worker.service", line)
+
+	status, stdout, _ := fix.run(t)
+	if status != exitBlocked ||
+		!strings.Contains(stdout, "worker: worker.service starts /usr/libexec/worker-start, which is missing; its") {
+		t.Errorf("run() = %d, stdout\n%s", status, stdout)
+	}
+
+	// What the administrator wrote stays.
+	fix.tree.File(workerUnit, line)
+
+	status, stdout, _ = fix.run(t)
+	if got := fix.read(t, workerUnit); status != 0 || got != line {
+		t.Errorf("run() = %d, stdout\n%s\nthe unit holds\n%s", status, stdout, got)
 	}
 }
 
