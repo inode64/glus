@@ -57,7 +57,7 @@ func TestTheNewsOfASharedTreeKeepTheirTitles(t *testing.T) {
 	// The run mounts the tree, which another host shares: the news are read before it is unmounted.
 	fix := newsFixture(t, syncCommand)
 	news := filepath.Join(fix.sys.root, portagetest.MainLocation, "metadata", "news")
-	fix.behave(t, "findmnt", `case "$*" in *'--output TARGET'*) printf '%s\n' `+portagetest.MainLocation+` ;; esac`)
+	fix.shares(t, portagetest.MainLocation)
 	fix.behave(t, umountFn, `mv "`+news+`" "`+news+`.away"`)
 
 	mv, err := exec.LookPath("mv")
@@ -67,7 +67,7 @@ func TestTheNewsOfASharedTreeKeepTheirTitles(t *testing.T) {
 
 	fix.link(t, "bin/mv", mv)
 
-	got := fix.run(t, colorOff, quietFlag)
+	got := fix.run(t, colorOff, quietFlag, "--sync")
 	assertStatus(t, got, 0)
 	assertContains(t, fix.read(t, "calls"), "\n"+umountFn+" "+portagetest.MainLocation+"\n")
 	assertContains(t, got.stdout, "\n  "+plasmaNews+": Plasma 6.8 retires X11\n")

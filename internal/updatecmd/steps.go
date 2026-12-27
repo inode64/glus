@@ -28,7 +28,6 @@ const (
 	emergeProgram     = "emerge"
 	emaintProgram     = "emaint"
 	eselectProgram    = "eselect"
-	findmntProgram    = "findmnt"
 	mountpointProgram = "mountpoint"
 	systemctlProgram  = "systemctl"
 	envProgram        = "env"
@@ -97,7 +96,6 @@ type job struct {
 	// notes end the summary: why the commands failed, the warnings and errors of the packages, the news, and what
 	// runs the old code.
 	notes   []string
-	mounts  []string
 	mounted []string
 	// clientMounts are what a signal left mounted on the clients.
 	clientMounts  []clientMount

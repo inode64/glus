@@ -47,7 +47,7 @@ printf '%s: %s\n' "$dest" "$*" >>"$FAKES/remote"
 case "$*" in
 /usr/local/sbin/keeps) exit 1 ;;
 "find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
-"findmnt "*) printf '/usr/portage\n/home\n' ;;
+"awk "*) printf 'share /usr/portage nfs defaults\nshare /home ext4 defaults\n' ;;
 "mountpoint "*) exit 32 ;;
 "command -v sermoctl") exit 1 ;;
 "glus revdep "*) printf 'Your system is consistent\n' ;;
@@ -87,7 +87,7 @@ func TestClientsGetTheBinaryPackagesOfTheHost(t *testing.T) {
 		"true",
 		"/usr/local/sbin/keeps",
 		"/usr/local/sbin/prepare",
-		"findmnt --noheadings --output TARGET --fstab --raw",
+		"awk 'NF && $1 !~ /^#/ {if (NF < 4) exit 1; print \"share\", $2, $3, \"defaults\"}' /etc/fstab",
 		"command -v sermoctl",
 		"mountpoint -q -- /usr/portage",
 		"mount /usr/portage",
@@ -291,7 +291,7 @@ func TestAPretendRunChangesNoClient(t *testing.T) {
 	assertStatus(t, fix.run(t, colorOff, quietFlag, pretendFlag, vm1), 0)
 
 	commands := strings.Join(remote(t, fix, vm1), "\n")
-	assertContains(t, commands, "/usr/local/sbin/keeps\nfindmnt", "emerge --ask=n --color n -p -uKDN world",
+	assertContains(t, commands, "/usr/local/sbin/keeps\nawk", "emerge --ask=n --color n -p -uKDN world",
 		"emerge --ask=n --color n --with-bdeps=n --pretend --depclean\nsh -c")
 	// The hooks that change the client, and the removal, do not run.
 	assertLacks(t, commands, "prepare", "/usr/local/sbin/mounted", "finish", "--depclean =")

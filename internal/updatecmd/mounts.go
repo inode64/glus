@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/lostfiles"
 	portageconfig "github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/repo"
 )
@@ -19,31 +19,11 @@ const (
 	umountTool = "umount"
 )
 
-// findMounts lists the fstab entries below the shared Portage trees, a parent before the mounts within it. Shared
-// trees are mounted with noauto, and only while glus needs them.
-func (j *job) findMounts() {
-	j.mounts = nil
-	if j.set.mount != auto {
-		return
-	}
-
-	j.mounts = sharedTrees(j.findmnt(fstabTargets()))
-}
-
-// sharedTrees are the targets of fstab, as findmnt lists them, below the trees that Portage may share, a parent
-// before the mounts within it.
-func sharedTrees(list string) []string {
+func sharedTrees(entries []lostfiles.Mount) []string {
 	var shared []string
 
-	for target := range strings.SplitSeq(list, "\n") {
-		// findmnt escapes unusual characters as \x..; such a target cannot be given to mount.
-		if target == "" || strings.Contains(target, `\x`) {
-			continue
-		}
-
-		// fstab may write a mount point with a trailing slash, as /usr/portage/: mount takes it either way, and the
-		// paths it is compared with have none.
-		target = fsroot.Clean(target)
+	for _, entry := range entries {
+		target := entry.Point
 		if fsroot.WithinAny(target, "/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles") {
 			shared = append(shared, target)
 		}
@@ -68,7 +48,25 @@ func heldBy(targets []string, path string) string {
 // mountPortage mounts the shared trees that are not mounted. With Sermo, its reference count shares a mount that
 // other users of Sermo hold; a mount made outside Sermo is left alone.
 func (j *job) mountPortage() int {
-	mounted, done := j.mountOn(here(), j.mounts, j.hasSermo())
+	if j.set.mount != auto {
+		return 0
+	}
+
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		j.run.error(err.Error())
+
+		return refused
+	}
+
+	entries, err := lostfiles.ReadFstab(root)
+	if err != nil {
+		j.run.error(err.Error())
+
+		return refused
+	}
+
+	mounted, done := j.mountOn(here(), sharedTrees(entries), j.hasSermo())
 	j.mounted = mounted
 
 	if !done {
@@ -106,6 +104,9 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 		}
 
 		mounted = append(mounted, target)
+		if !j.confirmMount(host, target) {
+			return mounted, false
+		}
 	}
 
 	return mounted, true
@@ -165,11 +166,11 @@ func (j *job) sermoUsers(host machine, target string) int {
 
 // resolveSync decides GLUS_SYNC=auto: no sync when the gentoo repository is on a network file system, whose
 // server syncs it.
-func (j *job) resolveSync() {
+func (j *job) resolveSync() bool {
 	j.syncSkip = ""
 
 	if j.syncWord != auto || j.set.selective() {
-		return
+		return true
 	}
 
 	j.syncWord = yes
@@ -178,14 +179,34 @@ func (j *job) resolveSync() {
 	if location == "" {
 		j.run.warn("Unable to locate the gentoo repository; GLUS_SYNC=auto keeps the sync")
 
-		return
+		return true
 	}
 
-	fsType := j.fsType(location)
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		j.run.error(err.Error())
+
+		return false
+	}
+
+	var planned []string
+	if j.run.dryRun || j.run.debug {
+		planned = j.mounted
+	}
+
+	fsType, err := treeType(root, j.sys.mountInfo, location, planned)
+	if err != nil {
+		j.run.error(err.Error())
+
+		return false
+	}
+
 	if networkFS(fsType) {
 		j.syncWord = no
 		j.syncSkip = location + " is shared over " + fsType + "; its server syncs it"
 	}
+
+	return true
 }
 
 func (j *job) gentooLocation() string {
@@ -207,39 +228,61 @@ func (j *job) gentooLocation() string {
 	return location
 }
 
-// fsType is the file system of path. Under a mount of the run that is not there, as when the run only plans, it
-// is the one fstab names.
-func (j *job) fsType(path string) string {
-	best := ""
-
-	for _, target := range j.mounted {
-		if fsroot.Within(path, target) && len(target) > len(best) {
-			best = target
+// A later mount can hide one at the same path. A nested mount takes precedence over its parents.
+func covering(entries []lostfiles.Mount, location string) lostfiles.Mount {
+	var best lostfiles.Mount
+	for _, entry := range entries {
+		if len(entry.Point) >= len(best.Point) && fsroot.Within(location, entry.Point) {
+			best = entry
 		}
 	}
 
-	if best != "" && !j.run.quietly(mountpointProgram, "-q", "--", best) {
-		return strings.TrimSpace(j.findmnt(findmntColumn("FSTYPE", "--fstab", "--first-only", "--mountpoint", best)))
+	return best
+}
+
+func currentMounts(table string) ([]lostfiles.Mount, error) {
+	entries, err := lostfiles.ReadMounts(table)
+	if err != nil {
+		return nil, fmt.Errorf("mount state unknown: %w", err)
 	}
 
-	return strings.TrimSpace(j.findmnt(findmntColumn("FSTYPE", "--first-only", "--target", path)))
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("empty mount table: %w", os.ErrInvalid)
+	}
+
+	return entries, nil
 }
 
-// findmnt is the answer of findmnt to args.
-func (j *job) findmnt(args []string) string {
-	out, _ := j.run.output(concat([]string{findmntProgram}, args), io.Discard)
+// Re-read the table after mounting. A plan can contain targets not yet mounted.
+func treeType(root *fsroot.Root, table, location string, planned []string) (string, error) {
+	entries, err := currentMounts(table)
+	if err != nil {
+		return "", err
+	}
 
-	return out
-}
+	location = root.RealDir(location)
+	best := covering(entries, location)
 
-// findmntColumn are the arguments that make findmnt write column alone, without headings, followed by args.
-func findmntColumn(column string, args ...string) []string {
-	return concat([]string{"--noheadings", "--output", column}, args)
-}
+	if len(planned) > 0 {
+		configured, err := lostfiles.ReadFstab(root)
+		if err != nil {
+			return "", fmt.Errorf("planned mounts: %w", err)
+		}
 
-// fstabTargets are the arguments that make findmnt write the targets of fstab, one per line.
-func fstabTargets() []string {
-	return findmntColumn("TARGET", "--fstab", "--raw")
+		for _, item := range configured {
+			point := root.RealDir(item.Point)
+			if len(point) > len(best.Point) && fsroot.Within(location, point) && slices.Contains(planned, item.Point) {
+				best = item
+				best.Point = point
+			}
+		}
+	}
+
+	if best.FSType == "" {
+		return "", fmt.Errorf("no mount for %s: %w", location, os.ErrNotExist)
+	}
+
+	return best.FSType, nil
 }
 
 // resolveBinary turns the binary mode into emerge's option: auto modes use binary packages when PKGDIR has an
@@ -289,8 +332,28 @@ func networkFS(fsType string) bool {
 	}, fsType)
 }
 
-// on runs program with args on host without their output, and tells whether they succeeded.
+// mountState reports whether the target is mounted and whether the answer is known.
 func (j *job) mountState(host machine, target string) (bool, bool) {
+	if host.destination == "" {
+		root, err := fsroot.New(j.sys.root)
+		if err != nil {
+			j.run.error(err.Error())
+
+			return false, false
+		}
+
+		entries, err := currentMounts(j.sys.mountInfo)
+		if err != nil {
+			j.run.error(err.Error())
+
+			return false, false
+		}
+
+		point := root.RealDir(target)
+
+		return covering(entries, point).Point == point, true
+	}
+
 	const notMounted = 32
 
 	status := j.run.exec(host.argv(mountpointProgram, "-q", "--", target), nil, io.Discard, j.run.errOut)
@@ -314,4 +377,19 @@ func where(host machine) string {
 	}
 
 	return " on " + host.destination
+}
+
+func (j *job) confirmMount(host machine, target string) bool {
+	if host.destination != "" || j.run.dryRun || j.run.debug {
+		return true
+	}
+
+	active, known := j.mountState(host, target)
+	if !known || !active {
+		j.run.error("Mount not confirmed: " + target)
+
+		return false
+	}
+
+	return true
 }

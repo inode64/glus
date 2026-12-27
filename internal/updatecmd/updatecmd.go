@@ -145,7 +145,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		started: time.Now(), activeStarted: time.Time{}, run: runner, set: set, sys: sys, lock: nil, check: nil,
 		syncWord: set.sync, skipped: "", syncSkip: "", plan: nil, records: nil, baseArgs: []string{cli.NoAsk},
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
-		packageArgs: fields(set.packages), theirs: nil, mounts: nil, mounted: nil, clientMounts: nil,
+		packageArgs: fields(set.packages), theirs: nil, mounted: nil, clientMounts: nil,
 		unmountFailed: nil, active: -1, clientsRead: false, notes: nil, elogPath: "", elogFile: nil, elogOffset: 0,
 		newsBefore: nil, oomKilled: 0, oomRetried: false,
 	}
@@ -185,8 +185,6 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 
 	if set.debian {
 		runner.env = aptEnvironment(runner.env)
-	} else {
-		job.findMounts()
 	}
 
 	return job
@@ -206,7 +204,11 @@ func (j *job) prepare() int {
 	}
 
 	j.resolveBinary()
-	j.resolveSync()
+
+	if !j.resolveSync() {
+		return refused
+	}
+
 	j.buildPlan()
 
 	return 0

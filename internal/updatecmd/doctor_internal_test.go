@@ -47,6 +47,7 @@ func doctorFixture(t *testing.T, conf string) (*fixture, *portagetest.Tree) {
 
 	fix := newFixture(t, conf)
 	fix.sys.root = tree.Dir
+	fix.shares(t)
 	fix.sys.owner = func(fs.FileInfo) (uint32, uint32) { return 250, 250 }
 	fix.portageSettings(t, "sandbox userpriv\n\n\n\n\n")
 
@@ -225,9 +226,7 @@ func TestDoctorSkipsOnlyTheUnmountedOverlay(t *testing.T) {
 	fix, tree := doctorFixture(t, "")
 	tree.Repo("extra", overlay, portagetest.Main)
 	tree.Ebuild("extra", "app-misc/hidden-1", nil)
-	fix.behave(t, "findmnt", `case "$*" in
-*'--output TARGET'*) printf '%s\n' `+overlay+` ;;
-esac`)
+	fix.shares(t, overlay)
 
 	got := fix.doctor(t, "--json")
 	assertStatus(t, got, cli.ExitOK)
@@ -560,10 +559,7 @@ func TestDoctorLeavesATreeThatIsNotMountedAlone(t *testing.T) {
 	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "timestamp.chk"),
 		time.Now().Add(-10*24*time.Hour).Format(time.RFC1123Z)+"\n")
 	fix.portageSettings(t, "sandbox userpriv\n\n"+portagetest.MainLocation+"/distfiles\n\n\n")
-	fix.behave(t, "findmnt", `case "$*" in
-*'--output TARGET'*) printf '%s\n' /home `+portagetest.MainLocation+` ;;
-*'--output FSTYPE'*) printf 'nfs\n' ;;
-esac`)
+	fix.shares(t, portagetest.MainLocation)
 
 	// Below the mount point is no tree, or an old one.
 	got := fix.doctor(t)
@@ -577,7 +573,7 @@ esac`)
 	assertContains(t, got.stdout, " GiB, "+portagetest.MainLocation+"/distfiles (DISTDIR): not mounted\n")
 
 	// Mounted, the tree is the one of the host that shares it, which syncs it.
-	fix.write(t, "mounted", portagetest.MainLocation+"\n")
+	fix.write(t, "mountinfo", rootTable+"40 1 0:42 / "+portagetest.MainLocation+" rw - nfs share rw\n")
 
 	got = fix.doctor(t)
 	assertStatus(t, got, cli.ExitFound)
@@ -590,10 +586,7 @@ func TestDoctorTakesAMountPointThatFstabWritesWithATrailingSlash(t *testing.T) {
 	t.Parallel()
 
 	fix, _ := doctorFixture(t, "")
-	fix.behave(t, "findmnt", `case "$*" in
-*'--output TARGET'*) printf '%s\n' `+portagetest.MainLocation+`/ ;;
-*'--output FSTYPE'*) printf 'nfs\n' ;;
-esac`)
+	fix.shares(t, portagetest.MainLocation+"/")
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout,
@@ -667,10 +660,7 @@ func TestDoctorLeavesBinaryPackagesThatAreNotMountedAlone(t *testing.T) {
 
 	fix, _ := doctorFixture(t, "")
 	fix.portageSettings(t, "sandbox userpriv buildpkg\n"+packages+"\n\n\n\n")
-	fix.behave(t, "findmnt", `case "$*" in
-*'--output TARGET'*) printf '%s\n' /home `+packages+` ;;
-*'--output FSTYPE'*) printf 'nfs\n' ;;
-esac`)
+	fix.shares(t, packages)
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  skipped    binpkgs: "+packages+" is not mounted; glus update mounts it\n")

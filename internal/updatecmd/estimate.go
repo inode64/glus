@@ -45,7 +45,13 @@ func (j *job) estimateWorld() {
 	missing := slices.DeleteFunc(slices.Clone(j.mounted), func(target string) bool {
 		holds := slices.ContainsFunc(trees, func(tree string) bool { return fsroot.Within(tree, target) })
 
-		return !holds || j.on(here(), mountpointProgram, "-q", "--", target)
+		if !holds {
+			return true
+		}
+
+		active, known := j.mountState(here(), target)
+
+		return active && known
 	})
 	if len(missing) > 0 {
 		j.run.info("Duration not estimated: the run mounts " + strings.Join(missing, " ") + " first")

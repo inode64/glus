@@ -196,6 +196,9 @@ glus maintain --plan
   Build settings are also read in Go: `profile.env`, `make.globals`, profile
   defaults, `make.conf`, then the environment. `FEATURES` keeps its incremental
   additions and removals. `PORTAGE_CONFIGROOT` selects the configuration files.
+* Automatic mounting reads `/etc/fstab` and `/proc/self/mountinfo` locally
+  and checks each real mount again. An unknown mount state stops the run.
+  On clients only mount targets and types are returned over SSH.
 * glus reads the local package database, procfs, enabled services and kernel
   links directly. On a client it checks that client's files over SSH.
 * If a selected package has disappeared, glus simulates removal once more.

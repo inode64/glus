@@ -63,19 +63,26 @@ func (m Mount) Option(name string) bool {
 
 // ReadMountTable reads the mount table at table, and reports whether it could.
 func ReadMountTable(table string) ([]Mount, bool) {
+	mounts, err := ReadMounts(table)
+
+	return mounts, err == nil
+}
+
+// ReadMounts preserves the reason a mount table could not be read.
+func ReadMounts(table string) ([]Mount, error) {
 	file, err := os.Open(table) //nolint:gosec // The mount table is the process's own or one a test provides.
 	if err != nil {
-		return nil, false
+		return nil, fmt.Errorf("open mount table: %w", err)
 	}
 
 	mounts, err := ParseMountInfo(file)
 	closeErr := file.Close()
 
 	if err != nil || closeErr != nil {
-		return nil, false
+		return nil, fmt.Errorf("read mount table: %w", errors.Join(err, closeErr))
 	}
 
-	return mounts, true
+	return mounts, nil
 }
 
 // ParseMountInfo reads a mount table in the format of /proc/self/mountinfo.
@@ -205,29 +212,77 @@ func (e FstabEntry) Option(name string) bool {
 // Fstab are the entries of the fstab of root that mount a file system on a directory, in their order; an fstab
 // that cannot be read gives none.
 func Fstab(root *fsroot.Root) []FstabEntry {
-	content, err := root.ReadFileLimit(FstabFile, fstabMaxSize)
+	mounts, err := readFstab(root, false)
 	if err != nil {
 		return nil
 	}
 
-	var entries []FstabEntry
-
-	for line := range strings.Lines(string(content)) {
-		fields := strings.Fields(line)
-		if len(fields) <= fstabOptionsField || strings.HasPrefix(fields[0], "#") ||
-			!strings.HasPrefix(fields[fstabPointField], "/") {
-			continue
-		}
-
-		entry := FstabEntry{
-			Source: fields[0], Point: fsroot.Clean(fields[fstabPointField]), Options: fields[fstabOptionsField],
-			OnDemand: false,
-		}
-		entry.OnDemand = entry.Option("noauto")
-		entries = append(entries, entry)
+	entries := make([]FstabEntry, 0, len(mounts))
+	for _, item := range mounts {
+		entries = append(
+			entries,
+			FstabEntry{Source: item.Source, Point: item.Point, Options: item.Options, OnDemand: item.Option("noauto")},
+		)
 	}
 
 	return entries
+}
+
+// ReadFstab includes types and decoded paths. A partial list cannot establish whether a tree needs mounting.
+func ReadFstab(root *fsroot.Root) ([]Mount, error) {
+	return readFstab(root, true)
+}
+
+func readFstab(root *fsroot.Root, strict bool) ([]Mount, error) {
+	content, err := root.ReadFileLimit(FstabFile, fstabMaxSize+1)
+	if err != nil {
+		return nil, fmt.Errorf("read fstab: %w", err)
+	}
+
+	if len(content) > fstabMaxSize {
+		return nil, fmt.Errorf("fstab too large: %w", os.ErrInvalid)
+	}
+
+	return parseFstab(string(content), strict)
+}
+
+// ParseFstab reads a client's fstab without relying on the mount namespace of this process.
+func ParseFstab(table string) ([]Mount, error) { return parseFstab(table, true) }
+
+func parseFstab(table string, strict bool) ([]Mount, error) {
+	var entries []Mount
+
+	for line := range strings.Lines(table) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+
+		if strict && len(fields) <= fstabOptionsField {
+			return nil, fmt.Errorf("incomplete fstab entry: %w", os.ErrInvalid)
+		}
+
+		if len(fields) <= fstabOptionsField {
+			continue
+		}
+
+		point := fields[fstabPointField]
+		if !strings.HasPrefix(point, "/") {
+			continue
+		}
+
+		point, err := fstabPath(point, strict)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, Mount{
+			Source: fields[0], Point: fsroot.Clean(point), FSType: fields[2],
+			Options: fields[fstabOptionsField], Root: "", Device: "",
+		})
+	}
+
+	return entries, nil
 }
 
 // OnDemand are the mount points of the entries of the fstab of root with the option noauto, which the system mounts
@@ -246,4 +301,17 @@ func OnDemand(root *fsroot.Root) []string {
 	slices.Sort(points)
 
 	return slices.Compact(points)
+}
+
+func fstabPath(point string, strict bool) (string, error) {
+	if !strict {
+		return point, nil
+	}
+
+	decoded, err := unescapeMount(point)
+	if err != nil || strings.ContainsAny(decoded, "\x00\r\n") {
+		return "", fmt.Errorf("invalid fstab path: %w", os.ErrInvalid)
+	}
+
+	return decoded, nil
 }

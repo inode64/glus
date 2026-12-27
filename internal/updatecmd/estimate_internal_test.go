@@ -87,8 +87,14 @@ func TestPlanEstimatesWithTheTreeInPlace(t *testing.T) {
 		{portagetest.MainLocation, "32", "] Duration not estimated: the run mounts " + portagetest.MainLocation + " first"},
 		{portagetest.MainLocation, "0", "] Estimated duration: about 30s for 1 package"},
 	} {
-		fix.behave(t, "findmnt", "case \"$*\" in *'--output TARGET'*) echo "+test.shared+" ;; esac")
-		fix.behave(t, "mountpoint", "exit "+test.mounted)
+		fix.shares(t, test.shared)
+
+		table := rootTable
+		if test.mounted == "0" {
+			table += "40 1 0:42 / " + test.shared + " rw - nfs share rw\n"
+		}
+
+		fix.write(t, "mountinfo", table)
 
 		got := fix.run(t, planFlag, colorOff, noSec, worldFlag)
 		assertStatus(t, got, 0)

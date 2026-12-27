@@ -14,6 +14,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+
 	"github.com/inode64/glus/distro"
 )
 
@@ -73,7 +76,7 @@ func fakeProgram() string {
 // fakeNames are the programs that every test fakes.
 func fakeNames() []string {
 	return []string{
-		"emaint", "portageq", "findmnt", "mountpoint", mountFn, umountFn, etcUpdateFn,
+		"emaint", "portageq", mountFn, umountFn, etcUpdateFn,
 		"binutils-config", "gcc-config", envUpdateFn, "systemctl", sendmailFn, glusFn, aptGetFn, dpkgFn,
 		aptConfigFn,
 	}
@@ -178,7 +181,8 @@ func newFixture(t *testing.T, conf string) *fixture {
 	fix.write(t, "etc/portage/"+confFile, conf)
 	fix.write(t, "crypt.h", "")
 	fix.write(t, "profile", "export GLUS_TEST_PROFILE=loaded\n")
-	fix.write(t, "mounted", "")
+	fix.write(t, "mountinfo", rootTable)
+	fix.write(t, "no-root/etc/fstab", "")
 	fix.link(t, "python-exec/python3.13/emerge", fakeProgram())
 
 	// The runs need a shell and env, and the fakes cat and sleep.
@@ -198,9 +202,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 	fix.behave(t, emergeFn, `printf 'Fake emerge: %s\n' "$*"; exit "${MOCK_EXIT:-0}"`)
 	fix.behave(t, "emaint", `printf 'Fake emaint: %s\n' "$*"`)
 	fix.write(t, "no-root/etc/portage/make.conf", "EMERGE_DEFAULT_OPTS=\"--defaults\"\n")
-	fix.behave(t, "mountpoint", `while read -r target; do [ "$target" != "$3" ] || exit 0; done <"$FAKES/mounted"
-exit 32`)
-	fix.behave(t, mountFn, `printf '%s\n' "$1" >>"$FAKES/mounted"`)
+	fix.behave(t, mountFn, `printf '40 1 0:42 / %s rw - nfs share rw\n' "$1" >>"$FAKES/mountinfo"`)
 
 	return fix
 }
@@ -276,10 +278,30 @@ func (f *fixture) run(t *testing.T, args ...string) outcome {
 	return f.runWith(t, nil, args...)
 }
 
+const rootTable = "1 0 8:1 / / rw - ext4 root rw\n"
+
+func (f *fixture) shares(t *testing.T, targets ...string) {
+	t.Helper()
+
+	rows := make([]string, 0, len(targets))
+	for _, target := range targets {
+		rows = append(rows, "share "+target+" nfs noauto\n")
+	}
+
+	vdbtest.File(t, f.sys.root, lostfiles.FstabFile, strings.Join(rows, ""))
+}
+
 func (f *fixture) runWith(t *testing.T, signals chan os.Signal, args ...string) outcome {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
+
+	if f.sys.root != "/" && f.sys.root != "" {
+		_, err := os.Stat(filepath.Join(f.sys.root, lostfiles.FstabFile))
+		if os.IsNotExist(err) {
+			f.shares(t)
+		}
+	}
 
 	status := run(t.Context(), f.command, args, f.env, &stdout, &stderr, signals, f.sys)
 

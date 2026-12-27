@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/lostfiles"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -29,20 +32,47 @@ func sharedTree(t *testing.T, conf string, share tree) *fixture {
 	t.Helper()
 
 	fix := newFixture(t, conf)
-	fix.write(t, "mounted", strings.Join(append(share.mounted, ""), "\n"))
-	fix.behave(t, "findmnt", fmt.Sprintf(`case "$*" in
-*'--output TARGET'*) printf '%%s\n' %s /home %s %s ;;
-*--mountpoint* | *--target*) printf '%%s\n' %s ;;
-esac`, packages, portageTree, packages, share.fsType))
+	fix.write(
+		t,
+		"no-root/etc/fstab",
+		fmt.Sprintf(
+			"share %s %s noauto\nshare %s %s defaults\nshare %s %s noauto\n",
+			packages,
+			share.fsType,
+			portageTree,
+			share.fsType,
+			packages,
+			share.fsType,
+		),
+	)
+
+	table := rootTable
+
+	rows := make([]string, 0, len(share.mounted))
+	for _, point := range share.mounted {
+		rows = append(rows, "40 1 0:42 / "+point+" rw - "+share.fsType+" share rw\n")
+	}
+
+	table += strings.Join(rows, "")
+
+	fix.write(t, "mountinfo", table)
 	fix.write(t, "no-root/etc/portage/repos.conf", "[gentoo]\nlocation = /usr/portage\n")
-	fix.behave(t, mountFn, fmt.Sprintf(`printf '%%s\n' "$1" >>"$FAKES/mounted"; exit %d`, share.mountExit))
+	fix.behave(
+		t,
+		mountFn,
+		fmt.Sprintf(
+			`printf '40 1 0:42 / %%s rw - %s share rw\n' "$1" >>"$FAKES/mountinfo"; exit %d`,
+			share.fsType,
+			share.mountExit,
+		),
+	)
 	fix.behave(t, umountFn, fmt.Sprintf("exit %d", share.umountExit))
 
 	if share.sermo {
 		fix.fake(t, sermoctlFn)
 		fix.behave(t, sermoctlFn, fmt.Sprintf(`case "$1 $2" in
 'mount status') printf 'name: x\npath: %%s\nmounted: true\nrefcount: %d\nstate: active\n' "$3" ;;
-'mount '*) printf '%%s\n' "$2" >>"$FAKES/mounted"; exit %d ;;
+'mount '*) printf '40 1 0:42 / %%s rw - nfs share rw\n' "$2" >>"$FAKES/mountinfo"; exit %d ;;
 'umount '*) exit %d ;;
 esac`, share.refcount, share.mountExit, share.umountExit))
 	}
@@ -235,6 +265,46 @@ func TestAPlanNamesSermoctl(t *testing.T) {
 
 	if calls := mounts(t, fix); len(calls) > 0 {
 		t.Fatalf("a plan mounted: %q", calls)
+	}
+}
+
+func TestMountStateUnknown(t *testing.T) {
+	t.Parallel()
+
+	for _, table := range []string{"", "invalid\n"} {
+		fix := sharedTree(t, "", nfsTree())
+		fix.write(t, "mountinfo", table)
+		got := fix.run(t, noSec, colorOff)
+		assertStatus(t, got, refused)
+		assertLacks(t, allCalls(t, fix), "mount /", "emerge ")
+		doctor, _ := doctorFixture(t, "")
+		doctor.shares(t, portageTree)
+		doctor.write(t, "mountinfo", table)
+		report := doctor.doctor(t)
+		assertContains(t, report.stdout, "unknown    tree:")
+	}
+}
+
+func TestNestedAndOverlaidMounts(t *testing.T) {
+	t.Parallel()
+	fix := newFixture(t, "")
+	fix.shares(t, `/usr/portage/a\040dir/`)
+	fix.write(t, "mountinfo", rootTable+`40 1 0:42 / /usr/portage rw - autofs systemd-1 rw
+41 1 0:43 / /usr/portage rw - nfs4 share rw
+42 41 0:44 / /usr/portage/a\040dir rw - xfs disk rw
+`)
+	root := vdbtest.Root(t, fix.sys.root)
+
+	entries, err := lostfiles.ReadFstab(root)
+	if err != nil || !slices.Equal(sharedTrees(entries), []string{"/usr/portage/a dir"}) {
+		t.Fatalf("fstab %v: %v", entries, err)
+	}
+
+	for location, want := range map[string]string{"/usr/portage/repo": "nfs4", "/usr/portage/a dir/tree": "xfs"} {
+		got, err := treeType(root, fix.sys.mountInfo, location, nil)
+		if err != nil || got != want {
+			t.Errorf("%s: %s, %v", location, got, err)
+		}
 	}
 }
 

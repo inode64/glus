@@ -89,7 +89,7 @@ func (d *doctor) profile() finding {
 }
 
 // tree tells how long ago the main repository was synced, as its metadata/timestamp.chk says.
-func (d *doctor) tree(ctx context.Context) finding {
+func (d *doctor) tree() finding {
 	const name = "tree"
 
 	if d.away != "" {
@@ -121,10 +121,12 @@ func (d *doctor) tree(ctx context.Context) finding {
 		hint := syncHint
 
 		// glus update does not sync a shared tree either.
-		args := findmntColumn("FSTYPE", "--first-only", "--target", main.Location)
-		fsType, _ := runOutput(ctx, d.env, findmntProgram, args...)
+		fsType, err := treeType(d.root, d.sys.mountInfo, main.Location, nil)
+		if err != nil {
+			return found(name, stateUnknown, err.Error(), "", nil)
+		}
 
-		if networkFS(strings.TrimSpace(fsType)) {
+		if networkFS(fsType) {
 			hint = "the host that shares it syncs it"
 		}
 

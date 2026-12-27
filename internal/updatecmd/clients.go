@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/lostfiles"
+
 	"github.com/inode64/glus/internal/revdepcmd"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
@@ -216,15 +218,29 @@ func (j *job) copyEtc(host machine) int {
 // mountClient mounts on the client the trees below Portage's that its fstab lists and are not mounted, and
 // returns them with whether it uses Sermo.
 func (j *job) mountClient(host machine) ([]string, bool, bool) {
-	// findmnt exits with 1 when fstab lists nothing.
-	list, status := j.read(host.argv(findmntProgram, fstabTargets()...), 1)
+	// Mount options can contain credentials. Only request the target and type.
+	list, status := j.read(
+		host.argv(
+			"awk",
+			`NF && $1 !~ /^#/ {if (NF < 4) exit 1; print "share", $2, $3, "defaults"}`,
+			lostfiles.FstabFile,
+		),
+		0,
+	)
 	if status != 0 {
 		j.run.error(host.destination + ": unable to read its fstab")
 
 		return nil, false, false
 	}
 
-	targets := sharedTrees(list)
+	entries, err := lostfiles.ParseFstab(list)
+	if err != nil {
+		j.run.error(host.destination + ": " + err.Error())
+
+		return nil, false, false
+	}
+
+	targets := sharedTrees(entries)
 	if len(targets) == 0 {
 		return nil, false, true
 	}

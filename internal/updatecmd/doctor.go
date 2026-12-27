@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/inode64/glus/lostfiles"
+
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
@@ -212,24 +214,42 @@ func (d *doctor) findTree(ctx context.Context) {
 	d.main, d.mainProblem = mainRepository(d.root)
 
 	if d.set.mount == auto {
-		d.unmounted = unmountedTrees(ctx, d.env)
+		entries, err := lostfiles.ReadFstab(d.root)
+		if err == nil {
+			d.unmounted, err = unmountedTrees(d.root, d.sys.mountInfo, sharedTrees(entries))
+		}
+
+		if err != nil || ctx.Err() != nil {
+			d.main = nil
+			d.mainProblem = cmp.Or(err, ctx.Err()).Error()
+
+			return
+		}
+
 		d.away = d.awayTree()
 	}
 }
 
-// unmountedTrees are the shared trees of fstab, which glus update mounts while it runs, that are not mounted.
-func unmountedTrees(ctx context.Context, env []string) []string {
-	list, _ := runOutput(ctx, env, findmntProgram, fstabTargets()...)
+func unmountedTrees(root *fsroot.Root, table string, targets []string) ([]string, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+
+	entries, err := currentMounts(table)
+	if err != nil {
+		return nil, err
+	}
 
 	var unmounted []string
 
-	for _, target := range sharedTrees(list) {
-		if _, mounted := runOutput(ctx, env, mountpointProgram, "-q", "--", target); !mounted {
-			unmounted = append(unmounted, target)
+	for _, target := range targets {
+		point := root.RealDir(target)
+		if covering(entries, point).Point != point {
+			unmounted = append(unmounted, point)
 		}
 	}
 
-	return unmounted
+	return unmounted, nil
 }
 
 // mainRepository is the main repository of the system at root, or why there is none.
@@ -253,7 +273,7 @@ func (d *doctor) awayTree() string {
 		return ""
 	}
 
-	return heldBy(d.unmounted, d.main.Location)
+	return heldBy(d.unmounted, d.root.RealDir(d.main.Location))
 }
 
 // notMounted is the finding of a check that reads tree, which is not mounted.
@@ -284,7 +304,7 @@ func (d *doctor) checks(ctx context.Context) []finding {
 	}
 
 	return []finding{
-		d.profile(), d.tree(ctx), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
+		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
 		d.ebuildPermissions(ctx), d.noEbuild(ctx), d.masked(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(),
 		d.restart(), d.kernel(), d.modules(ctx), d.boot(), d.freeSpace(),
 	}
