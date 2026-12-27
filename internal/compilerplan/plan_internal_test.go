@@ -345,3 +345,64 @@ func TestUnreadableFilesStillRefuseTheSelection(t *testing.T) {
 		t.Fatalf("unreadable file accepted: %+v, %v", plan, err)
 	}
 }
+
+// The compiler of a vendor selected the package, and its -bin recipe then refused the rebuild of everything else.
+func TestPrebuiltFilesAreNotCompilerEvidence(t *testing.T) {
+	t.Parallel()
+
+	const vendor = "app-misc/vendor-bin-1"
+
+	tree := compilerTree(t)
+	tree.Installed(vendor, "0", nil)
+	tree.Ebuild(portagetest.Main, vendor, map[string]string{keywordsVar: stable})
+
+	environment, err := environments.ReadFile("testdata/prebuilt.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	object, err := objects.ReadFile("testdata/gcc.elf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/var/db/pkg/"+vendor+"/environment.bz2", string(environment))
+	tree.File("/opt/vendor/bin/tool", string(object))
+	tree.File("/usr/lib64/libvendor++.so", string(object))
+	tree.File("/var/db/pkg/"+vendor+"/CONTENTS",
+		"obj /opt/vendor/bin/tool hash 1\nobj /usr/lib64/libvendor++.so hash 1\n")
+
+	opts := Options{
+		Compilers: GCC, Packages: []string{"=" + gccPackage, "=" + vendor}, Exclude: nil, IncludeUnknown: false,
+	}
+
+	plan, err := Build(t.Context(), tree.Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + gccPackage + ":0::gentoo"}) {
+		t.Fatalf("prebuilt files taken as evidence: %v, %v", targets, err)
+	}
+
+	record := plan.Records[1]
+	if record.PrebuiltFiles != 2 || record.NativeFiles != 0 || !record.Unknown ||
+		!strings.Contains(record.String(), "2 prebuilt files not inspected") {
+		t.Fatalf("prebuilt files not told: %+v", record)
+	}
+
+	// What the package has besides the files that it declares was built here.
+	tree.File("/opt/vendor/lib/helper", string(object))
+	tree.File("/var/db/pkg/"+vendor+"/CONTENTS",
+		"obj /opt/vendor/bin/tool hash 1\nobj /opt/vendor/lib/helper hash 1\n")
+
+	plan, err = Build(t.Context(), tree.Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if record = plan.Records[1]; !slices.Equal(record.Compilers, []string{GCC}) || record.Blocked == "" {
+		t.Fatalf("file built from source ignored: %+v", record)
+	}
+}

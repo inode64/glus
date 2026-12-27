@@ -251,6 +251,10 @@ or a deleted example of a configuration, gives no evidence either: the inventory
 tells how many are missing from the package, marks its evidence as incomplete and
 continues. The files of a filesystem that is not mounted count as missing too.
 
+The files that an ebuild declares prebuilt in `QA_PREBUILT` are counted but not
+inspected: their compiler was that of the vendor, and a rebuild only installs
+them again. A package that has nothing else is indeterminate.
+
 Every inspected package is shown, with `[R]` for a selected rebuild and `[!]`
 for a blocked selection. Missing or masked installed versions, stale metadata
 and recognized `-bin` recipes block execution; the name check cannot recognize

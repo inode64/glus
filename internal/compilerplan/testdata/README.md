@@ -2,6 +2,7 @@
 
 The `.bz2` fixtures contain only saved `CC`/`CXX` assignments (or `CHOST`
 for the indeterminate case), compressed with Python's `bz2.compress`.
+`prebuilt.bz2` also sets `QA_PREBUILT`, as bash saves a value of several lines.
 
 The ELF fixtures are relocatable objects compiled from `sample.c`, with GCC
 and Clang. To regenerate from this directory, replace `/path/to/testdata`

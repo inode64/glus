@@ -83,6 +83,10 @@ func (r *Record) String() string {
 		lines = append(lines, "    "+cli.Plural(r.MissingFiles, "recorded file", "recorded files")+" missing")
 	}
 
+	if r.PrebuiltFiles > 0 {
+		lines = append(lines, "    "+cli.Plural(r.PrebuiltFiles, "prebuilt file", "prebuilt files")+" not inspected")
+	}
+
 	if r.Blocked != "" {
 		lines = append(lines, "    blocked: "+r.Blocked)
 	}

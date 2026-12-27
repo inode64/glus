@@ -71,9 +71,11 @@ type Record struct {
 	Problems    []string `json:"problems,omitempty"`
 	NativeFiles int      `json:"native_files"`
 	// MissingFiles counts the recorded files that are no longer on the system, or whose filesystem is not mounted.
-	MissingFiles int  `json:"missing_files,omitempty"`
-	Unknown      bool `json:"unknown"`
-	Selected     bool `json:"selected"`
+	MissingFiles int `json:"missing_files,omitempty"`
+	// PrebuiltFiles counts the files that the ebuild declares prebuilt, whose compiler is not of this system.
+	PrebuiltFiles int  `json:"prebuilt_files,omitempty"`
+	Unknown       bool `json:"unknown"`
+	Selected      bool `json:"selected"`
 }
 
 // Plan keeps every inspected package, including indeterminate and excluded compiler families.

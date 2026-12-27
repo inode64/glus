@@ -21,7 +21,10 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
-const maxDebugBytes = 16 << 20
+const (
+	maxDebugBytes = 16 << 20
+	prebuiltVar   = "QA_PREBUILT"
+)
 
 var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-[0-9.]+)?$`)
 
@@ -32,8 +35,13 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 
 	compilers := []string{"CC", "CXX", "FC", "F77"}
 
-	env, err := database.Environment(pkg, compilers...)
+	env, err := database.Environment(pkg, append(slices.Clone(compilers), prebuiltVar)...)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		record.problem(err)
+	}
+
+	prebuilt, err := prebuiltFiles(env[prebuiltVar])
+	if err != nil {
 		record.problem(err)
 	}
 
@@ -53,7 +61,7 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		}
 
 		if entry.Type == pkgdb.Obj {
-			record.file(root, entry.Path, configured)
+			record.file(root, entry.Path, configured, prebuilt)
 		}
 
 		return nil
@@ -78,6 +86,25 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 	}
 
 	return record
+}
+
+// prebuiltFiles matches the files that patterns, the QA_PREBUILT of an ebuild, declares prebuilt: whoever compiled
+// them, it was not this system. Portage takes the patterns as regular expressions after it turns each "*" into ".*",
+// so a "." is any character. The rest stays literal, for names such as "libstdc++.so".
+func prebuiltFiles(patterns string) (*regexp.Regexp, error) {
+	words := strings.Fields(patterns)
+	for index, word := range words {
+		words[index] = strings.NewReplacer(`\*`, ".*", `\.`, ".").
+			Replace(regexp.QuoteMeta(strings.TrimPrefix(word, "/")))
+	}
+
+	// Without patterns the expression matches only the root directory, which is not a file.
+	files, err := regexp.Compile("^/(?:" + strings.Join(words, "|") + ")$")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", prebuiltVar, err)
+	}
+
+	return files, nil
 }
 
 func commandFamily(name string) string {
@@ -105,7 +132,7 @@ func (r *Record) add(family, evidence string) {
 
 func (r *Record) problem(err error) { r.Problems = append(r.Problems, r.Atom+": "+err.Error()) }
 
-func (r *Record) file(root *fsroot.Root, name string, configured bool) {
+func (r *Record) file(root *fsroot.Root, name string, configured bool, prebuilt *regexp.Regexp) {
 	info, err := root.Lstat(name)
 
 	switch {
@@ -123,6 +150,12 @@ func (r *Record) file(root *fsroot.Root, name string, configured bool) {
 	}
 
 	if !info.Mode().IsRegular() {
+		return
+	}
+
+	if prebuilt.MatchString(name) {
+		r.PrebuiltFiles++
+
 		return
 	}
 
