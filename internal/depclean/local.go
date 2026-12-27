@@ -8,6 +8,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/kernels"
@@ -57,12 +58,18 @@ func Local(dir string, packages []string) (System, error) {
 		}
 
 		err = system.process(root, entry.Name())
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err != nil && !gone(err) {
 			return System{}, fmt.Errorf("read process %s: %w", entry.Name(), err)
 		}
 	}
 
 	return system, nil
+}
+
+// gone tells whether err, from reading the files of a process in /proc, means that the process ended: before they
+// were opened, or, with ESRCH, between the open and the read.
+func gone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
 func inventory(system *System, root *fsroot.Root, database *vdb.DB, name string) error {
