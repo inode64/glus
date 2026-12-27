@@ -25,8 +25,8 @@ const (
 	deletedSuffix = " (deleted)"
 	procDir       = "/proc"
 	smallLimit    = 64 << 10
-	// mapsLimit bounds /proc/PID/maps, which a large program fills with thousands of mappings, and /proc/PID/net/unix,
-	// which has a line for each end of a connection.
+	// mapsLimit bounds /proc/PID/maps, which a large program fills with thousands of mappings, /proc/PID/net/unix,
+	// which has a line for each end of a connection, and the exports of the NFS server, with one for each client.
 	mapsLimit = 16 << 20
 	// ttyField is the position of tty_nr among the fields of /proc/PID/stat after the name of the program.
 	ttyField = 4

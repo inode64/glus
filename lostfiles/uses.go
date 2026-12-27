@@ -329,7 +329,7 @@ func nfsUses(root *fsroot.Root, name string) []string {
 
 	seen := map[string]bool{}
 
-	for line := range strings.Lines(string(readSmall(root, nfsExports, smallLimit))) {
+	for line := range strings.Lines(string(readSmall(root, nfsExports, mapsLimit))) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
 			continue

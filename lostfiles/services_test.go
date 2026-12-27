@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -82,8 +83,9 @@ func TestRemoveRefusesWhatTheNFSServerExports(t *testing.T) {
 	tree := newFixture(t)
 	scanner, seen := lostInfo(t, tree.config(t))
 
-	// The kernel lists an export once for each of its clients.
+	// The kernel lists an export once for each of its clients, which may be hundreds.
 	vdbtest.File(t, tree.root.Dir(), "/proc/fs/nfs/exports", "# Version 1.1\n# Path Client(Flags) # IPs\n"+
+		strings.Repeat("/srv/shared\tclient(rw,no_root_squash,sync,wdelay,no_subtree_check,sec=1)\n", 1000)+
 		leftover+"/sub\tclient1(rw,sync)\n"+leftover+"/sub\tclient2(ro)\n")
 
 	refusedAsUsed(
