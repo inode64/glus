@@ -27,7 +27,7 @@ func (f *fixture) worker(t *testing.T) {
 	f.tree.File(openRCTree, "depinfo_1_service='worker'\ndepinfo_1_ineed_0='net'\ndepinfo_1_ineed_1='localmount'\n"+
 		"depinfo_1_iuse_0='logger'\ndepinfo_1_iuse_1='tunnel'\ndepinfo_1_iafter_0='upsd'\ndepinfo_1_ibefore_0='bridge'\n"+
 		"depinfo_2_service='sshd'\ndepinfo_2_iprovide_0='tunnel'\n"+
-		"depinfo_3_service='bridge'\ndepinfo_3_ineed_0='broker'\n")
+		"depinfo_3_service='bridge'\ndepinfo_3_ineed_0='broker'\ndepinfo_3_iafter_0='worker'\n")
 	f.start(t, "default", "worker")
 }
 
@@ -42,7 +42,6 @@ func TestAServiceWithoutUnitGetsOneFromItsScript(t *testing.T) {
 Description=worker
 Wants=network-online.target sshd.service
 After=network-online.target sshd.service nut.target
-Before=bridge.service
 StartLimitIntervalSec=12
 StartLimitBurst=11
 

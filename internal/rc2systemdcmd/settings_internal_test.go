@@ -201,9 +201,9 @@ func TestTheSettingsOfRCConfOrderServicesToo(t *testing.T) {
 
 	index := slices.IndexFunc(found.items, func(item service) bool { return item.name == "bridge" })
 
-	lines, lost := found.ownOrder(&found.items[index])
-	if !slices.Equal(lines, []string{"After=sshd.service"}) || len(lost) > 0 || len(found.ordered()) > 0 {
-		t.Errorf("the order of bridge = %q, without %q", lines, lost)
+	item := found.items[index]
+	if !slices.Equal(item.order, []string{"After=sshd.service broker.service"}) || len(found.ordered()) > 0 {
+		t.Errorf("the order of bridge = %q, without %q", item.order, item.lost)
 	}
 }
 

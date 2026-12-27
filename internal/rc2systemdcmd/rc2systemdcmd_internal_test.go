@@ -208,6 +208,10 @@ Files to write:
     | After=network-pre.target
     | Wants=network.target
     | Before=network.target network-online.target
+  /etc/systemd/system/bridge.service.d/openrc.conf: gives bridge.service what OpenRC gives to bridge
+    | # Written by glus rc2systemd, from the service bridge of OpenRC.
+    | [Unit]
+    | After=broker.service
   /etc/portage/package.use: keeps the init of sysvinit, which starts OpenRC
     | sys-apps/systemd -sysv-utils
 Units of the services:

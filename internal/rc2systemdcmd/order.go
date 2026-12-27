@@ -68,26 +68,6 @@ func readTree(root *fsroot.Root) tree {
 	return result
 }
 
-// relations are the settings of [Unit] that order the service called name among the others as OpenRC does, by its
-// tree of dependencies and the files that may have changed since OpenRC made it.
-func (s *system) relations(name string) []string {
-	var lines []string
-
-	for _, key := range []string{needKey, "want", "use", "after", beforeKey} {
-		for _, other := range s.tree.related[name][key] {
-			lines = append(lines, s.relation(key, other)...)
-		}
-	}
-
-	for _, setting := range s.ordering(name) {
-		for other := range strings.FieldsSeq(setting.names) {
-			lines = append(lines, s.relation(setting.key, other)...)
-		}
-	}
-
-	return joined(lines)
-}
-
 // joined puts the values of each setting of lines in one line, without those that are repeated.
 func joined(lines []string) []string {
 	var result []string
@@ -114,7 +94,7 @@ func joined(lines []string) []string {
 // answer to and that are targets for systemd.
 func (s *system) relation(key, name string) []string {
 	target := map[string]string{
-		netifrc: networkOnline, "net-online": networkOnline, "netmount": "remote-fs.target", "dns": "nss-lookup.target",
+		netifrc: networkOnline, "net-online": networkOnline, "netmount": remoteTarget,
 	}[name]
 
 	switch {
@@ -123,7 +103,7 @@ func (s *system) relation(key, name string) []string {
 		return nil
 	case target != "" && key == beforeKey:
 		return map[string][]string{
-			networkOnline: {orderWants + "network-pre.target", orderBefore + "network-pre.target"},
+			networkOnline: {orderWants + networkPre, orderBefore + networkPre},
 		}[target]
 	case target == networkOnline:
 		return []string{orderWants + target, orderAfter + target}

@@ -93,7 +93,7 @@ func (s *system) generated() ([]setting, error) {
 					"[Unit]",
 					"Description=" + specifiers(cmp.Or(item.daemon.Description, item.name)),
 				},
-				s.relations(item.name), restartLimits(item.daemon), []string{"", "[Service]"}, lines, variables,
+				item.order, restartLimits(item.daemon), []string{"", "[Service]"}, lines, variables,
 				[]string{"", "[Install]", "WantedBy=" + multiUser},
 			), "\n") + "\n",
 		})

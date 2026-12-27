@@ -119,6 +119,7 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 	}
 
 	result.readSettings(ctx)
+	result.arrange()
 
 	for _, name := range running(root) {
 		if !result.starts(name) {

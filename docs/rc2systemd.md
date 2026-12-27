@@ -62,16 +62,24 @@ suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
 such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
 uses `%i` for the file name.
 
-### Settings of OpenRC for the units of the packages
+### What OpenRC gives to the units of the packages
 
 The unit of a package does not know what the host sets for its service in
-`/etc/rc.conf` and `/etc/conf.d`. glus carries over what every service may have
-there, in a drop-in of the unit, `/etc/systemd/system/UNIT.d/openrc.conf`:
+`/etc/rc.conf` and `/etc/conf.d`, and may lack an order that the script of OpenRC
+has. glus carries them over in a drop-in of the unit,
+`/etc/systemd/system/UNIT.d/openrc.conf`:
 
 * the order of `rc_need`, `rc_want`, `rc_use`, `rc_after` and `rc_before`;
+* the order that OpenRC takes from the scripts, in `/run/openrc/deptree`, where
+  the units do not have it already: a web server that waits for the database, or
+  a daemon that needs the network and whose unit does not tell it;
 * the limits of `rc_ulimit`, the umask and the priorities of `SSD_NICELEVEL`,
   `SSD_IONICELEVEL` and `SSD_OOM_SCORE_ADJ`;
 * the variables that the settings export.
+
+When the order of two units closes a circle, systemd leaves one of them without
+starting. glus looks at the order of all the units first, and adds none that
+would close one.
 
 Another run writes it again with what has changed, so put your own settings in
 another drop-in, as `systemctl edit` does. The other variables are those of the
@@ -95,8 +103,8 @@ interpreter that runs no program and writes no file. The unit gets:
 * what `start_pre` runs, `checkpath` included, as `ExecStartPre=`, and the signal
   that `reload` sends;
 * the order of the services, from the dependencies that OpenRC keeps in
-  `/run/openrc/deptree`: `net` becomes `network-online.target`, `netmount`
-  `remote-fs.target` and `dns` `nss-lookup.target`.
+  `/run/openrc/deptree`: `net` becomes `network-online.target`, and `netmount`
+  `remote-fs.target`.
 
 The plan shows each unit whole, but for the values of its variables, which may
 be passwords. When not everyone may read the file of `/etc/conf.d`, the
@@ -153,9 +161,8 @@ The plan ends with notes, which do not stop the conversion:
   does not read, with the names of their variables and never their values. Carry
   those settings over with `systemctl edit`;
 * settings such as `rc_need` or `rc_after`, in `/etc/conf.d`, `/etc/rc.conf` or
-  `/etc/rc.conf.d`, that name a service without a unit, or that would order a
-  unit against what it orders itself, as one that prepares the network after
-  the network;
+  `/etc/rc.conf.d`, that name a service without a unit, or that would close a
+  circle, as one that prepares the network after the network;
 * services that run and that no runlevel starts;
 * units enabled already, by an earlier package or by hand, which systemd would
   start and OpenRC does not;

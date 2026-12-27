@@ -2,6 +2,7 @@ package rc2systemdcmd
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestAUnitOfAPackageGetsTheSettingsOfOpenRC(t *testing.T) {
 	fix.share(t, sshdConf, "rc_need=\"net.lo broker hostname\"\nrc_after=upsd\nrc_use='!dns'\n"+
 		"rc_ulimit=\"-n 65536\"\nexport SSD_NICELEVEL=-5 LANG=\"C.UTF-8\"\nEMPTY=\"\"\n")
 	fix.tree.File("/etc/rc.conf", "rc_sshd_want=\"net\"\nrc_bridge_need=net\n")
-	fix.tree.File(unitsDir+"bridge.service", "[Unit]\nDefaultDependencies=no\n"+wantedBy)
+	fix.tree.File(unitsDir+"bridge.service", "[Unit]\nBefore=network-pre.target\n"+wantedBy)
 
 	status, stdout, stderr := fix.run(t)
 	if status != cli.ExitOK || stderr != "" || strings.Contains(stdout, "UTF-8") ||
@@ -42,7 +43,7 @@ func TestAUnitOfAPackageGetsTheSettingsOfOpenRC(t *testing.T) {
 		t.Fatalf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
 	}
 
-	const want = `# Written by glus rc2systemd, from the settings of the service sshd of OpenRC.
+	const want = `# Written by glus rc2systemd, from the service sshd of OpenRC.
 [Unit]
 Requires=broker.service
 Wants=network-online.target
@@ -72,6 +73,61 @@ Environment="LANG=C.UTF-8"
 	if got, _, _ := strings.Cut(want, "[Unit]"); fix.read(t, sshdDrop) != got {
 		t.Errorf("without settings, the drop-in holds\n%s", fix.read(t, sshdDrop))
 	}
+}
+
+func TestAUnitGetsTheOrderOfOpenRCThatItLacks(t *testing.T) {
+	t.Parallel()
+
+	// What OpenRC tells of sshd, which needs the network, uses the DNS of broker and starts after bridge and upsd.
+	const related = "depinfo_1_service='sshd'\ndepinfo_1_ineed_0='net'\ndepinfo_1_iuse_0='dns'\n" +
+		"depinfo_1_iuse_1='logger'\ndepinfo_1_iafter_0='bridge'\ndepinfo_2_service='broker'\n" +
+		"depinfo_2_iprovide_0='dns'\ndepinfo_3_service='bridge'\ndepinfo_3_ineed_0='broker'\n"
+
+	const (
+		network = "After=network.target\n"
+		online  = "Wants=network-online.target\n"
+	)
+
+	for name, test := range map[string]struct {
+		sshd, bridge, want string
+	}{
+		"nothing":     {"", "", online + "After=network-online.target broker.service bridge.service\n"},
+		"the network": {network, "", "After=broker.service bridge.service\n"},
+		"through bridge": {
+			"", network + "After=broker.service\n",
+			online + "After=network-online.target broker.service bridge.service\n",
+		},
+		"all": {network + "After=broker.service \\\n bridge.service\n", "", ""},
+		// bridge starts after storage.target, which waits for sshd.
+		"a circle":   {network, "After=storage.target\n", "After=broker.service\n"},
+		"no default": {"DefaultDependencies=no\nBefore=sysinit.target\n", "", ""},
+	} {
+		fix := newFixture(t)
+		fix.tree.File(openRCTree, related)
+		fix.tree.File(unitsDir+"sshd.service", "[Unit]\n"+test.sshd+wantedBy)
+		fix.tree.File(unitsDir+"bridge.service", "[Unit]\n"+test.bridge+wantedBy)
+		fix.tree.File(unitsDir+"storage.target", "[Unit]\nWants=sshd.service\n")
+
+		found, err := readSystem(t.Context(), fix.tree.Root(), fix.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		index := slices.IndexFunc(found.items, func(item service) bool { return item.name == "sshd" })
+
+		if got := lineText(found.items[index].order); got != test.want {
+			t.Errorf("with %s, the order of sshd is\n%s\nwant\n%s", name, got, test.want)
+		}
+	}
+}
+
+// lineText is the text of lines.
+func lineText(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func TestVariablesOfAUnitOfAPackageStaySecret(t *testing.T) {

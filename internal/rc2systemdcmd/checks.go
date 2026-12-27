@@ -366,12 +366,8 @@ func (s *system) ordered() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
-			continue
-		}
-
-		if _, lost := s.ownOrder(&item); len(lost) > 0 {
-			found = append(found, item.name+": "+strings.Join(lost, " "))
+		if len(item.lost) > 0 {
+			found = append(found, item.name+": "+strings.Join(item.lost, " "))
 		}
 	}
 

@@ -19,10 +19,6 @@ var (
 	assigned = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(\w+)=`)
 	// ofOpenRC matches the variables that OpenRC reads itself, or its start-stop-daemon.
 	ofOpenRC = regexp.MustCompile(`^(rc|RC|SSD)_`)
-	// beforeNetwork matches the order of the units that prepare the network, or that make it.
-	beforeNetwork = regexp.MustCompile(`(?m)^Before=.*\bnetwork`)
-	// early matches the units that may start before the basic system is ready, for which the others wait.
-	early = regexp.MustCompile(`(?m)^DefaultDependencies=(no|false|0|off)\b`)
 )
 
 // readSettings follows the settings of the services whose units a package installed.
@@ -37,10 +33,10 @@ func (s *system) readSettings(ctx context.Context) {
 	}
 }
 
-// serviceUnit is the unit of the service that starts its daemon, or empty.
+// serviceUnit is the unit of the service that starts its daemon or runs its commands, or empty.
 func (i *service) serviceUnit() string {
 	for _, used := range i.units {
-		if strings.HasSuffix(used.name, serviceSuffix) && used.name != localUnit {
+		if strings.HasSuffix(used.name, serviceSuffix) {
 			return used.name
 		}
 	}
@@ -48,8 +44,8 @@ func (i *service) serviceUnit() string {
 	return ""
 }
 
-// carried are the drop-ins that give the units of the packages what the settings of OpenRC give to the services:
-// their order, their limits and priorities, and the variables that they export.
+// carried are the drop-ins that give the units of the packages what OpenRC gives to the services: their order, and
+// from their settings the limits, the priorities and the variables that they export.
 func (s *system) carried() ([]setting, error) {
 	var list []setting
 
@@ -60,12 +56,11 @@ func (s *system) carried() ([]setting, error) {
 		}
 
 		drop := path.Join(initsys.Units, name+".d", ownDropIn)
-		order, _ := s.ownOrder(&item)
 		process, variables, secret := item.given(drop)
-		lines := []string{written + ", from the settings of the service " + item.name + " of OpenRC."}
+		lines := []string{written + ", from the service " + item.name + " of OpenRC."}
 
-		if len(order) > 0 {
-			lines = append(append(lines, "[Unit]"), order...)
+		if len(item.order) > 0 {
+			lines = append(append(lines, "[Unit]"), item.order...)
 		}
 
 		if len(process)+len(variables) > 0 {
@@ -80,7 +75,7 @@ func (s *system) carried() ([]setting, error) {
 		list = append(list, secret...)
 		list = append(list, setting{
 			name: drop, content: strings.Join(lines, "\n") + "\n", target: "",
-			from: "gives " + name + " the settings of OpenRC for " + item.name, like: "",
+			from: "gives " + name + " what OpenRC gives to " + item.name, like: "",
 		})
 	}
 
@@ -102,84 +97,6 @@ func (i *service) given(drop string) ([]string, []string, []setting) {
 	}
 
 	return process, variables, secret
-}
-
-// ownOrder are the settings that order the unit of the service as rc_need and the like do in its files of OpenRC,
-// and those of them that glus cannot give to the unit.
-func (s *system) ownOrder(item *service) ([]string, []string) {
-	var lines, lost []string
-
-	unit := item.serviceUnit()
-	text := s.textOf(item.units)
-
-	for _, setting := range s.ordering(item.name) {
-		for name := range strings.FieldsSeq(setting.names) {
-			// A service of systemd needs nothing that a "!" would take from it.
-			if setting.key == provideKey || strings.HasPrefix(name, "!") {
-				continue
-			}
-
-			found := s.relation(setting.key, name)
-
-			switch {
-			case len(found) == 0 && s.isSettled(setting.key, name):
-			case len(found) == 0 || unit == "" || s.contradicts(unit, text, found):
-				lost = append(lost, "rc_"+setting.key+"="+name)
-			default:
-				lines = append(lines, found...)
-			}
-		}
-	}
-
-	return joined(lines), slices.Compact(lost)
-}
-
-// isSettled tells whether a unit needs no order with the service called name, which has none: systemd does its work,
-// its unit comes with the update, which reads the services again, or nothing starts it and OpenRC would not either.
-func (s *system) isSettled(key, name string) bool {
-	if name == loopback || name == "logger" {
-		return true
-	}
-
-	names := append([]string{name}, s.tree.providers[name]...)
-	started := false
-
-	for _, item := range s.items {
-		if !slices.Contains(names, item.name) {
-			continue
-		}
-
-		if item.kind == native || item.kind == awaited {
-			return true
-		}
-
-		started = true
-	}
-
-	return !started && key != needKey
-}
-
-// contradicts tells whether one of lines, settings for the unit called name with text, would close a circle with the
-// order that the units have already: systemd then leaves one of them out.
-func (s *system) contradicts(name, text string, lines []string) bool {
-	return slices.ContainsFunc(lines, func(line string) bool {
-		key, other, _ := strings.Cut(line, "=")
-		theirs := ""
-
-		if used, found := findUnit(s.root, other); found {
-			theirs = s.textOf([]unit{used})
-		}
-
-		switch {
-		case other == name, strings.Contains(theirs, name):
-			return true
-		case key+"=" == orderBefore:
-			return early.MatchString(theirs) && !early.MatchString(text)
-		default:
-			return early.MatchString(text) && !early.MatchString(theirs) ||
-				strings.HasPrefix(other, "network") && beforeNetwork.MatchString(text)
-		}
-	})
 }
 
 // ignored are the files of /etc/conf.d with settings of the host that the units of the services do not read, with
