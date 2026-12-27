@@ -77,23 +77,51 @@ func system(t *testing.T) string {
 // gather runs Script on the root dir for the packages.
 func gather(t *testing.T, dir string, packages ...string) depclean.System {
 	t.Helper()
-
-	cmd := exec.CommandContext( //nolint:gosec // The script under test, for the packages of the test.
-		t.Context(), "sh", append([]string{"-c", depclean.Script, "sh"}, packages...)...,
-	)
-	cmd.Env = append(os.Environ(), "GLUS_ROOT="+dir, "GLUS_KERNEL="+release)
+	cmd := collector(t, dir, packages...)
 
 	var stderr strings.Builder
 
 	cmd.Stderr = &stderr
 
-	// The run shows what the script writes on its standard error, though a process that ends is no error.
 	out, err := cmd.Output()
 	if err != nil || stderr.String() != "" {
 		t.Fatalf("the script failed: %v\n%s", err, stderr.String())
 	}
 
 	return depclean.Parse(string(out))
+}
+
+func TestIncompleteInventory(t *testing.T) {
+	t.Parallel()
+	dir := system(t)
+	file := dir + "/var/db/pkg/" + usedCPV + "/CONTENTS"
+
+	err := os.Remove(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, bad := range []string{"", "obj /lib64/libused.so.1\n", "unsupported /etc/bad\n"} {
+		if bad != "" {
+			vdbtest.File(t, dir, "/var/db/pkg/"+usedCPV+"/CONTENTS", bad)
+		}
+
+		out, err := collector(t, dir, usedCPV, freeCPV).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), usedCPV) {
+			t.Errorf("incomplete inventory accepted or unidentified: %v", err)
+		}
+	}
+}
+
+func collector(t *testing.T, dir string, packages ...string) *exec.Cmd {
+	t.Helper()
+
+	cmd := exec.CommandContext( //nolint:gosec // The script under test, for the packages of the test.
+		t.Context(), "sh", append([]string{"-c", depclean.Script, "sh"}, packages...)...,
+	)
+	cmd.Env = append(os.Environ(), "GLUS_ROOT="+dir, "GLUS_KERNEL="+release)
+
+	return cmd
 }
 
 func TestBlockers(t *testing.T) {

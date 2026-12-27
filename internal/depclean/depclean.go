@@ -36,9 +36,22 @@ real() {
 	printf '%s' "${p:-/}"
 }
 files=$(for cpv do
-	f=$r/var/db/pkg/$cpv/CONTENTS
-	[ ! -r "$f" ] || awk -v cpv="$cpv" 'sub(/^obj /, "") { sub(/ [^ ]+ [^ ]+$/, ""); print "F\t" cpv "\t" $0 }' "$f"
-done)
+	d=$r/var/db/pkg/$cpv
+	if [ ! -d "$d" ]; then
+		printf 'M\t%s\tabsent\n' "$cpv"
+		continue
+	fi
+	awk -v cpv="$cpv" '
+		/^$/ { next }
+		/^(dir|dev|fif) \// { next }
+		/^sym \/.* -> .+ / { next }
+		sub(/^obj /, "") && /^\// && sub(/ [^ ]+ [0-9]+$/, "") {
+			print "F\t" cpv "\t" $0
+			next
+		}
+		{ exit 1 }
+	' "$d/CONTENTS" || { echo "Invalid or unreadable CONTENTS for $cpv" >&2; exit 1; }
+done) || exit 1
 [ -z "$files" ] || printf '%s\n' "$files"
 printf '%s\n' "$files" | awk -F '\t' 'NF == 3 {
 		d = $3; sub(/\/[^\/]*$/, "", d)
@@ -121,22 +134,18 @@ func PulledIn(output string) map[string][]string {
 
 // System is what Script found.
 type System struct {
-	// files are the files of each package.
-	files map[string][]string
-	// dirs are the real directories of those of the files.
-	dirs map[string]string
-	// used tells the process that runs or maps each file.
-	used map[string]string
-	// enabled tells the service that each real file starts.
+	files   map[string][]string
+	dirs    map[string]string
+	used    map[string]string
 	enabled map[string]string
-	// kernel are the real directories of the running kernel, by its release.
-	kernel map[string]string
+	kernel  map[string]string
+	Missing []string
 }
 
 // Parse reads what Script printed.
 func Parse(output string) System {
 	system := System{
-		files: map[string][]string{}, dirs: map[string]string{}, used: map[string]string{},
+		Missing: nil, files: map[string][]string{}, dirs: map[string]string{}, used: map[string]string{},
 		enabled: map[string]string{}, kernel: map[string]string{},
 	}
 
@@ -147,6 +156,8 @@ func Parse(output string) System {
 		}
 
 		switch fields[0] {
+		case "M":
+			system.Missing = append(system.Missing, fields[1])
 		case "F":
 			system.files[fields[1]] = append(system.files[fields[1]], fields[2])
 		case "D":

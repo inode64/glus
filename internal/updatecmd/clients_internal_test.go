@@ -413,6 +413,21 @@ func localDepclean(t *testing.T, conf, inUse string) *fixture {
 	return fix
 }
 
+func TestStaleSelectionIsCheckedOnlyTwice(t *testing.T) {
+	t.Parallel()
+	fix := localDepclean(t, "", "M\tapp-misc/old-1\tabsent\n")
+	got := fix.run(t, colorOff, quietFlag)
+	assertStatus(t, got, refused)
+	assertContains(t, got.stderr, "selection is stale")
+
+	calls := allCalls(t, fix)
+	if strings.Count(calls, "--pretend --depclean") != 2 {
+		t.Errorf("simulation count: %s", calls)
+	}
+
+	assertLacks(t, calls, "--depclean =")
+}
+
 func TestTheHostRemovesWhatNothingUses(t *testing.T) {
 	t.Parallel()
 

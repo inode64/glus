@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/internal/depclean"
@@ -18,7 +19,7 @@ func (j *job) removeUnused(host machine, emerge string, options []string) int {
 		return status
 	}
 
-	return j.removeSelected(host, emerge, options, depclean.Selection(simulated))
+	return j.removeSelected(host, emerge, options, depclean.Selection(simulated), nil)
 }
 
 // simulateDepclean runs emerge --pretend --depclean on host, with options before the action and targets after it,
@@ -52,20 +53,65 @@ func (j *job) simulateDepclean(host machine, emerge string, options, targets []s
 
 // removeSelected removes the packages that a simulation of emerge --depclean selected on host, as
 // category/name-version, unless one of them is in use.
-func (j *job) removeSelected(host machine, emerge string, options, packages []string) int {
-	if len(packages) == 0 {
-		return 0
+func (j *job) removeSelected(host machine, emerge string, options, packages, targets []string) int {
+	args := options
+	if len(targets) > 0 {
+		args = concat(options, []string{"--verbose"})
 	}
 
+	for attempt := range 2 {
+		if len(packages) == 0 {
+			return 0
+		}
+
+		system, ok := j.inUse(host, packages)
+		if !ok {
+			return refused
+		}
+
+		if len(system.Missing) == 0 {
+			return j.removeChecked(host, emerge, options, packages, system)
+		}
+
+		j.run.error("Selection changed" + where(host) + ", absent: " + strings.Join(system.Missing, ", "))
+
+		if attempt != 0 {
+			break
+		}
+
+		output, status := j.simulateDepclean(host, emerge, args, targets)
+		if status != 0 {
+			return status
+		}
+
+		next := depclean.Selection(output)
+		// Named removal has already checked that every requested target can go.
+		if len(targets) > 0 && !slices.Equal(packages, next) {
+			break
+		}
+
+		packages = next
+	}
+
+	j.run.error("Depclean selection is stale" + where(host) + ": nothing is removed")
+
+	return refused
+}
+
+func (j *job) inUse(host machine, packages []string) (depclean.System, bool) {
 	report, status := j.run.output(host.argv("sh", concat([]string{"-c", depclean.Script, "sh"}, packages)...),
 		j.run.errOut)
 	if status != 0 {
 		j.run.error("Unable to tell what is in use" + where(host) + ": nothing is removed")
 
-		return refused
+		return depclean.System{}, false
 	}
 
-	blockers := depclean.Parse(report).Blockers()
+	return depclean.Parse(report), true
+}
+
+func (j *job) removeChecked(host machine, emerge string, options, packages []string, system depclean.System) int {
+	blockers := system.Blockers()
 	if len(blockers) > 0 {
 		j.run.error("Depclean cancelled" + where(host) + ": it would remove packages in use, which world lacks:")
 

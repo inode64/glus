@@ -58,7 +58,7 @@ func (j *job) removeNamed() int {
 		return j.refuseRemoval("other packages need them", kept)
 	}
 
-	return j.removeSelected(here(), emerge, options, selection)
+	return j.removeSelected(here(), emerge, options, selection, concat([]string{"--"}, targets))
 }
 
 // namedTargets are the installed packages that the atoms of glus clean match, as =category/name-version. A package
