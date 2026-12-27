@@ -2,6 +2,8 @@ package rc2systemdcmd
 
 import (
 	"path"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +36,70 @@ func TestGo2RTCUsesTheNameOfItsConfiguration(t *testing.T) {
 		target, err := fix.tree.Root().Readlink(wants + name)
 		if err != nil || target != template {
 			t.Errorf("%s leads to %q, %v; want %q", name, target, err, template)
+		}
+	}
+}
+
+func TestSambaGetsTheUnitsOfItsDaemons(t *testing.T) {
+	t.Parallel()
+
+	units := []string{"samba.service", "smb.service", "nmb.service", "winbind.service"}
+
+	for name, test := range map[string]struct {
+		settings string
+		want     []string
+	}{
+		"samba":         {"daemon_list=\"smbd nmbd\"\n", units[1:3]},
+		"samba.winbind": {"daemon_list=\"smbd nmbd\"\n", units[3:]},
+		"samba ":        {"daemon_list=samba4\n", units[:1]},
+		"samba  ":       {"daemon_list=\"smbd ctdbd\"\n", nil},
+	} {
+		service := strings.TrimSpace(name)
+		fix := newFixture(t)
+		fix.install(t, "net-fs/samba-4.22", "", initsys.Scripts+"/samba", unitsDir+units[0], unitsDir+units[1],
+			unitsDir+units[2], unitsDir+units[3])
+		fix.tree.File(initsys.Settings+"/samba", test.settings)
+		fix.start(t, "default", service)
+
+		if service != samba {
+			vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/"+service, samba)
+		}
+
+		status, stdout, _ := fix.run(t)
+		if (status == exitBlocked) != (test.want == nil) {
+			t.Errorf("with %q, run() = %d, stdout\n%s", test.settings, status, stdout)
+		}
+
+		for _, used := range units {
+			_, err := fix.tree.Root().Readlink(wants + used)
+			if (err == nil) != slices.Contains(test.want, used) {
+				t.Errorf("%s with %q: the link of %s: %v", service, test.settings, used, err)
+			}
+		}
+	}
+}
+
+func TestUnitNamesOfInstances(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name, script string
+		want         [][]string
+	}{
+		{"php8.4", "php-fpm", [][]string{{"php8.4.service"}, {"php-fpm@8.4.service"}}},
+		{"php8.4_shop", "php-fpm", [][]string{{"php8.4_shop.service"}}},
+		{
+			"upsdrv.office", "upsdrv",
+			[][]string{
+				{nutTarget, "nut-driver.target", "nut-driver-enumerator.service"},
+				{"upsdrv.office.service"},
+				{"upsdrv@office.service"},
+			},
+		},
+	} {
+		got := unitNames(newFixture(t).tree.Root(), test.name, test.script)
+		if !reflect.DeepEqual(got, test.want) {
+			t.Errorf("unitNames(%s) = %q; want %q", test.name, got, test.want)
 		}
 	}
 }

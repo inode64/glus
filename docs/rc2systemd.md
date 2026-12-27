@@ -109,6 +109,10 @@ another drop-in, as `systemctl edit` does. The other variables are those of the
 script, such as the options of the daemon: glus only
 [names them](#what-it-leaves-to-you).
 
+For `samba`, glus enables the units of the daemons in `daemon_list`, such as
+`smb.service` and `nmb.service`. `samba.service` is another thing: it starts the
+domain controller.
+
 ### Units that glus writes
 
 A script of one's own has no unit, and neither do those of some packages. When

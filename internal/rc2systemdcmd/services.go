@@ -23,6 +23,7 @@ const (
 	netPrefix = "net."
 	loopback  = "net.lo"
 	nutTarget = "nut.target"
+	samba     = "samba"
 	// treeLimit bounds how much of the tree of dependencies is read.
 	treeLimit = 16 << 20
 )
@@ -206,35 +207,42 @@ func scriptOf(root *fsroot.Root, name string) (string, bool) {
 }
 
 // unitNames are the names that the units of the service may have, the likeliest first.
-func unitNames(root *fsroot.Root, item service) [][]string {
+func unitNames(root *fsroot.Root, name, script string) [][]string {
 	var names [][]string
 
-	if other := renamed(item.name); len(other) > 0 {
+	other := renamed(name)
+	if script == "upsdrv" {
+		// The enumerator writes the units of all the drivers, also for a service that starts one, as upsdrv.office.
+		other = renamed(script)
+	}
+
+	if len(other) > 0 {
 		names = append(names, other)
 	}
 
-	names = append(names, []string{item.name + serviceSuffix})
+	names = append(names, []string{name + serviceSuffix})
 
-	if item.script == "php-fpm" {
-		names = append(names, []string{"php-fpm@" + phpVersion.FindString(item.name) + serviceSuffix})
+	// The name of a pool of its own, as php8.4_shop, does not end with the version, and no unit is for it.
+	if version := phpVersion.FindString(name); script == "php-fpm" && version != "" {
+		names = append(names, []string{"php-fpm@" + version + serviceSuffix})
 	}
 
 	// With no dot in SVCNAME, ${SVCNAME#*.} in the go2rtc script leaves the whole name.
-	if item.name == "go2rtc" && item.script == item.name {
+	if name == "go2rtc" && script == name {
 		info, err := root.Stat("/etc/go2rtc/go2rtc.yaml")
 		if err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 			names = append(names, []string{"go2rtc@go2rtc.service"})
 		}
 	}
 
-	if terminal, found := strings.CutPrefix(item.name, "agetty."); found {
+	if terminal, found := strings.CutPrefix(name, "agetty."); found {
 		return append(names, []string{gettyUnit(terminal)})
 	}
 
 	// A service that links to the script of another one is an instance of it: net.eth0, openvpn.office.
-	prefix := strings.TrimSuffix(item.script, ".lo")
+	prefix := strings.TrimSuffix(script, ".lo")
 
-	instance, found := strings.CutPrefix(item.name, prefix+".")
+	instance, found := strings.CutPrefix(name, prefix+".")
 	if found && instance != "" {
 		names = append(names, []string{instanceOf(root, prefix, instance)})
 	}
@@ -332,7 +340,12 @@ func (s *system) takeGiven(item *service, names []string) {
 // match looks for the units of the service by their names. The one that glus wrote for it is written again as the
 // script is now, or stays when that cannot be followed any more.
 func (s *system) match(ctx context.Context, item *service) {
-	for _, names := range unitNames(s.root, *item) {
+	candidates := unitNames(s.root, item.name, item.script)
+	if item.script == samba {
+		candidates = s.sambaUnits(ctx, item.name)
+	}
+
+	for _, names := range candidates {
 		units, lacking := findUnits(s.root, names)
 		if lacking != "" || len(units) == 0 {
 			continue
@@ -349,6 +362,36 @@ func (s *system) match(ctx context.Context, item *service) {
 	}
 
 	s.unmatched(ctx, item)
+}
+
+// sambaUnits are the units of the daemons that the service called name starts: those of daemon_list, or the one after
+// the dot in its name. samba.service is not for the shares: it starts the domain controller, the daemon samba4.
+func (s *system) sambaUnits(ctx context.Context, name string) [][]string {
+	daemons := strings.TrimPrefix(name, samba+".")
+
+	if name == samba {
+		settings, err := openrc.Settings(ctx, s.root, name)
+		if err != nil {
+			return nil
+		}
+
+		daemons = settings.Variables["daemon_list"]
+	}
+
+	var units []string
+
+	for daemon := range strings.FieldsSeq(daemons) {
+		used := map[string]string{
+			"smbd": "smb.service", "nmbd": "nmb.service", "winbind": "winbind.service", "samba4": "samba.service",
+		}[daemon]
+		if used == "" {
+			return nil
+		}
+
+		units = append(units, used)
+	}
+
+	return [][]string{units}
 }
 
 // findUnits are the units called names, or the name of the first one that the system lacks.
