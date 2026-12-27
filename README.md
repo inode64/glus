@@ -524,13 +524,32 @@ so unclassified exit-1 failures are retried up to the configured limit. Use
 `--fetch-attempts 1` to disable retries or `--fetch-delay 0` to retry immediately.
 
 A compiler that runs out of memory dies with a message that does not say so.
-When a build fails while the OOM killer kills processes, as the `oom_kill`
-counter of `/proc/vmstat` tells, Glus says so, and the summary too. If emerge
-built packages in parallel (`--jobs` in `EMERGE_DEFAULT_OPTS` or the options),
-which compete for the memory, Glus builds once more with `--jobs=1`; otherwise
-the build stays failed. Glus leaves `MAKEOPTS` alone: one in the environment of
-emerge would override the lower `MAKEOPTS` that `package.env` gives the heaviest
-packages, where the summary points.
+While emerge builds, Glus follows the `oom_kill` counter of `/proc/vmstat` and the
+log of the kernel, and the summary tells each process that the OOM killer killed,
+its memory, its user and the packages that emerge was building:
+
+```text
+Out of memory during the builds: the OOM killer killed 2 processes; lower MAKEOPTS for the heaviest packages in …
+  cc1plus (4.0G, user portage) and 1 more, while emerge built net-libs/webkit-gtk-2.50.4 with 12.0G
+  Build net-libs/webkit-gtk with 3 jobs of make instead of 8:
+    /etc/portage/env/jobs3.conf: MAKEOPTS="${MAKEOPTS} -j3"
+    /etc/portage/package.env: net-libs/webkit-gtk jobs3.conf
+```
+
+The jobs to try are half of those that `package.env` and `make.conf` give the
+package, or fewer: as many processes as large as the largest one as the builds had
+memory for. Glus only proposes the lines, and leaves `MAKEOPTS` alone: one in the
+environment of emerge would override those of `package.env`.
+
+A process counts as one of the builds when it runs as the account of Portage, or as
+root in the cgroup of the run, and so does one that the kernel log does not tell. A
+service or a virtual machine that the kernel killed counts too when the whole system
+ran out of memory and the builds held more than it. The other processes, as those of
+a program that somebody else ran meanwhile, are told apart and change nothing else.
+
+If a build fails while processes of it were killed, and emerge built packages in
+parallel (`--jobs` in `EMERGE_DEFAULT_OPTS` or the options), which compete for the
+memory, Glus builds once more with `--jobs=1`; otherwise the build stays failed.
 
 Maintenance runs in a dedicated process group. On TERM, INT or HUP, Glus sends
 TERM to the group, waits up to the grace period, then kills remaining members.

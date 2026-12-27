@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/repo"
@@ -17,6 +18,7 @@ import (
 )
 
 const (
+	packageEnvFile = "/etc/portage/package.env"
 	profilesDir    = "profiles"
 	slotVar        = "SLOT"
 	eapiVar        = "EAPI"
@@ -96,7 +98,7 @@ func TestPackageEnvAsPortage(t *testing.T) {
 	tree := useTree(t, portageGlobals(t))
 
 	for name, content := range map[string]string{
-		"/etc/portage/package.env": "app-misc/delta useenv.conf chain.conf\n*/* global.conf\n*/* l10n.conf\n" +
+		packageEnvFile: "app-misc/delta useenv.conf chain.conf\n*/* global.conf\n*/* l10n.conf\n" +
 			"app-misc/beta chain.conf test.conf\napp-misc/alpha:1 test.conf notest.conf\n",
 		"/etc/portage/env/global.conf": "USE=\"-conf1 -globalflag off1\"\nPYTHON_TARGETS=\"python3_11\"\nARCH=\"x86\"\n" +
 			"FEATURES=\"test\"\n",
@@ -109,6 +111,47 @@ func TestPackageEnvAsPortage(t *testing.T) {
 	}
 
 	compareUse(t, load(t, tree), useOfPortage(t, tree))
+}
+
+// MAKEOPTS is not incremental: the last file of package.env that sets it wins, and each expands the value before it.
+func TestPackageVarFollowsPackageEnv(t *testing.T) {
+	t.Parallel()
+
+	tree := useTree(t, portageGlobals(t))
+
+	for name, content := range map[string]string{
+		packageEnvFile: "app-misc/alpha:1 fewer.conf\napp-misc/beta fewer.conf one.conf\n" +
+			"app-misc/delta other.conf\n*/* global.conf\n",
+		"/etc/portage/env/fewer.conf":  "MAKEOPTS=\"${MAKEOPTS} -j4\"\n",
+		"/etc/portage/env/one.conf":    "MAKEOPTS=\"${MAKEOPTS} -j1\"\n",
+		"/etc/portage/env/other.conf":  "USE=\"def1\"\n",
+		"/etc/portage/env/global.conf": "MAKEOPTS=\"-j12\"\n",
+	} {
+		tree.File(name, content)
+	}
+
+	cfg := load(t, tree)
+
+	for _, test := range []struct{ version, slot, want string }{
+		{version: "app-misc/alpha-1", slot: "1", want: "-j12 -j4"},
+		{version: "app-misc/alpha-2", slot: "2", want: "-j12"},
+		{version: "app-misc/beta-1", slot: "0", want: "-j12 -j4 -j1"},
+		{version: "app-misc/delta-1", slot: "0", want: "-j12"},
+	} {
+		cpv, err := atom.ParseCPV(test.version)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var target config.Version
+
+		target.Match = cpv.Match()
+		target.Match.Slot.Main = test.slot
+
+		if got := cfg.PackageVar(target, "MAKEOPTS"); got != test.want {
+			t.Errorf("%s: %q, want %q", test.version, got, test.want)
+		}
+	}
 }
 
 // compareUse holds Use of the ebuilds of the main repository and the overlay to answers.
@@ -261,7 +304,7 @@ PROFILE_ONLY_VARIABLES="ARCH ELIBC USE_EXPAND_IMPLICIT USE_EXPAND_UNPREFIXED USE
 			">=app-misc/alpha-2 -pkg1\napp-misc/* wild1\n",
 		"/etc/portage/package.use/b": "app-misc/beta L10N: -es fr\napp-misc/beta usermasked\n" +
 			"app-misc/gamma -* off1 masked1\n",
-		"/etc/portage/package.env":     "app-misc/delta useenv.conf\n",
+		packageEnvFile:                 "app-misc/delta useenv.conf\n",
 		"/etc/portage/env/useenv.conf": "USE=\"envflag -base2\"\nPYTHON_TARGETS=\"python3_11\"\n",
 	}
 }

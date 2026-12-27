@@ -180,7 +180,8 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 		}
 	}()
 
-	r.lastLog = log.Name()
+	r.setCurrentLog(log.Name())
+
 	started := time.Now()
 
 	err = appendFile(log.Name()+metaSuffix, "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
@@ -200,6 +201,21 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	r.reportFailure(flags, status, text, log.Name())
 
 	return status
+}
+
+func (r *runner) setCurrentLog(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.lastLog = name
+}
+
+// currentLog is the log of the command that runs, or that ran last, for who watches it meanwhile.
+func (r *runner) currentLog() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.lastLog
 }
 
 // reportFailure tells that a command ended with status, unless that is 0; in a quiet run, or with discard, with the

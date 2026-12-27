@@ -1,0 +1,8 @@
+4,10,100,-;cc1plus invoked oom-killer: gfp_mask=0x140dca(GFP_HIGHUSER_MOVABLE), order=0
+6,11,100,-;[  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+6,12,100,-;[    812]     0   812   300000   200000   200000        0         0    45056        0         -1000 daemon
+6,13,100,-;[  31789]   250 31789  1200000  1048576  1048576        0         0  3604480        0             0 cc1plus
+6,14,100,-;[  31790]   250 31790  1200000  1048576  1048576        0         0  3604480        0             0 cc1plus
+6,15,100,-;[  31791]   250 31791  1200000  1048576  1048576        0         0  3604480        0             0 cc1plus
+6,16,100,-;oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/x,task=cc1plus,pid=31789,uid=250
+3,17,100,-;Out of memory: Killed process 31789 (cc1plus) total-vm:4800000kB, anon-rss:4194304kB, file-rss:0kB, shmem-rss:0kB, UID:250 pgtables:80156kB oom_score_adj:0

@@ -143,6 +143,17 @@ func (c *Config) useWith(target Version, user *depIndex) ([]string, bool) {
 	return c.use.compute(c, target, user), true
 }
 
+// PackageVar is the value of name, a variable that is not incremental, such as MAKEOPTS, in a build of target: that of
+// the files that package.env names for it, or else that of the configuration. The environment does not count.
+func (c *Config) PackageVar(target Version, name string) string {
+	value, found := c.use.pkgLayer(c, target, c.use.user).vars[name]
+	if found {
+		return value
+	}
+
+	return c.use.envExpand[name]
+}
+
 func (c *Config) loadUse(nodes []profileNode) {
 	profileLayers := c.layers.nodes
 	all := slices.Concat([]map[string]string{c.layers.envD, c.layers.globals}, profileLayers,

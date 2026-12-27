@@ -100,11 +100,11 @@ type job struct {
 	// clientMounts are what a signal left mounted on the clients.
 	clientMounts  []clientMount
 	unmountFailed []string
-	elogOffset    int64
-	active        int
-	// oomKilled are the processes that the OOM killer killed during failed builds; oomRetried tells that a
-	// build ran again for them.
-	oomKilled   int
+	// oomKilled are the processes that the OOM killer killed during the builds.
+	oomKilled  []oomKill
+	elogOffset int64
+	active     int
+	// oomRetried tells that a build ran again after the OOM killer killed its processes.
 	oomRetried  bool
 	clientsRead bool
 }
@@ -544,9 +544,7 @@ func (j *job) compile(args ...string) int {
 		return j.run.pretendCommand(concat([]string{emerge, "-v", "-1"}, flags, extra, args))
 	}
 
-	oomBefore := j.oomKills()
-
-	status := j.buildAfterOOM(build(), oomBefore, options, build)
+	status := j.buildWatchingOOM(options, build)
 	if status != 0 || set.selective() {
 		return status
 	}

@@ -147,7 +147,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		excludeArgs: nil, emergeOpts: nil, binaryArgs: nil, pretendArgs: nil, emaintArgs: []string{"--fix"},
 		packageArgs: fields(set.packages), theirs: nil, mounted: nil, clientMounts: nil,
 		unmountFailed: nil, active: -1, clientsRead: false, notes: nil, elogPath: "", elogFile: nil, elogOffset: 0,
-		newsBefore: nil, oomKilled: 0, oomRetried: false,
+		newsBefore: nil, oomKilled: nil, oomRetried: false,
 	}
 
 	_, noColor := set.vars["NO_COLOR"]

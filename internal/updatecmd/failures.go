@@ -113,8 +113,8 @@ func resourceCauses() []resourceCause {
 			"No space left on device", "Disk quota exceeded", "You don't have enough free space in",
 		}},
 		{cause: "out of memory", signs: []string{
-			"Killed signal terminated program", "virtual memory exhausted", "Cannot allocate memory",
-			"std::bad_alloc", "out of memory",
+			"Killed signal terminated program", "terminated with signal 9 [Killed]", "(signal: 9, SIGKILL",
+			"virtual memory exhausted", "Cannot allocate memory", "std::bad_alloc", "out of memory",
 		}},
 		{cause: "sandbox violation", signs: []string{"ACCESS DENIED", "ACCESS VIOLATION SUMMARY"}},
 	}
