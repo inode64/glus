@@ -44,6 +44,24 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	return targets
 }
 
+// WithDependencies are the installed packages that packages and their recorded dependencies reach, recursively, as
+// emerge --deep follows them, in the order of Installed. The dependencies that could not be read are in Problems.
+func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb.Package {
+	targets := make([]target, 0, len(packages))
+	for position := range packages {
+		targets = append(targets, target{dep: nil, installed: &packages[position], deep: true, greedy: false})
+	}
+
+	reached := map[string]bool{}
+	for _, item := range c.addDependencies(targets, withBdeps) {
+		reached[item.installed.CPV.String()] = true
+	}
+
+	return slices.DeleteFunc(slices.Clone(c.installed), func(pkg vdb.Package) bool {
+		return !reached[pkg.CPV.String()]
+	})
+}
+
 // installedOf are the installed packages a target stands for: those its atom matches, and of an atom of a set only
 // the one that emerge chooses, as checkTarget checks it.
 func (c *Checker) installedOf(item target) []vdb.Package {

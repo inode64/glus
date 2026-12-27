@@ -214,6 +214,7 @@ The world file is readable by root only on most systems. Run as another user,
 ```sh
 glus emerge --rebuild-compiler gcc,clang
 glus emerge --rebuild-compiler llvm app-arch/zstd
+glus emerge --rebuild-compiler gcc -D @world
 glus emerge --rebuild-compiler gcc,clang --include-unknown -X "dev-lang/rust-bin sys-kernel/*"
 glus emerge --rebuild-compiler gcc,clang --include-unknown --json > compilers.json
 ```
@@ -225,6 +226,13 @@ package cannot block the compiler inventory. It is available with
 `--rebuild-compiler`; ordinary update checks do not accept it. An empty list
 excludes nothing. Repeating the option replaces the previous list, as in
 `glus update`.
+
+Without atoms or sets every installed package is inspected. With them, only the
+installed packages that they match: a set such as `@world` does not include the
+dependencies of its packages. `--deep` (`-D`) adds the installed packages that
+those dependencies reach, without the ones that only build with
+`--with-bdeps n`. A package that nothing in `@world` needs is only inspected
+without atoms.
 
 This explicit mode inventories installed packages, including libraries and
 native extensions, and selects **exact installed versions, slots and original

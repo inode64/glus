@@ -54,6 +54,13 @@ func compilerTree(t *testing.T) *portagetest.Tree {
 	return tree
 }
 
+// gccOptions select what GCC built among the packages atoms, or among all the installed ones without atoms.
+func gccOptions(atoms ...string) Options {
+	return Options{
+		Compilers: GCC, Packages: atoms, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true,
+	}
+}
+
 func TestCompilerSelectionPreservesVersionsAndUnknowns(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +79,14 @@ func TestCompilerSelectionPreservesVersionsAndUnknowns(t *testing.T) {
 		plan, err := Build(
 			t.Context(),
 			tree.Root(),
-			Options{Compilers: test.compiler, IncludeUnknown: test.unknown, Packages: nil, Exclude: nil},
+			Options{
+				Compilers:      test.compiler,
+				IncludeUnknown: test.unknown,
+				Deep:           false,
+				WithBdeps:      true,
+				Packages:       nil,
+				Exclude:        nil,
+			},
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -119,7 +133,14 @@ func TestCompilerPlanRefusesUnavailableVersionsAndBinaryRecipes(t *testing.T) {
 			plan, err := Build(
 				t.Context(),
 				tree.Root(),
-				Options{Compilers: GCC, IncludeUnknown: true, Packages: []string{"=" + test.cpv}, Exclude: nil},
+				Options{
+					Compilers:      GCC,
+					IncludeUnknown: true,
+					Deep:           false,
+					WithBdeps:      true,
+					Packages:       []string{"=" + test.cpv},
+					Exclude:        nil,
+				},
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -144,7 +165,7 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 			Compilers:      GCC,
 			Packages:       []string{"@world"},
 			Exclude:        []string{"app-misc/c-example"},
-			IncludeUnknown: false,
+			IncludeUnknown: false, Deep: false, WithBdeps: true,
 		},
 	)
 	if err != nil || len(plan.Records) != 0 {
@@ -152,9 +173,12 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	}
 
 	for _, opts := range []Options{
-		{Compilers: "rust", Packages: nil, Exclude: nil, IncludeUnknown: false},
-		{Compilers: GCC, Packages: []string{"absent"}, Exclude: nil, IncludeUnknown: false},
-		{Compilers: GCC, Exclude: []string{"cat/pkg:bad:slot"}, Packages: nil, IncludeUnknown: false},
+		{Compilers: "rust", Packages: nil, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
+		{Compilers: GCC, Packages: []string{"absent"}, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
+		{
+			Compilers: GCC, Exclude: []string{"cat/pkg:bad:slot"}, Packages: nil,
+			IncludeUnknown: false, Deep: false, WithBdeps: true,
+		},
 	} {
 		_, err = Build(t.Context(), tree.Root(), opts)
 		if err == nil {
@@ -165,7 +189,7 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err = Build(ctx, tree.Root(), Options{Compilers: GCC, Packages: nil, Exclude: nil, IncludeUnknown: false})
+	_, err = Build(ctx, tree.Root(), gccOptions())
 	if !errors.Is(
 		err,
 		context.Canceled,
@@ -178,7 +202,7 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	plan, err = Build(
 		t.Context(),
 		tree.Root(),
-		Options{Compilers: GCC, IncludeUnknown: true, Packages: nil, Exclude: nil},
+		Options{Compilers: GCC, IncludeUnknown: true, Deep: false, WithBdeps: true, Packages: nil, Exclude: nil},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +220,7 @@ func TestCompilerInventoryOutput(t *testing.T) {
 	plan, err := Build(
 		t.Context(),
 		compilerTree(t).Root(),
-		Options{Compilers: GCC, Packages: nil, Exclude: nil, IncludeUnknown: false},
+		gccOptions(),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -254,9 +278,7 @@ func TestCompilerPlanIgnoresUnrelatedMissingMetadata(t *testing.T) {
 	tree.Repo("overlay", "/var/db/repos/overlay", portagetest.Main)
 	tree.Ebuild("overlay", gccPackage, nil)
 
-	plan, err := Build(t.Context(), tree.Root(), Options{
-		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
-	})
+	plan, err := Build(t.Context(), tree.Root(), gccOptions("="+gccPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,9 +302,7 @@ func TestCompilerPlanStillRefusesMissingOrStaleTargetMetadata(t *testing.T) {
 			tree.File(portagetest.MainLocation+"/metadata/md5-cache/"+gccPackage, "")
 		}
 
-		plan, err := Build(t.Context(), tree.Root(), Options{
-			Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
-		})
+		plan, err := Build(t.Context(), tree.Root(), gccOptions("="+gccPackage))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -303,9 +323,7 @@ func TestMissingFilesDoNotRefuseTheSelection(t *testing.T) {
 	tree.File("/var/db/pkg/"+gccPackage+"/CONTENTS",
 		"obj /usr/src/removed/Makefile hash 1\nobj /usr/share/now-a-file/below hash 1\n")
 
-	plan, err := Build(t.Context(), tree.Root(), Options{
-		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
-	})
+	plan, err := Build(t.Context(), tree.Root(), gccOptions("="+gccPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,9 +351,7 @@ func TestUnreadableFilesStillRefuseTheSelection(t *testing.T) {
 
 	tree.File("/var/db/pkg/"+gccPackage+"/CONTENTS", "obj /loop/file hash 1\n")
 
-	plan, err := Build(t.Context(), tree.Root(), Options{
-		Compilers: GCC, Packages: []string{"=" + gccPackage}, Exclude: nil, IncludeUnknown: false,
-	})
+	plan, err := Build(t.Context(), tree.Root(), gccOptions("="+gccPackage))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,9 +388,7 @@ func TestPrebuiltFilesAreNotCompilerEvidence(t *testing.T) {
 	tree.File("/var/db/pkg/"+vendor+"/CONTENTS",
 		"obj /opt/vendor/bin/tool hash 1\nobj /usr/lib64/libvendor++.so hash 1\n")
 
-	opts := Options{
-		Compilers: GCC, Packages: []string{"=" + gccPackage, "=" + vendor}, Exclude: nil, IncludeUnknown: false,
-	}
+	opts := gccOptions("="+gccPackage, "="+vendor)
 
 	plan, err := Build(t.Context(), tree.Root(), opts)
 	if err != nil {
@@ -445,7 +459,7 @@ func TestStrippedPackageWithoutSavedCompilerIsOfTheDefaultOne(t *testing.T) {
 	} {
 		plan, err := Build(t.Context(), tree.Root(), Options{
 			Compilers: test.compiler, Packages: []string{"=" + native, "=" + scripts, "=" + vendor},
-			Exclude: nil, IncludeUnknown: false,
+			Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true,
 		})
 		if err != nil {
 			t.Fatal(err)

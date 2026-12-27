@@ -53,6 +53,7 @@ func (j *job) compilerTargets() ([]string, error) {
 	plan, err := compilerplan.Build(context.Background(), root, compilerplan.Options{
 		Compilers: j.set.compiler, Packages: fields(j.set.compilerPackages),
 		Exclude: fields(j.set.exclude), IncludeUnknown: j.set.includeUnknown == yes,
+		Deep: false, WithBdeps: true,
 	})
 	if err != nil {
 		return nil, err

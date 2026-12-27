@@ -33,6 +33,8 @@ type Options struct {
 	Packages       []string
 	Exclude        []string
 	IncludeUnknown bool
+	// Deep adds the installed packages that the dependencies of Packages reach, those of the build with WithBdeps.
+	Deep, WithBdeps bool
 }
 
 // Parse accepts gcc and clang (also spelled llvm), separated by commas or spaces.
@@ -102,13 +104,13 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, err
 	}
 
-	packages, err := selectPackages(checker, opts.Packages, opts.Exclude)
+	packages, err := selectPackages(checker, opts)
 	if err != nil {
 		return nil, err
 	}
 
 	plan := &Plan{
-		Records: make([]Record, 0, len(packages)), Problems: nil,
+		Records: make([]Record, 0, len(packages)), Problems: slices.Clone(checker.Problems),
 		Warnings: slices.Concat(checker.Config().Warnings, checker.Warnings),
 	}
 
@@ -164,24 +166,28 @@ func packageAtoms(checker *update.Checker, words []string) ([]atom.Dep, error) {
 	return deps, nil
 }
 
-func selectPackages(checker *update.Checker, words, excludes []string) ([]vdb.Package, error) {
-	deps, err := packageAtoms(checker, words)
+func selectPackages(checker *update.Checker, opts Options) ([]vdb.Package, error) {
+	deps, err := packageAtoms(checker, opts.Packages)
 	if err != nil {
 		return nil, err
 	}
 
 	packages := checker.Installed()
 
-	if len(words) > 0 {
+	if len(opts.Packages) > 0 {
 		var unmatched []int
 
 		packages, unmatched = cli.Select(packages, deps)
 		if len(unmatched) > 0 || len(packages) == 0 {
 			return nil, fmt.Errorf("%w: requested packages must be installed", errSelection)
 		}
+
+		if opts.Deep {
+			packages = checker.WithDependencies(packages, opts.WithBdeps)
+		}
 	}
 
-	excluded, err := cli.ParseAtoms(excludes)
+	excluded, err := cli.ParseAtoms(opts.Exclude)
 	if err != nil {
 		return nil, err
 	}

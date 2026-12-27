@@ -73,7 +73,7 @@ func TestRunDependencyOptions(t *testing.T) {
 		code int
 	}{
 		{args: []string{"--with-bdeps=n"}, want: "Total: 0 packages\n", code: cli.ExitOK},
-		{args: []string{"--with-bdeps", "n"}, want: "Total: 0 packages\n", code: cli.ExitOK},
+		{args: []string{bdepsFlag, "n"}, want: "Total: 0 packages\n", code: cli.ExitOK},
 		{args: []string{ignoreBindings}, want: "Total: 1 package (1 upgrade)\n", code: cli.ExitFound},
 		{
 			args: []string{"--ignore-built-slot-operator-deps", "y"},

@@ -36,7 +36,8 @@ Options:
   --with-bdeps y|n        include installed build dependencies (default y)
   --ignore-built-slot-operator-deps y|n
                          ignore recorded := bindings instead of reporting rebuilds (default n)
-  --rebuild-compiler LIST inventory gcc, clang (llvm), or gcc,clang; select exact installed versions
+  --rebuild-compiler LIST inventory gcc, clang (llvm), or gcc,clang; select exact installed versions, which
+                         "glus update --rebuild-compiler LIST" rebuilds
   --include-unknown      also select indeterminate packages (may include scripts and data)
   -X, --exclude LIST     omit installed atoms from the compiler inventory before inspecting them
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why

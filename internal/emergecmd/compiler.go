@@ -26,8 +26,13 @@ func compilerOptions(opts *options) error {
 		return err
 	}
 
-	if opts.deep || opts.withBdeps != "y" || opts.ignoreBuiltSlotOperatorDeps != "n" {
-		return fmt.Errorf("%w: compiler inventory uses installed packages; omit dependency traversal options", errUsage)
+	if opts.ignoreBuiltSlotOperatorDeps != "n" {
+		return fmt.Errorf("%w: --rebuild-compiler keeps the installed versions; omit --ignore-built-slot-operator-deps",
+			errUsage)
+	}
+
+	if opts.withBdeps != "y" && !opts.deep {
+		return fmt.Errorf("%w: --rebuild-compiler follows dependencies only with --deep; omit --with-bdeps", errUsage)
 	}
 
 	return nil
@@ -39,6 +44,8 @@ func checkCompilers(ctx context.Context, root *fsroot.Root, opts *options, out *
 		Packages:       opts.targets,
 		IncludeUnknown: opts.includeUnknown,
 		Exclude:        strings.Fields(opts.exclude),
+		Deep:           opts.deep,
+		WithBdeps:      opts.withBdeps == "y",
 	})
 	if err != nil {
 		return fail(stderr, err, failure(err))
