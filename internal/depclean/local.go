@@ -1,0 +1,211 @@
+package depclean
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/pkgdb"
+	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/vdb"
+)
+
+// Local collects the evidence for a removal without running the client script.
+func Local(dir string, packages []string) (System, error) {
+	root, err := fsroot.New(dir)
+	if err != nil {
+		return System{}, fmt.Errorf("open system: %w", err)
+	}
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		return System{}, fmt.Errorf("open package database: %w", err)
+	}
+
+	system := newSystem()
+	for _, cpv := range packages {
+		err = inventory(&system, root, database, cpv)
+		if err != nil {
+			return System{}, err
+		}
+	}
+
+	if len(system.Missing) > 0 {
+		return system, nil
+	}
+
+	err = system.boot(root)
+	if err != nil {
+		return System{}, err
+	}
+
+	entries, err := root.ReadDir("/proc")
+	if err != nil {
+		return System{}, fmt.Errorf("list processes: %w", err)
+	}
+
+	for _, entry := range entries {
+		_, err = strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+
+		err = system.process(root, entry.Name())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return System{}, fmt.Errorf("read process %s: %w", entry.Name(), err)
+		}
+	}
+
+	return system, nil
+}
+
+func inventory(system *System, root *fsroot.Root, database *vdb.DB, name string) error {
+	var (
+		pkg vdb.Package
+		err error
+	)
+
+	pkg.CPV, err = atom.ParseCPV(name)
+	if err != nil {
+		return fmt.Errorf("selected package: %w", err)
+	}
+
+	_, err = root.Stat(path.Join(vdb.DatabaseDir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		system.Missing = append(system.Missing, name)
+
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("inspect package: %w", err)
+	}
+
+	skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
+		if entry.Type == pkgdb.Obj {
+			dir := path.Dir(entry.Path)
+			system.dirs[dir] = root.RealDir(dir)
+			system.files[name] = append(system.files[name], entry.Path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("inspect CONTENTS: %w", err)
+	}
+
+	if skipped > 0 {
+		return fmt.Errorf("%s CONTENTS: %d invalid lines: %w", name, skipped, vdb.ErrMalformed)
+	}
+
+	return nil
+}
+
+func (s System) process(root *fsroot.Root, pid string) error {
+	dir := "/proc/" + pid
+
+	comm, err := root.ReadFile(dir + "/comm")
+	if err != nil {
+		return fmt.Errorf("comm: %w", err)
+	}
+
+	who := pid + " (" + strings.TrimSuffix(string(comm), "\n") + ")"
+
+	exe, err := root.Readlink(dir + "/exe")
+	if err == nil {
+		setDefault(s.used, strings.TrimSuffix(exe, " (deleted)"), who)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("exe: %w", err)
+	}
+
+	file, err := root.Open(dir + "/maps")
+	if err != nil {
+		return fmt.Errorf("maps: %w", err)
+	}
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if start := strings.IndexByte(line, '/'); start >= 0 {
+			setDefault(s.used, strings.TrimSuffix(line[start:], " (deleted)"), who)
+		}
+	}
+
+	err = errors.Join(scanner.Err(), file.Close())
+	if err != nil {
+		return fmt.Errorf("read maps: %w", err)
+	}
+
+	return nil
+}
+
+func (s System) boot(root *fsroot.Root) error {
+	release := kernels.Running(root)
+	if release == "" {
+		return fmt.Errorf("%s: %w", kernels.RunningFile, fs.ErrInvalid)
+	}
+
+	modules := "/lib/modules/" + release
+	for _, dir := range []string{modules, "/usr" + modules, modules + "/build", modules + "/source"} {
+		resolved, err := root.Realpath(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return fmt.Errorf("kernel directory: %w", err)
+		}
+
+		s.kernel[resolved] = release
+	}
+
+	for _, base := range []string{"/etc/runlevels", "/etc/systemd/system"} {
+		err := s.services(root, base)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s System) services(root *fsroot.Root, base string) error {
+	dirs, err := root.ReadDir(base)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("list services: %w", err)
+	}
+
+	for _, dir := range dirs {
+		if base == "/etc/runlevels" {
+			if !dir.IsDir() {
+				continue
+			}
+		} else if ext := path.Ext(dir.Name()); ext != ".wants" && ext != ".requires" && ext != ".upholds" {
+			continue
+		}
+
+		level := path.Join(base, dir.Name())
+
+		entries, err := root.ReadDir(level)
+		if err != nil {
+			return fmt.Errorf("list enabled services: %w", err)
+		}
+
+		for _, entry := range entries {
+			link := path.Join(level, entry.Name())
+			s.enable(link, root.RealDir(link))
+		}
+	}
+
+	return nil
+}

@@ -2,8 +2,7 @@
 // service in a runlevel of OpenRC, a unit that systemd enables, a file that a process runs or has mapped, or a
 // file of the running kernel. Such a package is missing from the world set, and removing it would stop what uses
 // it: depclean removes the sources of a kernel that runs but is no longer the newest, and with them the builds of
-// its external modules. The data comes from Script, which runs on the system that is cleaned, the local one or
-// another over SSH, so that this package decides the same for both.
+// its external modules. Local and the remote Script collect data on the system that is cleaned.
 package depclean
 
 import (
@@ -142,12 +141,16 @@ type System struct {
 	Missing []string
 }
 
-// Parse reads what Script printed.
-func Parse(output string) System {
-	system := System{
+func newSystem() System {
+	return System{
 		Missing: nil, files: map[string][]string{}, dirs: map[string]string{}, used: map[string]string{},
 		enabled: map[string]string{}, kernel: map[string]string{},
 	}
+}
+
+// Parse reads what Script printed.
+func Parse(output string) System {
+	system := newSystem()
 
 	for line := range strings.Lines(output) {
 		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", lineFields)

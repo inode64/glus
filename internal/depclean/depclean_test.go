@@ -38,6 +38,7 @@ func system(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", release+"\n")
 	vdbtest.Link(t, dir, "/lib64", "usr/lib64")
 	vdbtest.Dir(t, dir, "/usr/lib64")
 
@@ -106,6 +107,11 @@ func TestIncompleteInventory(t *testing.T) {
 			vdbtest.File(t, dir, "/var/db/pkg/"+usedCPV+"/CONTENTS", bad)
 		}
 
+		_, err = depclean.Local(dir, []string{usedCPV, freeCPV})
+		if err == nil {
+			t.Error("local collector accepted incomplete inventory")
+		}
+
 		out, err := collector(t, dir, usedCPV, freeCPV).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), usedCPV) {
 			t.Errorf("incomplete inventory accepted or unidentified: %v", err)
@@ -127,8 +133,15 @@ func collector(t *testing.T, dir string, packages ...string) *exec.Cmd {
 func TestBlockers(t *testing.T) {
 	t.Parallel()
 
-	got := gather(t, system(t), usedCPV, initCPV, phpCPV, unitCPV, freeCPV, kernelCPV, moduleCPV,
-		"app-misc/missing-1").Blockers()
+	dir := system(t)
+	packages := []string{usedCPV, initCPV, phpCPV, unitCPV, freeCPV, kernelCPV, moduleCPV}
+	got := gather(t, dir, slices.Concat(packages, []string{"app-misc/missing-1"})...).Blockers()
+
+	local, err := depclean.Local(dir, packages)
+	if err != nil || !maps.EqualFunc(got, local.Blockers(), slices.Equal) {
+		t.Fatalf("local blockers %q, remote %q: %v", local.Blockers(), got, err)
+	}
+
 	want := map[string][]string{
 		// The library is mapped through /usr/lib64, its real directory; the process is told once.
 		usedCPV: {usedLib + " is used by " + daemon},

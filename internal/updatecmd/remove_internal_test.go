@@ -19,8 +19,7 @@ func namedRemoval(t *testing.T) *fixture {
 		vdbtest.Install(t, fix.sys.root, cpv, "0")
 	}
 
-	fix.fake(t, "sh")
-	fix.behave(t, "sh", `:`)
+	vdbtest.File(t, fix.sys.root, "/proc/sys/kernel/osrelease", "6.12\n")
 	fix.behave(t, emergeFn, `case "$*" in
 *"--verbose --pretend --depclean -- =app-misc/old-1") printf '%s\n' "All selected packages: =app-misc/old-1" ;;
 *"--pretend --depclean -- =app-misc/kept-1") printf '%s\n' "  app-misc/kept-1 pulled in by:" \

@@ -196,6 +196,8 @@ glus maintain --plan
   Build settings are also read in Go: `profile.env`, `make.globals`, profile
   defaults, `make.conf`, then the environment. `FEATURES` keeps its incremental
   additions and removals. `PORTAGE_CONFIGROOT` selects the configuration files.
+* glus reads the local package database, procfs, enabled services and kernel
+  links directly. On a client it checks that client's files over SSH.
 * If a selected package has disappeared, glus simulates removal once more.
   A stale result or an unreadable or malformed package inventory stops removal,
   including on clients. Named removals require the same selection on retry.

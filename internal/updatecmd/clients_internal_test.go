@@ -400,14 +400,15 @@ func TestTheUpdateEndsWithTheClients(t *testing.T) {
 	}
 }
 
-// localDepclean is a host whose emerge selects two packages for depclean, and whose sh reports what is in use.
-func localDepclean(t *testing.T, conf, inUse string) *fixture {
+// localDepclean is a host whose emerge selects two packages for depclean, one with a library.
+func localDepclean(t *testing.T, conf string) *fixture {
 	t.Helper()
 
 	fix := clientsFixture(t, cleanCommand, conf)
-	fix.fake(t, "sh")
-	fix.write(t, "in-use", inUse)
-	fix.behave(t, "sh", `cat "$FAKES/in-use"`)
+	fix.sys.root = t.TempDir()
+	vdbtest.File(t, fix.sys.root, "/proc/sys/kernel/osrelease", "6.12\n")
+	vdbtest.Install(t, fix.sys.root, "app-misc/old-1", "0", "obj /usr/bin/old digest 1")
+	vdbtest.Install(t, fix.sys.root, "app-misc/svc-1", "0", "obj /usr/lib64/libsvc.so digest 1")
 	fix.behave(t, emergeFn, `case "$*" in *"--pretend --depclean") printf '%s\n' "`+selected+`" ;; esac`)
 
 	return fix
@@ -415,7 +416,13 @@ func localDepclean(t *testing.T, conf, inUse string) *fixture {
 
 func TestStaleSelectionIsCheckedOnlyTwice(t *testing.T) {
 	t.Parallel()
-	fix := localDepclean(t, "", "M\tapp-misc/old-1\tabsent\n")
+	fix := localDepclean(t, "")
+
+	err := os.RemoveAll(fix.sys.root + "/var/db/pkg/app-misc/old-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	got := fix.run(t, colorOff, quietFlag)
 	assertStatus(t, got, refused)
 	assertContains(t, got.stderr, "selection is stale")
@@ -431,20 +438,21 @@ func TestStaleSelectionIsCheckedOnlyTwice(t *testing.T) {
 func TestTheHostRemovesWhatNothingUses(t *testing.T) {
 	t.Parallel()
 
-	fix := localDepclean(t, "", "F\tapp-misc/old-1\t/usr/bin/old\n")
+	fix := localDepclean(t, "")
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
 	assertContains(t, allCalls(t, fix), "emerge --ask=n --color n --pretend --depclean\n"+
 		"emerge --ask=n --color n --depclean =app-misc/old-1 =app-misc/svc-1\n"+cleanDistfiles)
 
-	// The script that tells what is in use gets the packages, after its own name.
-	assertContains(t, fix.read(t, "calls"), "\nsh -c r=", "\n sh app-misc/old-1 app-misc/svc-1\n")
+	assertLacks(t, fix.read(t, "calls"), "\nsh -c ")
 }
 
 func TestTheHostKeepsWhatItUses(t *testing.T) {
 	t.Parallel()
 
-	fix := localDepclean(t, "", "F\tapp-misc/svc-1\t/usr/lib64/libsvc.so\nU\t42 (svc)\t/usr/lib64/libsvc.so\n")
+	fix := localDepclean(t, "")
+	vdbtest.File(t, fix.sys.root, "/proc/42/comm", "svc\n")
+	vdbtest.File(t, fix.sys.root, "/proc/42/maps", "0-1 r-xp 0 0:0 1 /usr/lib64/libsvc.so\n")
 
 	got := fix.run(t, colorOff, quietFlag)
 	assertStatus(t, got, refused)
@@ -457,10 +465,9 @@ func TestTheHostKeepsWhatItUses(t *testing.T) {
 func TestTheHostKeepsThePackagesOfItsClients(t *testing.T) {
 	t.Parallel()
 
-	fix := localDepclean(t, twoClients, "")
-	root := t.TempDir()
+	fix := localDepclean(t, twoClients)
+	root := fix.sys.root
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
-	fix.sys.root = root
 	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
@@ -483,11 +490,10 @@ func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
 
 	// glus eclean reads /etc/eclean/packages.exclude only without -e: the exclusions of the system go into the
 	// file.
-	fix := localDepclean(t, twoClients, "")
-	root := t.TempDir()
+	fix := localDepclean(t, twoClients)
+	root := fix.sys.root
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
 	vdbtest.File(t, root, "/etc/eclean/packages.exclude", "# kept\napp-misc/mine")
-	fix.sys.root = root
 	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
 	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
@@ -502,10 +508,9 @@ func TestTheHostKeepsThePackagesWhateverTheirNames(t *testing.T) {
 
 	// eclean took dev-libs/libsigc++ for a pattern of file names, which keeps no binary package; glus eclean keeps
 	// the package.
-	fix := localDepclean(t, twoClients, "")
-	root := t.TempDir()
+	fix := localDepclean(t, twoClients)
+	root := fix.sys.root
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
-	fix.sys.root = root
 	fix.write(t, "client.sh", `case "$*" in
 "find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
 esac`)
@@ -521,7 +526,7 @@ esac`)
 func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 	t.Parallel()
 
-	fix := localDepclean(t, twoClients, "")
+	fix := localDepclean(t, twoClients)
 	fix.write(t, "client.sh", `case "$*" in "find "*) exit 255 ;; esac`)
 
 	got := fix.run(t, colorOff, quietFlag)
@@ -535,7 +540,7 @@ func TestTheHostCleansNothingWithoutThePackagesOfItsClients(t *testing.T) {
 func TestTheHostCleansNothingWhenAClientTellsNoPackages(t *testing.T) {
 	t.Parallel()
 
-	fix := localDepclean(t, twoClients, "")
+	fix := localDepclean(t, twoClients)
 	fix.write(t, "client.sh", `case "$*" in "find "*) exit 0 ;; esac`)
 
 	got := fix.run(t, colorOff, quietFlag)
@@ -556,13 +561,17 @@ func TestRemoteWords(t *testing.T) {
 func TestTheHostRemovesNothingItCannotCheck(t *testing.T) {
 	t.Parallel()
 
-	for _, test := range []struct{ emerge, sh, want string }{
-		{emerge: "exit 1", sh: "", want: "The simulation of depclean failed: nothing is removed"},
-		{emerge: `printf '%s\n' "` + selected + `"`, sh: "exit 1", want: "Unable to tell what is in use: nothing"},
+	for _, test := range []struct{ emerge, want string }{
+		{emerge: "exit 1", want: "The simulation of depclean failed: nothing is removed"},
+		{emerge: `printf '%s\n' "` + selected + `"`, want: "Unable to tell what is in use: nothing"},
 	} {
-		fix := localDepclean(t, "", "")
+		fix := localDepclean(t, "")
 		fix.behave(t, emergeFn, `case "$*" in *"--pretend --depclean") `+test.emerge+` ;; esac`)
-		fix.behave(t, "sh", test.sh)
+
+		err := os.Remove(fix.sys.root + "/var/db/pkg/app-misc/svc-1/CONTENTS")
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		got := fix.run(t, colorOff, quietFlag)
 		assertStatus(t, got, refused)

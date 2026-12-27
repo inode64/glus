@@ -99,6 +99,17 @@ func (j *job) removeSelected(host machine, emerge string, options, packages, tar
 }
 
 func (j *job) inUse(host machine, packages []string) (depclean.System, bool) {
+	if host.destination == "" {
+		system, err := depclean.Local(j.sys.root, packages)
+		if err != nil {
+			j.run.error("Unable to tell what is in use: nothing is removed: " + err.Error())
+
+			return depclean.System{}, false
+		}
+
+		return system, true
+	}
+
 	report, status := j.run.output(host.argv("sh", concat([]string{"-c", depclean.Script, "sh"}, packages)...),
 		j.run.errOut)
 	if status != 0 {
