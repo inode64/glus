@@ -62,6 +62,22 @@ suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
 such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
 uses `%i` for the file name.
 
+### Settings of OpenRC for the units of the packages
+
+The unit of a package does not know what the host sets for its service in
+`/etc/rc.conf` and `/etc/conf.d`. glus carries over what every service may have
+there, in a drop-in of the unit, `/etc/systemd/system/UNIT.d/openrc.conf`:
+
+* the order of `rc_need`, `rc_want`, `rc_use`, `rc_after` and `rc_before`;
+* the limits of `rc_ulimit`, the umask and the priorities of `SSD_NICELEVEL`,
+  `SSD_IONICELEVEL` and `SSD_OOM_SCORE_ADJ`;
+* the variables that the settings export.
+
+Another run writes it again with what has changed, so put your own settings in
+another drop-in, as `systemctl edit` does. The other variables are those of the
+script, such as the options of the daemon: glus only
+[names them](#what-it-leaves-to-you).
+
 ### Units that glus writes
 
 A script of one's own has no unit, and neither do those of some packages. When
@@ -134,10 +150,12 @@ the behavior of the OpenRC script.
 The plan ends with notes, which do not stop the conversion:
 
 * files of `/etc/conf.d` changed on this host that the unit of their service
-  does not read, by name and never by content. Carry their settings over with
-  `systemctl edit`;
-* services that `rc_need`, `rc_after` and the like order, in `/etc/conf.d`,
-  `/etc/rc.conf` or `/etc/rc.conf.d`;
+  does not read, with the names of their variables and never their values. Carry
+  those settings over with `systemctl edit`;
+* settings such as `rc_need` or `rc_after`, in `/etc/conf.d`, `/etc/rc.conf` or
+  `/etc/rc.conf.d`, that name a service without a unit, or that would order a
+  unit against what it orders itself, as one that prepares the network after
+  the network;
 * services that run and that no runlevel starts;
 * units enabled already, by an earlier package or by hand, which systemd would
   start and OpenRC does not;

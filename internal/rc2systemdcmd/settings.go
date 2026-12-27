@@ -116,7 +116,8 @@ func (s *system) settings() ([]setting, []string) {
 	)
 
 	for _, convert := range []func() ([]setting, error){
-		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.generated, s.keepInit,
+		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.generated, s.carried,
+		s.keepInit,
 	} {
 		found, err := convert()
 		if err != nil {
@@ -429,7 +430,7 @@ func (s *system) interfaces() ([]setting, error) {
 		}
 
 		drop := setting{
-			name:    path.Join(initsys.Units, item.units[0].name+".d", "openrc.conf"),
+			name:    path.Join(initsys.Units, item.units[0].name+".d", ownDropIn),
 			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name, like: "",
 		}
 

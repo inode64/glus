@@ -556,8 +556,8 @@ func TestTheNotesTellWhatToLookAt(t *testing.T) {
 	_, stdout, _ := fix.run(t)
 
 	for _, want := range []string{
-		"carry them over with systemctl edit:\n  /etc/conf.d/sshd, by sshd.service\nNote:",
-		"which their units do not know:\n  sshd: rc_need\nNote:",
+		"carry them over with systemctl edit:\n  /etc/conf.d/sshd (SSHD_OPTS), by sshd.service\nNote:",
+		"which glus cannot give to their units:\n  sshd: rc_need=vpn\nNote:",
 		"if nothing else starts them:\n  stray: stray.service\nNote:",
 		"no service of the runlevels has:\n  old.service\nNote:",
 		"Files that call OpenRC:\n  /etc/logrotate.d/sshd\nNote:",

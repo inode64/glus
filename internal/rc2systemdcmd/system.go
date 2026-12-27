@@ -118,6 +118,8 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 		result.items = append(result.items, result.resolve(ctx, "agetty."+terminal, ""))
 	}
 
+	result.readSettings(ctx)
+
 	for _, name := range running(root) {
 		if !result.starts(name) {
 			result.extra = append(result.extra, result.resolve(ctx, name, ""))
@@ -133,12 +135,7 @@ func (s *system) findOwners(ctx context.Context, names []string) error {
 
 	for _, name := range names {
 		script, _ := scriptOf(s.root, name)
-		targets = append(
-			targets,
-			path.Join(initsys.Scripts, script),
-			path.Join(initsys.Settings, name),
-			path.Join(initsys.Settings, script),
-		)
+		targets = append(append(targets, path.Join(initsys.Scripts, script)), settingsFiles(name)...)
 	}
 
 	slices.Sort(targets)
@@ -277,7 +274,7 @@ func (s *system) unmatched(ctx context.Context, item *service) {
 
 	err := s.generate(ctx, item)
 	if err != nil {
-		item.why += "; " + err.Error()
+		item.why += "; its script " + err.Error()
 	}
 }
 

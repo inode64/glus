@@ -58,8 +58,12 @@ type service struct {
 	why string
 	// daemon is what its script starts, for a service whose unit glus writes.
 	daemon *openrc.Daemon
-	units  []unit
-	kind   kind
+	// settings are what its files of OpenRC give to its daemon, for a service with a unit of a package, and fault
+	// tells why they are not known.
+	settings *openrc.Daemon
+	fault    error
+	units    []unit
+	kind     kind
 }
 
 // phpVersion is the version at the end of the name of a service of PHP-FPM, as in php8.4 or php-fpm-php8.4.
@@ -272,7 +276,7 @@ func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 	script, _ := scriptOf(s.root, name)
 	item := service{
 		name: name, script: script, owner: s.ownerOf(path.Join(initsys.Scripts, script)), neededBy: neededBy, why: "",
-		daemon: nil, units: nil, kind: unmatched,
+		daemon: nil, settings: nil, fault: nil, units: nil, kind: unmatched,
 	}
 
 	given := s.opts.units[name]

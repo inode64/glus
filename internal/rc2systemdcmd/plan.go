@@ -94,7 +94,7 @@ func (s *system) serviceNotes(links []link) []remark {
 			items: s.ignored(),
 		},
 		remark{
-			text:  "Services that OpenRC orders by their settings, which their units do not know",
+			text:  "Settings of OpenRC that order services, which glus cannot give to their units",
 			items: s.ordered(),
 		},
 		remark{

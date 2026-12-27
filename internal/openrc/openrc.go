@@ -47,8 +47,9 @@ type Command struct {
 
 // Daemon is how a script starts and stops its daemon.
 type Daemon struct {
-	// Environment are the variables that the script and its settings export.
-	Environment map[string]string
+	// Environment are the variables that the script and its settings export, and Variables the others, which only
+	// Settings tells.
+	Environment, Variables map[string]string
 	// Options are those of start-stop-daemon or supervise-daemon with a value, by their long name, such as chdir.
 	Options map[string]string
 	// Description tells what the service is.
@@ -68,10 +69,10 @@ type Daemon struct {
 	Supervised, Forks bool
 }
 
-// scriptError tells why a script cannot be followed.
+// scriptError tells why a script cannot be followed, as what it does.
 type scriptError string
 
-func (e scriptError) Error() string { return "its script " + string(e) }
+func (e scriptError) Error() string { return string(e) }
 
 // functions are what openrc-run gives to the scripts and that depends on their variables. The options are those that
 // OpenRC 0.64 passes, and eval reads the quotes that the settings hold, as there.
@@ -128,7 +129,7 @@ stop_post() { :; }
 const load = `
 for _file in /etc/rc.conf /etc/rc.conf.d/*.conf "/etc/conf.d/${RC_SVCNAME%%.*}" "/etc/conf.d/$RC_SVCNAME" \
 	"$RC_SERVICE"; do
-	[ "$_file" = "$_last" ] || [ ! -e "$_file" ] || . "$_file" || exit 1
+	[ "$_file" = "$_last" ] || [ ! -f "$_file" ] || . "$_file" || exit 1
 	_last="$_file"
 done
 `
@@ -145,37 +146,81 @@ func Read(ctx context.Context, root *fsroot.Root, name string) (*Daemon, error) 
 		return nil, err
 	}
 
-	follower := &follower{
-		root: root, umask: "", private: "", complaint: "", refused: "", calls: nil, limits: nil, failing: 0,
-	}
-
-	runner, err := follower.runner(name, script)
+	follower, runner, err := open(ctx, root, name, script)
 	if err != nil {
 		return nil, err
-	}
-
-	_, err = follower.run(ctx, runner, functions)
-	if err != nil {
-		return nil, err
-	}
-
-	calls, err := follower.run(ctx, runner, load)
-
-	switch {
-	case err != nil:
-		return nil, err
-	case len(calls) > 0:
-		return nil, scriptError("runs " + calls[0][0] + " to set its variables")
 	}
 
 	return follower.daemon(ctx, runner)
+}
+
+// Settings follows only the settings of the service called name, in rc.conf and in /etc/conf.d, and tells what they
+// give to its daemon whatever its script does.
+func Settings(ctx context.Context, root *fsroot.Root, name string) (*Daemon, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
+	follower, runner, err := open(ctx, root, name, "")
+	if err != nil {
+		return nil, err
+	}
+
+	result := empty()
+	follower.settle(runner, result)
+
+	result.Variables = map[string]string{}
+
+	for variable, value := range runner.Vars {
+		if !value.Exported {
+			result.Variables[variable] = value.String()
+		}
+	}
+
+	return result, nil
+}
+
+// open starts an interpreter for the service called name, with the variables of its settings and of its script, if
+// it has one.
+func open(ctx context.Context, root *fsroot.Root, name, script string) (*follower, *interp.Runner, error) {
+	result := &follower{
+		root: root, umask: "", private: "", complaint: "", refused: "", calls: nil, limits: nil, failing: 0,
+	}
+
+	runner, err := result.runner(name, script)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	_, err = result.run(ctx, runner, functions)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	calls, err := result.run(ctx, runner, load)
+
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case len(calls) > 0:
+		return nil, nil, scriptError("runs " + calls[0][0] + " to set its variables")
+	}
+
+	return result, runner, nil
+}
+
+// empty is a daemon that nothing is known of.
+func empty() *Daemon {
+	return &Daemon{
+		Environment: map[string]string{}, Variables: nil, Options: map[string]string{}, Description: "", Reload: "",
+		Private: "", Command: nil, Prepare: nil, Limits: nil, Supervised: false, Forks: false,
+	}
 }
 
 // followable refuses what openrc-run does not run, and the scripts that leave something running behind.
 func followable(root *fsroot.Root, script string) error {
 	content, err := root.ReadFileLimit(script, scriptLimit)
 	if err != nil {
-		return fmt.Errorf("read the script: %w", err)
+		return scriptError("cannot be read: " + err.Error())
 	}
 
 	first, _, _ := strings.Cut(string(content), "\n")
@@ -255,10 +300,7 @@ func (f *follower) run(ctx context.Context, runner *interp.Runner, text string) 
 
 // daemon follows what the script does to start and to stop.
 func (f *follower) daemon(ctx context.Context, runner *interp.Runner) (*Daemon, error) {
-	result := &Daemon{
-		Environment: map[string]string{}, Options: map[string]string{}, Description: "", Reload: "", Private: "",
-		Command: nil, Prepare: nil, Limits: nil, Supervised: false, Forks: false,
-	}
+	result := empty()
 	before := runner.Subshell()
 
 	calls, err := f.run(ctx, runner, startSteps)
@@ -340,9 +382,18 @@ func (f *follower) settle(runner *interp.Runner, result *Daemon) {
 	result.Description = strings.Join(strings.Fields(text("description")), " ")
 	result.Private = f.private
 
+	// start-stop-daemon takes these from its environment.
+	exported := func(name string) string {
+		if !runner.Vars[name].Exported {
+			return ""
+		}
+
+		return text(name)
+	}
+
 	for option, value := range map[string]string{
-		"nicelevel": text("SSD_NICELEVEL"), "ionice": text("SSD_IONICELEVEL"), "oom-score-adj": text("SSD_OOM_SCORE_ADJ"),
-		"umask": f.umask,
+		"nicelevel": exported("SSD_NICELEVEL"), "ionice": exported("SSD_IONICELEVEL"),
+		"oom-score-adj": exported("SSD_OOM_SCORE_ADJ"), "umask": f.umask,
 	} {
 		result.Options[option] = cmp.Or(result.Options[option], value)
 	}

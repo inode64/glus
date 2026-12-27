@@ -32,10 +32,10 @@ var (
 	variableValue = regexp.MustCompile(`^((?:Environment=")?\w+=).+$`)
 )
 
-// unitError tells why a unit cannot do what the script of a service does.
+// unitError tells what the script of a service does that a unit cannot do.
 type unitError string
 
-func (e unitError) Error() string { return "its script " + string(e) }
+func (e unitError) Error() string { return string(e) }
 
 // generate gives the service the unit that glus writes from its script, or tells why it cannot.
 func (s *system) generate(ctx context.Context, item *service) error {
@@ -82,19 +82,8 @@ func (s *system) generated() ([]setting, error) {
 
 		script, file := path.Join(initsys.Scripts, item.name), item.units[0].file
 
-		var variables []string
-		for _, name := range sortedKeys(item.daemon.Environment) {
-			variables = append(variables, "Environment="+quoted(name+"="+item.daemon.Environment[name]))
-		}
-
-		// systemctl shows the variables of a unit to everyone, but only the name of their file.
-		if item.daemon.Private != "" && len(variables) > 0 {
-			variables = []string{"EnvironmentFile=" + file + envSuffix}
-			list = append(list, setting{
-				name: file + envSuffix, content: variableFile(item.daemon.Environment), target: "",
-				from: "the variables that " + script + " exports", like: item.daemon.Private,
-			})
-		}
+		variables, secret := variableLines(item.daemon, file, script)
+		list = append(list, secret...)
 
 		list = append(list, setting{
 			name: file, target: "", from: "starts what " + script + " starts", like: "",
@@ -113,9 +102,27 @@ func (s *system) generated() ([]setting, error) {
 	return slices.DeleteFunc(list, func(item setting) bool { return unitText(s.root, item.name) == item.content }), nil
 }
 
+// variableLines give the variables of the daemon to the unit of file, with the file to write when not everyone may
+// read them: systemctl shows the variables of a unit to everyone, but only the name of their file.
+func variableLines(daemon *openrc.Daemon, file, source string) ([]string, []setting) {
+	if daemon.Private != "" && len(daemon.Environment) > 0 {
+		return []string{"EnvironmentFile=" + file + envSuffix}, []setting{{
+			name: file + envSuffix, content: variableFile(daemon.Environment), target: "",
+			from: "the variables that " + source + " exports", like: daemon.Private,
+		}}
+	}
+
+	lines := make([]string, 0, len(daemon.Environment))
+	for _, name := range sortedKeys(daemon.Environment) {
+		lines = append(lines, "Environment="+quoted(name+"="+daemon.Environment[name]))
+	}
+
+	return lines, nil
+}
+
 // exportsVariable tells whether the line of the setting gives a value to a variable, which may be a password.
 func exportsVariable(item setting, line string) bool {
-	return strings.HasPrefix(line, "Environment=") || strings.HasSuffix(item.name, serviceSuffix+envSuffix)
+	return strings.HasPrefix(line, "Environment=") || strings.HasSuffix(item.name, envSuffix)
 }
 
 // daemonLines are the settings of [Service] that start and stop the daemon as OpenRC does.
@@ -125,13 +132,11 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 	switch {
 	case options["chroot"] != "":
 		return nil, unitError("changes the root of its daemon")
-	case options["umask"] != "" && !octal.MatchString(options["umask"]):
-		return nil, unitError("sets the umask " + options["umask"])
 	case options["notify"] != "" && options["notify"] != "socket:ready":
 		return nil, unitError("waits for its daemon with --notify " + options["notify"])
 	}
 
-	limits, err := limitLines(daemon.Limits)
+	process, err := processLines(daemon)
 	if err != nil {
 		return nil, err
 	}
@@ -144,12 +149,8 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 	}
 
 	lines = slices.Concat(lines, given([][2]string{
-		{"User=", user},
-		{"Group=", cmp.Or(options["group"], group)},
-		{"UMask=", options["umask"]},
-		{"Nice=", options["nicelevel"]},
-		{"OOMScoreAdjust=", options["oom-score-adj"]},
-	}), ioLines(options["ionice"]), limits)
+		{"User=", user}, {"Group=", cmp.Or(options["group"], group)},
+	}), process)
 
 	if options["no-new-privs"] != "" {
 		lines = append(lines, "NoNewPrivileges=yes")
@@ -160,6 +161,30 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 		{"StandardOutput=append:", specifiers(options["stdout"])},
 		{"StandardError=append:", specifiers(options["stderr"])},
 	}), commandLines(daemon, user), stopLines(options)), nil
+}
+
+// processLines are the umask, the priorities and the limits of the daemon.
+func processLines(daemon *openrc.Daemon) ([]string, error) {
+	umask := daemon.Options["umask"]
+	if umask != "" && !octal.MatchString(umask) {
+		return nil, unitError("sets the umask " + umask)
+	}
+
+	limits, err := limitLines(daemon.Limits)
+	if err != nil {
+		return nil, err
+	}
+
+	// The priority of the disk is a class and its data.
+	class, data, _ := strings.Cut(daemon.Options["ionice"], ":")
+
+	return append(given([][2]string{
+		{"UMask=", umask},
+		{"Nice=", daemon.Options["nicelevel"]},
+		{"OOMScoreAdjust=", daemon.Options["oom-score-adj"]},
+		{"IOSchedulingClass=", class},
+		{"IOSchedulingPriority=", data},
+	}), limits...), nil
 }
 
 // given are the settings of pairs that have a value.
@@ -254,13 +279,6 @@ func restartLimits(daemon *openrc.Daemon) []string {
 
 	// The first start counts for systemd, and not for supervise-daemon.
 	return []string{"StartLimitIntervalSec=" + period, "StartLimitBurst=" + strconv.Itoa(most+1)}
-}
-
-// ioLines set the priority of the disk of the daemon from level, a class and its data as start-stop-daemon takes.
-func ioLines(level string) []string {
-	class, data, _ := strings.Cut(level, ":")
-
-	return given([][2]string{{"IOSchedulingClass=", class}, {"IOSchedulingPriority=", data}})
 }
 
 // stopLines tell how systemd stops the daemon: with the first signal of --retry, or that of --signal, and SIGKILL

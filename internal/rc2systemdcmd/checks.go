@@ -332,33 +332,7 @@ func callers(root *fsroot.Root) []string {
 	return found
 }
 
-// ignored are the files of /etc/conf.d that the units of the services do not read and that hold settings of the
-// host: they are not as their package installed them, or no package did.
-func (s *system) ignored() []string {
-	var found []string
-
-	for _, item := range s.items {
-		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
-			continue
-		}
-
-		text := s.textOf(item.units)
-
-		names := []string{item.name, item.script}
-		for _, name := range slices.Compact(names) {
-			file := path.Join(initsys.Settings, name)
-			if s.changed(file) && !strings.Contains(text, file) {
-				found = append(found, file+", by "+unitList(item.units))
-			}
-		}
-	}
-
-	slices.Sort(found)
-
-	return slices.Compact(found)
-}
-
-// textOf is the text of the units with their drop-ins.
+// textOf is the text of the units with their drop-ins, but for those that glus writes.
 func (s *system) textOf(units []unit) string {
 	var text []string
 
@@ -367,7 +341,9 @@ func (s *system) textOf(units []unit) string {
 		dir := path.Join(initsys.Units, used.name+".d")
 
 		for name := range s.root.Files(dir) {
-			text = append(text, unitText(s.root, path.Join(dir, name)))
+			if name != ownDropIn {
+				text = append(text, unitText(s.root, path.Join(dir, name)))
+			}
 		}
 	}
 
@@ -385,17 +361,17 @@ func (s *system) changed(file string) bool {
 	return err == nil && sum != s.owners[file].Entry.MD5
 }
 
-// ordered are the services whose settings of OpenRC order them among others, which their units do not know.
+// ordered are the services whose settings of OpenRC order them in a way that glus cannot give to their units.
 func (s *system) ordered() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if item.kind == native || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
+		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
 			continue
 		}
 
-		for _, setting := range s.ordering(item.name) {
-			found = append(found, item.name+": rc_"+setting.key)
+		if _, lost := s.ownOrder(&item); len(lost) > 0 {
+			found = append(found, item.name+": "+strings.Join(lost, " "))
 		}
 	}
 

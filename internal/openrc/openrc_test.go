@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
@@ -19,26 +20,33 @@ const (
 	shebang = "#!/sbin/openrc-run\n"
 	service = "worker"
 	start   = "start"
+	umask   = "umask"
 	program = "/usr/bin/worker"
 	command = "command=" + program + "\n"
 )
 
-// read follows the script of the service called name in a system with files, by their path.
-func read(t *testing.T, name string, files map[string]string) (*openrc.Daemon, error) {
+// tree is a system with files, by their path, that everyone reads.
+func tree(t *testing.T, files map[string]string) *fsroot.Root {
 	t.Helper()
 
-	tree := portagetest.New(t)
+	system := portagetest.New(t)
 	for file, content := range files {
-		tree.File(file, "")
+		system.File(file, "")
 
-		// Everyone reads what it writes, and only root what the tree does.
-		err := atomicfile.Write(tree.Root().Host(file), []byte(content), nil)
+		err := atomicfile.Write(system.Root().Host(file), []byte(content), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	return openrc.Read(t.Context(), tree.Root(), name)
+	return system.Root()
+}
+
+// read follows the script of the service called name in a system with files.
+func read(t *testing.T, name string, files map[string]string) (*openrc.Daemon, error) {
+	t.Helper()
+
+	return openrc.Read(t.Context(), tree(t, files), name)
 }
 
 func TestReadFollowsTheScriptWithItsSettings(t *testing.T) {
@@ -83,10 +91,10 @@ reload() {
 	}
 
 	want := &openrc.Daemon{
-		Environment: map[string]string{"TOKEN": "x"},
+		Environment: map[string]string{"TOKEN": "x"}, Variables: nil,
 		Options: map[string]string{
 			start: start, "chdir": "/srv/worker", "stdout": "/var/log/worker.mail.log", "user": "mail:mail",
-			"retry": "TERM/30/KILL/5", "respawn-max": "0", "umask": "0077", "nicelevel": "5",
+			"retry": "TERM/30/KILL/5", "respawn-max": "0", umask: "0077", "nicelevel": "5",
 		},
 		Description: "Worker of the queue mail", Reload: "HUP", Private: "",
 		Command: []string{program, "--queue", "two words", "--log=a", "--foreground"},
@@ -125,10 +133,10 @@ stop() {
 	}
 
 	want := &openrc.Daemon{
-		Environment: map[string]string{"MODE": "quick"},
+		Environment: map[string]string{"MODE": "quick"}, Variables: nil,
 		Options: map[string]string{
 			start: start, "background": "background", "make-pidfile": "make-pidfile", "pidfile": "/run/worker.pid",
-			"user": "nobody", "exec": program, "umask": "027", "retry": "60", "signal": "INT",
+			"user": "nobody", "exec": program, umask: "027", "retry": "60", "signal": "INT",
 		},
 		Description: "", Reload: "", Private: "", Command: []string{program, "-v", "a b"}, Prepare: nil,
 		Limits: [][2]string{{"-c", "0"}}, Supervised: false, Forks: false,
@@ -173,18 +181,46 @@ func TestReadNamesTheSettingsThatNotEveryoneReads(t *testing.T) {
 
 	const settings = initsys.Settings + "/worker"
 
-	tree := portagetest.New(t)
-	tree.File(initsys.Scripts+"/worker", shebang+command)
-	tree.File(settings, "queue=mail\n")
+	system := portagetest.New(t)
+	system.File(initsys.Scripts+"/worker", shebang+command)
+	system.File(settings, "queue=mail\n")
 
-	err := os.Chmod(tree.Root().Host(settings), 0o600)
+	err := os.Chmod(system.Root().Host(settings), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := openrc.Read(t.Context(), tree.Root(), service)
+	got, err := openrc.Read(t.Context(), system.Root(), service)
 	if err != nil || got.Private != settings {
 		t.Errorf("Read() = %+v, %v", got, err)
+	}
+}
+
+func TestSettingsTellWhatTheFilesGiveWithoutTheScript(t *testing.T) {
+	t.Parallel()
+
+	got, err := openrc.Settings(t.Context(), tree(t, map[string]string{
+		initsys.Scripts + "/worker": shebang + "command=$(find-worker)\n",
+		"/etc/rc.conf":              "unicode=YES\n",
+		initsys.Settings + "/worker": "opts=\"-a $RC_SVCNAME\"\nexport TOKEN=x SSD_NICELEVEL=5\nSSD_IONICELEVEL=2:7\n" +
+			"umask 027\nrc_ulimit='-n 1024'\n",
+	}), service)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got.Environment, map[string]string{"TOKEN": "x"}) ||
+		!reflect.DeepEqual(got.Options, map[string]string{"nicelevel": "5", umask: "027"}) ||
+		!reflect.DeepEqual(got.Limits, [][2]string{{"-n", "1024"}}) || got.Variables["opts"] != "-a worker" ||
+		got.Variables["unicode"] != "YES" || got.Command != nil {
+		t.Errorf("Settings() = %+v", got)
+	}
+
+	_, err = openrc.Settings(t.Context(), tree(t, map[string]string{
+		initsys.Settings + "/worker": "opts=$(hostname)\n",
+	}), service)
+	if err == nil || err.Error() != "runs hostname" {
+		t.Errorf("Settings() with a program: %v", err)
 	}
 }
 
@@ -214,7 +250,7 @@ func TestReadTellsWhyItCannotFollowAScript(t *testing.T) {
 		shebang + command + "start_pre() { /bin/try || command=/bin/other; }\n": "depends on what /bin/try returns",
 	} {
 		got, err := read(t, service, map[string]string{initsys.Scripts + "/worker": script})
-		if err == nil || !strings.HasPrefix(err.Error(), "its script "+want) {
+		if err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("Read(%q) = %+v, %v; want %q", script, got, err, want)
 		}
 	}
@@ -223,14 +259,14 @@ func TestReadTellsWhyItCannotFollowAScript(t *testing.T) {
 func TestReadLeavesAScriptThatDoesNotEnd(t *testing.T) {
 	t.Parallel()
 
-	tree := portagetest.New(t)
-	tree.File(initsys.Scripts+"/worker", shebang+command+"start_pre() { while :; do :; done; }\n")
+	system := portagetest.New(t)
+	system.File(initsys.Scripts+"/worker", shebang+command+"start_pre() { while :; do :; done; }\n")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
-	_, err := openrc.Read(ctx, tree.Root(), service)
-	if err == nil || err.Error() != "its script does not end by itself" {
+	_, err := openrc.Read(ctx, system.Root(), service)
+	if err == nil || err.Error() != "does not end by itself" {
 		t.Errorf("Read() = %v", err)
 	}
 }

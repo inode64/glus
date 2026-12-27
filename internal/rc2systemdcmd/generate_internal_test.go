@@ -194,7 +194,7 @@ func TestDaemonLines(t *testing.T) {
 		},
 	} {
 		lines, err := daemonLines(&openrc.Daemon{
-			Environment: nil,
+			Environment: nil, Variables: nil,
 			Options:     test.options,
 			Description: "",
 			Reload:      "",
@@ -216,8 +216,17 @@ func TestAUnitCannotDoWhatSomeOptionsDo(t *testing.T) {
 
 	for option, value := range map[string]string{"chroot": "/srv", "umask": "u=rwx", "notify": "fd:3"} {
 		_, err := daemonLines(&openrc.Daemon{
-			Environment: nil, Options: map[string]string{option: value}, Description: "", Reload: "", Private: "",
-			Command: []string{"/bin/x"}, Prepare: nil, Limits: nil, Supervised: true, Forks: false,
+			Environment: nil,
+			Variables:   nil,
+			Options:     map[string]string{option: value},
+			Description: "",
+			Reload:      "",
+			Private:     "",
+			Command:     []string{"/bin/x"},
+			Prepare:     nil,
+			Limits:      nil,
+			Supervised:  true,
+			Forks:       false,
 		})
 		if err == nil {
 			t.Errorf("daemonLines() takes --%s %s", option, value)

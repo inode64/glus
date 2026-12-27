@@ -199,8 +199,11 @@ func TestTheSettingsOfRCConfOrderServicesToo(t *testing.T) {
 		t.Errorf("the order of ppp0 =\n%s\nwant\n%s", got, want)
 	}
 
-	if got := found.ordered(); !slices.Equal(got, []string{"bridge: rc_after"}) {
-		t.Errorf("ordered() = %q", got)
+	index := slices.IndexFunc(found.items, func(item service) bool { return item.name == "bridge" })
+
+	lines, lost := found.ownOrder(&found.items[index])
+	if !slices.Equal(lines, []string{"After=sshd.service"}) || len(lost) > 0 || len(found.ordered()) > 0 {
+		t.Errorf("the order of bridge = %q, without %q", lines, lost)
 	}
 }
 
