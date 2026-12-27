@@ -133,3 +133,26 @@ func TestCompilerExclusionAliasesPreventInspectionAndCompilation(t *testing.T) {
 		assertLacks(t, got.stderr, "environment", "invalid")
 	}
 }
+
+func TestCompilerExclusionsReachEmergeAsItTakesThem(t *testing.T) {
+	t.Parallel()
+
+	for word, option := range map[string]string{
+		"=app-misc/other-1": "--exclude=app-misc/other:0", "@heavy": "--exclude=app-misc/other:0",
+		"app-misc/oth*": `--exclude=app-misc/oth\*`,
+	} {
+		fix := newFixture(t, "")
+		tree := nativeTree(t, fix)
+		tree.Installed("app-misc/other-1", "0", nil)
+		tree.File("/etc/portage/sets/heavy", "app-misc/other\n")
+
+		got := fix.run(t, planFlag, colorOff, compilerFlag, "gcc", "-X", word)
+		assertStatus(t, got, 0)
+
+		for _, command := range planned(got.stdout, planCommand) {
+			assertContains(t, command, " "+option+" --ignore-default-opts")
+		}
+
+		assertContains(t, got.stdout, "1 inspected, 1 selected")
+	}
+}

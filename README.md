@@ -762,8 +762,9 @@ The regular installation does not grant sudo access or start an MCP service.
         Include indeterminate packages; this may also rebuild scripts and data.
      --rebuild-packages <ATOMS>
         Limit the compiler inventory and rebuild to these installed packages.
-        --exclude removes packages before the inventory. --plan only shows the
-        commands; --pretend also asks Portage to resolve the proposed rebuild.
+        --exclude removes packages before the inventory, and takes sets and
+        versions here too. --plan only shows the commands; --pretend also asks
+        Portage to resolve the proposed rebuild.
 
      -g --[no-]go, ${GLUS_GO}
         Update Go applications and their compiler dependencies with --deep

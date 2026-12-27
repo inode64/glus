@@ -222,7 +222,8 @@ glus emerge --rebuild-compiler gcc,clang --include-unknown --json > compilers.js
 ```
 
 `--exclude` (`-X`) takes a whitespace-separated list of installed package atoms,
-including names, slots, versions, repositories and quoted wildcards. It removes
+including names, slots, versions, repositories and quoted wildcards, and of sets,
+such as `@world` or one of `/etc/portage/sets`. It removes
 matches **before reading their files or checking their ebuilds**, so an excluded
 package cannot block the compiler inventory. It is available with
 `--rebuild-compiler`; ordinary update checks do not accept it. An empty list

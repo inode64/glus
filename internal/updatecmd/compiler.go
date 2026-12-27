@@ -43,7 +43,8 @@ func (j *job) buildFromSource(targets []string) int {
 	}, targets...)...)
 }
 
-// compilerTargets writes the compiler plan of the system, with its warnings, and returns the packages it selects.
+// compilerTargets writes the compiler plan of the system, with its warnings, and returns the packages it selects. The
+// exclusions of the run become those of the plan, which emerge takes.
 func (j *job) compilerTargets() ([]string, error) {
 	root, err := fsroot.New(j.sys.root)
 	if err != nil {
@@ -67,6 +68,8 @@ func (j *job) compilerTargets() ([]string, error) {
 	for _, warning := range plan.Warnings {
 		j.run.warn(warning)
 	}
+
+	j.excludeArgs = excludeOptions(plan.Excludes)
 
 	return plan.Targets()
 }

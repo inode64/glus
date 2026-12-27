@@ -39,7 +39,7 @@ Options:
   --rebuild-compiler LIST inventory gcc, clang (llvm), or gcc,clang; select exact installed versions, which
                          "glus update --rebuild-compiler LIST" rebuilds
   --include-unknown      also select indeterminate packages (may include scripts and data)
-  -X, --exclude LIST     omit installed atoms from the compiler inventory before inspecting them
+  -X, --exclude LIST     omit installed atoms or sets from the compiler inventory before inspecting them
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
   --json                 write JSON Lines: header, one record per slot, summary
   --check                print nothing and answer with the exit status: 0 when there is something to install,

@@ -85,6 +85,8 @@ type Plan struct {
 	Records  []Record `json:"packages"`
 	Problems []string `json:"problems,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+	// Excludes are the atoms that make emerge leave alone the packages that Options.Exclude leaves out.
+	Excludes []string `json:"-"`
 }
 
 // Build inventories the installed packages and checks exact versions against the repositories.
@@ -109,9 +111,14 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, err
 	}
 
+	packages, excludes, err := exclude(checker, packages, opts.Exclude)
+	if err != nil {
+		return nil, err
+	}
+
 	plan := &Plan{
 		Records: make([]Record, 0, len(packages)), Problems: slices.Clone(checker.Problems),
-		Warnings: slices.Concat(checker.Config().Warnings, checker.Warnings),
+		Warnings: slices.Concat(checker.Config().Warnings, checker.Warnings), Excludes: excludes,
 	}
 
 	for _, pkg := range packages {
@@ -187,14 +194,50 @@ func selectPackages(checker *update.Checker, opts Options) ([]vdb.Package, error
 		}
 	}
 
-	excluded, err := cli.ParseAtoms(opts.Exclude)
-	if err != nil {
-		return nil, err
+	return packages, nil
+}
+
+// exclude leaves out of packages those that words match, atoms or sets, and returns the atoms that make emerge leave
+// them alone too. Its --exclude refuses the whole command over anything but names and slots: a set, a version or a
+// repository is told as the slots of the installed packages that it matches.
+func exclude(checker *update.Checker, packages []vdb.Package, words []string) ([]vdb.Package, []string, error) {
+	var (
+		excluded []atom.Dep
+		names    []string
+	)
+
+	for _, word := range words {
+		deps, err := packageAtoms(checker, []string{word})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		excluded = append(excluded, deps...)
+
+		if len(deps) == 1 && deps[0].Op == atom.OpNone && deps[0].Repo == "" && !strings.HasPrefix(word, "@") {
+			names = append(names, word)
+
+			continue
+		}
+
+		matched, _ := cli.Select(checker.Installed(), deps)
+		for _, pkg := range matched {
+			names = append(names, slotAtom(pkg))
+		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(packages), func(pkg vdb.Package) bool {
 		return slices.ContainsFunc(excluded, func(dep atom.Dep) bool { return dep.Matches(pkg.Match()) })
-	}), nil
+	}), names, nil
+}
+
+// slotAtom names the slot of pkg, without its version.
+func slotAtom(pkg vdb.Package) string {
+	if pkg.Slot.Main == "" {
+		return pkg.CPV.CP()
+	}
+
+	return pkg.CPV.CP() + ":" + pkg.Slot.Main
 }
 
 // binaryRecipe tells whether the name of pkg says that it installs prebuilt files.

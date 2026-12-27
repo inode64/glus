@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/revdep/revdeptest"
 )
@@ -211,6 +212,52 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	_, err = plan.Targets()
 	if err == nil {
 		t.Fatal("corrupt environment accepted")
+	}
+}
+
+// emerge refuses the whole command over an exclusion with a version, a repository or a set, which the inventory took.
+func TestExclusionsAreToldToEmergeAsNamesAndSlots(t *testing.T) {
+	t.Parallel()
+
+	const llvmSlot = "app-misc/llvm-example:0"
+
+	tree := compilerTree(t)
+	tree.File("/etc/portage/sets/heavy", "app-misc/llvm-example\n@more\n")
+	tree.File("/etc/portage/sets/more", "app-misc/mixed-example\napp-misc/absent\n")
+
+	for _, test := range []struct {
+		word     string
+		excludes []string
+		left     int
+	}{
+		{word: "app-misc/llvm-example", excludes: []string{"app-misc/llvm-example"}, left: 3},
+		{word: llvmSlot, excludes: []string{llvmSlot}, left: 3},
+		{word: "llvm-*", excludes: []string{"llvm-*"}, left: 3},
+		{word: "app-misc/absent", excludes: []string{"app-misc/absent"}, left: 4},
+		{word: "=app-misc/llvm-example-1", excludes: []string{llvmSlot}, left: 3},
+		{word: "app-misc/llvm-example::gentoo", excludes: []string{llvmSlot}, left: 3},
+		{word: ">app-misc/llvm-example-1", excludes: nil, left: 4},
+		{word: "@heavy", excludes: []string{llvmSlot, "app-misc/mixed-example:0"}, left: 2},
+	} {
+		opts := gccOptions()
+		opts.Exclude = []string{test.word}
+
+		plan, err := Build(t.Context(), tree.Root(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(plan.Records) != test.left || !slices.Equal(plan.Excludes, test.excludes) {
+			t.Errorf("%s: %d packages left, exclusions %q", test.word, len(plan.Records), plan.Excludes)
+		}
+	}
+
+	opts := gccOptions()
+	opts.Exclude = []string{"@absent"}
+
+	_, err := Build(t.Context(), tree.Root(), opts)
+	if !errors.Is(err, config.ErrUnknownSet) {
+		t.Errorf("unknown set accepted: %v", err)
 	}
 }
 

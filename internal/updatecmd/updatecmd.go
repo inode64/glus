@@ -170,9 +170,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		job.pretendArgs, job.emaintArgs = []string{"-p"}, []string{"--check"}
 	}
 
-	for _, atom := range fields(set.exclude) {
-		job.excludeArgs = append(job.excludeArgs, "--exclude="+atom)
-	}
+	job.excludeArgs = excludeOptions(fields(set.exclude))
 
 	job.emergeOpts = fields(set.vars["EMERGE_OPTS"])
 	if set.deep == yes {
@@ -188,6 +186,16 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 	}
 
 	return job
+}
+
+// excludeOptions are the options that make emerge leave atoms alone.
+func excludeOptions(atoms []string) []string {
+	options := make([]string, 0, len(atoms))
+	for _, atom := range atoms {
+		options = append(options, "--exclude="+atom)
+	}
+
+	return options
 }
 
 // prepare mounts the shared trees, which the automatic modes need, resolves them and plans the run.

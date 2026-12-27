@@ -332,14 +332,18 @@ it from another machine. To go back, restore `/root/glus.sh.bash` as
 glus update --rebuild-compiler gcc,clang --plan
 glus update --rebuild-compiler gcc,clang --include-unknown --pretend
 glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch/zstd --pretend
+glus update --rebuild-compiler gcc -X "net-libs/webkit-gtk =dev-lang/python-3.13* @heavy" --pretend
 # After reviewing the inventory and Portage's resolution:
 glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch/zstd
 ```
 
 The selection uses the same [compiler inventory](emerge.md#inventory-by-compiler)
 as `glus emerge`. `--rebuild-packages` limits the inventory to installed atoms
-or sets; `--exclude` (`-X`, also `-e`) removes packages before inspection. Configured `packages`
-is not a compiler filter. `--include-unknown` broadens coverage and can select
+or sets; `--exclude` (`-X`, also `-e`) removes packages before inspection, and
+replaces the `exclude` of `glus.yml`. It takes sets here too, such as one of
+`/etc/portage/sets`. emerge accepts only names and slots to exclude, so Glus gives
+it the installed slots that a set, a version or a repository stands for.
+Configured `packages` is not a compiler filter. `--include-unknown` broadens coverage and can select
 packages containing only scripts or data; review its output before a large run.
 
 A blocked or incomplete plan refuses the entire selection before fetching or
