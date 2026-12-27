@@ -3,6 +3,7 @@ package binpkgcheckcmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -137,6 +138,34 @@ func TestBinpkgCheckAsJSON(t *testing.T) {
 	status, _, stderr := run(t, rootFlag, tree.Dir, "--checksums")
 	if status != cli.ExitIncomplete || !strings.HasPrefix(stderr, "glus binpkg-check: "+pkgPath+": ") {
 		t.Fatalf("binpkg-check of an unreadable package = %d, stderr %q", status, stderr)
+	}
+}
+
+// The accounts of the group portage choose the names of PKGDIR, and what its index says.
+func TestTheNameOfAnUnreadPackageDoesNotCommandTheTerminal(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+
+	const hostile = "app-misc/foo\x1b[2J-1.tbz2"
+
+	tree := system(t, "foo")
+	tree.File(path.Join(pkgdir, "Packages"), strings.ReplaceAll(index, pkgPath, hostile))
+
+	// The package of the index, with its time.
+	name := filepath.Join(tree.Dir, pkgdir, hostile)
+
+	err := errors.Join(os.Rename(filepath.Join(tree.Dir, pkgdir, pkgPath), name), os.Chmod(name, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, stderr := run(t, rootFlag, tree.Dir, "--checksums")
+	if want := `glus binpkg-check: $'app-misc/foo\x1b[2J-1.tbz2: `; !strings.HasPrefix(stderr, want) ||
+		strings.Contains(stderr, "\x1b") {
+		t.Fatalf("binpkg-check of an unreadable package: stderr %q; want %q", stderr, want)
 	}
 }
 

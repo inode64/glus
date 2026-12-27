@@ -134,7 +134,7 @@ func describe(check eclean.PackageCheck) string {
 func summary(check eclean.PackageCheck) string {
 	lines := make([]string, 0, len(check.Unread)+1)
 	for _, unread := range check.Unread {
-		lines = append(lines, command+": "+unread+"\n")
+		lines = append(lines, command+": "+cli.Quote(unread)+"\n")
 	}
 
 	lines = append(lines, command+": "+cli.Plural(len(check.Problems), "problem", "problems")+" in "+
