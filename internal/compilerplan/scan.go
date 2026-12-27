@@ -1,6 +1,7 @@
 package compilerplan
 
 import (
+	"bytes"
 	"context"
 	"debug/buildinfo"
 	"debug/dwarf"
@@ -23,8 +24,14 @@ import (
 
 const (
 	maxDebugBytes = 16 << 20
-	prebuiltVar   = "QA_PREBUILT"
-	chostVar      = "CHOST"
+	// maxConstants bounds the constants of a program that are read for the marks of Rust.
+	maxConstants = 256 << 20
+	prebuiltVar  = "QA_PREBUILT"
+	chostVar     = "CHOST"
+	inheritedVar = "INHERITED"
+	// rustSource is in the constants of each program that holds Rust, stripped or not: the messages of its panics
+	// name the files of its core library, wherever that was built.
+	rustSource = "library/core/src/"
 )
 
 var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-[0-9.]+)?$`)
@@ -33,6 +40,7 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 	var record Record
 
 	record.Atom = exact(pkg)
+	record.recipe = recipeLanguage(strings.Fields(database.Var(pkg, inheritedVar)))
 
 	compilers := []string{"CC", "CXX", "FC", "F77"}
 
@@ -75,14 +83,58 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		record.Problems = append(record.Problems, record.Atom+": malformed CONTENTS entries")
 	}
 
+	language := record.language()
+
+	switch {
+	case language != "":
+		// The CC of the configuration is there for any build: no file tells that it built one of this package.
+		record.Compilers, record.Unknown = nil, record.MissingFiles > 0
+		record.add(language, "every native file is of "+language+", which another C compiler does not change")
 	// The files of most packages keep no trace of their compiler once Portage strips them.
-	if record.NativeFiles > 0 && len(record.Compilers) == 0 && !binaryRecipe(pkg) {
+	case record.NativeFiles > 0 && len(record.Compilers) == 0 && !binaryRecipe(pkg):
 		record.addDefault(env, compilers)
 	}
 
 	record.classify()
 
 	return record
+}
+
+// recipeLanguage is Go or Rust when the eclasses of a recipe build with their tools and with no build system of C or
+// C++, as git and clamav use besides Cargo: their programs hold Rust and are C all the same.
+func recipeLanguage(eclasses []string) string {
+	inherits := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return slices.Contains(eclasses, name) })
+	}
+
+	switch {
+	case inherits("autotools", "cmake", "libtool", "linux-mod-r1", "meson", "qmake-utils", "scons-utils", "toolchain",
+		"waf-utils"):
+		return ""
+	case inherits("cargo"):
+		return rustFamily
+	case inherits("go-env", "go-module", "golang-base", "golang-build", "golang-vcs"):
+		return goFamily
+	default:
+		return ""
+	}
+}
+
+// language is Go or Rust when only one of them built the native files of the package, or empty. The build
+// information of Go is in the programs that Go links, but Rust may be a part of a program in another language: that a
+// program is of Rust takes its recipe too. When the recipe declares every file prebuilt, as that of Go does to keep
+// Portage from checking them, it is all there is.
+func (r *Record) language() string {
+	switch {
+	case r.NativeFiles == 0 && r.PrebuiltFiles > 0:
+		return r.recipe
+	case r.NativeFiles > 0 && r.goFiles == r.NativeFiles:
+		return goFamily
+	case r.NativeFiles > 0 && r.rustFiles == r.NativeFiles:
+		return rustFamily
+	default:
+		return ""
+	}
 }
 
 // classify names the family of the package once all its evidence is in.
@@ -245,12 +297,36 @@ func (r *Record) readFile(file io.ReaderAt, name string, configured bool) {
 	if parsed.Section(".go.buildinfo") != nil {
 		r.goCompiler(file, configured)
 
+		r.goFiles++
+
 		identified = true
+	}
+
+	if r.recipe == rustFamily && r.holdsRust(parsed) {
+		r.rustFiles++
 	}
 
 	if !identified && !configured {
 		r.Unknown = true
 	}
+}
+
+// holdsRust tells whether the constants of file name the sources of the core library of Rust. A file of debug
+// information names their section and does not hold it.
+func (r *Record) holdsRust(file *elf.File) bool {
+	section := file.Section(".rodata")
+	if section == nil || section.Type == elf.SHT_NOBITS || section.Size > maxConstants {
+		return false
+	}
+
+	data, err := section.Data()
+	if err != nil {
+		r.problem(fmt.Errorf("ELF .rodata: %w", err))
+
+		return false
+	}
+
+	return bytes.Contains(data, []byte(rustSource))
 }
 
 func (r *Record) comments(file *elf.File) {
@@ -345,7 +421,7 @@ func producerFamily(value string) string {
 	case strings.Contains(value, "clang version"), strings.HasPrefix(value, "flang version"):
 		return Clang
 	case strings.HasPrefix(value, "rustc "):
-		return "rust"
+		return rustFamily
 	case strings.HasPrefix(value, "Go cmd/compile"):
 		return goFamily
 	default:

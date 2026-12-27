@@ -20,7 +20,7 @@ func TestELFProducerAndCommentHaveDifferentStrength(t *testing.T) {
 		name   string
 		family string
 	}{
-		{name: "gcc", family: GCC},
+		{name: GCC, family: GCC},
 		{name: "clang", family: Clang},
 		{name: "hint-only", family: ""},
 	} {
@@ -108,7 +108,7 @@ func TestGoWithUnidentifiedCgoRemainsConservative(t *testing.T) {
 		var record Record
 		record.recordGo(&info, test.configured)
 
-		if record.Unknown != test.unknown || !slices.Equal(record.Compilers, []string{"go"}) {
+		if record.Unknown != test.unknown || !slices.Equal(record.Compilers, []string{goFamily}) {
 			t.Fatalf("%+v: %+v", test, record)
 		}
 	}

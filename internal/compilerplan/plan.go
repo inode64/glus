@@ -21,8 +21,10 @@ const (
 	GCC     = "gcc"
 	Clang   = "clang"
 	unknown = "unknown"
-	// goFamily is the compiler of Go programs, which the inventory tells and the selector does not take.
-	goFamily = "go"
+	// goFamily and rustFamily are the compilers of Go and Rust, which the inventory tells and the selector does not
+	// take.
+	goFamily   = "go"
+	rustFamily = "rust"
 )
 
 var errSelection = errors.New("invalid compiler rebuild selection")
@@ -64,9 +66,11 @@ func Parse(value string) ([]string, error) {
 
 // Record describes evidence, not proof that every object of a package used the same compiler.
 type Record struct {
-	Atom        string   `json:"atom"`
-	Family      string   `json:"family"`
-	Blocked     string   `json:"blocked,omitempty"`
+	Atom    string `json:"atom"`
+	Family  string `json:"family"`
+	Blocked string `json:"blocked,omitempty"`
+	// recipe is the language that the recipe builds, Go or Rust, or empty.
+	recipe      string
 	Compilers   []string `json:"compilers,omitempty"`
 	Evidence    []string `json:"evidence,omitempty"`
 	Hints       []string `json:"hints,omitempty"`
@@ -75,9 +79,11 @@ type Record struct {
 	// MissingFiles counts the recorded files that are no longer on the system, or whose filesystem is not mounted.
 	MissingFiles int `json:"missing_files,omitempty"`
 	// PrebuiltFiles counts the files that the ebuild declares prebuilt, whose compiler is not of this system.
-	PrebuiltFiles int  `json:"prebuilt_files,omitempty"`
-	Unknown       bool `json:"unknown"`
-	Selected      bool `json:"selected"`
+	PrebuiltFiles int `json:"prebuilt_files,omitempty"`
+	// goFiles and rustFiles are the native files of Go and of Rust.
+	goFiles, rustFiles int
+	Unknown            bool `json:"unknown"`
+	Selected           bool `json:"selected"`
 }
 
 // Plan keeps every inspected package, including indeterminate and excluded compiler families.

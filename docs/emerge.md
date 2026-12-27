@@ -243,9 +243,21 @@ repositories** for rebuilding. It does not update the compiler or run emerge.
 `llvm` is an alias for the Clang/Flang family; Rust and Go remain separate
 families, even when their tools use LLVM or link GCC startup objects.
 
+A package of **only Go or only Rust is never selected**, not even with
+`--include-unknown`: another GCC or Clang gives the same programs, though nearly
+all their ebuilds save a `CC`. It is one of Go when each of its native files has
+the build information of Go, with cgo or without. It is one of Rust when its
+ebuild builds with the `cargo` eclass and with no build system of C or C++, such
+as Meson, CMake or Autotools, and each of its native files names the sources of
+Rust's core library, as the messages of its panics do. When the ebuild declares all
+of its files prebuilt, as that of Go does, its eclasses decide alone. A package with
+anything else, such as Kitty, with Go and C, or Git, with Rust within its C
+programs, or with a static library, is selected as the others are.
+
 The evidence comes from saved `CC`, `CXX`, `FC` and `F77` assignments (parsed
-without executing shell code), ELF DWARF producers and Go build-info sections. Go builds using cgo remain
-indeterminate when their C compiler is not recorded.
+without executing shell code), ELF DWARF producers and Go build-info sections. In a
+package with other native files, Go builds using cgo remain indeterminate when
+their C compiler is not recorded.
 Saved assignments describe build configuration, not proof that every object
 used it. ELF `.comment` strings are displayed as hints only: linked startup
 objects can contribute GCC strings to an application built with another

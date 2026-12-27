@@ -23,6 +23,7 @@ const (
 	keywordsVar = "KEYWORDS"
 	stable      = "amd64"
 	mixedAtom   = "=app-misc/mixed-example-1:0::gentoo"
+	mixed       = "mixed"
 )
 
 //go:embed testdata/*.bz2
@@ -34,7 +35,7 @@ func compilerTree(t *testing.T) *portagetest.Tree {
 	tree := portagetest.New(t)
 	for name, family := range map[string]string{
 		gccPackage: GCC, "app-misc/llvm-example-1": Clang,
-		"app-misc/mixed-example-1": "mixed", "app-misc/stripped-1": unknown,
+		"app-misc/mixed-example-1": mixed, "app-misc/stripped-1": unknown,
 	} {
 		tree.Installed(name, "0", nil)
 		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
@@ -174,7 +175,7 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	}
 
 	for _, opts := range []Options{
-		{Compilers: "rust", Packages: nil, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
+		{Compilers: rustFamily, Packages: nil, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
 		{Compilers: GCC, Packages: []string{"absent"}, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
 		{
 			Compilers: GCC, Exclude: []string{"cat/pkg:bad:slot"}, Packages: nil,
@@ -261,6 +262,108 @@ func TestExclusionsAreToldToEmergeAsNamesAndSlots(t *testing.T) {
 	}
 }
 
+const (
+	goTool   = "/usr/bin/go-tool"
+	rustTool = "/usr/bin/rust-tool"
+	cTool    = "/usr/bin/c-tool"
+	library  = "/usr/lib/library.a"
+	// vendorTool is prebuilt for the environment prebuilt.
+	vendorTool = "/opt/vendor/bin/go-tool"
+	goModule   = "go-module"
+	cargo      = "toolchain-funcs rust cargo"
+	prebuilt   = "prebuilt"
+)
+
+// toolTree is a tree with programs of Go, Rust and C, and a static library.
+func toolTree(t *testing.T) *portagetest.Tree {
+	t.Helper()
+
+	tree := compilerTree(t)
+
+	// The test itself is a program of Go.
+	program, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File(goTool, string(program))
+	tree.File(vendorTool, string(program))
+	tree.File(library, "!<arch>\n")
+
+	for file, fixture := range map[string]string{rustTool: "rust.elf", cTool: "hint-only.elf"} {
+		content, readErr := objects.ReadFile("testdata/" + fixture)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		tree.File(file, string(content))
+	}
+
+	return tree
+}
+
+// The CC that nearly every Go and Rust recipe saves selected its packages, though a rebuild with another GCC gives the
+// same programs.
+func TestPackagesOfOnlyGoOrRustAreNotSelected(t *testing.T) {
+	t.Parallel()
+
+	const name = "app-misc/tool-1"
+
+	tree := toolTree(t)
+
+	for _, test := range []struct {
+		environment, inherited, family string
+		files                          []string
+	}{
+		{environment: GCC, inherited: goModule, family: goFamily, files: []string{goTool}},
+		{environment: GCC, inherited: "", family: goFamily, files: []string{goTool}},
+		{environment: "default", inherited: "", family: goFamily, files: []string{goTool}},
+		{environment: GCC, inherited: goModule, family: mixed, files: []string{goTool, cTool}},
+		{environment: GCC, inherited: goModule, family: mixed, files: []string{goTool, library}},
+		{environment: GCC, inherited: cargo, family: rustFamily, files: []string{rustTool}},
+		{environment: "default", inherited: cargo, family: rustFamily, files: []string{rustTool}},
+		{environment: GCC, inherited: cargo, family: GCC, files: []string{rustTool, cTool}},
+		// git and clamav: C programs that Rust is a part of.
+		{environment: GCC, inherited: cargo + " meson", family: GCC, files: []string{rustTool}},
+		{environment: GCC, inherited: "rust", family: GCC, files: []string{rustTool}},
+		{environment: GCC, inherited: cargo, family: GCC, files: []string{cTool}},
+		// dev-lang/go declares all its files prebuilt.
+		{environment: prebuilt, inherited: "go-env", family: goFamily, files: []string{vendorTool}},
+		{environment: prebuilt, inherited: "", family: unknown, files: []string{vendorTool}},
+		{environment: GCC, inherited: goModule, family: GCC, files: nil},
+	} {
+		environment, err := environments.ReadFile("testdata/" + test.environment + ".bz2")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		entries := make([]string, 0, len(test.files))
+		for _, file := range test.files {
+			entries = append(entries, "obj "+file+" hash 1")
+		}
+
+		tree.Installed(name, "0", map[string]string{
+			"INHERITED": test.inherited, "CONTENTS": strings.Join(entries, "\n"),
+		})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+
+		opts := gccOptions("=" + name)
+		opts.IncludeUnknown = true
+
+		plan, err := Build(t.Context(), tree.Root(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		record := plan.Records[0]
+		alone := test.family == goFamily || test.family == rustFamily
+
+		if record.Family != test.family || record.Selected == alone || alone && record.Unknown {
+			t.Errorf("%+v: %+v", test, record)
+		}
+	}
+}
+
 func TestCompilerInventoryOutput(t *testing.T) {
 	t.Parallel()
 
@@ -308,8 +411,8 @@ func TestCompilerNamesDoNotInferFromGenericDriversOrLLVMBackend(t *testing.T) {
 	}
 
 	for input, want := range map[string]string{
-		"GNU C17 16.2": GCC, "clang version 23": Clang, "rustc 1.94 (LLVM 23)": "rust",
-		"Go cmd/compile go1.27": "go", "LLVM 23": "",
+		"GNU C17 16.2": GCC, "clang version 23": Clang, "rustc 1.94 (LLVM 23)": rustFamily,
+		"Go cmd/compile go1.27": goFamily, "LLVM 23": "",
 	} {
 		if got := producerFamily(input); got != want {
 			t.Errorf("producer %q: %q, want %q", input, got, want)
