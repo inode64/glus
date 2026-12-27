@@ -52,6 +52,9 @@ ExecStop=/bin/sh -c 'for script in /etc/local.d/*.stop; do [ -x "$$script" ] && 
 WantedBy=multi-user.target
 `
 
+// notifies matches the units whose daemon tells systemd when it is ready.
+var notifies = regexp.MustCompile(`(?m)^\s*Type\s*=\s*notify`)
+
 // notWord matches what a name cannot hold in a variable of the shell, which OpenRC writes as "_".
 var notWord = regexp.MustCompile(`\W`)
 
@@ -117,7 +120,7 @@ func (s *system) settings() ([]setting, []string) {
 
 	for _, convert := range []func() ([]setting, error){
 		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.generated, s.carried,
-		s.keepInit,
+		s.useFlags,
 	} {
 		found, err := convert()
 		if err != nil {
@@ -368,9 +371,56 @@ func (s *system) local() ([]setting, error) {
 	}, nil
 }
 
-// keepInit keeps the init of sysvinit in /sbin while systemd has not started the system: the profiles of systemd
-// put that of systemd there, and with it neither OpenRC would start the system again nor reboot would work.
-func (s *system) keepInit() ([]setting, error) {
+// useFlags are the lines of package.use that the conversion needs, after those of the user, so that they win: one
+// that keeps the init of sysvinit, and one for each package that a service needs built with USE=systemd.
+func (s *system) useFlags() ([]setting, error) {
+	lines := s.keepInit()
+
+	for _, name := range sortedKeys(s.off) {
+		if s.turnsOn(name) {
+			lines = append(lines, name+" "+systemdFlag+"\n")
+		}
+	}
+
+	if len(lines) == 0 {
+		return nil, nil
+	}
+
+	file, before := packageUse, ""
+	if isDir(s.root, packageUse) {
+		file = path.Join(packageUse, ownUse)
+		before = written + ": what systemd needs, and sysvinit until the kernel gets init=" + systemdProgram + ".\n"
+	}
+
+	// The file is written again whole: what cannot be read would be lost.
+	current, err := s.root.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read the USE flags: %w", err)
+	}
+
+	content := cmp.Or(string(current), before)
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+
+	// A later file may undo a line that is there already.
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return file != packageUse && strings.Contains("\n"+content, "\n"+line)
+	})
+	if len(lines) == 0 || strings.HasSuffix(content, strings.Join(lines, "")) {
+		return nil, nil
+	}
+
+	return []setting{{
+		name: file, content: content + strings.Join(lines, ""), target: "", like: "",
+		from: "what systemd needs, and the init of sysvinit, which starts OpenRC",
+	}}, nil
+}
+
+// keepInit is the line that keeps the init of sysvinit in /sbin while systemd has not started the system, or none:
+// the profiles of systemd put that of systemd there, and with it neither OpenRC would start the system again nor
+// reboot would work.
+func (s *system) keepInit() []string {
 	installed := vdb.ByCP(s.packages)[systemdPackage]
 	if len(installed) == 0 {
 		// The first conversion installs it: the lines of package.use for its newest version are those that count.
@@ -382,40 +432,29 @@ func (s *system) keepInit() ([]setting, error) {
 	for _, pkg := range installed {
 		if s.turnedOff(pkg, sysvUtils) != "" ||
 			slices.Contains(s.database.Flags(pkg), vdb.Flag{Name: sysvUtils, Enabled: true}) {
-			return nil, nil
+			return nil
 		}
 	}
 
-	line := systemdPackage + " -" + sysvUtils + "\n"
-	file := path.Join(packageUse, ownUse)
-	before := written + ": sysvinit starts OpenRC until the kernel gets init=" + systemdProgram + ".\n"
+	return []string{systemdPackage + " -" + sysvUtils + "\n"}
+}
 
-	if !isDir(s.root, packageUse) {
-		// The file is written again whole: what cannot be read would be lost.
-		current, err := s.root.ReadFile(packageUse)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("read the USE flags: %w", err)
-		}
-
-		file, before = packageUse, string(current)
-		if before != "" && !strings.HasSuffix(before, "\n") {
-			before += "\n"
-		}
+// turnsOn tells whether glus builds the package called name with USE=systemd although the configuration turns it
+// off: a service has its unit from it, or a unit that waits until its daemon tells that it is ready, which only a
+// daemon built with the flag does.
+func (s *system) turnsOn(name string) bool {
+	if s.turnedOff(s.off[name], systemdFlag) == "" {
+		return false
 	}
 
-	if strings.HasSuffix(unitText(s.root, file), line) {
-		return nil, nil
-	}
+	units := s.unitsOf(name)
 
-	return []setting{
-		{
-			name:    file,
-			content: before + line,
-			target:  "",
-			from:    "keeps the init of sysvinit, which starts OpenRC",
-			like:    "",
-		},
-	}, nil
+	return slices.ContainsFunc(s.items, func(item service) bool {
+		return item.kind == awaited && item.provider == name ||
+			slices.ContainsFunc(item.units, func(used unit) bool {
+				return slices.Contains(units, path.Base(used.file)) && notifies.MatchString(unitText(s.root, used.file))
+			})
+	})
 }
 
 // interfaces order the units of netifrc, whose template tells nothing of the network, of the device or of the

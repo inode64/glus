@@ -212,7 +212,7 @@ Files to write:
     | # Written by glus rc2systemd, from the service bridge of OpenRC.
     | [Unit]
     | After=broker.service
-  /etc/portage/package.use: keeps the init of sysvinit, which starts OpenRC
+  /etc/portage/package.use: what systemd needs, and the init of sysvinit, which starts OpenRC
     | sys-apps/systemd -sysv-utils
 Units of the services:
   bridge: bridge.service
@@ -344,22 +344,6 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 				fix.start(t, "default", "old")
 			},
 			want: "\n  old: app-misc/old installs no unit for it; its script starts no daemon\n",
-		},
-		"USE turned off in package.use": {
-			change: func(t *testing.T, fix *fixture) {
-				t.Helper()
-				fix.tree.File(packageUse+"/local", "# UPS\nsys-power/nut usb -systemd VIDEO_CARDS: x\n")
-			},
-			want: "\n  upsd: /etc/portage/package.use/local:2 turns off the flag systemd of sys-power/nut, which installs " +
-				"its unit; its script starts no daemon\n",
-		},
-		"USE turned off in make.conf": {
-			change: func(t *testing.T, fix *fixture) {
-				t.Helper()
-				fix.tree.File("/etc/portage/make.conf", "USE=\"-systemd ssl\"\n")
-			},
-			want: "\n  upsd: USE of make.conf turns off the flag systemd of sys-power/nut, which installs its unit; " +
-				"its script starts no daemon\n",
 		},
 		"a unit of --unit that is masked": {
 			change: func(t *testing.T, fix *fixture) {
@@ -508,7 +492,8 @@ func TestPlanCountsBlockedMountsAndServicesButNotNotes(t *testing.T) {
 	fix := newFixture(t)
 	fix.opts.pretend = true
 	fix.tree.File(fstabFile, "/dev/a /a xfs defaults 0 0\n/dev/b /b xfs defaults 0 0\n/dev/c /c xfs nofail 0 0\n")
-	fix.tree.File(packageUse+"/local", "sys-power/nut -systemd\n")
+	fix.tree.File(initsys.Scripts+"/own", "")
+	fix.start(t, "default", "own")
 
 	status, stdout, stderr := fix.run(t)
 	if status != exitBlocked || stderr != "" ||

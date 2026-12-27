@@ -255,26 +255,20 @@ func (s *system) unmatched(ctx context.Context, item *service) {
 		owner = phpPackage
 	}
 
-	pkg, off := s.off[owner]
+	if _, off := s.off[owner]; off {
+		item.kind, item.provider = awaited, owner
+		item.why = "the unit comes with " + owner + " built with USE=systemd"
 
-	switch {
-	case item.owner == "":
-		item.why = "no unit has its name, and no package installed its script"
-	case !off:
+		return
+	}
+
+	item.why = "no unit has its name, and no package installed its script"
+	if item.owner != "" {
 		item.why = item.owner + " installs no unit for it"
 
 		if others := s.unitsOf(item.owner); len(others) > 0 {
 			item.why = "no unit has its name; those of " + item.owner + ": " + strings.Join(others, ", ")
 		}
-	default:
-		where := s.turnedOff(pkg, systemdFlag)
-		if where == "" {
-			item.kind, item.why = awaited, "the unit comes with "+owner+" built with USE=systemd"
-
-			return
-		}
-
-		item.why = where + " turns off the flag systemd of " + owner + ", which installs its unit"
 	}
 
 	err := s.generate(ctx, item)

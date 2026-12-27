@@ -52,6 +52,8 @@ type service struct {
 	script string
 	// owner is the package that installed the script, or empty.
 	owner string
+	// provider is the package that installs its unit once it is built with USE=systemd, for one that awaits it.
+	provider string
 	// neededBy is the service that needs it, for one that no runlevel starts.
 	neededBy string
 	// why tells why it has no unit.
@@ -280,10 +282,20 @@ func gettyUnit(terminal string) string {
 func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 	script, _ := scriptOf(s.root, name)
 	item := service{
-		name: name, script: script, owner: s.ownerOf(path.Join(initsys.Scripts, script)), neededBy: neededBy, why: "",
-		daemon: nil, settings: nil, fault: nil, order: nil, lost: nil, start: nil,
-		units: nil,
-		kind:  unmatched,
+		name:     name,
+		script:   script,
+		provider: "",
+		owner:    s.ownerOf(path.Join(initsys.Scripts, script)),
+		neededBy: neededBy,
+		why:      "",
+		daemon:   nil,
+		settings: nil,
+		fault:    nil,
+		order:    nil,
+		lost:     nil,
+		start:    nil,
+		units:    nil,
+		kind:     unmatched,
 	}
 
 	given := s.opts.units[name]

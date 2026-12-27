@@ -49,6 +49,12 @@ or of the BMC: the system may start without its network.
    hours. When a package fails, emerge goes on with the others, unless
    `--keep-going=n` follows the `--` of `glus rc2systemd`, and glus says that the
    conversion is not complete: solve it and run `glus rc2systemd` again.
+   Some packages install the unit of their service, or tell systemd when their
+   daemon is ready, only when they are built with `USE=systemd`. Without that
+   notice, systemd takes a daemon with `Type=notify` for one that does not start,
+   and stops it. When `/etc/portage` turns the flag off for a package that a
+   service needs so, glus turns it on again for that package, in
+   `package.use/zz-glus-rc2systemd` or at the end of `package.use`.
 4. Enables the units that came with the packages, and tells how to start
    systemd.
 
@@ -154,11 +160,9 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   udev, restart with OpenRC, and run `glus rc2systemd -p` again. File systems with
   `noauto` do not count, and those with `nofail` are only a note;
 * a service without a unit, and with a script that glus cannot follow to write
-  one. The plan tells why: no unit has its name, its package installs none, or
-  `/etc/portage` turns off the `systemd` flag of its package, with the file and
-  the line; and what the script does that a unit written by glus would not. Give
-  the unit with `--unit`, write one in `/etc/systemd/system`, or leave the
-  service out with `--skip`;
+  one. The plan tells why no unit is for it, and what its script does that a unit
+  written by glus would not. Give the unit with `--unit`, write one in
+  `/etc/systemd/system`, or leave the service out with `--skip`;
 * a file of `/etc/conf.d` that glus cannot read, as one with shell code.
 
 ## What it leaves to you
@@ -177,7 +181,7 @@ The plan ends with notes, which do not stop the conversion:
 * scripts of cron, logrotate, ppp, OpenVPN and others that call `rc-service` or
   `/etc/init.d`;
 * programs that `/etc/inittab` keeps running;
-* packages that `/etc/portage` builds without systemd, and `eudev`, which the
+* packages that `/etc/portage` still builds without systemd, and `eudev`, which the
   udev of systemd replaces.
 
 It does not check the firewall, nor that each service works with its unit.

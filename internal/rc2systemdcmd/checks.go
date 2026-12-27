@@ -99,7 +99,7 @@ func (s *system) flags() ([]string, []string) {
 
 	for _, name := range sortedKeys(s.off) {
 		where := s.turnedOff(s.off[name], systemdFlag)
-		if where == "" {
+		if where == "" || s.turnsOn(name) {
 			rebuilt = append(rebuilt, name)
 		} else {
 			kept = append(kept, name+": "+where)

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -229,6 +231,50 @@ func TestPackageUseKeepsItsLines(t *testing.T) {
 		if got := fix.settings(t)[packageUse].content; got != want {
 			t.Errorf("package.use %q becomes %q; want %q", text, got, want)
 		}
+	}
+}
+
+func TestPackagesThatServicesNeedGetUSEOfSystemd(t *testing.T) {
+	t.Parallel()
+
+	const init = "sys-apps/systemd -sysv-utils\n"
+
+	fix := newFixture(t)
+	// nut would bring the unit of upsd, bridge has one that waits for its notice, and nothing needs that of broker.
+	for _, cpv := range []string{"net-misc/bridge-2.7", "net-misc/broker-2.0"} {
+		fix.tree.File(path.Join(vdb.DatabaseDir, cpv, "IUSE"), "+systemd\n")
+	}
+
+	fix.tree.File(unitsDir+"bridge.service", "[Service]\nType=notify\n"+wantedBy)
+	fix.tree.File("/etc/portage/make.conf", "USE=\"-systemd\"\n")
+	fix.tree.File(packageUse+"/local", "sys-power/nut usb -systemd\n")
+
+	const want = written + ": what systemd needs, and sysvinit until the kernel gets init=" + systemdProgram + ".\n" +
+		init + "net-misc/bridge systemd\nsys-power/nut systemd\n"
+
+	status, stdout, stderr := fix.run(t)
+	if got := fix.read(t, packageUse+"/"+ownUse); status != 0 || stderr != "" || got != want ||
+		!strings.Contains(
+			stdout,
+			"2 packages to build again with USE=systemd:\n  net-misc/bridge\n  sys-power/nut\n",
+		) ||
+		!strings.Contains(stdout, "builds without systemd:\n  net-misc/broker: USE of make.conf\n") {
+		t.Fatalf("run() = %d, stderr %q, the flags are\n%s\nwith the plan\n%s", status, stderr, got, stdout)
+	}
+
+	before := fix.snapshot(t)
+	fix.run(t)
+
+	if fix.snapshot(t) != before {
+		t.Error("another run changed the system")
+	}
+
+	// Without a directory, the lines go after those of the user.
+	single := newFixture(t)
+	single.tree.File(packageUse, "sys-power/nut -systemd")
+
+	if got := single.settings(t)[packageUse].content; got != "sys-power/nut -systemd\n"+init+"sys-power/nut systemd\n" {
+		t.Errorf("package.use becomes %q", got)
 	}
 }
 

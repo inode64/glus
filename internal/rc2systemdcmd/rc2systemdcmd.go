@@ -35,8 +35,8 @@ how to start systemd, with init= on the command line of the kernel; without it, 
 
 Before it changes anything, it looks for what would keep systemd from starting the system, or the system from being
 reached: a profile without a systemd variant, options that the kernel lacks, file systems of fstab whose devices
-systemd would wait for in vain, USE flags of /etc/portage that turn systemd off, and services without a unit, whose
-scripts glus cannot follow to write one. With any of them, it tells them and changes nothing.
+systemd would wait for in vain, and services without a unit, whose scripts glus cannot follow to write one. With any
+of them, it tells them and changes nothing.
 
 Options:
   -p, --pretend, --dry-run
