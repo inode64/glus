@@ -652,6 +652,35 @@ func TestALinkOfTheOwnerDoesNotChooseAnotherAccount(t *testing.T) {
 	}
 }
 
+// The account that owns config/, or the directory that holds it, may put a file of root there without a link in its
+// place.
+func TestADirectoryOfAnotherAccountDoesNotChooseRoot(t *testing.T) {
+	t.Parallel()
+
+	if os.Getuid() == 0 {
+		t.Skip("the directories of root are trusted")
+	}
+
+	// A file of root in a directory of root, which the test only looks at.
+	owner, err := ownerOf("/etc/passwd")
+	if err != nil || owner.uid != 0 {
+		t.Errorf("owner of a file of root in a directory of root = %+v, %v; want root", owner, err)
+	}
+
+	dir := fixture(t)
+	vdbtest.Link(t, dir, erpDir+"/config", "/etc")
+	vdbtest.File(t, dir, webapps.DefaultConfigDir+"/www-apps/dolibarr.yml",
+		"run_as_owner_of: config/passwd\nservices:\n  - listmonk\nbefore:\n  - php before\n")
+
+	exec := &fakeExecutor{status: nil, running: []string{statusCmd}, ran: nil}
+
+	got := runFixture(t.Context(), t, dir, exec, "dolibarr")
+	if got.status != cli.ExitFound || len(got.ran) != 0 || !strings.Contains(got.stdout, "/config to another account") {
+		t.Errorf("status %d, ran %v, stdout %q; want the directory to correct, and nothing run", got.status, got.ran,
+			got.stdout)
+	}
+}
+
 const checkPath = "the-check-of-the-webapps"
 
 // pingServer stands for Healthchecks: it answers status and keeps the pings, as "PATH\nBODY".

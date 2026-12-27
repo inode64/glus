@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -156,7 +157,7 @@ func exitStatus(err error) (int, error) {
 
 // ownerOf is the account that owns name, with its primary group and the others. It refuses a link that another account
 // made, unless root did: a web server that puts a link to a file of root in place of its own would have root run the
-// commands on code that it chose.
+// commands on code that it chose. For the same reason it refuses root when heldByRoot does.
 func ownerOf(name string) (*account, error) {
 	maker, err := uidOf(name, os.Lstat)
 	if err != nil {
@@ -170,6 +171,13 @@ func ownerOf(name string) (*account, error) {
 
 	if maker != 0 && maker != uid {
 		return nil, fmt.Errorf("%w: %s is a link that neither root nor the owner of its target made", errCopy, name)
+	}
+
+	if uid == 0 {
+		err = heldByRoot(name)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	found, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
@@ -200,6 +208,29 @@ func ownerOf(name string) (*account, error) {
 	}
 
 	return &account{name: found.Username, home: found.HomeDir, groups: groups, uid: uid, gid: uint32(gid)}, nil
+}
+
+// heldByRoot fails when an account other than root owns the directory of name, a file of root, or that of the file that
+// name leads to: that account may have moved the file there, or put a link in place of the directory.
+func heldByRoot(name string) error {
+	target, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errCopy, err)
+	}
+
+	for _, dir := range []string{filepath.Dir(name), filepath.Dir(target)} {
+		uid, err := uidOf(dir, os.Lstat)
+		if err != nil {
+			return err
+		}
+
+		if uid != 0 {
+			return fmt.Errorf("%w: %s belongs to root, but %s to another account, which may have put it there: "+
+				"chown the file to the account that runs the application, or the directory to root", errCopy, name, dir)
+		}
+	}
+
+	return nil
 }
 
 // uidOf is the user that owns name, as stat describes it.

@@ -64,7 +64,7 @@ type Definition struct {
 	// Step is StepMajor when an upgrade may not skip a major version, and StepAny or empty when it may.
 	Step string
 	// RunAsOwnerOf is a file of the copy, relative to its directory, whose owner runs Before and After; empty runs
-	// them as root.
+	// them as root. A file of root in a directory of another account fails the upgrade.
 	RunAsOwnerOf string
 	// IfExists is a path that must exist for emerge --config and Commands to run, such as the configuration that
 	// the application needs, which a host that only builds the package lacks.
