@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,7 +84,12 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 	var mounted []string
 
 	for _, target := range targets {
-		if j.on(host, mountpointProgram, "-q", "--", target) && (!sermo || j.sermoUsers(host, target) == 0) {
+		active, known := j.mountState(host, target)
+		if !known {
+			return mounted, false
+		}
+
+		if active && (!sermo || j.sermoUsers(host, target) == 0) {
 			continue
 		}
 
@@ -284,6 +290,19 @@ func networkFS(fsType string) bool {
 }
 
 // on runs program with args on host without their output, and tells whether they succeeded.
+func (j *job) mountState(host machine, target string) (bool, bool) {
+	const notMounted = 32
+
+	status := j.run.exec(host.argv(mountpointProgram, "-q", "--", target), nil, io.Discard, j.run.errOut)
+	if status != 0 && status != notMounted {
+		j.run.error(fmt.Sprintf("Unable to determine mount state of %s%s (exit %d)", target, where(host), status))
+
+		return false, false
+	}
+
+	return status == 0, true
+}
+
 func (j *job) on(host machine, program string, args ...string) bool {
 	return j.run.exec(host.argv(program, args...), nil, io.Discard, io.Discard) == 0
 }

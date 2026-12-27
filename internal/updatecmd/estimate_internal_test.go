@@ -83,8 +83,8 @@ func TestPlanEstimatesWithTheTreeInPlace(t *testing.T) {
 	fix.behave(t, sermoctlFn, "printf 'mounted: true\\nrefcount: 1\\n'")
 
 	for _, test := range []struct{ shared, mounted, want string }{
-		{"/var/cache/distfiles", "1", "] Estimated duration: about 30s for 1 package"},
-		{portagetest.MainLocation, "1", "] Duration not estimated: the run mounts " + portagetest.MainLocation + " first"},
+		{"/var/cache/distfiles", "32", "] Estimated duration: about 30s for 1 package"},
+		{portagetest.MainLocation, "32", "] Duration not estimated: the run mounts " + portagetest.MainLocation + " first"},
 		{portagetest.MainLocation, "0", "] Estimated duration: about 30s for 1 package"},
 	} {
 		fix.behave(t, "findmnt", "case \"$*\" in *'--output TARGET'*) echo "+test.shared+" ;; esac")

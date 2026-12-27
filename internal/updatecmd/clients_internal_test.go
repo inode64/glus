@@ -48,7 +48,8 @@ case "$*" in
 /usr/local/sbin/keeps) exit 1 ;;
 "find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
 "findmnt "*) printf '/usr/portage\n/home\n' ;;
-"mountpoint "* | "command -v sermoctl") exit 1 ;;
+"mountpoint "*) exit 32 ;;
+"command -v sermoctl") exit 1 ;;
 "glus revdep "*) printf 'Your system is consistent\n' ;;
 "emerge "*"--pretend --depclean") printf '%s\n' "`+selected+`" ;;
 esac`)
@@ -115,6 +116,23 @@ func TestClientsGetTheBinaryPackagesOfTheHost(t *testing.T) {
 	// The clients clean nothing unless glus.yml says so, and nothing runs here but the copy.
 	assertLacks(t, fix.read(t, "remote"), "--depclean")
 	assertLacks(t, allCalls(t, fix), "emerge")
+}
+
+func TestClientRefusesUnknownMountState(t *testing.T) {
+	t.Parallel()
+
+	for _, status := range []string{"1", "127", "255"} {
+		fix := clientsFixture(t, clientsCommand, twoClients)
+		fix.write(t, "client.sh", `case "$*" in "mountpoint "*) exit `+status+` ;; esac`)
+
+		got := fix.run(t, colorOff)
+		if got.status == 0 {
+			t.Fatalf("accepted mountpoint status %s", status)
+		}
+
+		assertContains(t, got.stderr, "Unable to determine mount state")
+		assertLacks(t, fix.read(t, "remote"), ": mount ", ": umount ", ": emerge ")
+	}
 }
 
 func TestASignalUnmountsTheTreesOfTheClient(t *testing.T) {

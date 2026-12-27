@@ -199,7 +199,7 @@ func newFixture(t *testing.T, conf string) *fixture {
 	fix.behave(t, "emaint", `printf 'Fake emaint: %s\n' "$*"`)
 	fix.write(t, "no-root/etc/portage/make.conf", "EMERGE_DEFAULT_OPTS=\"--defaults\"\n")
 	fix.behave(t, "mountpoint", `while read -r target; do [ "$target" != "$3" ] || exit 0; done <"$FAKES/mounted"
-exit 1`)
+exit 32`)
 	fix.behave(t, mountFn, `printf '%s\n' "$1" >>"$FAKES/mounted"`)
 
 	return fix
