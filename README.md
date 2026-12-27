@@ -263,7 +263,7 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `etc-update` | The `.dpkg-dist`, `.dpkg-new`, `.ucf-dist` and `.ucf-new` files that dpkg and ucf set aside |
 | `history` | What dpkg installed, upgraded and removed, from `dpkg.log`, without durations |
 | `inventory` | The release, the architecture, and each package with its version, whether asked for and whether held |
-| `status`, `logs`, `metrics`, `mcp` | As on Gentoo |
+| `status`, `logs`, `metrics`, `mcp`, `completion` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
 `config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,
@@ -683,7 +683,8 @@ Building needs Go 1.27.5 or newer. `make build` writes a static binary,
 `glus.conf` of `glus.sh`, which `glus` still reads (see
 [docs/update.md](docs/update.md#glusconf)). It also installs
 `/usr/share/mcp-programs/glus.yml`, which [describes glus to other
-tools](docs/mcp.md#description-for-other-tools):
+tools](docs/mcp.md#description-for-other-tools), and a script for
+[bash completion](#bash-completion):
 
 ```sh
 git clone https://github.com/inode64/glus.git
@@ -699,6 +700,18 @@ MCP runs on demand as an unprivileged user. To enable privileged diagnostics,
 install its separate policy with `make install-mcp-policy` and configure the
 restricted helper as described in [docs/mcp.md](docs/mcp.md#installation).
 The regular installation does not grant sudo access or start an MCP service.
+
+### Bash completion
+
+`make install` puts a script in `/usr/share/bash-completion/completions`, which
+the `bash-completion` package loads by itself, so that the Tab key completes the
+commands of glus, their options with the values that their help lists, and the
+installed packages. Without that package, or with a binary copied by hand,
+`glus completion` prints the same script to load it from `~/.bashrc`:
+
+```sh
+source <(glus completion bash)
+```
 
 ## Help
 
@@ -959,11 +972,12 @@ glus update --qcheck
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean`, `glus maintain` and `glus clients`, `glus status` and `glus logs`,
 which follow their runs, and `glus audit`, `glus binpkg-check`,
-`glus config-check`, `glus doctor`, `glus ebuild-diff`, `glus eclean`,
-`glus emerge`, `glus etc-update`, `glus history`, `glus inventory`,
-`glus kernel`, `glus lostfiles`, `glus mcp`, `glus perl-cleaner`,
-`glus qcheck`, `glus query`, `glus rc2systemd`, `glus revdep`, `glus security`,
-`glus webapps` and `glus world`. Build it with `make build`;
+`glus completion`, `glus config-check`, `glus doctor`, `glus ebuild-diff`,
+`glus eclean`, `glus emerge`, `glus etc-update`, `glus history`,
+`glus inventory`, `glus kernel`, `glus lostfiles`, `glus mcp`,
+`glus perl-cleaner`, `glus qcheck`, `glus query`, `glus rc2systemd`,
+`glus revdep`, `glus security`, `glus webapps` and `glus world`. Build it with
+`make build`;
 it lands in `bin/glus`.
 
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the

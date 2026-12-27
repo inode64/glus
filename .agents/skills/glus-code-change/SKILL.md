@@ -58,6 +58,10 @@ Use these instead of writing them again:
   Portage has it, `docs/update.md`, and the list of features of README.md.
 - **Option of another command.** All silent: its `usage` text, its guide, and its
   paragraph in README.md, which says for some commands "as text or JSON".
+- **Bash completion** (`internal/completioncmd`) reads the help of each command:
+  it needs a line that starts with the option and its value, as `--root DIR`, and
+  two spaces before what the option does. Silent: a new word in capitals that
+  stands for installed packages goes in `expand`.
 - **Key of `glus.yml`.** Caught: its example in `conf/glus.yml`. Silent: that
   something reads it, `gentooSettings()`, and `docs/update.md`.
 - **Check of `doctor` or `audit`.** Caught: the tests that compare the whole

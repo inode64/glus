@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/binpkgcheckcmd"
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/completioncmd"
 	"github.com/inode64/glus/internal/configcheckcmd"
 	"github.com/inode64/glus/internal/ebuilddiffcmd"
 	"github.com/inode64/glus/internal/ecleancmd"
@@ -59,6 +60,7 @@ const gentooUsage = usageHead +
   binpkg-check  check the binary packages of PKGDIR against their index, without changing anything
   clean         remove the packages that nothing needs and the archives no package uses
   clients       install the binary packages of this host on its clients over SSH
+  completion    print the script that makes bash complete the commands of glus
   config-check  tell the lines of the package files of /etc/portage that are obsolete, repeated or not needed
   doctor        tell what the system needs, without changing anything
   ebuild-diff   tell how the ebuilds of the installed packages changed in their repositories since they were merged
@@ -90,6 +92,7 @@ const gentooUsage = usageHead +
 const debianUsage = usageHead +
 	`  audit         check the accounts, the logins and the permissions of the files, without changing anything
   clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
+  completion    print the script that makes bash complete the commands of glus
   doctor        tell what the system needs, without changing anything
   etc-update    review and merge the configuration updates that dpkg and ucf set aside
   history       tell what dpkg installed, upgraded and removed, from dpkg.log
@@ -146,6 +149,7 @@ func commands() map[string]command {
 		"binpkg-check": binpkgcheckcmd.Run,
 		"clean":        maintenance("clean"),
 		"clients":      maintenance("clients"),
+		"completion":   completioncmd.Run,
 		"config-check": configcheckcmd.Run,
 		"doctor":       updatecmd.Doctor,
 		"ebuild-diff":  ebuilddiffcmd.Run,
@@ -193,6 +197,10 @@ func listed(help, name string) bool {
 func run(ctx context.Context, family distro.Family, args []string, stdout, stderr io.Writer) int {
 	help := usage(family)
 
+	if len(args) > 0 && args[0] == completioncmd.Hidden {
+		return completioncmd.Complete(ctx, commandHelp(ctx, family), args[1:], stdout)
+	}
+
 	if len(args) > 0 {
 		found, ok := commands()[args[0]]
 
@@ -215,6 +223,27 @@ func run(ctx context.Context, family distro.Family, args []string, stdout, stder
 	}
 
 	return cli.Write(stderr, help, cli.ExitUsage)
+}
+
+// commandHelp gives the help of glus on family, and of the commands that run there.
+func commandHelp(ctx context.Context, family distro.Family) completioncmd.Help {
+	return func(name string) string {
+		help := usage(family)
+		if name == "" {
+			return help
+		}
+
+		found, ok := commands()[name]
+		if !ok || !listed(help, name) {
+			return ""
+		}
+
+		var text strings.Builder
+
+		found(ctx, []string{helpFlag}, &text, io.Discard)
+
+		return text.String()
+	}
 }
 
 // maintenance is the command of a run of glus update named name.
