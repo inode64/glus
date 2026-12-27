@@ -196,10 +196,14 @@ func (r *Record) add(family, evidence string) {
 // addDefault adds the compiler of a package whose saved environment, env, sets none of the variables compilers: the
 // ${CHOST}-gcc that toolchain-funcs.eclass and configure take then. A compiler set in make.conf, by the profile or
 // by the ebuild would be in env. The evidence stays incomplete, because an ebuild may choose another compiler inside a
-// phase, as those of the LLVM runtimes do.
+// phase, as those of the LLVM runtimes do: files that name Clang, and not GCC, in their .comment are not of the
+// default. One that names both tells nothing, because the startup objects of the C library add GCC to any program.
 func (r *Record) addDefault(env map[string]string, compilers []string) {
 	saved := slices.ContainsFunc(compilers, func(key string) bool { return env[key] != "" })
-	if saved || env[chostVar] == "" {
+	byClang := slices.ContainsFunc(r.Hints, func(hint string) bool { return producerFamily(hint) == Clang }) &&
+		!slices.ContainsFunc(r.Hints, func(hint string) bool { return strings.HasPrefix(hint, "GCC: ") })
+
+	if saved || byClang || env[chostVar] == "" {
 		return
 	}
 

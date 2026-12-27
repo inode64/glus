@@ -270,7 +270,8 @@ other evidence and a saved environment that sets none of those variables counts 
 `configure` take: a `CC` of `make.conf`, of the profile or of the ebuild would be in
 that environment. The inventory tells such evidence as the default, and still marks it
 as incomplete, because an ebuild may choose another compiler inside one of its
-phases, as those of the LLVM runtimes do. A `CC` that does not tell its family,
+phases, as those of the LLVM runtimes do. A package whose files name Clang and not
+GCC in `.comment` is not counted so. That, a `CC` that does not tell its family,
 such as `cc` or `hipcc`, and a `-bin` recipe leave the package indeterminate.
 
 Missing evidence is explicit. `--include-unknown` adds indeterminate packages,

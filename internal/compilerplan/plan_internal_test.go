@@ -628,3 +628,57 @@ func TestStrippedPackageWithoutSavedCompilerIsOfTheDefaultOne(t *testing.T) {
 		}
 	}
 }
+
+// The ebuild of a runtime may choose Clang inside a phase, which only the .comment of its files tells. A program that
+// Clang built names GCC there too, for the startup objects of the C library, and so tells nothing.
+func TestPackageThatOnlyNamesClangIsNotOfTheDefaultCompiler(t *testing.T) {
+	t.Parallel()
+
+	const (
+		runtime = "app-misc/runtime-1"
+		started = "app-misc/started-1"
+	)
+
+	tree := compilerTree(t)
+
+	environment, err := environments.ReadFile("testdata/default.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, fixtures := range map[string][]string{
+		runtime: {"clang-hint"}, started: {"clang-hint", "hint-only"},
+	} {
+		tree.Installed(name, "0", nil)
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+
+		contents := make([]string, 0, len(fixtures))
+
+		for _, fixture := range fixtures {
+			data, readErr := objects.ReadFile("testdata/" + fixture + ".elf")
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+
+			tree.File("/usr/lib/"+fixture+".o", string(data))
+			contents = append(contents, "obj /usr/lib/"+fixture+".o hash 1\n")
+		}
+
+		tree.File("/var/db/pkg/"+name+"/CONTENTS", strings.Join(contents, ""))
+	}
+
+	plan, err := Build(t.Context(), tree.Root(), gccOptions("="+runtime, "="+started))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + started + ":0::gentoo"}) {
+		t.Fatalf("targets %v, %v; want only the one that names GCC too", targets, err)
+	}
+
+	if record := plan.Records[0]; record.Family != unknown || !record.Unknown || len(record.Hints) == 0 {
+		t.Fatalf("package of Clang not told as indeterminate: %+v", record)
+	}
+}
