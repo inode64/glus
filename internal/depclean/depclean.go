@@ -27,7 +27,8 @@ const (
 // file of them, the real directory of each of their directories, each file that a process runs or has mapped,
 // each service enabled at boot, and the directories of the running kernel: its modules and the sources that
 // their build and source links name. It is POSIX sh, for sh -c, and takes the readlink -f of coreutils and of
-// BusyBox. GLUS_ROOT names another root and GLUS_KERNEL another release of the kernel, for tests.
+// BusyBox. The process comes after the file, for it chooses its name, which may hold a tab: before, it would hide
+// what it uses. GLUS_ROOT names another root and GLUS_KERNEL another release of the kernel, for tests.
 const Script = `r=${GLUS_ROOT-}
 base=
 [ -z "$r" ] || base=$(readlink -f "$r")
@@ -64,12 +65,12 @@ printf '%s\n' "$files" | awk -F '\t' 'NF == 3 {
 for p in "$r"/proc/[0-9]*; do
 	IFS= read -r comm 2>/dev/null <"$p/comm" || continue
 	who="${p##*/} ($comm)"
-	exe=$(readlink "$p/exe" 2>/dev/null) && printf 'U\t%s\t%s\n' "$who" "$exe"
-	awk -v who="$who" '{
+	exe=$(readlink "$p/exe" 2>/dev/null) && printf 'U\t%s\t%s\n' "$exe" "$who"
+	who=$who awk '{
 		p = $0
-		if (sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", p) && p ~ /^\//) print "U\t" who "\t" p
+		if (sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", p) && p ~ /^\//) print "U\t" p "\t" ENVIRON["who"]
 	}' "$p/maps" 2>/dev/null
-done | awk -F '\t' '!($3 in seen) { seen[$3]; print }'
+done | awk -F '\t' '$1 == "U" && !($2 in seen) { seen[$2]; print }'
 u=$r/etc/systemd/system
 for l in "$r"/etc/runlevels/*/* "$u"/*.wants/* "$u"/*.requires/* "$u"/*.upholds/*; do
 	[ -L "$l" ] || [ -e "$l" ] || continue
@@ -168,9 +169,9 @@ func Parse(output string) System {
 		case "D":
 			system.dirs[fields[1]] = fields[2]
 		case "U":
-			name := strings.TrimSuffix(fields[2], " (deleted)")
+			name := strings.TrimSuffix(fields[1], " (deleted)")
 			if _, found := system.used[name]; !found {
-				system.used[name] = fields[1]
+				system.used[name] = fields[2]
 			}
 		case "S":
 			system.enable(fields[1], fields[2])

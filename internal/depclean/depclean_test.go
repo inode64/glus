@@ -236,13 +236,40 @@ func TestPulledIn(t *testing.T) {
 func TestBlockersQuoteTheNameThatAProcessChose(t *testing.T) {
 	t.Parallel()
 
-	report := "F\t" + usedCPV + "\t" + usedLib + "\nU\t12 (\x1b[2Ja)\t" + usedLib + "\n"
+	report := "F\t" + usedCPV + "\t" + usedLib + "\nU\t" + usedLib + "\t12 (\x1b[2Ja)\n"
 
 	got := depclean.Parse(report).Blockers()
 	want := map[string][]string{usedCPV: {usedLib + ` is used by $'12 (\x1b[2Ja)'`}}
 
 	if !maps.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Blockers() = %q; want %q", got, want)
+	}
+}
+
+// A process chooses its name and the path of its program: neither hides what it, or another one, uses.
+func TestAProcessHidesNoUseOfAPackage(t *testing.T) {
+	t.Parallel()
+
+	const mapped = "7f0000000000-7f0000001000 r-xp 00000000 08:01 1234                       " + usedLib + "\n"
+
+	for _, test := range []struct{ name, comm, exe, maps, user string }{
+		{name: "a name with a tab", comm: "a\tb", exe: "/opt/a", maps: mapped, user: `$'10 (a\x09b)'`},
+		{name: "a name that awk would read as an escape", comm: `a\tb`, exe: "/opt/a", maps: mapped, user: `10 (a\tb)`},
+		{
+			name: "a program with a line of its own", comm: "a", exe: "/tmp/a\n\t" + usedLib + "\t" + usedLib, maps: "",
+			user: daemon,
+		},
+	} {
+		dir := system(t)
+		vdbtest.File(t, dir, "/proc/10/comm", test.comm+"\n")
+		vdbtest.Link(t, dir, "/proc/10/exe", test.exe)
+		vdbtest.File(t, dir, "/proc/10/maps", test.maps)
+
+		want := usedLib + " is used by " + test.user
+
+		if got := gather(t, dir, usedCPV).Blockers()[usedCPV]; !slices.Contains(got, want) {
+			t.Errorf("%s: blockers %q; want %q", test.name, got, want)
+		}
 	}
 }
 
