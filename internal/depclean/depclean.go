@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -181,7 +183,8 @@ func Parse(output string) System {
 }
 
 // Blockers are the packages that the system uses, of those Script read, with why: the running kernel, their
-// services, then the first processes that use their files.
+// services, then the first processes that use their files. A process chooses its name, which must not command the
+// terminal that shows the reasons.
 func (s System) Blockers() map[string][]string {
 	blockers := map[string][]string{}
 
@@ -234,7 +237,7 @@ func (s System) reasons(cpv string) []string {
 			if user, found := s.used[name]; found && !users[user] && len(processes) < maxProcesses {
 				users[user] = true
 
-				processes = append(processes, name+" is used by "+user)
+				processes = append(processes, name+" is used by "+cli.Quote(user))
 			}
 		}
 	}

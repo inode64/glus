@@ -233,6 +233,19 @@ func TestPulledIn(t *testing.T) {
 	}
 }
 
+func TestBlockersQuoteTheNameThatAProcessChose(t *testing.T) {
+	t.Parallel()
+
+	report := "F\t" + usedCPV + "\t" + usedLib + "\nU\t12 (\x1b[2Ja)\t" + usedLib + "\n"
+
+	got := depclean.Parse(report).Blockers()
+	want := map[string][]string{usedCPV: {usedLib + ` is used by $'12 (\x1b[2Ja)'`}}
+
+	if !maps.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("Blockers() = %q; want %q", got, want)
+	}
+}
+
 // TestScriptRunsInOtherShells runs the script with the shells at hand that are stricter than bash, and with their
 // own tools: BusyBox's sh takes its readlink and its awk.
 func TestScriptRunsInOtherShells(t *testing.T) {
