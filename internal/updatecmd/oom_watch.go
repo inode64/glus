@@ -55,7 +55,7 @@ type oomKill struct {
 	// of the largest of these, in bytes: zero when the kernel does not tell them.
 	size, held, largest int64
 	// uid is -1 when the kernel log does not tell the process.
-	uid int
+	uid int64
 	// system tells that the whole system ran out of memory, and not a cgroup with a limit of its own.
 	system bool
 	// ofBuild tells that the builds took the memory, as far as the kernel tells.
@@ -81,7 +81,7 @@ type oomWatch struct {
 	// next is what the kernel told of the process that it is about to kill.
 	next oomKill
 	// builder is the UID of the account of the builds.
-	builder int
+	builder int64
 	// before and last are the counts of the kernel when the watch began and when it last looked.
 	before, last int
 }
@@ -151,7 +151,7 @@ func (j *job) watchOOM() *oomWatch {
 
 	for _, user := range j.accounts() {
 		if user.name == cmp.Or(name, "portage") {
-			watch.builder = int(user.uid)
+			watch.builder = int64(user.uid)
 		}
 	}
 
@@ -314,7 +314,7 @@ func (w *oomWatch) record(line string) {
 	}
 
 	if match := taskRow.FindStringSubmatch(message); match != nil {
-		if match[1] == strconv.Itoa(w.builder) {
+		if match[1] == strconv.FormatInt(w.builder, 10) {
 			memory := decimal(match[2]) * int64(os.Getpagesize())
 			w.next.held += memory
 			w.next.largest = max(w.next.largest, memory)
@@ -342,7 +342,7 @@ func (w *oomWatch) killed(match []string) {
 
 	for _, uid := range []string{match[1], match[6]} {
 		if uid != "" {
-			kill.uid = int(decimal(uid))
+			kill.uid = decimal(uid)
 		}
 	}
 

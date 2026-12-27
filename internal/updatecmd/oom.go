@@ -183,9 +183,9 @@ func (j *job) oomSummary() []string {
 
 // killLines tell the processes of kills, those with the same name, account and packages in one line.
 func (j *job) killLines(kills []oomKill) []string {
-	names := map[int]string{}
+	names := map[int64]string{}
 	for _, user := range j.accounts() {
-		names[int(user.uid)] = user.name
+		names[int64(user.uid)] = user.name
 	}
 
 	var (
@@ -196,7 +196,7 @@ func (j *job) killLines(kills []oomKill) []string {
 
 	for index := range kills {
 		kill := kills[index]
-		key := strings.Join(append([]string{kill.name, strconv.Itoa(kill.uid)}, kill.packages...), "\x00")
+		key := strings.Join(append([]string{kill.name, strconv.FormatInt(kill.uid, 10)}, kill.packages...), "\x00")
 
 		if counts[key] == 0 {
 			order = append(order, key)
@@ -231,7 +231,7 @@ func (k oomKill) describe(count int, user string) string {
 	if k.name != "" {
 		text = cli.Quote(k.name) + " (" + cli.Human(k.size)
 		if k.uid >= 0 {
-			text += ", user " + cli.Quote(cmp.Or(user, strconv.Itoa(k.uid)))
+			text += ", user " + cli.Quote(cmp.Or(user, strconv.FormatInt(k.uid, 10)))
 		}
 
 		text += ")"

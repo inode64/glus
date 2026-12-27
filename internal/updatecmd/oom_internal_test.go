@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -379,7 +380,7 @@ func TestAKillIsOfTheBuildByItsAccountAndCgroup(t *testing.T) {
 	for name, test := range map[string]struct {
 		lines   []string
 		size    int64
-		uid     int
+		uid     int64
 		ofBuild bool
 	}{
 		"root, of the run": {lines: []string{task("/system/glus"), root}, size: 7 << 10, uid: 0, ofBuild: true},
@@ -396,6 +397,12 @@ func TestAKillIsOfTheBuildByItsAccountAndCgroup(t *testing.T) {
 			lines: []string{"3,1,1,-;Out of memory: Killed process 9, UID 1000, (hog) total-vm:9kB, anon-rss:4kB, " +
 				"file-rss:0kB, shmem-rss:0kB"},
 			size: 4 << 10, uid: 1000, ofBuild: false,
+		},
+		// Those of a user namespace go up to the last UID, which an int of 32 bits does not hold.
+		"the last UID": {
+			lines: []string{"3,1,1,-;Out of memory: Killed process 9 (hog) total-vm:9kB, anon-rss:4kB, file-rss:0kB, " +
+				"shmem-rss:0kB, UID:4294967294 pgtables:1kB oom_score_adj:0"},
+			size: 4 << 10, uid: math.MaxUint32 - 1, ofBuild: false,
 		},
 	} {
 		watch, _ := testWatch(t)
