@@ -1,0 +1,256 @@
+package openrc_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/inode64/glus/internal/atomicfile"
+	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/openrc"
+	"github.com/inode64/glus/portage/portagetest"
+)
+
+const (
+	shebang = "#!/sbin/openrc-run\n"
+	service = "worker"
+	start   = "start"
+	program = "/usr/bin/worker"
+	command = "command=" + program + "\n"
+)
+
+// read follows the script of the service called name in a system with files, by their path.
+func read(t *testing.T, name string, files map[string]string) (*openrc.Daemon, error) {
+	t.Helper()
+
+	tree := portagetest.New(t)
+	for file, content := range files {
+		tree.File(file, "")
+
+		// Everyone reads what it writes, and only root what the tree does.
+		err := atomicfile.Write(tree.Root().Host(file), []byte(content), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return openrc.Read(t.Context(), tree.Root(), name)
+}
+
+func TestReadFollowsTheScriptWithItsSettings(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, "worker.mail", map[string]string{
+		initsys.Scripts + "/worker.mail": shebang + `
+description="Worker of  the queue ${RC_SVCNAME#*.}"
+supervisor=supervise-daemon
+command=/usr/bin/worker
+command_args="--queue \"${queue:-none}\" ${extra}"
+command_args_foreground="--foreground"
+command_user="mail:mail"
+directory=/srv/worker
+output_log="/var/log/$RC_SVCNAME.log"
+retry=TERM/30/KILL/5
+respawn_max=0
+umask=0077
+depend() { need net; }
+start_pre() {
+	checkpath -d -m 0750 -o mail:mail /run/worker || return 1
+	if [ ! -e /etc/worker.yml ]; then
+		eerror "No /etc/worker.yml"
+		return 1
+	fi
+	/usr/bin/worker check
+	/usr/bin/worker index || true
+}
+reload() {
+	ebegin "Reloading"
+	supervise-daemon "$RC_SVCNAME" --signal HUP
+	eend $?
+}
+`,
+		"/etc/rc.conf":                    "rc_ulimit=\"-n 1024\"\n",
+		initsys.Settings + "/worker":      "queue=shared\nexport SSD_NICELEVEL=5\nrc_ulimit=\"-n 65536 -u 100\"\n",
+		initsys.Settings + "/worker.mail": "queue='two words'\nextra='--log=a$b'\nexport TOKEN=\"x\"\n",
+		"/etc/worker.yml":                 "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := &openrc.Daemon{
+		Environment: map[string]string{"TOKEN": "x"},
+		Options: map[string]string{
+			start: start, "chdir": "/srv/worker", "stdout": "/var/log/worker.mail.log", "user": "mail:mail",
+			"retry": "TERM/30/KILL/5", "respawn-max": "0", "umask": "0077", "nicelevel": "5",
+		},
+		Description: "Worker of the queue mail", Reload: "HUP", Private: "",
+		Command: []string{program, "--queue", "two words", "--log=a", "--foreground"},
+		Prepare: []openrc.Command{
+			{Args: []string{"install", "-d", "-m", "0750", "/run/worker"}, Ignored: false},
+			{Args: []string{"chown", "mail:mail", "/run/worker"}, Ignored: false},
+			{Args: []string{program, "check"}, Ignored: true},
+			{Args: []string{program, "index"}, Ignored: true},
+		},
+		Limits: [][2]string{{"-n", "65536"}, {"-u", "100"}}, Supervised: true, Forks: false,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Read() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestReadFollowsAStartOfTheScript(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + `
+start() {
+	ebegin "Starting"
+	umask 027
+	ulimit -c 0
+	start-stop-daemon --start -bmp /run/worker.pid -u nobody --env MODE=quick --exec /usr/bin/worker -- -v "a b"
+	eend $?
+}
+stop() {
+	start-stop-daemon --stop --retry=60 --signal INT --pidfile /run/worker.pid
+}
+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := &openrc.Daemon{
+		Environment: map[string]string{"MODE": "quick"},
+		Options: map[string]string{
+			start: start, "background": "background", "make-pidfile": "make-pidfile", "pidfile": "/run/worker.pid",
+			"user": "nobody", "exec": program, "umask": "027", "retry": "60", "signal": "INT",
+		},
+		Description: "", Reload: "", Private: "", Command: []string{program, "-v", "a b"}, Prepare: nil,
+		Limits: [][2]string{{"-c", "0"}}, Supervised: false, Forks: false,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Read() =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestReadTellsADaemonThatForksFromOneInTheForeground(t *testing.T) {
+	t.Parallel()
+
+	for settings, forks := range map[string]bool{
+		"":                       true,
+		"command_background=yes": false,
+		"start_stop_daemon_args='--background --nicelevel 5'": false,
+	} {
+		got, err := read(t, service, map[string]string{
+			initsys.Scripts + "/worker": shebang + command + "pidfile=/run/worker.pid\n" + settings + "\n",
+		})
+		if err != nil || got.Forks != forks || got.Supervised {
+			t.Errorf("with %q, Read() = %+v, %v; want Forks %v", settings, got, err, forks)
+		}
+	}
+}
+
+func TestReadKeepsTheDirectoryOfThePrograms(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "export PATH=\"/opt/bin:$PATH\"\n",
+	})
+	if err != nil || !reflect.DeepEqual(got.Environment, map[string]string{
+		"PATH": "/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	}) {
+		t.Errorf("Read() = %+v, %v", got, err)
+	}
+}
+
+func TestReadNamesTheSettingsThatNotEveryoneReads(t *testing.T) {
+	t.Parallel()
+
+	const settings = initsys.Settings + "/worker"
+
+	tree := portagetest.New(t)
+	tree.File(initsys.Scripts+"/worker", shebang+command)
+	tree.File(settings, "queue=mail\n")
+
+	err := os.Chmod(tree.Root().Host(settings), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := openrc.Read(t.Context(), tree.Root(), service)
+	if err != nil || got.Private != settings {
+		t.Errorf("Read() = %+v, %v", got, err)
+	}
+}
+
+func TestReadTellsWhyItCannotFollowAScript(t *testing.T) {
+	t.Parallel()
+
+	for script, want := range map[string]string{
+		"#!/bin/sh\n" + command:               "is not one of OpenRC",
+		shebang + "if\n":                      "cannot be read: ",
+		shebang:                               "starts no daemon",
+		shebang + command + "supervisor=s6\n": "runs s6",
+		shebang + command + "start_post() { /usr/bin/true & }\n":                "runs something in the background",
+		shebang + command + "start_post() { /usr/bin/true; }\n":                 "runs /usr/bin/true after its daemon",
+		shebang + command + "stop_post() { rm -f /run/x; }\n":                   "runs rm to stop",
+		shebang + command + "/usr/bin/true\n":                                   "runs /usr/bin/true to set its variables",
+		shebang + command + "export HOME=$(home-of worker)\n":                   "runs home-of",
+		shebang + command + "command_args=$(/bin/args)\n":                       "reads what /bin/args tells",
+		shebang + command + "start_pre() { echo x >/run/x; }\n":                 "writes /run/x",
+		shebang + command + "start_pre() { grep -q x /etc/x; }\n":               "runs grep",
+		shebang + command + "start_pre() { ulimit -a; }\n":                      "runs ulimit -a",
+		shebang + command + "capabilities=x\n":                                  "runs start-stop-daemon with --capabilities",
+		shebang + command + "start_pre() { eend 1 'No queue'; }\n":              "fails: No queue",
+		shebang + command + "start_pre() { return 1; }\n":                       "fails: exit status 1",
+		shebang + command + "start_pre() { checkpath -W /x; }\n":                "runs checkpath with -W",
+		shebang + command + "start_pre() { checkpath -d; }\n":                   "gives no path to checkpath",
+		shebang + "start() { start-stop-daemon --stop --exec /bin/x; }\n":       "starts no daemon",
+		shebang + command + "start_pre() { /bin/try || command=/bin/other; }\n": "depends on what /bin/try returns",
+	} {
+		got, err := read(t, service, map[string]string{initsys.Scripts + "/worker": script})
+		if err == nil || !strings.HasPrefix(err.Error(), "its script "+want) {
+			t.Errorf("Read(%q) = %+v, %v; want %q", script, got, err, want)
+		}
+	}
+}
+
+func TestReadLeavesAScriptThatDoesNotEnd(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(initsys.Scripts+"/worker", shebang+command+"start_pre() { while :; do :; done; }\n")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := openrc.Read(ctx, tree.Root(), service)
+	if err == nil || err.Error() != "its script does not end by itself" {
+		t.Errorf("Read() = %v", err)
+	}
+}
+
+func TestReadChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "made")
+
+	_, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "start_pre() { /usr/bin/touch " + target + "; mkdir " + target +
+			"; }\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Lstat(target)
+	if err == nil {
+		t.Error("Read() ran a program of the script")
+	}
+}

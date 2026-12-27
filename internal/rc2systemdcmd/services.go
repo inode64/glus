@@ -1,6 +1,7 @@
 package rc2systemdcmd
 
 import (
+	"context"
 	"path"
 	"regexp"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/openrc"
 )
 
 const (
@@ -53,13 +55,12 @@ type service struct {
 	// neededBy is the service that needs it, for one that no runlevel starts.
 	neededBy string
 	// why tells why it has no unit.
-	why   string
-	units []unit
-	kind  kind
+	why string
+	// daemon is what its script starts, for a service whose unit glus writes.
+	daemon *openrc.Daemon
+	units  []unit
+	kind   kind
 }
-
-// dependency matches the lines of the tree of dependencies that name a service, what it needs and what it provides.
-var dependency = regexp.MustCompile(`^depinfo_(\d+)_(service|ineed|iprovide)(?:_\d+)?='([^']*)'$`)
 
 // phpVersion is the version at the end of the name of a service of PHP-FPM, as in php8.4 or php-fpm-php8.4.
 var phpVersion = regexp.MustCompile(`\d+\.\d+$`)
@@ -163,47 +164,15 @@ func running(root *fsroot.Root) []string {
 	return names
 }
 
-// dependencies are what each service needs, and the services that provide each name, by OpenRC's tree of them.
-func dependencies(root *fsroot.Root) (map[string][]string, map[string][]string) {
-	needs, providers, names := map[string][]string{}, map[string][]string{}, map[string]string{}
-
-	content, err := root.ReadFileLimit(openRCTree, treeLimit)
-	if err != nil {
-		return needs, providers
-	}
-
-	// The line that names a service comes before those that tell of it.
-	for line := range strings.Lines(string(content)) {
-		match := dependency.FindStringSubmatch(strings.TrimSpace(line))
-		if match == nil {
-			continue
-		}
-
-		index, value := match[1], match[3]
-
-		switch match[2] {
-		case "service":
-			names[index] = value
-		case "ineed":
-			needs[names[index]] = append(needs[names[index]], value)
-		default:
-			providers[value] = append(providers[value], names[index])
-		}
-	}
-
-	return needs, providers
-}
-
 // needed are the services that run because one of enabled needs them, though no runlevel starts them, with the
 // service that needs each one.
-func needed(root *fsroot.Root, enabled []string) map[string]string {
-	needs, providers := dependencies(root)
+func needed(root *fsroot.Root, enabled []string, related tree) map[string]string {
 	active := running(root)
 	found := map[string]string{}
 
 	for pending := slices.Clone(enabled); len(pending) > 0; pending = pending[1:] {
-		for _, need := range needs[pending[0]] {
-			for _, name := range append([]string{need}, providers[need]...) {
+		for _, need := range related.related[pending[0]][needKey] {
+			for _, name := range append([]string{need}, related.providers[need]...) {
 				if found[name] == "" && slices.Contains(active, name) && !slices.Contains(enabled, name) {
 					found[name] = pending[0]
 					pending = append(pending, name)
@@ -299,11 +268,11 @@ func gettyUnit(terminal string) string {
 }
 
 // resolve tells what becomes of the service: its units, or why it has none.
-func (s *system) resolve(name, neededBy string) service {
+func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 	script, _ := scriptOf(s.root, name)
 	item := service{
 		name: name, script: script, owner: s.ownerOf(path.Join(initsys.Scripts, script)), neededBy: neededBy, why: "",
-		units: nil, kind: unmatched,
+		daemon: nil, units: nil, kind: unmatched,
 	}
 
 	given := s.opts.units[name]
@@ -318,7 +287,7 @@ func (s *system) resolve(name, neededBy string) service {
 	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings():
 		item.kind = native
 	default:
-		s.match(&item)
+		s.match(ctx, &item)
 	}
 
 	return item
@@ -337,19 +306,26 @@ func (s *system) takeGiven(item *service, names []string) {
 	s.settle(item)
 }
 
-// match looks for the units of the service by their names.
-func (s *system) match(item *service) {
+// match looks for the units of the service by their names. The one that glus wrote for it is written again as the
+// script is now, or stays when that cannot be followed any more.
+func (s *system) match(ctx context.Context, item *service) {
 	for _, names := range unitNames(s.root, *item) {
 		units, lacking := findUnits(s.root, names)
-		if lacking == "" {
-			item.units = units
-			s.settle(item)
+		if lacking != "" || len(units) == 0 {
+			continue
+		}
 
+		if strings.HasPrefix(unitText(s.root, units[0].file), written) && s.generate(ctx, item) == nil {
 			return
 		}
+
+		item.units = units
+		s.settle(item)
+
+		return
 	}
 
-	s.unmatched(item)
+	s.unmatched(ctx, item)
 }
 
 // findUnits are the units called names, or the name of the first one that the system lacks.

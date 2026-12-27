@@ -64,6 +64,8 @@ type setting struct {
 	name, content, target string
 	// from tells where its content comes from.
 	from string
+	// like is the file whose mode, owner and group it gets, or empty.
+	like string
 }
 
 // ordering is a setting that orders a service among others: need, use and the like, and the services that it names.
@@ -114,7 +116,7 @@ func (s *system) settings() ([]setting, []string) {
 	)
 
 	for _, convert := range []func() ([]setting, error){
-		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.keepInit,
+		s.hostname, s.console, s.clock, s.modules, s.sysctl, s.identity, s.local, s.interfaces, s.generated, s.keepInit,
 	} {
 		found, err := convert()
 		if err != nil {
@@ -145,9 +147,15 @@ func (s *system) hostname() ([]setting, error) {
 		return nil, err
 	}
 
-	return []setting{{
-		name: file, content: vars["hostname"] + "\n", target: "", from: path.Join(initsys.Settings, "hostname"),
-	}}, nil
+	return []setting{
+		{
+			name:    file,
+			content: vars["hostname"] + "\n",
+			target:  "",
+			from:    path.Join(initsys.Settings, "hostname"),
+			like:    "",
+		},
+	}, nil
 }
 
 // console gives the keyboard and the font of the console.
@@ -189,9 +197,15 @@ func (s *system) console() ([]setting, error) {
 		return nil, nil
 	}
 
-	return []setting{{
-		name: file, content: strings.Join(content, ""), target: "", from: strings.Join(slices.Compact(from), " and "),
-	}}, nil
+	return []setting{
+		{
+			name:    file,
+			content: strings.Join(content, ""),
+			target:  "",
+			from:    strings.Join(slices.Compact(from), " and "),
+			like:    "",
+		},
+	}, nil
 }
 
 // clock tells systemd, on the third line of adjtime, whether the clock of the hardware keeps the local time.
@@ -223,7 +237,7 @@ func (s *system) clock() ([]setting, error) {
 
 	return []setting{{
 		name: adjtime, content: strings.Join(append(lines[:adjtimeLines-1:adjtimeLines-1], wanted), "\n") + "\n",
-		target: "", from: path.Join(initsys.Settings, service) + ", which keeps the clock in " + wanted,
+		target: "", from: path.Join(initsys.Settings, service) + ", which keeps the clock in " + wanted, like: "",
 	}}, nil
 }
 
@@ -247,7 +261,11 @@ func (s *system) modules() ([]setting, error) {
 
 	if names := strings.Fields(versioned(vars, service, release)); len(names) > 0 {
 		list = append(list, setting{
-			name: "/etc/modules-load.d/openrc.conf", content: strings.Join(names, "\n") + "\n", target: "", from: from,
+			name:    "/etc/modules-load.d/openrc.conf",
+			content: strings.Join(names, "\n") + "\n",
+			target:  "",
+			from:    from,
+			like:    "",
 		})
 	}
 
@@ -272,7 +290,7 @@ func (s *system) modules() ([]setting, error) {
 
 	if len(options) > 0 {
 		list = append(list, setting{
-			name: "/etc/modprobe.d/openrc.conf", content: strings.Join(options, ""), target: "", from: from,
+			name: "/etc/modprobe.d/openrc.conf", content: strings.Join(options, ""), target: "", from: from, like: "",
 		})
 	}
 
@@ -310,9 +328,18 @@ func (s *system) sysctl() ([]setting, error) {
 		}
 	}
 
-	return []setting{{
-		name: path.Join("/etc/sysctl.d", link), content: "", target: "../sysctl.conf", from: "systemd does not read it",
-	}}, nil
+	return []setting{
+		{
+			name: path.Join(
+				"/etc/sysctl.d",
+				link,
+			),
+			content: "",
+			target:  "../sysctl.conf",
+			from:    "systemd does not read it",
+			like:    "",
+		},
+	}, nil
 }
 
 // identity gives the system an identifier: without one, systemd takes the start for the first of a new system,
@@ -325,7 +352,7 @@ func (s *system) identity() ([]setting, error) {
 
 	return []setting{{
 		name: machineID, content: strings.ReplaceAll(uuid.NewV4().String(), "-", "") + "\n", target: "",
-		from: "a new one: without it, systemd would set the system up as a new one",
+		from: "a new one: without it, systemd would set the system up as a new one", like: "",
 	}}, nil
 }
 
@@ -336,7 +363,7 @@ func (s *system) local() ([]setting, error) {
 	}
 
 	return []setting{
-		{name: file, content: localUnitText, target: "", from: "runs the scripts of " + initsys.LocalScripts},
+		{name: file, content: localUnitText, target: "", from: "runs the scripts of " + initsys.LocalScripts, like: ""},
 	}, nil
 }
 
@@ -379,9 +406,15 @@ func (s *system) keepInit() ([]setting, error) {
 		return nil, nil
 	}
 
-	return []setting{{
-		name: file, content: before + line, target: "", from: "keeps the init of sysvinit, which starts OpenRC",
-	}}, nil
+	return []setting{
+		{
+			name:    file,
+			content: before + line,
+			target:  "",
+			from:    "keeps the init of sysvinit, which starts OpenRC",
+			like:    "",
+		},
+	}, nil
 }
 
 // interfaces order the units of netifrc, whose template tells nothing of the network, of the device or of the
@@ -397,7 +430,7 @@ func (s *system) interfaces() ([]setting, error) {
 
 		drop := setting{
 			name:    path.Join(initsys.Units, item.units[0].name+".d", "openrc.conf"),
-			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name,
+			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name, like: "",
 		}
 
 		if unitText(s.root, drop.name) != drop.content {
@@ -424,7 +457,7 @@ func (s *system) interfaceOrder(name string) string {
 	}
 
 	for _, match := range s.ordering(netPrefix + name) {
-		if match.key == "provide" && strings.Contains(match.names, "!net") {
+		if match.key == provideKey && strings.Contains(match.names, "!net") {
 			network = nil
 
 			continue
@@ -436,30 +469,6 @@ func (s *system) interfaceOrder(name string) string {
 	}
 
 	return strings.Join(slices.Concat(lines, network), "\n") + "\n"
-}
-
-// orderLines are the settings of a unit for the one of the service called name, as OpenRC orders them with key, or
-// none for a service without a unit.
-func (s *system) orderLines(key, name string) []string {
-	index := slices.IndexFunc(s.items, func(item service) bool { return item.name == name && len(item.units) > 0 })
-	if index < 0 {
-		return nil
-	}
-
-	unit := s.items[index].units[0].name
-
-	switch key {
-	case "need":
-		return []string{"Requires=" + unit, "After=" + unit}
-	case "want", "use":
-		return []string{"Wants=" + unit, "After=" + unit}
-	case "after":
-		return []string{"After=" + unit}
-	case "before":
-		return []string{"Before=" + unit}
-	default:
-		return nil
-	}
 }
 
 // modeOf is the mode of a new directory: that of the directory that holds it.

@@ -131,8 +131,8 @@ func (s *system) hostNotes() []remark {
 
 // enable are the links that enable the unit of the service.
 func (s *system) enable(item service, used unit, seen map[string]bool) []link {
-	// The unit that runs /etc/local.d may not be written yet.
-	if item.name == localService && used.name == localUnit {
+	// The units that glus writes may not be there yet.
+	if item.daemon != nil || item.name == localService && used.name == localUnit {
 		return []link{{name: path.Join(initsys.Units, multiUser+linkKind("WantedBy"), used.name), target: used.file}}
 	}
 
@@ -203,7 +203,12 @@ func (p *plan) settingLines() []string {
 		lines = append(lines, "  "+cli.Quote(item.name)+": "+item.from)
 
 		for text := range strings.Lines(item.content) {
-			lines = append(lines, "    | "+cli.Quote(strings.TrimSuffix(text, "\n")))
+			text = strings.TrimSuffix(text, "\n")
+			if exportsVariable(item, text) {
+				text = variableValue.ReplaceAllString(text, "$1…")
+			}
+
+			lines = append(lines, "    | "+cli.Quote(text))
 		}
 	}
 
@@ -224,6 +229,9 @@ func (p *plan) serviceLines() []string {
 			continue
 		case converted:
 			line += unitList(item.units)
+			if item.daemon != nil {
+				line += ", which glus writes from its script"
+			}
 		case onDemand:
 			line += unitList(item.units) + ", started on demand"
 		case awaited:

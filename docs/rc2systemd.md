@@ -42,6 +42,8 @@ or of the BMC: the system may start without its network.
    `sysinit`, `boot` and `default`, with the runlevels stacked on them, and
    those that run because one of them needs them. It makes the links of the
    `[Install]` section of each unit, as `systemctl enable` does.
+   For a service without a unit, glus writes one from its script, as told
+   [below](#units-that-glus-writes).
 3. Selects the systemd variant of the profile, `PROFILE/systemd`, and updates
    `@world` with `emerge --keep-going --update --deep --newuse`. This may take
    hours. When a package fails, emerge goes on with the others, unless
@@ -60,6 +62,39 @@ suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
 such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
 uses `%i` for the file name.
 
+### Units that glus writes
+
+A script of one's own has no unit, and neither do those of some packages. When
+such a script does no more than start a daemon, glus writes
+`/etc/systemd/system/SERVICE.service` to start it as OpenRC does. To know how, it
+follows the script with `/etc/rc.conf` and its files of `/etc/conf.d`, in an
+interpreter that runs no program and writes no file. The unit gets:
+
+* the command line, with the values that the variables have now, the user, the
+  group, the directory, the umask, the files of the output, the priorities, the
+  limits of `rc_ulimit` and the variables that the script or its settings
+  export;
+* with `supervise-daemon`, `Restart=always` with its delay and its limits, and
+  the signal and the time to stop of `retry`;
+* what `start_pre` runs, `checkpath` included, as `ExecStartPre=`, and the signal
+  that `reload` sends;
+* the order of the services, from the dependencies that OpenRC keeps in
+  `/run/openrc/deptree`: `net` becomes `network-online.target`, `netmount`
+  `remote-fs.target` and `dns` `nss-lookup.target`.
+
+The plan shows each unit whole, but for the values of its variables, which may
+be passwords. When not everyone may read the file of `/etc/conf.d`, the
+variables go to `SERVICE.service.env`, with the mode and the owner of that file,
+because systemd shows those of a unit to every user.
+
+The settings are those of the moment: systemd reads neither the script nor
+`/etc/conf.d` later. Another run writes the unit again with what has changed.
+Remove its first line, `# Written by glus rc2systemd`, to keep your own changes.
+
+A script that does something else cannot be followed: one that reads what a
+program tells, as `$(java-config …)`, starts several daemons, or runs something
+after them. The service is then in the way, and the plan tells why.
+
 ## What is in the way
 
 Any of these keeps the conversion from starting, and `--pretend` exits with 1:
@@ -77,10 +112,12 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   initramfs activates the volumes. If it bypasses udev, use one that runs
   udev, restart with OpenRC, and run `glus rc2systemd -p` again. File systems with
   `noauto` do not count, and those with `nofail` are only a note;
-* a service without a unit. The plan tells why: no unit has its name, its
-  package installs none, or `/etc/portage` turns off the `systemd` flag of its
-  package, with the file and the line. Give the unit with `--unit`, write one in
-  `/etc/systemd/system`, or leave the service out with `--skip`;
+* a service without a unit, and with a script that glus cannot follow to write
+  one. The plan tells why: no unit has its name, its package installs none, or
+  `/etc/portage` turns off the `systemd` flag of its package, with the file and
+  the line; and what the script does that a unit written by glus would not. Give
+  the unit with `--unit`, write one in `/etc/systemd/system`, or leave the
+  service out with `--skip`;
 * a file of `/etc/conf.d` that glus cannot read, as one with shell code.
 
 For an unresolved OpenVPN service such as `openvpn.office`, glus checks

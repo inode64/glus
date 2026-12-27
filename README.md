@@ -136,8 +136,9 @@ Debian and Ubuntu:
   is known to leave behind. See [docs/perl-cleaner.md](docs/perl-cleaner.md);
 * `glus rc2systemd`, which converts a system that starts with OpenRC to start with
   systemd: the settings, the profile, the packages and the units of its
-  services. It first tells what would keep systemd from starting the system,
-  and leaves OpenRC as the init until the kernel gets `init=`. See
+  services, which it writes from their scripts when they have none. It first
+  tells what would keep systemd from starting the system, and leaves OpenRC as
+  the init until the kernel gets `init=`. See
   [docs/rc2systemd.md](docs/rc2systemd.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the

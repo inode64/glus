@@ -338,7 +338,7 @@ func (s *system) ignored() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if len(item.units) == 0 || strings.HasPrefix(item.name, netPrefix) {
+		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
 			continue
 		}
 
@@ -390,7 +390,7 @@ func (s *system) ordered() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if item.kind == native || strings.HasPrefix(item.name, netPrefix) {
+		if item.kind == native || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
 			continue
 		}
 
@@ -406,14 +406,9 @@ func (s *system) ordered() []string {
 func (s *system) strays() []string {
 	var found []string
 
-	for _, name := range running(s.root) {
-		if s.starts(name) {
-			continue
-		}
-
-		item := s.resolve(name, "")
-		if item.kind == converted {
-			found = append(found, name+": "+unitList(item.units))
+	for _, item := range s.extra {
+		if item.kind == converted && item.daemon == nil {
+			found = append(found, item.name+": "+unitList(item.units))
 		}
 	}
 

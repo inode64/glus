@@ -145,7 +145,7 @@ func (c *conversion) write(todo *plan) error {
 		if item.target != "" {
 			err = c.relink(item.name, item.target)
 		} else {
-			err = atomicfile.Replace(c.root.Host(c.fileOf(item.name)), []byte(item.content))
+			err = c.writeFile(item)
 		}
 
 		if err != nil {
@@ -165,6 +165,21 @@ func (c *conversion) write(todo *plan) error {
 	}
 
 	return nil
+}
+
+// writeFile writes the content of the setting.
+func (c *conversion) writeFile(item setting) error {
+	host := c.root.Host(c.fileOf(item.name))
+	if item.like == "" {
+		return atomicfile.Replace(host, []byte(item.content))
+	}
+
+	like, err := c.root.Stat(item.like)
+	if err != nil {
+		return err
+	}
+
+	return atomicfile.Write(host, []byte(item.content), like)
 }
 
 // fileOf is the file that a setting called name is written to: where a link leads, such as one into a repository of

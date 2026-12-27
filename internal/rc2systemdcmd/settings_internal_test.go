@@ -367,8 +367,9 @@ func TestASettingIsWrittenWhereItsLinkLeads(t *testing.T) {
 			content: "new\n",
 			target:  "",
 			from:    "",
+			like:    "",
 		},
-		{name: clock, content: "UTC\n", target: "", from: ""},
+		{name: clock, content: "UTC\n", target: "", from: "", like: ""},
 	}, nil
 
 	err = convert.write(todo)

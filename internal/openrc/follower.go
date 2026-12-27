@@ -1,0 +1,208 @@
+package openrc
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"mvdan.cc/sh/v3/interp"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
+)
+
+const (
+	devNull = "/dev/null"
+	// readable is the bit of a mode that lets everyone read.
+	readable = 0o004
+	// anyExec are the bits of a mode that let someone run a file.
+	anyExec = 0o111
+)
+
+// follower notes what a script does, and answers what it asks of the system.
+type follower struct {
+	root *fsroot.Root
+	// umask is the last one that the script set.
+	umask string
+	// private is a file of settings that it read and not everyone may read.
+	private string
+	// complaint is the last error that the script told, and refused the first thing that cannot be followed.
+	complaint string
+	refused   scriptError
+	// calls are the programs that it would have run since the last step, and limits those of ulimit.
+	calls  [][]string
+	limits [][2]string
+	// failing is the number of the program that fails, or zero.
+	failing int
+}
+
+// silence is /dev/null, and where the output of the script goes.
+type silence struct{}
+
+func (silence) Read([]byte) (int, error)          { return 0, io.EOF }
+func (silence) Write(content []byte) (int, error) { return len(content), nil }
+func (silence) Close() error                      { return nil }
+
+// refuse stops the script, which does something that a unit cannot tell.
+func (f *follower) refuse(text string) error {
+	if f.refused == "" {
+		f.refused = scriptError(text)
+	}
+
+	return f.refused
+}
+
+// call notes the settings of the process that the shell makes itself: they would be those of the daemon.
+func (f *follower) call(_ context.Context, args []string) ([]string, error) {
+	const pair = 3
+
+	switch {
+	case args[0] == "umask" && len(args) > 1:
+		f.umask = args[1]
+	case args[0] == "ulimit" && len(args) == pair:
+		f.limits = append(f.limits, [2]string{args[1], args[2]})
+
+		return []string{"true"}, nil
+	case args[0] == "ulimit":
+		return nil, f.refuse("runs " + strings.Join(args, " "))
+	}
+
+	return args, nil
+}
+
+// exec answers for the functions of openrc-run and notes the programs, as if they ended well.
+func (f *follower) exec(ctx context.Context, args []string) error {
+	name := args[0]
+	bare := strings.TrimPrefix(name, "v")
+
+	switch {
+	case slices.Contains([]string{"eend", "ewend"}, bare):
+		return f.ended(args[1:])
+	case slices.Contains([]string{"eerror", "eerrorn"}, bare):
+		f.complaint = cmp.Or(strings.Join(args[1:], " "), f.complaint)
+
+		return nil
+	case slices.Contains([]string{
+		"ebegin", "einfo", "einfon", "ewarn", "ewarnn", "eindent", "eoutdent", "service_set_value",
+	}, bare):
+		return nil
+	// The service does not run yet.
+	case strings.HasPrefix(name, "service_"):
+		return failure(1)
+	case !path.IsAbs(name) && !slices.Contains([]string{
+		startStop, supervise, checkpath, "chmod", "chown", "cp", "install", "ln", "mkdir", "modprobe", "mv", "rm",
+		"setfacl", "sleep", "sysctl", "touch",
+	}, name):
+		return f.refuse("runs " + name)
+	}
+
+	_, ignored := interp.HandlerCtx(ctx).Stdout.(silence)
+	if !ignored {
+		return f.refuse("reads what " + name + " tells")
+	}
+
+	f.calls = append(f.calls, slices.Clone(args))
+	if len(f.calls) == f.failing {
+		return failure(1)
+	}
+
+	return nil
+}
+
+// failure makes a program return status, and the script go on.
+func failure(status uint8) error {
+	return fmt.Errorf("the program failed: %w", interp.ExitStatus(status))
+}
+
+// ended answers for eend: its status is that of its first argument, and it tells the rest when that is an error.
+func (f *follower) ended(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+
+	status, err := strconv.ParseUint(args[0], 10, 8)
+	if status == 0 && err == nil {
+		return nil
+	}
+
+	f.complaint = cmp.Or(strings.Join(args[1:], " "), f.complaint)
+
+	return failure(uint8(status))
+}
+
+// open reads the files of the system. A script that writes one does more than start a daemon.
+func (f *follower) open(_ context.Context, name string, flag int, _ fs.FileMode) (io.ReadWriteCloser, error) {
+	name = path.Join("/", name)
+
+	switch {
+	case name == devNull:
+		return silence{}, nil
+	case flag&(os.O_WRONLY|os.O_RDWR) != 0:
+		return nil, f.refuse("writes " + name)
+	}
+
+	info, err := f.root.Stat(name)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+
+	if !info.Mode().IsRegular() {
+		return nil, f.refuse("reads " + name)
+	}
+
+	if fsroot.Within(name, initsys.Settings) && info.Mode()&readable == 0 {
+		f.private = name
+	}
+
+	file, err := f.root.Open(name)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+	}
+
+	return file, nil
+}
+
+// lasting tells whether name is still there after a restart. What the service made in /run is there now, and the
+// script makes it only when it is not.
+func lasting(name string) bool {
+	return !fsroot.WithinAny(name, "/run", "/var/run", "/var/lock", "/tmp", "/dev/shm")
+}
+
+func (f *follower) stat(_ context.Context, name string, follow bool) (fs.FileInfo, error) {
+	name = path.Join("/", name)
+
+	if !lasting(name) {
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrNotExist}
+	}
+
+	if follow {
+		return f.root.Stat(name)
+	}
+
+	return f.root.Lstat(name)
+}
+
+// access answers as root, who reads and writes everything and runs what someone can run.
+func (f *follower) access(ctx context.Context, name string, mode interp.AccessMode) error {
+	info, err := f.stat(ctx, name, true)
+	if err != nil {
+		return err
+	}
+
+	if mode&interp.AccessExec != 0 && info.Mode()&anyExec == 0 {
+		return &fs.PathError{Op: "access", Path: name, Err: fs.ErrPermission}
+	}
+
+	return nil
+}
+
+func (f *follower) readDir(_ context.Context, name string) ([]fs.DirEntry, error) {
+	return f.root.ReadDir(path.Join("/", name))
+}

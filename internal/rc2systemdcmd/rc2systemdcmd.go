@@ -28,15 +28,15 @@ Converts a system that starts with OpenRC to start with systemd. It writes the s
 reads elsewhere, such as the name of the host, the console, the clock and the modules to load; selects the systemd
 variant of the profile; updates @world with it, with emerge --keep-going --update --deep --newuse; and enables the
 units of the services in the runlevels sysinit, boot and default, and of those that OpenRC starts because they need
-them.
+them. A service without a unit gets one, written from its script, when that only starts a daemon.
 
 OpenRC goes on running, and starting the system: glus neither changes the boot loader nor restarts. It ends telling
 how to start systemd, with init= on the command line of the kernel; without it, OpenRC starts the system again.
 
 Before it changes anything, it looks for what would keep systemd from starting the system, or the system from being
 reached: a profile without a systemd variant, options that the kernel lacks, file systems of fstab whose devices
-systemd would wait for in vain, USE flags of /etc/portage that turn systemd off, and services without a unit. With
-any of them, it tells them and changes nothing.
+systemd would wait for in vain, USE flags of /etc/portage that turn systemd off, and services without a unit, whose
+scripts glus cannot follow to write one. With any of them, it tells them and changes nothing.
 
 Options:
   -p, --pretend, --dry-run

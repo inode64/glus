@@ -58,8 +58,11 @@ type system struct {
 	makeUse  []string
 	useLines []useLine
 	packages []vdb.Package
+	tree     tree
 	// items are the services of the runlevels, those that they need, and the logins of inittab on serial lines.
 	items []service
+	// extra are the services that run though no runlevel starts them and none of items needs them.
+	extra []service
 }
 
 // readSystem reads the packages, the configuration of Portage and the services of root.
@@ -81,7 +84,8 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 
 	result := &system{
 		root: root, opts: opts, database: database, owners: nil, off: map[string]vdb.Package{},
-		makeUse: strings.Fields(vars["USE"]), useLines: readUseLines(root), packages: packages, items: nil,
+		makeUse: strings.Fields(vars["USE"]), useLines: readUseLines(root), packages: packages, tree: readTree(root),
+		items: nil, extra: nil,
 	}
 
 	for _, pkg := range packages {
@@ -91,7 +95,7 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 	}
 
 	enabled := services(root)
-	extra := needed(root, enabled)
+	extra := needed(root, enabled, result.tree)
 
 	err = result.findOwners(ctx, slices.Concat(enabled, running(root)))
 	if err != nil {
@@ -101,17 +105,23 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 	for _, name := range enabled {
 		// OpenRC skips a service whose script is gone.
 		if _, exists := scriptOf(root, name); exists {
-			result.items = append(result.items, result.resolve(name, ""))
+			result.items = append(result.items, result.resolve(ctx, name, ""))
 		}
 	}
 
 	for _, name := range sortedKeys(extra) {
-		result.items = append(result.items, result.resolve(name, extra[name]))
+		result.items = append(result.items, result.resolve(ctx, name, extra[name]))
 	}
 
 	serial, _ := respawns(root)
 	for _, terminal := range serial {
-		result.items = append(result.items, result.resolve("agetty."+terminal, ""))
+		result.items = append(result.items, result.resolve(ctx, "agetty."+terminal, ""))
+	}
+
+	for _, name := range running(root) {
+		if !result.starts(name) {
+			result.extra = append(result.extra, result.resolve(ctx, name, ""))
+		}
 	}
 
 	return result, nil
@@ -227,8 +237,9 @@ func (s *system) turnedOff(pkg vdb.Package, flag string) string {
 	return where
 }
 
-// unmatched tells why the service has no unit, or that its package installs it once it is built with USE=systemd.
-func (s *system) unmatched(item *service) {
+// unmatched gives the service the unit that its package installs once it is built with USE=systemd, or else the one
+// that glus writes from its script, or tells why it has none.
+func (s *system) unmatched(ctx context.Context, item *service) {
 	if item.script == openVPN {
 		if hint := s.openVPNHint(item.name); hint != "" {
 			item.why = hint
@@ -262,6 +273,11 @@ func (s *system) unmatched(item *service) {
 		}
 
 		item.why = where + " turns off the flag systemd of " + owner + ", which installs its unit"
+	}
+
+	err := s.generate(ctx, item)
+	if err != nil {
+		item.why += "; " + err.Error()
 	}
 }
 

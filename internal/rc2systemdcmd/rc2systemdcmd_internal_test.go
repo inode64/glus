@@ -322,7 +322,8 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 				fix.install(t, "media-video/go2rtc-1.9", "", initsys.Scripts+"/go2rtc", unitsDir+"go2rtc@.service")
 				fix.start(t, "default", "go2rtc")
 			},
-			want: "\n  go2rtc: no unit has its name; those of media-video/go2rtc: go2rtc@.service\n",
+			want: "\n  go2rtc: no unit has its name; those of media-video/go2rtc: go2rtc@.service; its script starts " +
+				"no daemon\n",
 		},
 		"a script of no package": {
 			change: func(t *testing.T, fix *fixture) {
@@ -330,7 +331,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 				fix.tree.File(initsys.Scripts+"/own", "")
 				fix.start(t, "default", "own")
 			},
-			want: "\n  own: no unit has its name, and no package installed its script\n",
+			want: "\n  own: no unit has its name, and no package installed its script; its script is not one of OpenRC\n",
 		},
 		"a package without units": {
 			change: func(t *testing.T, fix *fixture) {
@@ -338,7 +339,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 				fix.install(t, "app-misc/old-1", "", initsys.Scripts+"/old")
 				fix.start(t, "default", "old")
 			},
-			want: "\n  old: app-misc/old installs no unit for it\n",
+			want: "\n  old: app-misc/old installs no unit for it; its script starts no daemon\n",
 		},
 		"USE turned off in package.use": {
 			change: func(t *testing.T, fix *fixture) {
@@ -346,14 +347,15 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 				fix.tree.File(packageUse+"/local", "# UPS\nsys-power/nut usb -systemd VIDEO_CARDS: x\n")
 			},
 			want: "\n  upsd: /etc/portage/package.use/local:2 turns off the flag systemd of sys-power/nut, which installs " +
-				"its unit\n",
+				"its unit; its script starts no daemon\n",
 		},
 		"USE turned off in make.conf": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
 				fix.tree.File("/etc/portage/make.conf", "USE=\"-systemd ssl\"\n")
 			},
-			want: "\n  upsd: USE of make.conf turns off the flag systemd of sys-power/nut, which installs its unit\n",
+			want: "\n  upsd: USE of make.conf turns off the flag systemd of sys-power/nut, which installs its unit; " +
+				"its script starts no daemon\n",
 		},
 		"a unit of --unit that is masked": {
 			change: func(t *testing.T, fix *fixture) {
