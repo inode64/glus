@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/internal/unitfile"
+	"github.com/inode64/glus/lostfiles"
 )
 
 // conversion is a run of glus systemd2cron.
@@ -95,6 +96,8 @@ func (c *conversion) plan() (*plan, error) {
 
 	for _, unit := range units {
 		item := read(c.root, unit)
+
+		c.packaged(item)
 
 		others := slices.DeleteFunc(slices.Clone(jobs), item.isJob)
 		if len(item.schedules) > 0 && len(jobs)-len(others) >= len(item.schedules) {
@@ -174,6 +177,18 @@ func (c *conversion) units() ([]unitfile.Unit, []string, []string) {
 	}
 
 	return units, unknown, packaged
+}
+
+// packaged refuses the timer when a link of a package starts it, which glus does not remove.
+func (c *conversion) packaged(item *task) {
+	for _, dir := range lostfiles.UnitDirs() {
+		if links := unitfile.Links(c.root, dir, item.timer); dir != initsys.Units && len(links) > 0 {
+			item.refuse("is started by " + links[0] + ", which a link of that name to " + unitfile.Masked + " in " +
+				path.Join(initsys.Units, path.Base(path.Dir(links[0]))) + " hides")
+
+			return
+		}
+	}
 }
 
 // foreign tells whether the table is there and glus did not write it.
@@ -406,7 +421,7 @@ func (c *conversion) start(ctx context.Context, todo *plan) error {
 // disable keeps systemd from starting the timers.
 func (c *conversion) disable(todo *plan) error {
 	for _, name := range todo.timers() {
-		err := migration.Disable(c.root, name, unitfile.Links(c.root, name))
+		err := migration.Disable(c.root, name, unitfile.Links(c.root, initsys.Units, name))
 		if err != nil {
 			return err
 		}

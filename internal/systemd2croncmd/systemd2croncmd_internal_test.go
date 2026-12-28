@@ -26,12 +26,15 @@ const (
 	backup    = crontab.Dir + "/backup"
 	systab    = "/var/spool/fcron/systab.orig"
 	none      = "none"
-	nightly   = "OnCalendar=*-*-* 02:10:00"
-	plain     = "ExecStart=/opt/backup.sh"
-	head      = written + " from backup.timer\n"
-	paths     = `PATH="` + servicePath + "\"\n"
-	exports   = "export HOME=/root PATH=" + servicePath + "; "
-	outOfWay  = "User=web"
+	// backupTimer is the timer of the fixture.
+	backupTimer = "backup.timer"
+
+	nightly  = "OnCalendar=*-*-* 02:10:00"
+	plain    = "ExecStart=/opt/backup.sh"
+	head     = written + " from backup.timer\n"
+	paths    = `PATH="` + servicePath + "\"\n"
+	exports  = "export HOME=/root PATH=" + servicePath + "; "
+	outOfWay = "User=web"
 )
 
 // fixture is a system that systemd runs, with a cron that does not start and the timer backup.
@@ -353,7 +356,7 @@ func TestWhatCronCannotDo(t *testing.T) {
 		got := fix.convert(t, migration.ExitBlocked)
 		contains(t, got, "\n  backup.timer: ", want, migration.BlockedText)
 
-		if fix.text(t, backup) != none || !fix.enabled(link+"backup.timer") {
+		if fix.text(t, backup) != none || !fix.enabled(link+backupTimer) {
 			t.Errorf("%q: run() with something in the way changed the system", service)
 		}
 	}
@@ -397,7 +400,7 @@ func TestConvertUnderSystemd(t *testing.T) {
 		t.Errorf("the programs got\n%s%v\nwant\n%s", calls, err, steps)
 	}
 
-	if fix.enabled(link+"backup.timer") || !fix.enabled(link+"logrotate.timer") ||
+	if fix.enabled(link+backupTimer) || !fix.enabled(link+"logrotate.timer") ||
 		!fix.enabled(multiUser+"fcron.service") {
 		t.Error("run() left the timer enabled, disabled another one or did not enable fcron")
 	}
@@ -420,7 +423,7 @@ func TestAFailureLeavesTheTimers(t *testing.T) {
 
 		fix.convert(t, migration.ExitBlocked)
 
-		if !fix.enabled(link + "backup.timer") {
+		if !fix.enabled(link + backupTimer) {
 			t.Errorf("a failure of %s disabled the timer", step)
 		}
 	}
@@ -471,7 +474,7 @@ func TestJobsOfTheTablesStay(t *testing.T) {
 	got := fix.convert(t, cli.ExitOK)
 	contains(t, got, "in the tables of fcron already:\n  backup.timer\n", "\n  other, for other.timer: @reset")
 
-	if fix.text(t, backup) != none || fix.enabled(link+"backup.timer") {
+	if fix.text(t, backup) != none || fix.enabled(link+backupTimer) {
 		t.Errorf("run() wrote a job of a table again:\n%s", got)
 	}
 }
@@ -492,7 +495,7 @@ func TestTablesOfOthersStay(t *testing.T) {
 		"\n  /etc/cron.d/a-b, for a.b.timer\n",
 	)
 
-	fix.opts.skip = map[string]bool{"backup.timer": true, "a.b.timer": true}
+	fix.opts.skip = map[string]bool{backupTimer: true, "a.b.timer": true}
 	fix.opts.pretend = true
 
 	got := fix.convert(t, cli.ExitOK)
@@ -621,7 +624,7 @@ func TestParse(t *testing.T) {
 
 	opts, err := parse([]string{"-p", "--cron", crontab.Fcron, "backup", "--skip", "a.timer", "b.timer"})
 	if err != nil || !opts.pretend || opts.cron != crontab.Fcron || !opts.skip["a.timer"] ||
-		!reflect.DeepEqual(opts.timers, []string{"backup.timer", "b.timer"}) {
+		!reflect.DeepEqual(opts.timers, []string{backupTimer, "b.timer"}) {
 		t.Errorf("parse() = %+v, %v", opts, err)
 	}
 }
@@ -657,5 +660,94 @@ func TestBackslashesOfEachCron(t *testing.T) {
 		if text := got + fix.text(t, crontab.Dir+"/backup"); !strings.Contains(text, test.want) {
 			t.Errorf("run() for %s of %s =\n%s\nwant %q", test.cron, test.service, text, test.want)
 		}
+	}
+}
+
+// The link that starts a timer may have another name of it.
+func TestTimerEnabledByAnotherName(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+
+	err := os.Remove(filepath.Join(fix.dir, link+backupTimer))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, fix.dir, initsys.Units+"/nightly.timer", backupTimer)
+	vdbtest.Link(t, fix.dir, link+"nightly.timer", "../nightly.timer")
+
+	contains(t, fix.convert(t, cli.ExitOK), "\n  backup, for backup.timer: 10 2 * * *, ")
+
+	if fix.enabled(link + "nightly.timer") {
+		t.Error("run() left the timer enabled by its other name")
+	}
+}
+
+// A link to /dev/null starts nothing.
+func TestTimerThatIsHidden(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+
+	err := os.Remove(filepath.Join(fix.dir, link+backupTimer))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, fix.dir, link+backupTimer, "/dev/null")
+
+	output := fix.convert(t, cli.ExitOK)
+	if text := fix.text(t, backup); text != none {
+		t.Errorf("run() converted a timer that systemd does not start:\n%s\n%s", output, text)
+	}
+}
+
+// A link that leaves the directories of units keeps its own name.
+func TestTimerLinkedUnderAnotherName(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+
+	file := initsys.Units + "/" + backupTimer
+
+	vdbtest.File(t, fix.dir, "/srv/units/backup-web1.timer", "[Timer]\n"+nightly+"\nUnit=backup.service\n")
+
+	err := os.Remove(filepath.Join(fix.dir, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, fix.dir, file, "/srv/units/backup-web1.timer")
+	fix.opts.timers = []string{backupTimer}
+
+	contains(t, fix.convert(t, cli.ExitOK), "\n  backup, for backup.timer: 10 2 * * *, ")
+
+	if fix.text(t, backup) == none || fix.enabled(link+backupTimer) {
+		t.Error("run() took the name of another file for the timer, or left it enabled")
+	}
+}
+
+// A timer that a package starts goes on.
+func TestTimerThatAPackageStarts(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+	vdbtest.File(t, fix.dir, unitsDir+"clean.timer", "[Timer]\nOnCalendar=daily\n")
+	vdbtest.File(t, fix.dir, unitsDir+"clean.service", "[Service]\nExecStart=/bin/clean\n")
+	vdbtest.Link(t, fix.dir, unitsDir+"timers.target.wants/clean.timer", "../clean.timer")
+
+	fix.opts.timers = []string{"clean.timer"}
+	contains(
+		t,
+		fix.convert(t, migration.ExitBlocked),
+		"a link of that name to /dev/null in /etc/systemd/system/timers.target.wants",
+	)
+
+	vdbtest.Link(t, fix.dir, link+"clean.timer", "/dev/null")
+	contains(t, fix.convert(t, cli.ExitOK), "\n  clean, for clean.timer: ")
+
+	if !fix.enabled(link + "clean.timer") {
+		t.Error("run() removed the link that hides the one of the package")
 	}
 }

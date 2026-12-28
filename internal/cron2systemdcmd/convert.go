@@ -110,7 +110,7 @@ func (c *conversion) plan() (*plan, error) {
 	todo := &plan{
 		timers:   timers(c.root, c.cron, jobs, kept),
 		kept:     kept,
-		links:    unitfile.Links(c.root, c.cron+unitfile.ServiceSuffix),
+		links:    unitfile.Links(c.root, initsys.Units, c.cron+unitfile.ServiceSuffix),
 		mails:    mails,
 		running:  c.running(),
 		blockers: nil,

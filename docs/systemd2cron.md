@@ -85,6 +85,8 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   not read or write, since systemd opens them as root;
 * a file of `EnvironmentFile=` that a shell reads in another way;
 * a table of `/etc/cron.d` with the name of the timer that glus did not write;
+* a timer that a package starts with a link in `/usr/lib/systemd/system`, as those
+  of `timers.target.wants`: link the same name to `/dev/null` in `/etc/systemd/system`;
 * fcron without `systab`, the table of those of the system:
   `check_system_crontabs` makes it.
 

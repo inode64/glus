@@ -62,8 +62,9 @@ func Find(root *fsroot.Root, name string) (Unit, bool) {
 		}
 
 		resolved, err := root.Realpath(file)
+		// A link that leaves the directories of units is the unit itself, kept somewhere else.
 		if err == nil && target != "" && path.Ext(resolved) == path.Ext(name) &&
-			!strings.Contains(path.Base(resolved), "@") {
+			!strings.Contains(path.Base(resolved), "@") && slices.Contains(lostfiles.UnitDirs(), path.Dir(resolved)) {
 			return Unit{Name: path.Base(resolved), File: resolved}, true
 		}
 
@@ -221,54 +222,65 @@ func Missing(root *fsroot.Root, links []Link) []Link {
 	})
 }
 
-// Links are the links of /etc/systemd/system that start the unit called name.
-func Links(root *fsroot.Root, name string) []string {
-	entries, err := root.ReadDir(initsys.Units)
-	if err != nil {
-		return nil
-	}
+// Links are the links of dir, a directory of units, that start the unit called name, by this name or another of its.
+func Links(root *fsroot.Root, dir, name string) []string {
+	return slices.DeleteFunc(starting(root, dir), func(link string) bool {
+		unit, found := Find(root, path.Base(link))
 
-	var found []string
-
-	for _, entry := range entries {
-		link := path.Join(initsys.Units, entry.Name(), name)
-
-		_, err := root.Lstat(link)
-		if err == nil && initsys.StartsUnits(entry.Name()) {
-			found = append(found, link)
-		}
-	}
-
-	return found
+		return path.Base(link) != name && (!found || unit.Name != name)
+	})
 }
 
 // Enabled are the units that the links of /etc/systemd/system start, sorted.
 func Enabled(root *fsroot.Root) []string {
-	var names []string
+	links := starting(root, initsys.Units)
+	names := make([]string, 0, len(links))
 
-	entries, err := root.ReadDir(initsys.Units)
+	for _, link := range links {
+		names = append(names, path.Base(link))
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
+}
+
+// starting are the links of dir, a directory of units, that start units.
+func starting(root *fsroot.Root, dir string) []string {
+	entries, err := root.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
+
+	var links []string
 
 	for _, entry := range entries {
 		if !initsys.StartsUnits(entry.Name()) {
 			continue
 		}
 
-		started, err := root.ReadDir(path.Join(initsys.Units, entry.Name()))
+		started, err := root.ReadDir(path.Join(dir, entry.Name()))
 		if err != nil {
 			continue
 		}
 
 		for _, item := range started {
-			names = append(names, item.Name())
+			link := path.Join(dir, entry.Name(), item.Name())
+
+			if !hidden(root, link) {
+				links = append(links, link)
+			}
 		}
 	}
 
-	slices.Sort(names)
+	return links
+}
 
-	return slices.Compact(names)
+// hidden tells whether link starts nothing, as /etc has one of its name that leads to /dev/null.
+func hidden(root *fsroot.Root, link string) bool {
+	target, err := root.Readlink(path.Join(initsys.Units, path.Base(path.Dir(link)), path.Base(link)))
+
+	return err == nil && target == Masked
 }
 
 // Escaped is name as systemd writes it in the name of a unit: a "/" becomes "-", so a "-" becomes \x2d.
