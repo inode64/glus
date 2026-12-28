@@ -651,3 +651,25 @@ func TestAccessControlListNeedsReview(t *testing.T) {
 		t.Errorf("got %q, %v; want a review", reason, err)
 	}
 }
+
+// The current file is a link whose target is gone: etc-update moves the update to where the link leads.
+func TestReplaceThroughDanglingLink(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/real/other", "")
+	vdbtest.Link(t, dir, link, "real/target")
+	vdbtest.File(t, dir, "/etc/._cfg0000_link", newLine)
+
+	updater := etcupdate.New(vdbtest.Root(t, dir), []string{path.Dir(aConf)}, nil)
+
+	err := updater.Replace(find(t, updater)[link])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := vdbtest.Root(t, dir).ReadFile("/etc/real/target")
+	if err != nil || string(content) != newLine {
+		t.Errorf("the target of the link holds %q, %v", content, err)
+	}
+}

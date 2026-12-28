@@ -106,9 +106,10 @@ the review tells what each side is, and `a` or `d` decides.
 * Ctrl-C or a SIGTERM while the updates that need no review are merged leaves
   the others as they are.
 * When the current file is a link and the update a regular file, the link
-  stays and the file it points to gets the update, as in `etc-update`. A link
-  to what is not a regular file, such as `/dev/null` to keep a file out, is
-  left alone with its update: discard it, or change the link first.
+  stays and the file it points to gets the update, as in `etc-update`, also
+  when that file is gone. A link to what is not a regular file, such as
+  `/dev/null` to keep a file out, is left alone with its update: discard it, or
+  change the link first.
 * When a file has several updates, the newest counts and the older ones go with
   it once it is accepted, merged or discarded, as in `dispatch-conf`.
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"strings"
 	"syscall"
 
@@ -192,17 +193,17 @@ func (u *Updater) Replace(update Update) error {
 // to what is not a regular file, such as /dev/null to keep the file out, is refused: the write would put a file
 // in place of the device.
 func (u *Updater) replaceTarget(update Update) error {
-	target, err := u.root.Realpath(update.Live)
+	target, err := u.destination(update.Live)
 	if err != nil {
 		return err
 	}
 
 	info, err := u.root.Lstat(target)
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 
-	if !info.Mode().IsRegular() {
+	if err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("%w: %s", ErrLinkNotFile, target)
 	}
 
@@ -222,6 +223,28 @@ func (u *Updater) replaceTarget(update Update) error {
 	}
 
 	return nil
+}
+
+// destination is the file that the link name leads to. One that is gone is where the link tells, in a directory that
+// is there.
+func (u *Updater) destination(name string) (string, error) {
+	target, err := u.root.Realpath(name)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return target, err
+	}
+
+	target, err = u.root.Readlink(name)
+	if err != nil {
+		return "", err
+	}
+
+	if !path.IsAbs(target) {
+		target = path.Join(u.root.RealDir(path.Dir(name)), target)
+	}
+
+	dir, err := u.root.Realpath(path.Dir(target))
+
+	return path.Join(dir, path.Base(target)), err
 }
 
 // Discard removes the update and the older ones, keeping the current file as it is.
