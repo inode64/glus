@@ -122,7 +122,7 @@ func (c *conversion) plan() (*plan, error) {
 		}
 
 		item.file = path.Join(crontab.Dir, writer.name(item.timer))
-		if _, taken := todo.texts[item.file]; taken || c.foreign(item.file) {
+		if _, taken := todo.texts[item.file]; taken || c.foreign(item.file, item.timer) {
 			foreign = append(foreign, item.file+", for "+item.timer)
 		}
 
@@ -191,11 +191,11 @@ func (c *conversion) packaged(item *task) {
 	}
 }
 
-// foreign tells whether the table is there and glus did not write it.
-func (c *conversion) foreign(file string) bool {
+// foreign tells whether the table is there and glus did not write it for the timer.
+func (c *conversion) foreign(file, timer string) bool {
 	content, err := c.root.ReadFileLimit(file, unitfile.Limit)
 
-	return !errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(string(content), written)
+	return !errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(string(content), heading(timer)+"\n")
 }
 
 // links are those that have the cron start with the system, when it does not yet.
@@ -242,7 +242,7 @@ func (c *conversion) blockers(todo *plan, unknown, problems, foreign []string) [
 			Items: problems,
 		},
 		migration.Remark{
-			Text:  "Tables that glus did not write: remove them, or leave their timers to systemd with --skip",
+			Text:  "Tables that glus did not write for these timers: remove them, or use --skip",
 			Items: foreign,
 		},
 		migration.Remark{

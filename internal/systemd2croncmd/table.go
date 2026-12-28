@@ -67,9 +67,12 @@ func (t *table) name(timer string) string {
 	return name
 }
 
+// heading is the first line of the table of a timer.
+func heading(timer string) string { return written + " from " + timer }
+
 // text is the table of the job, and what the cron does in another way.
 func (t *table) text(job *task) (string, error) {
-	lines := []string{written + " from " + job.timer}
+	lines := []string{heading(job.timer)}
 	variables := maps.Clone(job.variables)
 
 	if t.variables {

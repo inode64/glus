@@ -751,3 +751,16 @@ func TestTimerThatAPackageStarts(t *testing.T) {
 		t.Error("run() removed the link that hides the one of the package")
 	}
 }
+
+// The table of another timer is not one to write.
+func TestTableOfAnotherTimer(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+	fix.unit(t, "a.b", nightly, "ExecStart=/opt/one")
+	fix.convert(t, cli.ExitOK)
+
+	fix.unit(t, "a-b", nightly, "ExecStart=/opt/two")
+	contains(t, fix.convert(t, migration.ExitBlocked), "\n  /etc/cron.d/a-b, for a-b.timer\n")
+	contains(t, fix.text(t, crontab.Dir+"/a-b"), "/opt/one\n")
+}
