@@ -105,6 +105,10 @@ names those packages and is incomplete, with exit status 3, and `--interactive`
 deletes nothing but the directories of [interrupted merges](#merges-in-progress)
 until the packages are merged again.
 
+A category or a package of `/var/db/pkg` may be a link to a directory
+elsewhere, which Portage follows too. While the link of a package leads nowhere,
+the package counts as a [merge in progress](#merges-in-progress).
+
 ### Merges in progress
 
 Files that a running `emerge` is merging are on disk but not yet recorded, so a

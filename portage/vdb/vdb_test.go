@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/pkgdb"
@@ -23,6 +26,8 @@ const (
 	fooDir   = "/var/lib/foo"
 	// pamCPV records a line that cannot be read.
 	pamCPV = "sys-libs/pam-1.6.1"
+	// linkedPackage is the package whose directory is a link in linkedDatabase.
+	linkedPackage = "app-misc/one-1"
 )
 
 // mergedUsr is a merged-usr tree with a relative and an absolute directory link and a few packages.
@@ -569,5 +574,96 @@ func TestAnEmptyRecordOfAPackageWithFilesIsDamaged(t *testing.T) {
 	damaged := index.Stats().MalformedPackages
 	if !slices.Equal(damaged, []string{"app-misc/lost-1"}) {
 		t.Errorf("damaged %q; want app-misc/lost-1 alone", damaged)
+	}
+}
+
+// linkedDatabase is a database where a category and a package are links to directories elsewhere, with the
+// directory of its tree.
+func linkedDatabase(t *testing.T) (string, *vdb.DB) {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	vdbtest.Install(t, dir, "app-misc/real-1", "0", "obj /usr/bin/real 0 1")
+	vdbtest.Install(t, dir, linkedPackage, "0", "obj /usr/bin/one 0 1")
+	vdbtest.Install(t, dir, "sys-kernel/moved-1", "0", "obj /usr/bin/moved 0 1")
+	vdbtest.File(t, dir, "/srv/file", "")
+
+	for from, target := range map[string]string{"sys-kernel": "../../../srv/sys-kernel", linkedPackage: "/srv/one-1"} {
+		err := os.Rename(filepath.Join(dir, vdb.DatabaseDir, from), filepath.Join(dir, "srv", filepath.Base(from)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, dir, vdb.DatabaseDir+"/"+from, target)
+	}
+
+	vdbtest.Link(t, dir, vdb.DatabaseDir+"/app-misc/file-1", "/srv/file")
+
+	database, err := vdb.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dir, database
+}
+
+// Trigger: a category, or a package, of /var/db/pkg is a link to a directory elsewhere, as after moving a part of a
+// full /var: Portage and qlist follow it, and glus took its packages for not installed, so their files read as lost.
+func TestLinkedDirectoriesOfTheDatabaseHoldPackages(t *testing.T) {
+	t.Parallel()
+
+	dir, database := linkedDatabase(t)
+
+	packages, err := database.Packages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := make([]string, 0, len(packages))
+	for _, pkg := range packages {
+		names = append(names, pkg.CPV.String())
+	}
+
+	if want := []string{linkedPackage, "app-misc/real-1", "sys-kernel/moved-1"}; !slices.Equal(names, want) {
+		t.Errorf("packages %q; want %q", names, want)
+	}
+
+	// Installing a package changes the directory of the category, not the link to it.
+	before, err := database.Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chtimes(filepath.Join(dir, "srv", "sys-kernel"), time.Time{}, time.Unix(1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := database.Fingerprint()
+	if err != nil || after == before {
+		t.Errorf("the fingerprint did not change with a linked category, %v", err)
+	}
+}
+
+// Trigger: the link of a package in /var/db/pkg leads into a file system that is not mounted: its files read as lost.
+func TestAPackageWhoseLinkLeadsNowhereIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	dir, database := linkedDatabase(t)
+
+	busy, err := database.Busy(t.Context())
+	if err != nil || len(busy) > 0 {
+		t.Errorf("Busy() = %q, %v; want none", busy, err)
+	}
+
+	err = os.RemoveAll(filepath.Join(dir, "srv", "one-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	busy, err = database.Busy(t.Context())
+	if err != nil || !slices.Equal(busy, []string{linkedPackage}) {
+		t.Errorf("Busy() = %q, %v; want %s", busy, err, linkedPackage)
 	}
 }
