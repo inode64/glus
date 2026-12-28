@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -158,6 +159,7 @@ func fakeSystem(dir, bin string, client *http.Client) *system {
 		capability: func(string) ([]byte, error) { return nil, nil },
 		// The builds have room, whatever the disk of the tests has.
 		freeSpace: func(string) (float64, error) { return 1 << 40, nil },
+		mailLimit: 2 * time.Second,
 	}
 }
 

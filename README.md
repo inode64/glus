@@ -620,10 +620,11 @@ Glus does not print the URL or pass it in any command line, and removes the
 configured webhook environment variable before running package commands.
 
 Delivery failures are recorded and warned about without changing the update's
-exit status. Slack requests have a 10-second connection timeout and a 20-second
-overall timeout, with no automatic resend to avoid duplicate messages after
-ambiguous responses. No notifications are sent by `--plan`, `--debug` or
-`--pretend`. The documented example is a placeholder, not a usable webhook.
+exit status. `sendmail` has five minutes to take the email. Slack requests have
+a 10-second connection timeout and a 20-second overall timeout, with no automatic
+resend to avoid duplicate messages after ambiguous responses. No notifications
+are sent by `--plan`, `--debug` or `--pretend`. The documented example is a
+placeholder, not a usable webhook.
 
 ```bash
 glus update --plan --world --binary only

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/inode64/glus/internal/healthchecks"
@@ -80,6 +81,13 @@ func (j *job) mail(summaryFile string, status int) bool {
 	if err != nil {
 		return false
 	}
+
+	limit := time.AfterFunc(j.sys.mailLimit, func() {
+		if group := j.run.activeProcess(); group != 0 {
+			signalGroup(group, syscall.SIGKILL)
+		}
+	})
+	defer limit.Stop()
 
 	return j.run.exec([]string{j.sys.sendmail, "-i", "-t"}, bytes.NewReader(message), j.run.out, j.run.errOut) == 0
 }

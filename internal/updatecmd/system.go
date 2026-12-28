@@ -27,6 +27,9 @@ const (
 	// Slack gets as long as curl had in glus.sh.
 	slackConnect = 10 * time.Second
 	slackTotal   = 20 * time.Second
+	// A sendmail that delivers over the network may wait as long as SMTP lets a server take to greet, and some wait
+	// for ever: the run would keep the lock, and the next ones would not start.
+	mailLimit = 5 * time.Minute
 )
 
 var errNotFound = errors.New("command not found")
@@ -48,7 +51,7 @@ type system struct {
 	binutilsConfig string
 	gccConfig      string
 	envUpdate      string
-	// sendmail is the MTA's, which takes the email of the summary.
+	// sendmail is the MTA's, which takes the email of the summary, within mailLimit.
 	sendmail    string
 	profile     string
 	cryptHeader string
@@ -69,7 +72,8 @@ type system struct {
 	dpkg      string
 	aptConfig string
 	// release is the distribution of the system, which tells where glus.yml is and how to maintain the system.
-	release distro.Release
+	release   distro.Release
+	mailLimit time.Duration
 }
 
 // procFS is the file system through which the kernel tells itself and its processes, which it mounts on procDir,
@@ -123,6 +127,7 @@ func defaultSystem() *system {
 		show:           nil,
 		capability:     fileCapability,
 		freeSpace:      freeSpace,
+		mailLimit:      mailLimit,
 	}
 }
 
