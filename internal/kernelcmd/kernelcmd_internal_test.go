@@ -667,3 +667,91 @@ func TestKernelArguments(t *testing.T) {
 		t.Errorf("--help: %d %q", status, stdout.String())
 	}
 }
+
+// Trigger: /boot with the signatures that GRUB checks with check_signatures=enforce, as vmlinuz-6.12.5-gentoo.sig, or
+// with a copy that someone keeps, as vmlinuz-6.12.5-gentoo.bak. Each counted as one more kernel among the newest, and
+// clean removed the kernel before the newest, which is there to go back to.
+func TestTheSignatureOfAnImageIsNoOtherKernel(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", newest+"\n")
+	vdbtest.File(t, dir, mountInfo, "")
+	vdbtest.Install(t, dir, "sys-apps/foo-1", "0")
+
+	for _, release := range []string{newest, previous, removed} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release+".sig", "signature")
+		vdbtest.File(t, dir, "/boot/initramfs-"+release+".img.sig", "signature")
+		vdbtest.File(t, dir, modules+release+"/modules.dep", "")
+	}
+
+	vdbtest.File(t, dir, "/boot/vmlinuz-"+newest+".bak", "kernel")
+
+	const want = `6.12.5-gentoo: kept: running, among the 2 newest
+6.12.4-gentoo: kept: among the 2 newest
+Would remove 6.6.1-gentoo:
+  /boot/initramfs-6.6.1-gentoo.img.sig (9)
+  /boot/vmlinuz-6.6.1-gentoo (6)
+  /boot/vmlinuz-6.6.1-gentoo.sig (9)
+  /lib/modules/6.6.1-gentoo (0)
+Would remove 1 kernel, 24
+`
+	if got := runKernel(t, dir, "-p", "clean"); got.stdout != want || got.status != 0 {
+		t.Errorf("clean -p = %d, %s\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
+	}
+}
+
+// Trigger: the running kernel has no modules, and its release ends in a suffix, as LOCALVERSION=".custom" makes it.
+func TestTheRunningKernelIsNoCompanionOfAnother(t *testing.T) {
+	t.Parallel()
+
+	const custom = "6.6.1-gentoo.custom"
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", custom+"\n")
+	vdbtest.File(t, dir, mountInfo, "")
+	vdbtest.Install(t, dir, "sys-apps/foo-1", "0")
+
+	for _, release := range []string{newest, previous, custom, removed} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+	}
+
+	const want = `6.12.5-gentoo: kept: among the 2 newest
+6.12.4-gentoo: kept: among the 2 newest
+6.6.1-gentoo.custom: kept: running
+Would remove 6.6.1-gentoo:
+  /boot/vmlinuz-6.6.1-gentoo (6)
+Would remove 1 kernel, 6
+`
+	if got := runKernel(t, dir, "-p", "clean"); got.stdout != want || got.status != 0 {
+		t.Errorf("clean -p = %d, %s\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
+	}
+}
+
+// Trigger: the rescue kernel that dracut keeps with dracut_rescue_image=yes, which boots when no other does. Its name
+// begins with a number, 0, so clean took it for the oldest kernel and removed it. A copy of the modules named after its
+// date was the newest kernel.
+func TestTheRescueKernelStays(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", newest+"\n")
+	vdbtest.File(t, dir, mountInfo, "")
+	vdbtest.Install(t, dir, "sys-apps/foo-1", "0")
+
+	for _, release := range []string{newest, previous, "0-rescue-0123456789abcdef0123456789abcdef"} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+		vdbtest.File(t, dir, "/boot/initramfs-"+release+".img", "initramfs")
+	}
+
+	vdbtest.File(t, dir, modules+"20261201-copy/modules.dep", "")
+
+	const want = `6.12.5-gentoo: kept: running, among the 2 newest
+6.12.4-gentoo: kept: among the 2 newest
+No kernel to remove
+`
+	if got := runKernel(t, dir, "-p", "clean"); got.stdout != want || got.status != 0 {
+		t.Errorf("clean -p = %d, %s\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
+	}
+}

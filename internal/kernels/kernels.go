@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"math"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,12 @@ const (
 	efiSuffix    = ".efi"
 )
 
+// numbered is a name that begins with two numbers of a version, as every release does.
+var numbered = regexp.MustCompile(`^\d+\.\d`)
+
+// suffixed is a name that ends in a suffix that is no number of a version, as 6.12.9-gentoo.sig.
+var suffixed = regexp.MustCompile(`\.[A-Za-z][^.]*$`)
+
 // Kernel is a release of the kernel and the paths of the tree that hold it.
 type Kernel struct {
 	Release string
@@ -51,12 +58,12 @@ type Kernel struct {
 }
 
 // HasImage tells whether /boot holds the image of the kernel, without which it does not boot, as one built and not
-// installed. The copy that ImageRelease leaves out does not count.
+// installed. The copy that ImageRelease leaves out does not count, nor what accompanies an image, as its signature.
 func (k *Kernel) HasImage() bool {
 	return slices.ContainsFunc(k.Boot, func(name string) bool {
-		_, isImage := ImageRelease(path.Base(name))
+		release, isImage := ImageRelease(path.Base(name))
 
-		return isImage
+		return isImage && release == k.Release
 	})
 }
 
@@ -86,6 +93,8 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 
 	err := errors.Join(readBoot(root, kernel), readModules(root, kernel), readSources(root, kernel))
 
+	joinCompanions(found, Running(root))
+
 	selected, selectErr := root.Realpath(SelectedLink)
 
 	list := make([]Kernel, 0, len(found))
@@ -98,6 +107,33 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 	slices.SortFunc(list, func(one, other Kernel) int { return Compare(other.Release, one.Release) })
 
 	return list, err
+}
+
+// joinCompanions gives each kernel the files of /boot named after its release and one more suffix, as the signature
+// vmlinuz-6.12.9-gentoo.sig that GRUB checks, or a copy that someone keeps: they are no other kernel, which would count
+// among the newest. A release with modules or sources, or that runs, is a kernel whatever its name.
+func joinCompanions(found map[string]*Kernel, running string) {
+	for release, item := range found {
+		if item.Modules != "" || item.Sources != "" || release == running {
+			continue
+		}
+
+		var owner *Kernel
+
+		for base := release; suffixed.MatchString(base); {
+			base = strings.TrimSuffix(base, path.Ext(base))
+			if found[base] != nil {
+				owner = found[base]
+			}
+		}
+
+		if owner != nil {
+			owner.Boot = slices.Sorted(slices.Values(append(owner.Boot, item.Boot...)))
+			owner.Links = slices.Sorted(slices.Values(append(owner.Links, item.Links...)))
+
+			delete(found, release)
+		}
+	}
 }
 
 // readBoot adds the files of /boot to the kernels of their releases, and the links that lead to them. A /boot that
@@ -193,9 +229,10 @@ func ImageRelease(name string) (string, bool) {
 	return BootRelease(name)
 }
 
-// isRelease tells whether name may be a release of the kernel, which begins with the number of its version.
+// isRelease tells whether name may be a release of the kernel, which begins with its version, as 6.12. The rescue
+// kernel that dracut keeps, 0-rescue-ID, is none that a newer one replaces, nor is a copy named after its date.
 func isRelease(name string) bool {
-	return name != "" && name[0] >= '0' && name[0] <= '9'
+	return numbered.MatchString(name)
 }
 
 // readModules adds the directories of /lib/modules to the kernels of their releases, with the source trees within

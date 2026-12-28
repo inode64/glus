@@ -25,9 +25,12 @@ the paths named after it:
   `config-`, `initramfs-` and `initrd-`, with the `.old` copies that
   `make install` keeps, and the unified kernel images that `installkernel`
   leaves there without an `EFI/Linux` directory, as
-  `vmlinuz-6.12.58-gentoo.efi`, with their `-old.efi` copies;
+  `vmlinuz-6.12.58-gentoo.efi`, with their `-old.efi` copies. A file with one
+  more suffix, such as the signature `vmlinuz-6.12.58-gentoo.sig` that GRUB
+  checks, goes with its kernel;
 * its directory of `/lib/modules`; one that is not named after a release, such
-  as `backup`, is not a kernel, and `clean` leaves it;
+  as `backup`, is not a kernel, and `clean` leaves it, as it does the rescue
+  kernel that `dracut` keeps, `vmlinuz-0-rescue-…`;
 * the source tree of `/usr/src` it was built from: the one that the `build`
   link of its modules leads to, or one whose build records its release in
   `include/config/kernel.release`.
