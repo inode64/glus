@@ -49,8 +49,11 @@ var (
 	tokenPath = regexp.MustCompile(`^[\w.+@%~/-]*$`)
 	// nameGoesOn starts what follows a name in a line when the name there is a longer one.
 	nameGoesOn = regexp.MustCompile(`^\.?[\w+@%~\pL\pN-]`)
-	// escapedChar is a character as a unit writes it, as \x20 for a space, or as a shell does, after a backslash.
-	escapedChar = regexp.MustCompile(`\\(?:x[0-9A-Fa-f]{2}|.)`)
+	// escapedChar is a character as a unit writes it, as \x20 for a space, or as fstab does, as \040, or as a shell
+	// does, after a backslash.
+	escapedChar = regexp.MustCompile(`\\(?:x[0-9A-Fa-f]{2}|[0-7]{3}|.)`)
+	// remoteSource is what a line of fstab mounts from a server, as 192.0.2.1:/srv, whose path is none of this system.
+	remoteSource = regexp.MustCompile(`(?m)^[ \t]*[^#/\s][^/\s]*:/\S*`)
 )
 
 // UseError tells what uses a lost path that Remove does not delete.
@@ -92,8 +95,7 @@ func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, 
 
 		reasons = append(reasons, kernel...)
 
-		// A swap file that is off or an image that is not mounted: the next boot needs it.
-		mounted, err := namedIn(s.cfg.Root, FstabFile, other)
+		mounted, err := fstabUses(s.cfg.Root, other)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w: %w", name, ErrUnchecked, err)
 		}
@@ -608,16 +610,26 @@ func initFileUses(root *fsroot.Root, file, name string) ([]initUse, error) {
 // more do; or is empty. Comments, the lines that start with "#" or ";", name nothing.
 func namedIn(root *fsroot.Root, file, name string) (string, error) {
 	content, err := readPresent(root, file, maxInitFile)
-	if err != nil {
-		return "", err
-	}
 
+	return namedLines(root, file, string(content), name), err
+}
+
+// fstabUses is namedIn for fstab, as for a swap file that is off or an image that is not mounted, which the next boot
+// needs.
+func fstabUses(root *fsroot.Root, name string) (string, error) {
+	content, err := readPresent(root, FstabFile, maxInitFile)
+
+	return namedLines(root, FstabFile, remoteSource.ReplaceAllString(string(content), "remote"), name), err
+}
+
+// namedLines tells the lines of content, that of file, as namedIn.
+func namedLines(root *fsroot.Root, file, content, name string) string {
 	var (
 		first        string
 		number, more int
 	)
 
-	for line := range strings.Lines(string(content)) {
+	for line := range strings.Lines(content) {
 		number++
 
 		text := strings.TrimSpace(line)
@@ -641,11 +653,11 @@ func namedIn(root *fsroot.Root, file, name string) (string, error) {
 
 	switch more {
 	case 0:
-		return first, nil
+		return first
 	case 1:
-		return first + " (and 1 more line)", nil
+		return first + " (and 1 more line)"
 	default:
-		return first + " (and " + strconv.Itoa(more) + " more lines)", nil
+		return first + " (and " + strconv.Itoa(more) + " more lines)"
 	}
 }
 
@@ -701,8 +713,13 @@ func namedWhole(root *fsroot.Root, line, name string) string {
 // unescaped is line with the characters that escapedChar finds as they are.
 func unescaped(line string) string {
 	return escapedChar.ReplaceAllStringFunc(line, func(escaped string) string {
-		code, err := strconv.ParseUint(strings.TrimPrefix(escaped, `\x`), 16, 8)
-		if err != nil {
+		digits, base := escaped[1:], 8
+		if hex, found := strings.CutPrefix(digits, "x"); found {
+			digits, base = hex, 16
+		}
+
+		code, err := strconv.ParseUint(digits, base, 8)
+		if err != nil || len(digits) == 1 {
 			return escaped[1:]
 		}
 

@@ -598,3 +598,37 @@ func TestRemoveRefusesWhatFstabNames(t *testing.T) {
 		}
 	}
 }
+
+// Trigger: fstab writes a blank in a path as \040, as fstab(5) says, so a swap file or an image whose name has one was
+// not found in it, and could be deleted.
+func TestRemoveRefusesWhatFstabNamesWithABlank(t *testing.T) {
+	t.Parallel()
+
+	const spaced = "/usr/share/my swap"
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	vdbtest.File(t, dir, spaced, "")
+	vdbtest.File(t, dir, lostfiles.FstabFile, "/usr/share/my\\040swap none swap sw 0 0\n")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	refusedAsUsed(t, scanner, tree.root, spaced, seen[spaced], "/etc/fstab:1 names "+spaced)
+}
+
+// Trigger: fstab mounts a directory of an NFS server, and a lost directory of this system has the same path; or a
+// comment of fstab has such a line.
+func TestRemoveTakesNoPathOfAServerForOneOfThisSystem(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	vdbtest.File(t, tree.root.Dir(), lostfiles.FstabFile, "192.0.2.1:"+strayPath+" /mnt/data nfs noauto 0 0\n"+
+		"#192.0.2.1:/srv "+strayPath+" nfs noauto 0 0\n")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	_, err := scanner.Remove(t.Context(), strayPath, seen[strayPath])
+	if err != nil {
+		t.Errorf("Remove(%s) = %v; want it deleted: fstab names the path of the server", strayPath, err)
+	}
+}
