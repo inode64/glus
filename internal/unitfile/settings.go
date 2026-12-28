@@ -45,7 +45,8 @@ func (s Settings) Last(key string) string {
 func (s Settings) read(content string) {
 	section, joined := "", ""
 
-	for line := range strings.Lines(content) {
+	// systemd takes a last line that ends in a backslash as it stands: the empty line ends it here.
+	for line := range strings.Lines(content + "\n\n") {
 		line = strings.TrimSpace(line)
 		if line == "" && joined == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue

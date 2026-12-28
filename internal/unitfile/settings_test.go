@@ -2,6 +2,7 @@ package unitfile_test
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +163,21 @@ func TestAnEmptyValueDropsItsList(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ReadSettings() = %q; want %q", got, want)
+	}
+}
+
+// A unit whose last line ends in a backslash still has the setting of that line for systemd.
+func TestTheLastLineEndsInABackslash(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range []string{"", "\n"} {
+		dir := t.TempDir()
+		unit := unitfile.Unit{Name: "a.timer", File: "/etc/systemd/system/a.timer"}
+		vdbtest.File(t, dir, unit.File, "[Timer]\nOnCalendar=daily \\"+end)
+
+		got := unitfile.ReadSettings(vdbtest.Root(t, dir), unit)
+		if want := []string{"daily"}; !slices.Equal(got["Timer.OnCalendar"], want) {
+			t.Errorf("ReadSettings() of a unit that ends in %q = %q; want OnCalendar %q", end, got, want)
+		}
 	}
 }
