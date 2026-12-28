@@ -222,11 +222,7 @@ func (c *Checker) chosen(matched []vdb.Package, dep *atom.Dep) []vdb.Package {
 		return highest(matched)
 	}
 
-	visible := highest(slices.DeleteFunc(slices.Clone(matched), func(pkg vdb.Package) bool {
-		return len(c.installedMasks(pkg)) > 0 || bestVisible(c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
-			return ebuild.CPV.Compare(pkg.CPV) == 0
-		})) == nil
-	}))
+	visible := highest(slices.DeleteFunc(slices.Clone(matched), c.replaceable))
 	if len(visible) > 0 && visible[0].CPV.Compare(best.CPV) >= 0 {
 		return visible
 	}

@@ -28,7 +28,8 @@ const (
 	StatusCurrent Status = iota + 1
 	// StatusUpdate (U): a newer version is visible in the slot.
 	StatusUpdate
-	// StatusDowngrade (UD): the installed version is masked and an older one is visible.
+	// StatusDowngrade (UD): the installed version is masked, or its ebuild is gone or masked, and an older one is
+	// visible.
 	StatusDowngrade
 	// StatusNewSlot (NS): the best visible version is in a slot that is not installed.
 	StatusNewSlot
@@ -401,7 +402,7 @@ func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
 		result.Status = StatusCurrent
 	case best.CPV.Compare(pkg.CPV) > 0:
 		result.Status, result.Best = StatusUpdate, best
-	case best.CPV.Compare(pkg.CPV) < 0 && len(result.InstalledMasks) > 0:
+	case best.CPV.Compare(pkg.CPV) < 0 && c.replaceable(pkg):
 		result.Status, result.Best = StatusDowngrade, best
 	default:
 		result.Status, result.Best = StatusCurrent, best
@@ -425,8 +426,8 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 	}
 
 	for _, pkg := range installed {
-		// An installed version newer than every visible one stays, unless it is masked itself.
-		if pkg.Slot.Main == best.Slot.Main || (pkg.CPV.Compare(best.CPV) >= 0 && len(c.installedMasks(pkg)) == 0) {
+		// An installed version newer than every visible one stays, unless emerge replaces it.
+		if pkg.Slot.Main == best.Slot.Main || (pkg.CPV.Compare(best.CPV) >= 0 && !c.replaceable(pkg)) {
 			return nil
 		}
 	}
@@ -441,6 +442,21 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 func (c *Checker) installedMasks(pkg vdb.Package) []config.Mask {
 	return c.cfg.InstalledMasks(pkg.Match(), c.db.Var(pkg, "EAPI"), c.db.Var(pkg, "LICENSE"),
 		strings.Fields(c.db.Var(pkg, "USE")))
+}
+
+// replaceable reports whether emerge puts a visible ebuild in the place of pkg, an installed version, even an older
+// one: pkg is masked, or its own ebuild is gone or masked, as the _equiv_ebuild_visible of Portage tells. An ebuild
+// whose metadata could not be read is there.
+func (c *Checker) replaceable(pkg vdb.Package) bool {
+	if len(c.installedMasks(pkg)) > 0 {
+		return true
+	}
+
+	own := bestVisible(c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
+		return ebuild.CPV.Compare(pkg.CPV) == 0
+	}))
+
+	return own == nil && !c.unread[pkg.CPV.CP()]
 }
 
 func (c *Checker) notInstalled(dep atom.Dep) Result {

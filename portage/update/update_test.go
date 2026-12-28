@@ -72,7 +72,7 @@ func system(t *testing.T) *portagetest.Tree {
 	ebuild(portagetest.Main, "app-misc/both-1-r1", "0", stable)
 	ebuild(overlay, "app-misc/both-1-r1", "0", stable)
 
-	// A newer installed slot whose ebuild is gone keeps an older slot out; a masked one does not.
+	// Neither a newer installed slot whose ebuild is gone nor a masked one keeps an older slot out.
 	tree.Installed("app-misc/legacy-5", "5", nil)
 	ebuild(portagetest.Main, "app-misc/legacy-4", "4", stable)
 	tree.Installed("app-misc/masked-5", "5", nil)
@@ -143,6 +143,7 @@ func TestCheckEveryInstalledPackage(t *testing.T) {
 		"current app-misc/current:0 1 -> 1::gentoo @system",
 		"UD app-misc/downgraded:0 2 -> 1::gentoo",
 		"unavailable app-misc/gone:0 1",
+		"NS app-misc/legacy:4 -> 4::gentoo",
 		"current app-misc/legacy:5 5",
 		"NS app-misc/masked:4 -> 4::gentoo",
 		"unavailable app-misc/masked:5 5",
@@ -563,5 +564,53 @@ func BenchmarkCheck(b *testing.B) {
 		if err != nil || len(results) != 500 || len(checker.Problems) > 0 {
 			b.Fatalf("%d results, problems %q, %v", len(results), checker.Problems, err)
 		}
+	}
+}
+
+// TestCheckReplacesAVersionWhoseEbuildIsGoneOrMasked has installed versions that no mask of an installed package
+// reaches, but whose own ebuild left the repository, or lost the keywords that the system accepts. Once another
+// ebuild is visible, emerge --update puts it in their place, though it is older, in their slot or in another one.
+func TestCheckReplacesAVersionWhoseEbuildIsGoneOrMasked(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	for cpv, slot := range map[string]string{"app-misc/gone-5": "0", "app-misc/slot-5": "5", "app-misc/tested-5": "0"} {
+		tree.Installed(cpv, slot, nil)
+	}
+
+	tree.Ebuild(portagetest.Main, "app-misc/gone-4", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/slot-4", map[string]string{keywordsVar: stable, slotVar: "4"})
+	tree.Ebuild(portagetest.Main, "app-misc/tested-4", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/tested-5", map[string]string{keywordsVar: testingKeyword})
+	tree.File("/var/lib/portage/world", "app-misc/gone\napp-misc/slot\napp-misc/tested\n")
+
+	_, results := check(t, tree, false, world)
+
+	want := []string{
+		"UD app-misc/gone:0 5 -> 4::gentoo @world",
+		"NS app-misc/slot:4 -> 4::gentoo @world",
+		"UD app-misc/tested:0 5 -> 4::gentoo @world",
+	}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestCheckKeepsAVersionWhoseEbuildCannotBeJudged has an installed version whose ebuild is there without metadata,
+// which emerge regenerates: nothing tells that emerge would replace it with an older one.
+func TestCheckKeepsAVersionWhoseEbuildCannotBeJudged(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Installed("app-misc/unread-5", "0", nil)
+	tree.Ebuild(portagetest.Main, "app-misc/unread-4", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/unread-5", nil)
+
+	checker, results := check(t, tree, false)
+
+	want := []string{"current app-misc/unread:0 5 -> 4::gentoo"}
+	if got := describeAll(results); !slices.Equal(got, want) || len(checker.Problems) == 0 {
+		t.Errorf("results %q, problems %q; want %q and a problem", got, checker.Problems, want)
 	}
 }

@@ -48,9 +48,8 @@ Options:
   --check                print nothing and answer with the exit status: 0 when there is something to install,
                          as in "glus emerge --check @world && emerge --update @world"
 
-Statuses: U update, R rebuild after a sub-slot change, UD downgrade of a masked version, NS new slot,
-N not installed, = current (with -v),
-! no visible version.
+Statuses: U update, R rebuild after a sub-slot change, UD downgrade of a version that is masked or whose
+ebuild is gone, NS new slot, N not installed, = current (with -v), ! no visible version.
 
 Exit status: 0 nothing to install, 1 updates found, 2 usage or configuration errors, 3 incomplete check.
 With --check: 0 updates found, 1 nothing to install, 2 and 3 as above.

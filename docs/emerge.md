@@ -123,7 +123,7 @@ The result of each slot is one of:
 | --- | --- |
 | `U` | A newer version of the slot is visible. |
 | `R` | The current version needs rebuilding against a changed dependency sub-slot. |
-| `UD` | The installed version is masked, and an older one is visible. |
+| `UD` | The installed version is masked, or its ebuild is gone or masked, and an older one is visible. |
 | `NS` | A slot newer than every installed one is visible; an atom without a slot installs it. |
 | `N` | A target that is not installed. |
 | `=` | Current: the installed version is the best (listed with `-v`). |
@@ -131,7 +131,9 @@ The result of each slot is one of:
 
 `@world` and `@system` after a line tell which of those sets hold the package.
 Installed packages are judged as Portage judges them: their keywords do not
-mask them, but `package.mask`, licenses and an unsupported EAPI do.
+mask them, but `package.mask`, licenses and an unsupported EAPI do. One whose own
+ebuild is gone, or is masked by its keywords, stays until another version is
+visible, which then replaces it even when it is older.
 
 ### What it does not do
 
