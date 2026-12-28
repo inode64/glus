@@ -254,6 +254,15 @@ func (c *conversion) blockers(todo *plan, unknown, problems, foreign []string) [
 	)
 }
 
+// overlapping are the timers whose jobs the cron starts again while they run.
+func (c *conversion) overlapping(todo *plan) []string {
+	if c.cron.Name != crontab.Cronie && c.cron.Name != crontab.Vixie {
+		return nil
+	}
+
+	return todo.timers()
+}
+
 // notes tell what differs between the timers and their jobs. others are the jobs in the tables of the cron that
 // no timer of the conversion has.
 func (c *conversion) notes(
@@ -297,6 +306,10 @@ func (c *conversion) notes(
 		migration.Remark{
 			Text:  "Jobs whose output " + c.cron.Name + " mails even when they end well",
 			Items: mailed,
+		},
+		migration.Remark{
+			Text:  "Jobs that " + c.cron.Name + " starts again while the last run goes on, and systemd does not",
+			Items: c.overlapping(todo),
 		},
 		migration.Remark{
 			Text:  "Timers that counted the time since the last run, and now run at the times of a clock",

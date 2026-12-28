@@ -764,3 +764,19 @@ func TestTableOfAnotherTimer(t *testing.T) {
 	contains(t, fix.convert(t, migration.ExitBlocked), "\n  /etc/cron.d/a-b, for a-b.timer\n")
 	contains(t, fix.text(t, crontab.Dir+"/a-b"), "/opt/one\n")
 }
+
+// cronie and the cron of Debian start a job again while it runs.
+func TestJobsThatOverlap(t *testing.T) {
+	t.Parallel()
+
+	for cron, want := range map[string]bool{
+		crontab.Cronie: true, crontab.Vixie: true, crontab.Fcron: false, crontab.Dcron: false, crontab.SystemdCron: false,
+	} {
+		fix := newFixture(t, cron, nightly, plain)
+
+		got := fix.convert(t, cli.ExitOK)
+		if strings.Contains(got, "while the last run goes on, and systemd does not:\n  backup.timer\n") != want {
+			t.Errorf("%s =\n%s", cron, got)
+		}
+	}
+}

@@ -100,6 +100,8 @@ The plan ends with notes, which do not stop the conversion:
   service, its limits or `Requires=`;
 * timers with `Persistent=true` that the cron does not run later when the system
   was off;
+* jobs that cronie and the cron of Debian start again at their time while the last
+  run goes on, and systemd does not: use `flock` when that is not safe;
 * other jobs in the tables of a cron that did not start: it runs them from now
   on. Look for those that a timer of a package runs too, as the scripts of
   `/etc/cron.daily`.
