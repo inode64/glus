@@ -26,15 +26,11 @@ const (
 	buildFailed = 1
 )
 
-var (
-	// buildPhase is the command line of a process that builds a package, in the phases before its files reach the
-	// system: a merge is never stopped. Portage puts the package before the sandbox, as in "[cat/pkg-1] sandbox
-	// /usr/lib/portage/python3.14/ebuild.sh compile". Without the sandbox, bash runs ebuild.sh in its own place.
-	buildPhase = regexp.MustCompile(
-		`^(?:\[(\S+)\] .*|\S*bash \S*)/ebuild\.sh (?:unpack|prepare|configure|compile|test|install)$`,
-	)
-	// droppedPackage is what emerge tells of a package that it does not build because it needs one that failed.
-	droppedPackage = regexp.MustCompile(`^ \* emerge --keep-going: ([^\s:]+) dropped because`)
+// buildPhase is the command line of a process that builds a package, in the phases before its files reach the
+// system: a merge is never stopped. Portage puts the package before the sandbox, as in "[cat/pkg-1] sandbox
+// /usr/lib/portage/python3.14/ebuild.sh compile". Without the sandbox, bash runs ebuild.sh in its own place.
+var buildPhase = regexp.MustCompile(
+	`^(?:\[(\S+)\] .*|\S*bash \S*)/ebuild\.sh (?:unpack|prepare|configure|compile|test|install)$`,
 )
 
 // skipWatch stops the builds of the packages that glus queue leaves out while emerge runs, as it reaches them. emerge
@@ -319,30 +315,26 @@ func (j *job) skipOutcome(watch *skipWatch, status int) int {
 // all that it did not merge are those and skipped: that nothing else failed or was left.
 func (j *job) onlySkipped(skipped, completed []string) ([]string, bool, error) {
 	command := j.lastCommand()
-
-	var dropped []string
-
-	err := eachLine(command, func(line string) {
-		if match := droppedPackage.FindStringSubmatch(line); match != nil {
-			dropped = appendNew(dropped, match[1:])
-		}
-	})
-
 	found, readErr := readFailures(command)
 	queue, listErr := readQueue(j.sys, command)
 
-	err = errors.Join(err, readErr, listErr)
+	err := errors.Join(readErr, listErr)
 	if err != nil {
 		return nil, false, err
 	}
 
-	left := concat(skipped, dropped)
+	var dropped []string
 
 	for index := range found {
-		if !slices.Contains(left, found[index].pkg) {
+		switch {
+		case found[index].cause == notBuilt:
+			dropped = append(dropped, found[index].pkg)
+		case !slices.Contains(skipped, found[index].pkg):
 			return dropped, false, nil
 		}
 	}
+
+	left := concat(skipped, dropped)
 
 	for _, merge := range queue {
 		if !slices.Contains(left, merge.Package) && !slices.Contains(completed, merge.Package) {

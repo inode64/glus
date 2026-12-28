@@ -121,6 +121,27 @@ func TestAPackageBuiltWithoutTheSandboxIsSkipped(t *testing.T) {
 	assertContains(t, fix.runFile(t, "summary.txt"), "\nSkipped with glus queue: "+slowBuild+"\n")
 }
 
+// emerge wraps at 75 columns what it tells of a package that it drops: before "because" when its name is long, and in
+// the middle of the name when it is longer.
+func TestADroppedPackageWithALongNameDoesNotFailTheRun(t *testing.T) {
+	t.Parallel()
+
+	for name, told := range map[string]string{
+		"kde-plasma/plasma-workspace-wallpapers-6.5.4": " * emerge --keep-going: " +
+			"kde-plasma/plasma-workspace-wallpapers-6.5.4 dropped'\necho ' * because it requires dev-",
+		"dev-python/opentelemetry-exporter-otlp-proto-grpc-1.39.1": " * emerge --keep-going: " +
+			"dev-python/opentelemetry-exporter-otlp-proto-'\necho ' * grpc-1.39.1 dropped because it requires dev-",
+	} {
+		fix := newFixture(t, "")
+		fix.behave(t, emergeFn, strings.NewReplacer(
+			" * emerge --keep-going: app-misc/needs-1 dropped because it requires dev-", told, needsSlow, name,
+		).Replace(listsThree)+stopsSlow+buildsTheRest+"list; exit 1")
+
+		assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 0)
+		assertContains(t, fix.runFile(t, "summary.txt"), "\nNot built, as they need a skipped package: "+name+"\n")
+	}
+}
+
 func TestAPackageThatFailsByItselfFailsTheRunBesideASkippedOne(t *testing.T) {
 	t.Parallel()
 
@@ -139,6 +160,21 @@ exit 1`)
 	summary := fix.runFile(t, "summary.txt")
 	assertContains(t, summary, "\n  "+otherBuild+": compile error\n", "\nSkipped with glus queue: "+slowBuild+"\n")
 	assertLacks(t, summary, "\n  "+slowBuild+": ")
+}
+
+// emerge builds nothing of the packages that need one that failed: they have no error to look for.
+func TestAPackageThatWasNotBuiltHasNoBuildError(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, listsThree+`echo '>>> Emerging (1 of 3) dev-lang/slow-3.1::gentoo'
+echo ' * ERROR: dev-lang/slow-3.1::gentoo failed (compile phase):'
+echo ' *   emake failed'
+`+buildsTheRest+"list; exit 1")
+
+	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 1)
+	assertContains(t, fix.runFile(t, "summary.txt"), "\n  "+slowBuild+": compile error\n",
+		"\n  "+needsSlow+": not built, as it needs a package that failed\n")
 }
 
 // With --keep-going=n, emerge ends with the skipped package and builds none of the others.

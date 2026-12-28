@@ -31,6 +31,8 @@ const (
 	buildLogTail = 512 << 10
 	// lineWidth bounds a line of a failure, as a command line of the compiler can take thousands of characters.
 	lineWidth = 200
+	// notBuilt is the cause of a package that emerge --keep-going did not build.
+	notBuilt = "not built, as it needs a package that failed"
 	// slackFailures are the failures that Slack gets, a line each.
 	slackFailures = 3
 	// lineLimit bounds a line read from the log of a command.
@@ -42,6 +44,9 @@ const (
 var (
 	// dieLine starts what die tells of a package that failed, as isolated-functions.sh writes it.
 	dieLine = regexp.MustCompile(`^\s*\* ERROR: (\S+?)(?:::\S+)? failed(?: \((\w+) phase\))?:$`)
+	// droppedPackage is what emerge tells of a package that it does not build because it needs one that failed. It wraps
+	// the text at 75 columns, which cuts a long name after one of its hyphens.
+	droppedPackage = regexp.MustCompile(`^ \* emerge --keep-going: ([^\s:]+)`)
 	// notMerged is what Portage tells of a package that it built but would not merge, as vartree.py writes it.
 	notMerged = regexp.MustCompile(`^\s*\* Package '([^']+)' NOT merged (.*)$`)
 	// buildLog is where die tells that the build log is.
@@ -197,7 +202,8 @@ func (f *failure) same(other failure) bool {
 // readFailures reads the failures that the log of a command tells, line by line: the log of a build can be large.
 func readFailures(command commandRecord) ([]failure, error) {
 	parser := failureParser{
-		found: nil, recent: nil, fetchLines: nil, causes: resolverCauses(), current: -1, listed: -1, inDie: false,
+		found: nil, recent: nil, fetchLines: nil, dropped: nil, cutName: "", causes: resolverCauses(), current: -1,
+		listed: -1, inDie: false,
 	}
 	err := eachLine(command, parser.read)
 
@@ -256,6 +262,10 @@ type failureParser struct {
 	recent []string
 	// fetchLines are the lines of a download that failed, until emerge names its package.
 	fetchLines []string
+	// dropped are the packages that emerge does not build because they need one that failed, and cutName the start of the
+	// name of one that goes on in the next line.
+	dropped []string
+	cutName string
 	// causes are resolverCauses, compiled once for all the lines of a log.
 	causes []resolverCause
 	// current is the failure in found whose die message is being read, or -1, and listed the one that the list of
@@ -286,6 +296,7 @@ func (p *failureParser) read(line string) {
 		p.found[p.current].log = match[1]
 	}
 
+	p.drop(line)
 	p.failedList(line)
 	p.refusedMerge(line)
 	p.download(line)
@@ -320,6 +331,21 @@ func (p *failureParser) index(pkg string) int {
 	return slices.IndexFunc(p.found, func(item failure) bool { return item.pkg == pkg })
 }
 
+// drop notes the packages that emerge does not build because they need one that failed. Its list of those that failed
+// has them too.
+func (p *failureParser) drop(line string) {
+	if match := droppedPackage.FindStringSubmatch(line); match != nil {
+		p.cutName = match[1]
+	} else if p.cutName != "" {
+		rest, _, _ := strings.Cut(strings.TrimPrefix(line, " * "), " ")
+		p.cutName += rest
+	}
+
+	if p.cutName != "" && !strings.HasSuffix(p.cutName, "-") {
+		p.dropped, p.cutName = append(p.dropped, p.cutName), ""
+	}
+}
+
 // failedList notes the packages of the list of those that failed, which emerge tells at its end: one that failed
 // without die, as a merge that collided with the files of another package, is only there.
 func (p *failureParser) failedList(line string) {
@@ -350,9 +376,14 @@ func (p *failureParser) failedList(line string) {
 		phase = "postinst"
 	}
 
+	cause := ""
+	if slices.Contains(p.dropped, match[1]) {
+		cause = notBuilt
+	}
+
 	// The lines before the list are those of other packages.
 	p.found = append(p.found, failure{
-		pkg: match[1], program: "", phase: phase, cause: "", log: "", lines: nil, context: nil,
+		pkg: match[1], program: "", phase: phase, cause: cause, log: "", lines: nil, context: nil,
 	})
 	p.listed = len(p.found) - 1
 }
