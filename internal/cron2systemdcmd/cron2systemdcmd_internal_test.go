@@ -789,3 +789,18 @@ func TestDaemonWithAnInitScript(t *testing.T) {
 		t.Errorf("run() =\n%s", got)
 	}
 }
+
+// TestSecretsOutOfTheNames keeps what a private table holds out of the names of the units, which every user may list,
+// and out of the plan.
+func TestSecretsOutOfTheNames(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{
+		"curl -fsS https://example.org/ping/s3cret", "KEY=s3cret sync", "KEY=s3cret /opt/a", "/opt/a\t-p\ts3cret",
+	} {
+		fix := newFixture(t, "0 1 * * * "+command+"\n")
+		if got := fix.convert(t, cli.ExitOK); strings.Contains(got, "s3cret") {
+			t.Errorf("run() of %q =\n%s", command, got)
+		}
+	}
+}

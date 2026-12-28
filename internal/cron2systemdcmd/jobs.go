@@ -36,6 +36,9 @@ var (
 	directory = regexp.MustCompile(`\bcd\s+\S*[^\s;&]`)
 	// program matches the paths in a command.
 	program = regexp.MustCompile(`/[\w./+-]*\w`)
+	// noProgram matches the words that may hold a secret and name no program: the variables before a command, and the
+	// addresses.
+	noProgram = regexp.MustCompile(`^(\s*\w+=\S*)+\s+|\S*://\S*`)
 	// script matches the suffix of a script.
 	script = regexp.MustCompile(`\.(sh|bash|py|pl|php|rb)$`)
 	// notName matches what glus does not use in the name of a unit.
@@ -60,8 +63,14 @@ func name(job *crontab.Job) string {
 	text := path.Base(job.Table)
 
 	if path.Dir(job.Table) != crontab.Dir {
+		runs := job.Command
+		if job.Private != "" {
+			// Every user may list the units.
+			runs = noProgram.ReplaceAllString(runs, "")
+		}
+
 		// The directory where the job works says little of it.
-		runs := strings.TrimLeft(directory.ReplaceAllString(job.Command, ""), " ;&")
+		runs = strings.TrimLeft(directory.ReplaceAllString(runs, ""), " ;&")
 		first, _, _ := strings.Cut(runs, " ")
 		text = path.Base(first)
 
@@ -301,9 +310,9 @@ func span(length time.Duration) string {
 func (t *timer) words() string {
 	text := t.Command
 	if t.hidden {
-		first, rest, _ := strings.Cut(text, " ")
-		if rest != "" {
-			text = first + " …"
+		words := append(strings.Fields(noProgram.ReplaceAllString(text, "")), "")
+		if words[0] != text {
+			text = words[0] + " …"
 		}
 	}
 
