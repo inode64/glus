@@ -758,3 +758,29 @@ No kernel to remove
 		t.Errorf("clean -p = %d, %s\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
 	}
 }
+
+// Trigger: the signature of the copy that installkernel keeps of a unified kernel image, vmlinuz-6.12.5-gentoo-old.efi,
+// as vmlinuz-6.12.5-gentoo-old.efi.sig. It counted as one more kernel, newer than its own, and clean removed the
+// kernel before the newest, which is there to go back to.
+func TestTheSignatureOfTheCopyOfAUnifiedImageIsNoOtherKernel(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/proc/sys/kernel/osrelease", newest+"\n")
+	vdbtest.File(t, dir, mountInfo, "")
+	vdbtest.Install(t, dir, "sys-apps/foo-1", "0")
+
+	for _, release := range []string{newest, previous} {
+		for _, suffix := range []string{".efi", ".efi.sig", "-old.efi", "-old.efi.sig"} {
+			vdbtest.File(t, dir, "/boot/vmlinuz-"+release+suffix, "kernel")
+		}
+	}
+
+	const want = `6.12.5-gentoo: kept: running, among the 2 newest
+6.12.4-gentoo: kept: among the 2 newest
+No kernel to remove
+`
+	if got := runKernel(t, dir, "-p", "clean"); got.stdout != want || got.status != 0 {
+		t.Errorf("clean -p = %d, %s\n%s\nwant:\n%s", got.status, got.stderr, got.stdout, want)
+	}
+}

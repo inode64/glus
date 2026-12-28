@@ -264,7 +264,8 @@ func ReadKernel(root string) Kernel {
 
 	releases := bootReleases(filepath.Join(root, kernels.BootDir))
 	if len(releases) == 0 {
-		releases = names(filepath.Join(root, kernels.ModulesDir))
+		releases = slices.DeleteFunc(names(filepath.Join(root, kernels.ModulesDir)),
+			func(name string) bool { return !kernels.IsRelease(name) })
 	}
 
 	for _, release := range releases {

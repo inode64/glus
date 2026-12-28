@@ -126,7 +126,7 @@ func joinCompanions(found map[string]*Kernel, running string) {
 
 		// The nearest one that is a kernel for sure, or else the one of the shortest name.
 		for base := release; suffixed.MatchString(base) && (owner == nil || !isKernel(owner)); {
-			base = strings.TrimSuffix(base, path.Ext(base))
+			base = withoutSuffix(base)
 			if found[base] != nil {
 				owner = found[base]
 			}
@@ -139,6 +139,16 @@ func joinCompanions(found map[string]*Kernel, running string) {
 			delete(found, release)
 		}
 	}
+}
+
+// withoutSuffix is release without its last suffix, which is -old.efi for the copy that installkernel keeps of a
+// unified kernel image.
+func withoutSuffix(release string) string {
+	if unified, isEFI := strings.CutSuffix(release, efiSuffix); isEFI {
+		return strings.TrimSuffix(unified, "-old")
+	}
+
+	return strings.TrimSuffix(release, path.Ext(release))
 }
 
 // readBoot adds the files of /boot to the kernels of their releases, and the links that lead to them. A /boot that
@@ -216,7 +226,7 @@ func BootRelease(name string) (string, bool) {
 		}
 
 		release = strings.TrimSuffix(strings.TrimSuffix(release, ".old"), ".img")
-		if isRelease(release) {
+		if IsRelease(release) {
 			return release, true
 		}
 	}
@@ -234,9 +244,9 @@ func ImageRelease(name string) (string, bool) {
 	return BootRelease(name)
 }
 
-// isRelease tells whether name may be a release of the kernel, which begins with its version, as 6.12. The rescue
+// IsRelease tells whether name may be a release of the kernel, which begins with its version, as 6.12. The rescue
 // kernel that dracut keeps, 0-rescue-ID, is none that a newer one replaces, nor is a copy named after its date.
-func isRelease(name string) bool {
+func IsRelease(name string) bool {
 	return numbered.MatchString(name)
 }
 
@@ -261,7 +271,7 @@ func readModules(root *fsroot.Root, kernel func(string) *Kernel) error {
 
 	for _, entry := range entries {
 		// Another directory, as a copy that someone keeps there, holds the modules of no kernel.
-		if !entry.IsDir() || !isRelease(entry.Name()) {
+		if !entry.IsDir() || !IsRelease(entry.Name()) {
 			continue
 		}
 
@@ -300,7 +310,7 @@ func readSources(root *fsroot.Root, kernel func(string) *Kernel) error {
 		tree := path.Join(dir, entry.Name())
 
 		release, err := readRelease(root, path.Join(tree, releaseFile))
-		if err != nil || !isRelease(release) || strings.ContainsAny(release, "/ \t") {
+		if err != nil || !IsRelease(release) || strings.ContainsAny(release, "/ \t") {
 			continue
 		}
 

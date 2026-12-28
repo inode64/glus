@@ -258,3 +258,20 @@ func TestTheNewestKernelMayBeAUnifiedImage(t *testing.T) {
 		t.Errorf("newest %q; want %s", got, currentKernel)
 	}
 }
+
+// Trigger: /boot is not mounted, and /lib/modules holds a copy of the modules named after its date, which was the
+// newest kernel.
+func TestACopyOfTheModulesIsNoNewerKernel(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	write(t, filepath.Join(root, "proc", "sys", "kernel", "osrelease"), currentKernel+"\n")
+
+	for _, name := range []string{currentKernel, "20261201-copy"} {
+		write(t, filepath.Join(root, "lib", "modules", name, "modules.dep"), "")
+	}
+
+	if got := stale.ReadKernel(root); got.Newest != currentKernel || got.Pending() {
+		t.Errorf("newest %q, pending %v; want %s", got.Newest, got.Pending(), currentKernel)
+	}
+}
