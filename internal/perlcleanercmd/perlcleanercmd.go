@@ -90,8 +90,7 @@ func parse(args []string) (*options, error) {
 
 	flags := cli.Flags(command)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend")
 
 	emerge, err := cli.EmergeArgs(flags, args)
 	if err != nil {

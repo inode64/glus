@@ -82,14 +82,8 @@ func parse(args []string) (*options, error) {
 
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.BoolVar(&opts.noAutomerge, "no-automerge", false, "")
-
-	for _, name := range []string{"p", "preen"} {
-		flags.BoolVar(&opts.preen, name, false, "")
-	}
-
-	for _, name := range []string{"l", "list"} {
-		flags.BoolVar(&opts.list, name, false, "")
-	}
+	cli.BoolFlag(flags, &opts.preen, "p", "preen")
+	cli.BoolFlag(flags, &opts.list, "l", "list")
 
 	// Paths may come between options.
 	paths, err := cli.ParseWords(flags, args)

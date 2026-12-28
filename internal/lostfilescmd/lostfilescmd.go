@@ -279,19 +279,11 @@ func defineFlags(flags *flag.FlagSet, opts *options) {
 	flags.BoolVar(&opts.inUse, "in-use", false, "")
 	flags.BoolVar(&opts.acceptOpen, acceptOpenFlag, false, "")
 	flags.BoolVar(&opts.confirmDelete, confirmDeleteFlag, true, "")
-
-	for _, name := range []string{"l", "long", "verbose"} {
-		flags.BoolVar(&opts.long, name, false, "")
-	}
-
+	cli.BoolFlag(flags, &opts.long, "l", "long", "verbose")
 	flags.BoolVar(&opts.human, "human", false, "")
 	flags.BoolVar(&opts.age, "age", false, "")
 	flags.BoolVar(&opts.json, "json", false, "")
-
-	for _, name := range []string{"i", "interactive"} {
-		flags.BoolVar(&opts.interactive, name, false, "")
-	}
-
+	cli.BoolFlag(flags, &opts.interactive, "i", "interactive")
 	flags.BoolVar(&opts.null, "0", false, "")
 	flags.BoolVar(&opts.dirSizes, "dir-sizes", false, "")
 	flags.BoolVar(&opts.reportPruned, "report-pruned", false, "")

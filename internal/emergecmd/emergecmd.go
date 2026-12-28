@@ -196,17 +196,9 @@ func parse(args []string) (*options, error) {
 	flags.StringVar(&opts.withBdeps, "with-bdeps", "y", "")
 	flags.StringVar(&opts.ignoreBuiltSlotOperatorDeps, "ignore-built-slot-operator-deps", "n", "")
 
-	for _, name := range []string{"D", "deep"} {
-		flags.BoolVar(&opts.deep, name, false, "")
-	}
-
-	for _, name := range []string{"t", "time"} {
-		flags.BoolVar(&opts.times, name, false, "")
-	}
-
-	for _, name := range []string{"v", "verbose"} {
-		flags.BoolVar(&opts.verbose, name, false, "")
-	}
+	cli.BoolFlag(flags, &opts.deep, "D", "deep")
+	cli.BoolFlag(flags, &opts.times, "t", "time")
+	cli.BoolFlag(flags, &opts.verbose, "v", "verbose")
 
 	// Targets may come between options; everything after "--" is a target.
 	targets, err := cli.ParseWords(flags, args)

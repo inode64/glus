@@ -126,8 +126,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&opts.list, "list", false, "")
 	flags.BoolVar(&opts.asJSON, "json", false, "")
 	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "")
-	flags.BoolVar(&opts.times, "t", false, "")
-	flags.BoolVar(&opts.times, "time", false, "")
+	cli.BoolFlag(flags, &opts.times, "t", "time")
 
 	names, err := cli.ParseWords(flags, args)
 	if err == nil && opts.asJSON && opts.times {

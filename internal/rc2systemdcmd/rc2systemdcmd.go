@@ -97,9 +97,7 @@ func parse(args []string) (*options, error) {
 
 	flags := cli.Flags(command)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
-	flags.BoolVar(&opts.pretend, "dry-run", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend", "dry-run")
 	flags.Func("unit", "", opts.addUnit)
 	flags.Func("skip", "", opts.addSkip)
 

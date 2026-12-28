@@ -99,14 +99,10 @@ func parse(args []string) (*options, error) {
 
 	flags := cli.Flags(command)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
-	flags.BoolVar(&opts.list, "l", false, "")
-	flags.BoolVar(&opts.list, "list", false, "")
-	flags.BoolVar(&opts.interactive, "i", false, "")
-	flags.BoolVar(&opts.interactive, "interactive", false, "")
-	flags.BoolVar(&opts.times, "t", false, "")
-	flags.BoolVar(&opts.times, "time", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend")
+	cli.BoolFlag(flags, &opts.list, "l", "list")
+	cli.BoolFlag(flags, &opts.interactive, "i", "interactive")
+	cli.BoolFlag(flags, &opts.times, "t", "time")
 	flags.StringVar(&opts.root, "root", "", "")
 
 	emerge, err := cli.EmergeArgs(flags, args)

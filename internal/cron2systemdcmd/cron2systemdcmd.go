@@ -81,9 +81,7 @@ func parse(args []string) (*options, error) {
 
 	flags := cli.Flags(command)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
-	flags.BoolVar(&opts.pretend, "dry-run", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend", "dry-run")
 	flags.Func("cron", "", func(value string) error {
 		opts.cron = value
 		if value == crontab.SystemdCron || !slices.Contains(crontab.Names(), value) {

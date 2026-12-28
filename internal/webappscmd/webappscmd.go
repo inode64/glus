@@ -211,8 +211,7 @@ func parse(args []string) (options, error) {
 
 	flags := cli.Flags(commandName)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend")
 	flags.BoolVar(&opts.check, "check", false, "")
 	flags.StringVar(&opts.configDir, configDirFlag, "", "")
 	flags.StringVar(&opts.healthchecks, healthchecksFlag, "", "")

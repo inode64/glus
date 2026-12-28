@@ -158,6 +158,13 @@ func Flags(command string) *flag.FlagSet {
 	return flags
 }
 
+// BoolFlag has each of names, an option and its short form, set value.
+func BoolFlag(flags *flag.FlagSet, value *bool, names ...string) {
+	for _, name := range names {
+		flags.BoolVar(value, name, false, "")
+	}
+}
+
 // Usage answers a command line that the command could not parse: with its usage on stdout for --help, else with
 // the error and the usage on stderr.
 func Usage(stdout, stderr io.Writer, command, usage string, err error) int {

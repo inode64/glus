@@ -99,10 +99,8 @@ func parse(args []string) (*options, error) {
 
 	flags := cli.Flags(command)
 
-	flags.BoolVar(&opts.pretend, "p", false, "")
-	flags.BoolVar(&opts.pretend, "pretend", false, "")
-	flags.BoolVar(&opts.interactive, "i", false, "")
-	flags.BoolVar(&opts.interactive, "interactive", false, "")
+	cli.BoolFlag(flags, &opts.pretend, "p", "pretend")
+	cli.BoolFlag(flags, &opts.interactive, "i", "interactive")
 	flags.StringVar(&opts.exclude, "e", "", "")
 	flags.StringVar(&opts.exclude, "exclude-file", "", "")
 
