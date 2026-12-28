@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/inode64/glus/portage/portagetest"
 )
 
 //go:embed testdata/*.elf
@@ -139,5 +141,41 @@ func TestGoBuildInformationNamesGo(t *testing.T) {
 
 	if !broken.Unknown || len(broken.Problems) != 1 || !strings.Contains(broken.Problems[0], "read Go build info") {
 		t.Fatalf("broken Go binary: %+v", broken)
+	}
+}
+
+// TestCompressedModulesAreCompiled takes the package of a kernel module built with USE=modules-compress and the
+// CC=clang of make.conf: its only compiled file does not look like one.
+func TestCompressedModulesAreCompiled(t *testing.T) {
+	t.Parallel()
+
+	const (
+		name   = "app-misc/module-1"
+		module = "/lib/modules/7.3.0/extra/module.ko.zst"
+	)
+
+	tree := compilerTree(t)
+
+	environment, err := environments.ReadFile("testdata/clang.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File(module, "\x28\xb5\x2f\xfd compressed")
+	tree.Installed(name, "0", map[string]string{contentsVar: "obj " + module + " hash 1"})
+	tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+	tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+
+	opts := gccOptions("=" + name)
+	opts.Compilers = Clang
+
+	plan, err := Build(t.Context(), tree.Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + name + ":0::gentoo"}) {
+		t.Fatalf("targets %v, %v; want the package of the module: %+v", targets, err, plan.Records)
 	}
 }

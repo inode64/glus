@@ -43,6 +43,10 @@ const (
 // compilerName takes the version from a variable too, as the functions of an ebuild write it.
 var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-(?:[0-9.]+|\$\{\w+\}))?$`)
 
+// compressedModule is a kernel module that USE=modules-compress leaves compressed: it is compiled, but holds no ELF
+// header.
+var compressedModule = regexp.MustCompile(`\.ko\.(?:gz|xz|zst)$`)
+
 func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.Package) Record {
 	var record Record
 
@@ -326,7 +330,7 @@ func (r *Record) readFile(file io.ReaderAt, name string, configured bool) {
 		return
 	}
 
-	if string(magic[:]) == "!<arch>\n" || string(magic[:4]) == "BC\xc0\xde" {
+	if string(magic[:]) == "!<arch>\n" || string(magic[:4]) == "BC\xc0\xde" || compressedModule.MatchString(name) {
 		r.NativeFiles++
 		r.Unknown = true
 
