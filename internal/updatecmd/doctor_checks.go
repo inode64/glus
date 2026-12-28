@@ -31,6 +31,8 @@ const (
 	preservedLibs = "/var/lib/portage/preserved_libs_registry"
 	// timestampFile is the file of a repository that tells when it was synced.
 	timestampFile = "metadata/timestamp.chk"
+	// noSettings is the summary of a check that needs the variables of Portage, which could not be read.
+	noSettings = "could not read Portage settings"
 )
 
 func found(name, state, summary, hint string, items []string) finding {
@@ -107,8 +109,12 @@ func (d *doctor) tree() finding {
 	stamp := path.Join(main.Location, timestampFile)
 
 	content, err := d.root.ReadFile(stamp)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return found(name, stateSkipped, "no "+stamp, "", nil)
+	}
+
+	if err != nil {
+		return unknown(name, err)
 	}
 
 	synced, err := syncTime(content)
@@ -155,6 +161,11 @@ func syncTime(content []byte) (time.Time, error) {
 // after it: some systems are updated by hand, or by the host that builds their packages.
 func (d *doctor) lastUpdate() finding {
 	const name = "update"
+
+	// Without the lock, a run in progress would count as one that was killed.
+	if d.lockErr != nil {
+		return unknown(name, d.lockErr)
+	}
 
 	runs, err := readRuns(d.logDir, d.locked)
 	if err != nil {
@@ -250,12 +261,16 @@ func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
 func (d *doctor) news() finding {
 	const name = "news"
 
-	unread := len(unreadNews(d.root))
-	if unread == 0 {
+	news := unreadNews(d.root)
+
+	switch {
+	case len(news.items) > 0:
+		return found(name, stateAttention, strconv.Itoa(len(news.items))+" unread", "eselect news read", nil)
+	case news.problem != nil:
+		return unknown(name, news.problem)
+	default:
 		return found(name, stateOK, "none unread", "", nil)
 	}
-
-	return found(name, stateAttention, strconv.Itoa(unread)+" unread", "eselect news read", nil)
 }
 
 // etcUpdates tells the configuration files with updates that Portage set aside.
@@ -389,13 +404,22 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
-	var items []string
+	var items, unread []string
 
 	for _, result := range results {
+		switch {
+		case !result.NoEbuild || result.Installed == nil:
 		// Unread metadata may hide the ebuild.
-		if result.NoEbuild && !result.Unread && result.Installed != nil {
+		case result.Unread:
+			unread = append(unread, result.Installed.CPV.String())
+		default:
 			items = append(items, result.Installed.CPV.String())
 		}
+	}
+
+	if len(items) == 0 && len(unread) > 0 {
+		return found(name, stateUnknown, "the metadata of the ebuilds of "+cli.Plural(len(unread), "package",
+			"packages")+" could not be read", "", unread)
 	}
 
 	return tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
@@ -462,6 +486,10 @@ func maskedEnd(result update.Result) string {
 // or for its clients: what --buildpkg-exclude leaves out does not count.
 func (d *doctor) binaryPackages() finding {
 	const name = "binpkgs"
+
+	if d.portage == nil {
+		return found(name, stateUnknown, noSettings, "", nil)
+	}
 
 	builds := buildsPackages(d.portage[featuresVar]) || d.set.clients != ""
 	if !builds && d.set.binary == no {
@@ -640,11 +668,27 @@ func wildcardAtoms(value string) []atom.Dep {
 func (d *doctor) restart() finding {
 	const name = "restart"
 
-	services, others := staleWords(d.sys.root)
-	if len(services)+len(others) == 0 {
-		return found(name, stateOK, "no process runs replaced files", "", nil)
+	unread, err := stale.Unreadable(d.sys.root)
+	if err != nil {
+		return unknown(name, err)
 	}
 
+	services, others := staleWords(d.sys.root)
+
+	result := found(name, stateOK, "no process runs replaced files", "", nil)
+	if len(services)+len(others) > 0 {
+		result = staleFinding(name, services, others)
+	}
+
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "process", "processes")+" could not be read")
+	}
+
+	return result
+}
+
+// staleFinding is the finding of the services and the other processes that run replaced files, by their words.
+func staleFinding(name string, services, others []string) finding {
 	var summary string
 
 	switch {
@@ -741,6 +785,10 @@ func (d *doctor) freeSpace() finding {
 
 	if d.set.minFreeGB == 0 {
 		return found(name, stateSkipped, "min_free_gb is 0", "", nil)
+	}
+
+	if d.portage == nil && !d.debian {
+		return found(name, stateUnknown, noSettings, "", nil)
 	}
 
 	dirs, packages := buildDirs(), buildsPackages(d.portage[featuresVar])

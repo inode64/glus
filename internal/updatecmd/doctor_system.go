@@ -149,6 +149,12 @@ func (d *doctor) eapi(ctx context.Context) finding {
 	banned, deprecated := strings.Fields(layout["eapis-banned"]), strings.Fields(layout["eapis-deprecated"])
 
 	if len(banned)+len(deprecated) == 0 {
+		// Layout has no keys either for a file that it cannot read.
+		_, err := d.root.ReadFile(path.Join(d.main.Location, "metadata", "layout.conf"))
+		if err != nil && !absent(err) {
+			return unknown(name, err)
+		}
+
 		return found(name, stateSkipped, "the layout.conf of "+d.main.Name+" bans and deprecates no EAPI", "", nil)
 	}
 
@@ -210,7 +216,7 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 		return found(name, stateOK, "one slot each of gcc, Python and LLVM", "", nil)
 	}
 
-	err = findNeeders(ctx, database, installed, byCP, olds)
+	unread, err := findNeeders(ctx, database, installed, byCP, olds)
 	if err != nil {
 		return unknown(name, err)
 	}
@@ -222,6 +228,11 @@ func (d *doctor) oldSlots(ctx context.Context) finding {
 	if worldErr != nil && unneeded > 0 {
 		return found(name, stateUnknown, cli.Plural(unneeded, "older slot", "older slots")+
 			" that no installed package needs; the world file could not be read", asRoot, items)
+	}
+
+	if unread != nil && unneeded > 0 {
+		return found(name, stateUnknown, cli.Plural(unneeded, "older slot", "older slots")+
+			" that nothing seems to need: "+unread.Error(), "", items)
 	}
 
 	var parts, hints []string
@@ -306,22 +317,31 @@ func newestSlot(slots []vdb.Package) vdb.Package {
 }
 
 // findNeeders notes in olds the installed packages that need each one: a dependency that only it satisfies of the
-// installed slots of its package. An atom of a "|| ( )" group does not count, as another member may satisfy it.
+// installed slots of its package. An atom of a "|| ( )" group does not count, as another member may satisfy it. The
+// first error tells the first dependencies that could not be read, and the second one that ctx ended.
 func findNeeders(ctx context.Context, database *vdb.DB, installed []vdb.Package, byCP map[string][]vdb.Package,
 	olds []oldSlot,
-) error {
+) (error, error) {
+	var unread error
+
 	for _, pkg := range installed {
 		err := ctx.Err()
 		if err != nil {
-			return fmt.Errorf("find what needs the older slots: %w", err)
+			return nil, fmt.Errorf("find what needs the older slots: %w", err)
 		}
 
-		for _, tree := range database.Dependencies(pkg, func(string, error) {}) {
+		problem := func(key string, err error) {
+			if unread == nil {
+				unread = fmt.Errorf("%s of %s: %w", key, pkg.CPV, err)
+			}
+		}
+
+		for _, tree := range database.Dependencies(pkg, problem) {
 			eachStrictAtom(tree, func(text string) { noteNeeder(olds, byCP, pkg, text) })
 		}
 	}
 
-	return nil
+	return unread, nil
 }
 
 // noteNeeder notes pkg as needing the slots of olds that the atom text of its dependencies matches, and no newer

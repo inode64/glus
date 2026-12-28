@@ -3,6 +3,8 @@ package updatecmd
 import (
 	"bufio"
 	"cmp"
+	"errors"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -23,31 +25,38 @@ func tellsNews(command string) bool {
 	return command == updateCommand || command == syncCommand || command == maintainCommand
 }
 
-// unreadNews are the news items that the repositories of the system have and nobody read, as repository/item,
-// with the location of their repository. A system whose configuration cannot be read has none: the news only
-// inform, and emerge reports such a configuration.
-func unreadNews(root *fsroot.Root) map[string]string {
+// waitingNews are the news items that the repositories of the system have and nobody read, as repository/item, with the
+// location of their repository. problem is the first error of those that could not be read: glus doctor tells it,
+// while for the runs the news only inform, and emerge reports a configuration that cannot be read.
+type waitingNews struct {
+	items   map[string]string
+	problem error
+}
+
+func unreadNews(root *fsroot.Root) waitingNews {
+	unread := waitingNews{items: map[string]string{}, problem: nil}
+
 	repos, err := repositories(root)
 	if err != nil {
-		return nil
-	}
+		unread.problem = err
 
-	items := map[string]string{}
+		return unread
+	}
 
 	for _, item := range repos.Repos() {
 		content, err := root.ReadFile(path.Join(newsDir, "news-"+item.Name+".unread"))
-		if err != nil {
-			continue
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			unread.problem = cmp.Or(unread.problem, err)
 		}
 
 		for name := range strings.Lines(string(content)) {
 			if name = strings.TrimSpace(name); name != "" {
-				items[item.Name+"/"+name] = item.Location
+				unread.items[item.Name+"/"+name] = item.Location
 			}
 		}
 	}
 
-	return items
+	return unread
 }
 
 // repositories are the repositories of the system at root, as repos.conf and make.conf configure them: unlike the
@@ -69,7 +78,7 @@ func (j *job) markNews() {
 
 	root, err := fsroot.New(j.sys.root)
 	if err == nil {
-		j.newsBefore = unreadNews(root)
+		j.newsBefore = unreadNews(root).items
 	}
 }
 
@@ -85,7 +94,7 @@ func (j *job) newsSummary() []string {
 		return nil
 	}
 
-	items := unreadNews(root)
+	items := unreadNews(root).items
 	if len(items) == 0 {
 		return nil
 	}

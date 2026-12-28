@@ -6,7 +6,9 @@ package stale
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -72,6 +74,28 @@ func Processes(root string) []Process {
 	}
 
 	return processes
+}
+
+// Unreadable counts the processes of the system at root whose program and libraries cannot be read, as those of other
+// users are for a user, which Processes leaves out.
+func Unreadable(root string) (int, error) {
+	dir := filepath.Join(root, "proc")
+
+	pids, err := PIDs(dir)
+	if err != nil {
+		return 0, err
+	}
+
+	unread := 0
+
+	for _, pid := range pids {
+		_, err := os.Readlink(filepath.Join(dir, strconv.Itoa(pid), "exe"))
+		if errors.Is(err, fs.ErrPermission) {
+			unread++
+		}
+	}
+
+	return unread, nil
 }
 
 // PIDs are the processes that the /proc at proc lists, in order.

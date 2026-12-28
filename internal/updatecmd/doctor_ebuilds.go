@@ -95,7 +95,7 @@ func (d *doctor) ebuildPermissions(ctx context.Context) finding {
 	const name = "ebuild-permissions"
 
 	if d.portage == nil {
-		return found(name, stateUnknown, "could not read Portage settings", "", nil)
+		return found(name, stateUnknown, noSettings, "", nil)
 	}
 
 	if !slices.Contains(strings.Fields(d.portage[featuresVar]), "userpriv") {

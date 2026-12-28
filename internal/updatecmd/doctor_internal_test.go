@@ -848,3 +848,119 @@ func TestDoctorRejectsWrongUsage(t *testing.T) {
 		t.Errorf("checked: %s", got.stdout)
 	}
 }
+
+// A user runs glus doctor: the processes of the others cannot be read, and restart told "ok" of them.
+func TestRestartIsUnknownWithProcessesThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/proc/120/stat", "120 (nginx) S 1 120 120 0\n")
+	closedDirectory(t, tree.Dir, "proc/120")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    restart: no process runs replaced files, but 1 process could not be "+
+		"read; run it as root\n")
+}
+
+// The timestamp of the tree lies below a directory that cannot be entered: tree told that there is none.
+func TestATimestampThatCannotBeReadIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	closedDirectory(t, tree.Dir, filepath.Join(portagetest.MainLocation, "metadata"))
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  unknown    tree: ", "timestamp.chk: permission denied\n")
+}
+
+// The list of unread news cannot be read: news told "ok none unread".
+func TestNewsThatCannotBeReadAreUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File(filepath.Join(newsDir, "news-gentoo.unread"), "2026-01-01-something\n")
+	closedDirectory(t, tree.Dir, newsDir)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    news: ", "news-gentoo.unread: permission denied\n")
+}
+
+// make.conf has a quote that does not end: free-space told "ok" of the default directories, and binpkgs that FEATURES
+// has no buildpkg.
+func TestChecksOfUnreadPortageSettingsAreUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/etc/portage/make.conf", "FEATURES=\"buildpkg\nPORTAGE_TMPDIR=/srv/build\n")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    free-space: could not read Portage settings\n",
+		"\n  unknown    binpkgs: could not read Portage settings\n")
+}
+
+// The lock cannot be read while glus update runs: update told that the run ended unfinished.
+func TestARunIsUnknownWithoutTheLock(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	fix.write(t, "logs/run-20261201T030000Z-42/"+marker, "")
+	fix.write(t, "locks/lock", "")
+	fix.setenv("GLUS_LOCK_FILE", filepath.Join(fix.dir, "locks", "lock"))
+	closedDirectory(t, fix.dir, "locks")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    update: stat ")
+}
+
+// The layout.conf of the main repository cannot be read: eapi told that it bans no EAPI.
+func TestTheEAPIsOfAnUnreadLayoutAreUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File(filepath.Join(portagetest.MainLocation, "metadata", "layout.conf"), "masters =\neapis-banned = 0\n")
+	closedDirectory(t, tree.Dir, filepath.Join(portagetest.MainLocation, "metadata"))
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  unknown    eapi: ", "layout.conf: permission denied\n")
+}
+
+// The ebuild of an installed package has no metadata, as in an overlay without a cache: no-ebuild told that every
+// installed package has its ebuild, which it did not know.
+func TestAnEbuildWithoutMetadataIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.Ebuild(portagetest.Main, "app-misc/plain-1", nil)
+	tree.Installed("app-misc/plain-1", "0", nil)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    no-ebuild: the metadata of the ebuilds of 1 package could not be read\n"+
+			"               app-misc/plain-1\n",
+	)
+}
+
+// The dependencies of an installed package cannot be read: old-slots told that nothing needs an older slot, and to
+// remove it with emerge --depclean.
+func TestAnOldSlotIsUnknownWithDependenciesThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	for _, slot := range []string{"3.12", "3.13"} {
+		tree.Ebuild(portagetest.Main, "dev-lang/python-"+slot, keywordsStable)
+		tree.Installed("dev-lang/python-"+slot, slot, nil)
+	}
+
+	tree.File("/var/db/pkg/app-misc/kept-1/RDEPEND", "( dev-lang/python:3.12\n")
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  unknown    old-slots: 1 older slot that nothing seems to need: RDEPEND of "+
+		"app-misc/kept-1: ")
+}
