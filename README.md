@@ -35,6 +35,10 @@ Debian and Ubuntu:
 * `glus status` and `glus logs`, which tell whether a run is in progress, at
   which step and how long its merges have left, and list the runs with their
   summaries and the output of their commands. See [docs/update.md](docs/update.md#following-the-runs);
+* `glus queue`, which shows what a run has left to build, with how long each
+  package is expected to take, on a full-screen list where packages can be
+  skipped while the run goes on. See
+  [docs/update.md](docs/update.md#skipping-packages-of-a-build-that-runs);
 * `glus doctor`, which tells what the system needs without changing anything:
   a deprecated profile, a tree or an update that is too old, unread news,
   pending configuration updates, preserved libraries, interrupted merges,
@@ -439,6 +443,8 @@ run before maintenance begins.
 * `command-<step>-*.log`: unique output file for each command, including retries.
   The accompanying `.meta` file records the command, duration and exit status;
   an interrupted command may retain `Status: running` without an exit entry.
+  A build also has a `.skip` file, with the packages that `glus queue` leaves
+  out of it.
 * `commands.tsv`: exit code, log filename, seconds, step index, quoted command
   and short command label.
 * `retries.log` and `notifications.log`: retry decisions and delivery results,
@@ -979,8 +985,8 @@ glus update --qcheck
 ## Development
 
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
-`glus clean`, `glus maintain` and `glus clients`, `glus status` and `glus logs`,
-which follow their runs, and `glus audit`, `glus binpkg-check`,
+`glus clean`, `glus maintain` and `glus clients`, `glus status`, `glus logs` and
+`glus queue`, which follow their runs, and `glus audit`, `glus binpkg-check`,
 `glus completion`, `glus config-check`, `glus doctor`, `glus ebuild-diff`,
 `glus eclean`, `glus emerge`, `glus etc-update`, `glus history`,
 `glus inventory`, `glus kernel`, `glus lostfiles`, `glus mcp`,

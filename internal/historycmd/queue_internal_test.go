@@ -9,6 +9,12 @@ import (
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
+const (
+	upgrades = "[ebuild     U  ]"
+	isNew    = "[ebuild  N     ]"
+	newName  = "app-misc/new"
+)
+
 // pretended is what emerge -pv lists: a slot, a package without one, a sub-slot alone and a binary package with its
 // build ID.
 const pretended = `These are the packages that would be merged, in order:
@@ -30,13 +36,22 @@ func TestQueueTellsTheSlotAndTheTimeOfEachMerge(t *testing.T) {
 	got, err := Queue(buildsRoot(t), strings.NewReader(pretended))
 	want := []Merge{
 		{
-			Package: "sys-devel/gcc-14.1.0-r2", Slot: "sys-devel/gcc:14", Shown: "[ebuild     U  ]",
+			Package: gccName + "-14.1.0-r2", Slot: gccName + ":14", Shown: upgrades, Running: "",
 			Time: 100 * time.Minute, Known: true,
 		},
-		{Package: "app-misc/new-1", Slot: "app-misc/new:0", Shown: "[ebuild  N     ]", Time: 0, Known: false},
-		{Package: "dev-libs/icu-78.3", Slot: "dev-libs/icu:0", Shown: "[ebuild   R    ]", Time: 0, Known: false},
+		{
+			Package: newName + "-1", Slot: newName + ":0", Shown: isNew, Running: "", Time: 0,
+			Known: false,
+		},
+		{
+			Package: "dev-libs/icu-78.3", Slot: "dev-libs/icu:0", Shown: "[ebuild   R    ]", Running: "", Time: 0,
+			Known: false,
+		},
 		// go only merged built from its ebuild.
-		{Package: "dev-lang/go-1.26.0", Slot: "dev-lang/go:0", Shown: "[binary     U  ]", Time: 0, Known: false},
+		{
+			Package: "dev-lang/go-1.26.0", Slot: "dev-lang/go:0", Shown: "[binary     U  ]", Running: "", Time: 0,
+			Known: false,
+		},
 	}
 
 	if err != nil || !slices.Equal(got, want) {
@@ -54,7 +69,10 @@ func TestQueueWithoutALogTellsNoTimes(t *testing.T) {
 
 	got, err := Queue(vdbtest.Root(t, t.TempDir()), strings.NewReader("[ebuild  N     ] app-misc/new-1:2::gentoo\n"))
 	want := []Merge{
-		{Package: "app-misc/new-1", Slot: "app-misc/new:2", Shown: "[ebuild  N     ]", Time: 0, Known: false},
+		{
+			Package: newName + "-1", Slot: newName + ":2", Shown: isNew, Running: "", Time: 0,
+			Known: false,
+		},
 	}
 
 	if err != nil || !slices.Equal(got, want) {

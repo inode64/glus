@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -45,10 +46,10 @@ type Picker struct {
 	Keys func(key string)
 	// In and Out are the states of the choices in and out of the action, as the rows tell them, and InNote and
 	// OutNote what the status line says when a choice goes in or out, after its name. ActKey is the key of the
-	// action, which In names at the foot of the list.
+	// action, which In names at the foot of the list, or Acts when it does more than that.
 	In, Out         string
 	InNote, OutNote string
-	ActKey          string
+	ActKey, Acts    string
 	// Toggles tells at the foot of the list what Space and x do, such as "keep/remove", Opens what Enter shows, such
 	// as "paths", and MoreKeys the keys that Keys takes, such as "s: sort".
 	Toggles  string
@@ -56,7 +57,8 @@ type Picker struct {
 	MoreKeys string
 	// Elsewhere is the --root of another system than the running one, where the action does not run, or empty.
 	Elsewhere string
-	// Empty is what the status line says when the action has nothing to act on, which then does not run.
+	// Empty is what the status line says when the action has nothing to act on, which then does not run; without it,
+	// the action runs all the same.
 	Empty   string
 	Status  string
 	Choices []Choice
@@ -80,7 +82,7 @@ type Picker struct {
 func NewPicker(choices []Choice) *Picker {
 	return &Picker{
 		Header: func() string { return "" }, Details: nil, Confirm: nil, Keys: nil,
-		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Toggles: "", Opens: "", MoreKeys: "",
+		In: "", Out: "", InNote: "", OutNote: "", ActKey: "", Acts: "", Toggles: "", Opens: "", MoreKeys: "",
 		Elsewhere: "", Empty: "", Status: "", Linked: false,
 		Choices: choices, details: nil, open: -1, cursor: 0, offset: 0, scroll: 0, asking: false, Acted: false,
 	}
@@ -255,7 +257,7 @@ func (p *Picker) act() bool {
 		return false
 	}
 
-	if len(p.Chosen()) == 0 {
+	if p.Empty != "" && len(p.Chosen()) == 0 {
 		p.Status = p.Empty
 
 		return false
@@ -340,13 +342,13 @@ func (p *Picker) listKeys() string {
 		keys = append(keys, p.MoreKeys)
 	}
 
-	return strings.Join(append(keys, p.ActKey+": "+p.In, "q: quit"), "  ")
+	return strings.Join(append(keys, p.ActKey+": "+cmp.Or(p.Acts, p.In), "q: quit"), "  ")
 }
 
 // detailKeys are the keys at the foot of the details.
 func (p *Picker) detailKeys() string {
-	return "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  Space x: " + p.Toggles + "  " + p.ActKey + ": " + p.In +
-		"  q: back"
+	return "↑↓ PgUp PgDn Home End: scroll  n p: next/previous  Space x: " + p.Toggles + "  " + p.ActKey + ": " +
+		cmp.Or(p.Acts, p.In) + "  q: back"
 }
 
 // row is the line of the choice at index on the list: its state, in a column width wide, and its row.

@@ -233,6 +233,14 @@ func (r *runner) currentLog() string {
 	return r.lastLog
 }
 
+// activeProcess is the command that runs, or 0 when none does.
+func (r *runner) activeProcess() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.active
+}
+
 // reportFailure tells that a command ended with status, unless that is 0; in a quiet run, or with discard, with the
 // end of its log.
 func (r *runner) reportFailure(flags commandFlags, status int, text, log string) {

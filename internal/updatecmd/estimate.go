@@ -1,8 +1,9 @@
 package updatecmd
 
 import (
-	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -108,31 +109,50 @@ func (j *job) worldForecast(root *fsroot.Root) (historycmd.Forecast, error) {
 	return historycmd.Estimate(root, versions)
 }
 
-// mergeLines tell what emerge merges for running, the command of a run that has not ended, and how long the merges
-// that its log lists and have not begun are expected to take.
-func mergeLines(sys *system, running commandLog) []string {
+// followBuild tells what emerge does for running, the command of a run that has not ended.
+func followBuild(sys *system, running commandLog) (historycmd.Progress, error) {
+	var none historycmd.Progress
+
 	root, err := fsroot.New(sys.root)
 	if err != nil {
-		return nil
+		return none, err
+	}
+
+	var (
+		told    buildProgress
+		command commandRecord
+	)
+
+	command.log = running.log
+
+	err = eachLine(command, func(line string) { told.read(line) })
+	if err != nil {
+		return none, err
 	}
 
 	listed, err := os.Open(running.log)
 	if err != nil {
-		return nil
+		return none, fmt.Errorf("open the output of the command: %w", err)
 	}
 
-	progress, err := historycmd.Follow(root, running.ended, listed)
+	progress, err := historycmd.Follow(root, running.ended, listed, told.building)
+
+	return progress, errors.Join(err, listed.Close())
+}
+
+// mergeLines tell what emerge merges for running, the command of a run that has not ended, and how long the merges
+// that its log lists and have not begun are expected to take.
+func mergeLines(sys *system, running commandLog) []string {
+	progress, err := followBuild(sys, running)
 	lines := make([]string, 0, len(progress.Running)+1)
 
 	for _, line := range progress.Running {
 		lines = append(lines, "  "+line)
 	}
 
-	closeErr := listed.Close()
-
 	switch {
-	case cmp.Or(err, closeErr) != nil:
-		lines = append(lines, "  Still to merge: unknown: "+cmp.Or(err, closeErr).Error())
+	case err != nil:
+		lines = append(lines, "  Still to merge: unknown: "+err.Error())
 	case progress.Left.Packages > 0:
 		lines = append(lines, "  Still to merge: "+progress.Left.String())
 	}

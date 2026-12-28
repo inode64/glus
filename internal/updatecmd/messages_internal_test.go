@@ -55,6 +55,13 @@ func TestTheSummaryTellsTheWarningsAndErrorsOfThePackages(t *testing.T) {
 	if got := messageSummary(text, palette{}); !slices.Equal(got, want) {
 		t.Errorf("summary %q", got)
 	}
+
+	// Portage tells an error of a package that the run skipped.
+	text += entry("dev-lang/skipped-2", "ERROR: compile", "The ebuild phase 'compile' has exited unexpectedly.")
+
+	if got := messageSummary(text, palette{}, "dev-lang/skipped-2"); !slices.Equal(got, want) {
+		t.Errorf("summary with a skipped package %q", got)
+	}
 }
 
 func TestTheRunKeepsTheMessagesOfItsPackages(t *testing.T) {

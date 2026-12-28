@@ -79,6 +79,7 @@ const gentooUsage = usageHead +
   perl-cleaner  rebuild the Perl modules and programs that an update of Perl left behind
   qcheck        check that the files of the installed packages are as Portage recorded them
   query         list installed packages and query ownership, dependencies, paths, sizes and USE flags
+  queue         show what the run in progress has left to build, and choose the packages to skip
   rc2systemd    convert a system that starts with OpenRC to start with systemd, or tell what is in the way
   revdep        rebuild the packages whose programs and libraries need a library that is gone
   security      tell the security advisories, the GLSAs, that affect the installed packages, and what fixes them
@@ -168,6 +169,7 @@ func commands() map[string]command {
 		"perl-cleaner": perlcleanercmd.Run,
 		"qcheck":       qcheckcmd.Run,
 		"query":        querycmd.Run,
+		"queue":        updatecmd.Queue,
 		"rc2systemd":   rc2systemdcmd.Run,
 		"revdep":       revdepcmd.Run,
 		"security":     securitycmd.Run,

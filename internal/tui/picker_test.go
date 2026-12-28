@@ -122,6 +122,18 @@ func TestPickerActsAfterItsQuestion(t *testing.T) {
 	}
 }
 
+func TestPickerWithoutEmptyActsWithNothingIn(t *testing.T) {
+	t.Parallel()
+
+	list := picker()
+	list.Empty = ""
+	list.Confirm = func() string { return "Keep all?" }
+
+	if !pick(t, list, " ", "r", "y") || !list.Acted {
+		t.Fatalf("status %q", list.Status)
+	}
+}
+
 func TestLinkedChoicesGoInAndOutTogether(t *testing.T) {
 	t.Parallel()
 
@@ -185,6 +197,11 @@ func TestPickerTellsItsKeys(t *testing.T) {
 	if emerge.Status != "a left out of the rebuild" || emerge.View(pickerRows, 200)[1] != tui.Reverse+"excluded  first"+
 		strings.Repeat(" ", 185)+tui.Plain {
 		t.Errorf("status %q, screen %q", emerge.Status, emerge.View(pickerRows, 200))
+	}
+
+	emerge.Acts = "tell the run"
+	if got := emerge.View(pickerRows, 200)[pickerRows-1]; !strings.HasSuffix(got, "  e: tell the run  q: quit") {
+		t.Errorf("keys %q", got)
 	}
 }
 

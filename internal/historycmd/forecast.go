@@ -29,6 +29,8 @@ type Forecast struct {
 type Progress struct {
 	// Running are the merges and unmerges that run, each with how long is left.
 	Running []string
+	// Queue are the merges that the command lists and that run, and then those that have not begun.
+	Queue []Merge
 	// Left are the merges that the command lists and have not begun.
 	Left Forecast
 }
@@ -79,12 +81,15 @@ func Estimate(root *fsroot.Root, versions []atom.CPV) (Forecast, error) {
 
 // Follow tells what emerge does for a command that began at since, from the emerge log of root and the builds that
 // show in /proc, and how long the merges that listed, the output of the command, lists and have not begun are
-// expected to take.
-func Follow(root *fsroot.Root, since time.Time, listed io.Reader) (Progress, error) {
-	return follow(root, host{now: time.Now(), stdin: listed, proc: "/proc", privileged: os.Geteuid() == 0}, since)
+// expected to take. building are the versions that the command tells that it builds now: no process shows the build of
+// a package between two of its phases.
+func Follow(root *fsroot.Root, since time.Time, listed io.Reader, building []string) (Progress, error) {
+	sys := host{now: time.Now(), stdin: listed, proc: "/proc", privileged: os.Geteuid() == 0}
+
+	return follow(root, sys, since, building)
 }
 
-func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
+func follow(root *fsroot.Root, sys host, since time.Time, building []string) (Progress, error) {
 	log, err := read(root, "", booted(sys.proc))
 	if err != nil {
 		return Progress{}, err
@@ -93,9 +98,10 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 	// The log tells the second in which an action began.
 	since = since.Truncate(time.Second)
 	view := viewProc(sys.proc, sys.privileged)
-	progress := Progress{Running: nil, Left: Forecast{}}
+	progress := Progress{Running: nil, Queue: nil, Left: Forecast{}}
 	// begun are the versions that the command merged, merges, or failed to merge.
 	begun := map[string]bool{}
+	running := map[string]runningReport{}
 
 	for _, action := range slices.Concat(log.Actions, log.Unfinished) {
 		if action.Kind == emergelog.Merge && !action.Started.Before(since) {
@@ -104,11 +110,14 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 	}
 
 	for _, action := range unfinished(log.Unfinished, options{}, sys.now) {
-		if !action.Started.Before(since) && view.mayRun(action) {
-			progress.Running = append(
-				progress.Running,
-				describeProgress(action, reportRunning(action, log.Actions, sys.now)),
-			)
+		if !action.Started.Before(since) &&
+			(view.mayRun(action) || slices.Contains(building, action.CPV.String())) {
+			report := reportRunning(action, log.Actions, sys.now)
+			progress.Running = append(progress.Running, describeProgress(action, report))
+
+			if action.Kind == emergelog.Merge {
+				running[report.Package] = report
+			}
 		}
 	}
 
@@ -117,11 +126,29 @@ func follow(root *fsroot.Root, sys host, since time.Time) (Progress, error) {
 		return progress, err
 	}
 
-	progress.Left = forecast(log.Actions, slices.DeleteFunc(targets, func(wanted target) bool {
-		return begun[wanted.label]
-	}))
+	progress.Queue, progress.Left = left(queueOf(log.Actions, targets), running, begun)
 
 	return progress, nil
+}
+
+// left are the merges of listed that run, with what running tells of them, and then those that have not begun, with
+// how long these are expected to take.
+func left(listed []Merge, running map[string]runningReport, begun map[string]bool) ([]Merge, Forecast) {
+	var merging, waiting []Merge
+
+	for _, merge := range listed {
+		report, runs := running[merge.Package]
+
+		switch {
+		case runs:
+			merge.Running, merge.Time = report.soFar(), report.rest()
+			merging = append(merging, merge)
+		case !begun[merge.Package]:
+			waiting = append(waiting, merge)
+		}
+	}
+
+	return append(merging, waiting...), Total(waiting)
 }
 
 // forecast adds up how long merging each of targets is expected to take, from actions.
@@ -172,5 +199,5 @@ func describeProgress(action emergelog.Action, report runningReport) string {
 		line += " (" + strconv.Itoa(action.Step) + " of " + strconv.Itoa(action.Total) + ")"
 	}
 
-	return line + ", for " + (time.Duration(report.Seconds) * time.Second).String() + ": " + report.left()
+	return line + ", " + report.soFar()
 }

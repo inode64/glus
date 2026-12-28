@@ -41,9 +41,6 @@ var (
 	killedTask = regexp.MustCompile(`^oom-kill:.*,task_memcg=(.*),task=`)
 	// taskRow is a process of the table that comes first: its UID, and its memory in pages.
 	taskRow = regexp.MustCompile(`^\[ *\d+\] +(\d+) +\d+ +\d+ +(\d+) `)
-	// buildStarted and buildEnded are what emerge tells of each package that it builds.
-	buildStarted = regexp.MustCompile(`^>>> Emerging \(\d+ of \d+\) ([^\s:]+)`)
-	buildEnded   = regexp.MustCompile(`^>>> (?:Completed \(\d+ of \d+\)|(Failed)(?: to \w+)?) ([^\s:,]+)`)
 )
 
 // oomKill is a process that the OOM killer killed during a build.
@@ -66,47 +63,22 @@ type oomKill struct {
 // The kernel counts those of the whole system: one that runs anything else kills processes that no build started.
 type oomWatch struct {
 	job *job
-	// kernel and output are what the kernel and emerge tell, or nil when they cannot be read.
-	kernel, output *tail
-	quit, done     chan struct{}
-	// log is the log of the command that ran before the build, and once emerge started, its own.
-	log string
+	// kernel is what the kernel tells, or nil when it cannot be read, and build what emerge tells.
+	kernel     *tail
+	build      *buildOutput
+	quit, done chan struct{}
 	// own is the cgroup of the run.
 	own   string
 	kills []oomKill
-	// building are the packages that emerge builds now, failed those that failed, and during those that it was
-	// building when the count of the kernel rose.
-	building, failed, during []string
-	files                    []io.Closer
+	// during are the packages that emerge was building when the count of the kernel rose.
+	during []string
+	files  []io.Closer
 	// next is what the kernel told of the process that it is about to kill.
 	next oomKill
 	// builder is the UID of the account of the builds.
 	builder int64
 	// before and last are the counts of the kernel when the watch began and when it last looked.
 	before, last int
-}
-
-// tail reads the lines that a file gets, also after its end was read once.
-type tail struct {
-	reader  *bufio.Reader
-	partial string
-}
-
-// lines hands read each whole line since the last call.
-func (t *tail) lines(read func(string)) {
-	for {
-		text, err := t.reader.ReadString('\n')
-		t.partial += text
-
-		if err != nil {
-			return
-		}
-
-		line := t.partial
-		t.partial = ""
-
-		read(line)
-	}
 }
 
 // kernelLog reads /dev/kmsg, each read a record, and ends where a read would wait for the next one.
@@ -146,7 +118,7 @@ func (j *job) watchOOM() *oomWatch {
 	watch := new(oomWatch)
 	watch.job, watch.before, watch.last = j, before, before
 	watch.quit, watch.done = make(chan struct{}), make(chan struct{})
-	watch.log, watch.own, watch.builder = j.run.currentLog(), j.ownCgroup(), portageUID
+	watch.build, watch.own, watch.builder = j.run.nextBuild(), j.ownCgroup(), portageUID
 	name, _ := j.portageVar("PORTAGE_USERNAME", io.Discard)
 
 	for _, user := range j.accounts() {
@@ -157,7 +129,7 @@ func (j *job) watchOOM() *oomWatch {
 
 	watch.openKernel(filepath.Join(j.sys.root, "dev", "kmsg"))
 
-	go watch.run()
+	go repeat(oomInterval, watch.quit, watch.done, watch.look)
 
 	return watch
 }
@@ -178,30 +150,12 @@ func (w *oomWatch) openKernel(name string) {
 	}
 }
 
-func (w *oomWatch) run() {
-	defer close(w.done)
-
-	ticker := time.NewTicker(oomInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-w.quit:
-			w.look()
-
-			return
-		case <-ticker.C:
-			w.look()
-		}
-	}
-}
-
 // stop ends the watch, and returns the processes killed since it began.
 func (w *oomWatch) stop() []oomKill {
 	close(w.quit)
 	<-w.done
 
-	for _, file := range w.files {
+	for _, file := range append(w.files, w.build) {
 		err := file.Close()
 		if err != nil {
 			w.job.run.warn("Unable to close a log: " + err.Error())
@@ -221,7 +175,7 @@ func (w *oomWatch) stop() []oomKill {
 
 		// Of the packages that emerge was building, the memory lacked for those that failed.
 		failed := slices.DeleteFunc(slices.Clone(kill.packages), func(name string) bool {
-			return !slices.Contains(w.failed, name)
+			return !slices.Contains(w.build.told.failed, name)
 		})
 		if kill.ofBuild && len(failed) > 0 {
 			kill.packages = failed
@@ -233,7 +187,7 @@ func (w *oomWatch) stop() []oomKill {
 
 // look reads what the kernel and emerge told since the last time.
 func (w *oomWatch) look() {
-	packages := w.followBuild()
+	packages := w.build.follow()
 	known := len(w.kills)
 
 	if w.kernel != nil {
@@ -248,51 +202,6 @@ func (w *oomWatch) look() {
 	if count > w.last {
 		w.last, w.during = count, appendNew(w.during, packages)
 	}
-}
-
-// followBuild reads on in the output of emerge, and returns the packages that it was building at any moment since the
-// last time.
-func (w *oomWatch) followBuild() []string {
-	if w.output == nil {
-		previous := w.log
-
-		w.log = w.job.run.currentLog()
-		if w.log == previous {
-			return nil
-		}
-
-		file, err := os.Open(w.log)
-		if err != nil {
-			return nil
-		}
-
-		w.files = append(w.files, file)
-		w.output = &tail{reader: bufio.NewReader(file), partial: ""}
-	}
-
-	packages := slices.Clone(w.building)
-
-	w.output.lines(func(line string) {
-		if !strings.Contains(line, ">>> ") {
-			return
-		}
-
-		line = plainLine(line)
-
-		if match := buildStarted.FindStringSubmatch(line); match != nil {
-			w.building, packages = append(w.building, match[1]), append(packages, match[1])
-		}
-
-		if match := buildEnded.FindStringSubmatch(line); match != nil {
-			w.building = slices.DeleteFunc(w.building, func(name string) bool { return name == match[2] })
-
-			if match[1] != "" {
-				w.failed = append(w.failed, match[2])
-			}
-		}
-	})
-
-	return packages
 }
 
 // record reads a line of /dev/kmsg, as "3,1739,264157703986,-;Out of memory: Killed process 42 (cc1plus) …".

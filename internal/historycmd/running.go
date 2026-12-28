@@ -171,6 +171,20 @@ func describeRunning(reports []runningReport, actions []emergelog.Action, locati
 	return strings.Join(lines, "")
 }
 
+// soFar tells how long the action has been running and how long is left of it.
+func (r runningReport) soFar() string {
+	return "for " + (time.Duration(r.Seconds) * time.Second).String() + ": " + r.left()
+}
+
+// rest is how long is left of the action, zero when that is unknown or it is past what it was expected to take.
+func (r runningReport) rest() time.Duration {
+	if r.Expected == nil {
+		return 0
+	}
+
+	return time.Duration(max(*r.Expected-r.Seconds, 0)) * time.Second
+}
+
 // left tells how long is left of the action, or how long it is past what it was expected to take.
 func (r runningReport) left() string {
 	elapsed := time.Duration(r.Seconds) * time.Second

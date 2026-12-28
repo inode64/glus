@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -140,6 +141,7 @@ const (
 	statusCommand  = "glus status"
 	logsCommand    = "glus logs"
 	metricsCommand = "glus metrics"
+	queueCommand   = "glus queue"
 )
 
 // runCommands are the commands whose runs keep logs.
@@ -168,6 +170,18 @@ func Logs(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return showLogs(args, os.Environ(), stdout, stderr, defaultSystem())
 }
 
+// runsNow is the process that holds the lock of a run, or 0, and the runs whose logs are kept.
+func runsNow(where *places) (int, []runRecord, error) {
+	holder, err := lockHolder(procLocks, where.lock)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	runs, err := readRuns(where.logs, holder != 0)
+
+	return holder, runs, err
+}
+
 func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	where, rest, status := locate(statusCommand, statusUsage, args, env, stdout, stderr, sys)
 	if where == nil {
@@ -178,12 +192,7 @@ func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
 		return cli.Usage(stdout, stderr, statusCommand, statusUsage, fmt.Errorf("%w %s", cli.ErrArgument, rest[0]))
 	}
 
-	holder, err := lockHolder(procLocks, where.lock)
-	if err != nil {
-		return cli.Fail(stderr, statusCommand, err, cli.ExitIncomplete)
-	}
-
-	runs, err := readRuns(where.logs, holder != 0)
+	holder, runs, err := runsNow(where)
 	if err != nil {
 		return cli.Fail(stderr, statusCommand, err, cli.ExitIncomplete)
 	}
@@ -244,11 +253,18 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	return cli.Write(stdout, text, status)
 }
 
-// locate reads the options of command, which reads the runs, and glus.yml, into where the runs keep their lock
-// and logs, and returns them with the arguments. Without them, the command is over with the status returned.
+// locate is locateRuns for a command without options of its own.
 func locate(command, usage string, args, env []string, stdout, stderr io.Writer, sys *system,
 ) (*places, []string, int) {
-	flags := cli.Flags(command)
+	return locateRuns(cli.Flags(command), usage, args, env, stdout, stderr, sys)
+}
+
+// locateRuns reads the options of a command that reads the runs, flags and those of all of them, and glus.yml, into
+// where the runs keep their lock and logs, and returns them with the arguments. Without them, the command is over
+// with the status returned.
+func locateRuns(flags *flag.FlagSet, usage string, args, env []string, stdout, stderr io.Writer, sys *system,
+) (*places, []string, int) {
+	command := flags.Name()
 	logDir := flags.String("log-dir", "", "")
 
 	err := flags.Parse(args)
@@ -597,29 +613,23 @@ func activeReport(holder int, where *places, runs []runRecord, sys *system) stri
 
 	lines := []string{"A glus run is in progress: " + process}
 
-	index := slices.IndexFunc(runs, func(run runRecord) bool { return run.state == stateRunning })
-	if index < 0 {
+	run, found := runInProgress(runs)
+	if !found {
 		return strings.Join(append(lines, "Its logs are not in "+where.logs), "\n") + "\n"
 	}
 
-	run := runs[index]
 	logs := readCommandLogs(run.dir)
 	lines = append(lines, fmt.Sprintf("Command: %s, started %s, %s ago", run.name(),
 		run.localTime(), time.Since(run.started).Round(time.Second)), "Logs: "+run.dir)
 	lines = append(lines, stepLines(run.dir)...)
 
-	// The command that runs is the one that has not ended; its .meta was written when it started.
-	for _, running := range slices.Backward(logs) {
-		if running.exit == "" {
-			lines = append(lines, fmt.Sprintf("Running: step %s, for %s: %s", running.step,
-				time.Since(running.ended).Round(time.Second), running.command), "  Log: "+running.log)
+	if running, found := runningCommand(logs); found {
+		lines = append(lines, fmt.Sprintf("Running: step %s, for %s: %s", running.step,
+			time.Since(running.ended).Round(time.Second), running.command), "  Log: "+running.log)
 
-			// Only Portage logs each merge as it begins and ends, on the system that merges.
-			if sys.release.Family != distro.Debian && !strings.HasPrefix(running.command, sshProgram+" ") {
-				lines = append(lines, mergeLines(sys, running)...)
-			}
-
-			break
+		// Only Portage logs each merge as it begins and ends, on the system that merges.
+		if sys.release.Family != distro.Debian && running.isLocal() {
+			lines = append(lines, mergeLines(sys, running)...)
 		}
 	}
 
@@ -628,6 +638,33 @@ func activeReport(holder int, where *places, runs []runRecord, sys *system) stri
 	}
 
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// runInProgress is the one of runs that has not ended, and whether there is one.
+func runInProgress(runs []runRecord) (runRecord, bool) {
+	index := slices.IndexFunc(runs, func(run runRecord) bool { return run.state == stateRunning })
+	if index < 0 {
+		return runRecord{}, false
+	}
+
+	return runs[index], true
+}
+
+// runningCommand is the command of logs that has not ended, whose .meta was written when it started, and whether
+// there is one.
+func runningCommand(logs []commandLog) (commandLog, bool) {
+	for _, entry := range slices.Backward(logs) {
+		if entry.exit == "" {
+			return entry, true
+		}
+	}
+
+	return commandLog{}, false
+}
+
+// isLocal tells whether the command runs on this host, not on a client.
+func (c commandLog) isLocal() bool {
+	return !strings.HasPrefix(c.command, sshProgram+" ")
 }
 
 // stepLines are the steps that a run recorded, with their numbers, as its summary words them.

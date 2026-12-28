@@ -153,7 +153,8 @@ func (j *job) finalize(ctx context.Context, status int) int {
 	}
 
 	failures, heads := j.failureSummary()
-	j.notes = concat(failures, memory, j.collectMessages(), news, j.run.colors.problems(j.staleSummary()))
+	j.notes = concat(failures, j.skipSummary(), memory, j.collectMessages(), news,
+		j.run.colors.problems(j.staleSummary()))
 	colored := j.summary(state, status)
 	// Only a terminal shows the colors: not the file, nor the mail and the check that get the text.
 	text := escapes.ReplaceAllString(colored, "")

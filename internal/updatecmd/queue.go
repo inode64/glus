@@ -142,7 +142,11 @@ func queueList(title string, queue []historycmd.Merge) *tui.Picker {
 
 	for _, merge := range queue {
 		took := "time unknown"
-		if merge.Known {
+
+		switch {
+		case merge.Running != "":
+			took = merge.Running
+		case merge.Known:
 			took = "about " + merge.Time.String()
 		}
 
@@ -154,14 +158,24 @@ func queueList(title string, queue []historycmd.Merge) *tui.Picker {
 
 	list := tui.NewEmerge(choices, "build")
 	list.Empty = "nothing to build: every package is left out"
-	list.Header = func() string {
-		chosen := list.Pick(queue)
-		if len(chosen) == 0 {
-			return title + "  nothing to build"
-		}
-
-		return title + "  " + historycmd.Total(chosen).String()
-	}
+	list.Header = func() string { return title + "  " + leftToMerge(list, queue) }
 
 	return list
+}
+
+// leftToMerge tells how long those of queue that list does not leave out are expected to take.
+func leftToMerge(list *tui.Picker, queue []historycmd.Merge) string {
+	left := make([]historycmd.Merge, 0, len(queue))
+
+	for index, merge := range queue {
+		if !list.Choices[index].Out {
+			left = append(left, merge)
+		}
+	}
+
+	if len(left) == 0 {
+		return "nothing to build"
+	}
+
+	return historycmd.Total(left).String()
 }

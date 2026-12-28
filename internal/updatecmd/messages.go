@@ -82,7 +82,8 @@ func (j *job) collectMessages() []string {
 		j.run.warn("Unable to keep the messages of the packages: " + err.Error())
 	}
 
-	return messageSummary(text, j.run.colors)
+	// Portage takes a skipped package for one that failed, and tells it at length.
+	return messageSummary(text, j.run.colors, concat(j.leftOut, j.unbuilt)...)
 }
 
 // newMessages is what summary.log at path gained since it was the file marked, offset bytes long. Portage has
@@ -147,15 +148,17 @@ type packageMessages struct {
 }
 
 // messageSummary words the warnings and errors of the messages for the summary, a few lines for each package,
-// and counts the packages that told something else.
-func messageSummary(text string, colors palette) []string {
+// and counts the packages that told something else. Those of the packages without are not told.
+func messageSummary(text string, colors palette, without ...string) []string {
 	var parser messageParser
 
 	for line := range strings.Lines(text) {
 		parser.read(strings.TrimRight(line, "\n"))
 	}
 
-	return wordMessages(parser.packages, colors)
+	return wordMessages(slices.DeleteFunc(parser.packages, func(pkg *packageMessages) bool {
+		return slices.Contains(without, pkg.cpv)
+	}), colors)
 }
 
 // messageParser reads summary.log line by line.

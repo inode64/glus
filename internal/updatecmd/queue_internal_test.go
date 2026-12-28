@@ -66,7 +66,7 @@ func TestInteractiveLeavesOutWhatTheListLeavesOut(t *testing.T) {
 	fix.behave(t, emergeFn, pretends)
 
 	// The second list, without slow, is accepted as it is.
-	consoles := screens(t, fix, []string{"\x1b[B", " ", "e"}, []string{"e"})
+	consoles := screens(t, fix, []string{"j", " ", "e"}, []string{"e"})
 	got := fix.run(t, colorOff, packagesOnlyFlag, "app-misc/new", interactiveFlag)
 	assertStatus(t, got, 0)
 

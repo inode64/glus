@@ -69,7 +69,7 @@ func TestFollowTellsWhatRunsAndWhatIsLeft(t *testing.T) {
 			left: "about 3h20m0s for 2 of 3 packages, merged one after another",
 		},
 	} {
-		progress, err := follow(root, builds(t, listed, test.proc, test.privileged), test.since)
+		progress, err := follow(root, builds(t, listed, test.proc, test.privileged), test.since, nil)
 		if err != nil || !slices.Equal(progress.Running, test.running) || progress.Left.String() != test.left {
 			t.Errorf("follow since %s, privileged %t = %q, left %q, %v", test.since, test.privileged, progress.Running,
 				progress.Left, err)
@@ -77,9 +77,47 @@ func TestFollowTellsWhatRunsAndWhatIsLeft(t *testing.T) {
 	}
 
 	// A command that lists nothing leaves nothing.
-	progress, err := follow(root, builds(t, "Calculating dependencies... done!\n", t.TempDir(), true), began)
-	if err != nil || progress.Left.Packages != 0 || len(progress.Running) != 0 {
+	progress, err := follow(root, builds(t, "Calculating dependencies... done!\n", t.TempDir(), true), began, nil)
+	if err != nil || progress.Left.Packages != 0 || len(progress.Running) != 0 || len(progress.Queue) != 0 {
 		t.Errorf("follow without a list = %+v, %v", progress, err)
+	}
+}
+
+func TestFollowTellsTheQueue(t *testing.T) {
+	t.Parallel()
+
+	// go, which runs, and gcc, one slot of which does, come before what has not begun.
+	const listed = `[ebuild  N     ] app-misc/new-1::gentoo
+[ebuild     U  ] sys-devel/gcc-14.1.0-r2:14::gentoo [14.1.0-r1:14::gentoo]
+[ebuild  NS    ] sys-devel/gcc-15.0.0:15::gentoo
+[ebuild     U  ] dev-lang/go-1.25.2::gentoo [1.25.1::gentoo]
+`
+
+	_, gccSoFar, _ := strings.Cut(followGCC, ", ")
+	_, goSoFar, _ := strings.Cut(followGo, ", ")
+
+	// No process shows gcc nor go, between two phases, but the command tells that it builds them.
+	progress, err := follow(buildsRoot(t), builds(t, listed, t.TempDir(), true), time.Unix(1700600000, 0),
+		[]string{gccName + "-14.1.0-r2", goName + "-1.25.2"})
+	want := []Merge{
+		{
+			Package: gccName + "-14.1.0-r2", Slot: gccName + ":14", Shown: upgrades, Running: gccSoFar,
+			Time: 11*time.Minute + 40*time.Second, Known: true,
+		},
+		// It is past what it was expected to take.
+		{
+			Package: goName + "-1.25.2", Slot: goName + ":0", Shown: upgrades, Running: goSoFar, Time: 0,
+			Known: true,
+		},
+		{Package: newName + "-1", Slot: newName + ":0", Shown: isNew, Running: "", Time: 0, Known: false},
+		{
+			Package: gccName + "-15.0.0", Slot: gccName + ":15", Shown: "[ebuild  NS    ]", Running: "",
+			Time: 100 * time.Minute, Known: true,
+		},
+	}
+
+	if err != nil || !slices.Equal(progress.Queue, want) {
+		t.Errorf("queue %+v, %v\nwant  %+v", progress.Queue, err, want)
 	}
 }
 
@@ -111,7 +149,7 @@ func TestFollowGoesByTheListOfWhatEmergeGoesOnWith(t *testing.T) {
 		progress, err := follow(vdbtest.Root(t, dir), host{
 			now: time.Unix(1700600050, 0), stdin: strings.NewReader(fmt.Sprintf(listed, test.resumed)),
 			proc: t.TempDir(), privileged: true,
-		}, time.Unix(1700600000, 0))
+		}, time.Unix(1700600000, 0), nil)
 		if err != nil || progress.Left.Packages != test.want {
 			t.Errorf("%q: left %+v, %v; want %d packages", test.resumed, progress.Left, err, test.want)
 		}

@@ -319,6 +319,7 @@ func testWatch(t *testing.T) (*oomWatch, func(string)) {
 	watch := new(oomWatch)
 	watch.job, watch.own, watch.builder = new(job), "/system/glus", portageUID
 	watch.job.run = newRunner(os.Stdout, os.Stderr, nil)
+	watch.build = watch.job.run.nextBuild()
 	watch.job.run.setCurrentLog(file.Name())
 
 	return watch, func(text string) {
@@ -349,20 +350,19 @@ func TestThePackagesOfAKillAreThoseBuiltSinceTheLastLook(t *testing.T) {
 	} {
 		write(step.text)
 
-		if got := watch.followBuild(); !slices.Equal(got, step.want) {
+		if got := watch.build.follow(); !slices.Equal(got, step.want) {
 			t.Errorf("after %q: %q, want %q", step.text, got, step.want)
 		}
 	}
 
-	if !slices.Equal(watch.failed, []string{light}) {
-		t.Errorf("failed %q", watch.failed)
+	told := watch.build.told
+	if !slices.Equal(told.completed, []string{heavy}) || !slices.Equal(told.failed, []string{light}) {
+		t.Errorf("completed %q, failed %q", told.completed, told.failed)
 	}
 
-	for _, file := range watch.files {
-		err := file.Close()
-		if err != nil {
-			t.Error(err)
-		}
+	err := watch.build.Close()
+	if err != nil {
+		t.Error(err)
 	}
 }
 

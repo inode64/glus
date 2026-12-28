@@ -305,7 +305,7 @@ func (j *job) jobsAdvice(kills []oomKill) []string {
 }
 
 // appendNew appends to names those of more that it does not have.
-func appendNew(names, more []string) []string {
+func appendNew[T comparable](names, more []T) []T {
 	for _, name := range more {
 		if !slices.Contains(names, name) {
 			names = append(names, name)

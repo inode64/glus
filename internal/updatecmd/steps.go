@@ -90,6 +90,9 @@ type job struct {
 	pretendArgs []string
 	emaintArgs  []string
 	packageArgs []string
+	// skips are the versions that glus queue leaves out of the builds, leftOut those that they skipped for it, and
+	// unbuilt those that emerge did not build because they need one.
+	skips, leftOut, unbuilt []string
 	// theirs are the packages that the clients have installed, once clientsRead.
 	theirs []string
 	// elogPath is Portage's summary.log, which was elogFile and ended at elogOffset when the run started.
@@ -548,7 +551,7 @@ func (j *job) compile(args ...string) int {
 
 	// The extra options go before args, which may end with "--" and the packages.
 	build := func(extra ...string) int {
-		return j.run.pretendCommand(concat([]string{emerge, "-v", "-1"}, flags, extra, args))
+		return j.buildSkipping(concat([]string{emerge, "-v", "-1"}, flags, extra, args))
 	}
 
 	status = j.buildWatchingOOM(options, build)
@@ -724,7 +727,7 @@ func (j *job) emergeAction(args ...string) int {
 		return refused
 	}
 
-	return j.run.pretendCommand(concat([]string{emerge, "--keep-going"}, j.emergeArgs(), args))
+	return j.buildSkipping(concat([]string{emerge, "--keep-going"}, j.emergeArgs(), args))
 }
 
 // eclean removes with glus eclean the distfiles, or the binary packages, as args say, that nothing installed needs.

@@ -178,7 +178,8 @@ func (j *job) failures() []failure {
 		}
 	}
 
-	return found
+	// The run stopped the builds that glus queue left out.
+	return slices.DeleteFunc(found, func(item failure) bool { return slices.Contains(j.leftOut, item.pkg) })
 }
 
 // stepPassed tells whether the step of the plan with that index ended well.

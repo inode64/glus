@@ -38,7 +38,7 @@ func TestCompletionReadsTheHelp(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct{ line, want string }{
-		{"q", "qcheck query"},
+		{"q", "qcheck query queue"},
 		{"-", "--help --version"},
 		{"nothing ", ""},
 		{"eclean ", "distfiles packages"},

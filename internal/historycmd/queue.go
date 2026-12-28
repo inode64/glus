@@ -17,7 +17,9 @@ type Merge struct {
 	Slot    string
 	// Shown is how emerge shows what the merge is, as "[ebuild     U  ]".
 	Shown string
-	// Time is how long it is expected to take, when Known: when the emerge log keeps a merge like it.
+	// Running tells how long it has been running and how long is left, or is empty for a merge that has not begun.
+	Running string
+	// Time is how long it is expected to take, or has left, when Known: when the emerge log keeps a merge like it.
 	Time  time.Duration
 	Known bool
 }
@@ -48,7 +50,7 @@ func queueOf(actions []emergelog.Action, targets []target) []Merge {
 		name := wanted.dep.CP()
 		predicted := predict(merges[name], wanted)
 		queue = append(queue, Merge{
-			Package: wanted.label, Slot: name + ":" + wanted.slot, Shown: wanted.shown,
+			Package: wanted.label, Slot: name + ":" + wanted.slot, Shown: wanted.shown, Running: "",
 			Time: predicted.estimate.typical, Known: predicted.missing == "",
 		})
 	}

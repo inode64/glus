@@ -302,6 +302,48 @@ one:
 while glus status >/dev/null; [ $? -eq 1 ]; do sleep 60; done
 ```
 
+### Skipping packages of a build that runs
+
+`glus queue` shows what the emerge that runs has left: the packages that it
+builds now, with how long is left of each, and those that it goes on with, in
+its order. On a terminal they show on a full-screen list, where packages can be
+skipped without stopping the run:
+
+```text
+glus queue  about 1h52m30s for 2 of 3 packages, merged one after another
+skip     [ebuild     U  ] dev-db/big-8.3.13     for 25m10s: about 2h10m0s left by its last merge
+build    [ebuild     U  ] sys-devel/gcc-14.3.0  about 1h40m0s
+build    [ebuild     U  ] dev-libs/foo-1.2      about 12m30s
+install  [binary  N     ] app-misc/ready-1.0    time unknown
+```
+
+Space or `x` skips the package under the cursor, or builds it after all, and `e`
+tells the run, after asking. `q` changes nothing. The run stops the build of a
+skipped package when emerge reaches it, or at once if it is being built, and
+goes on with the others. It never stops a merge: a package whose files are
+already going to the system is merged, and the run warns of it.
+
+emerge does not build either the packages that need the version that was
+skipped. When it builds packages in parallel, it waits for those that it already
+began before it goes on. Neither the skipped packages nor those fail the run,
+which goes on with its next steps and tells both in its summary:
+
+```text
+Skipped with glus queue: dev-db/big-8.3.13
+Not built, as they need a skipped package: dev-db/big-tools-8.3
+```
+
+A version stays skipped for the rest of the run, in its later builds too, until
+the list takes it back. The next run builds it again: to leave it out from the
+start, use `--exclude`, or [`-i`](#choosing-what-is-built) before the build.
+
+Elsewhere, and with `--no-interactive`, `glus queue` writes the packages, as it
+does for a build that cannot skip them: that of a run that an older glus began,
+or of a command other than emerge, such as `glus revdep`. Run it as the user
+that runs glus.
+
+### Reading the logs
+
 `glus logs` lists the runs in the log directory, oldest first, with the command,
 the state, the exit status and the duration of each one. Both mark as
 `(partial)` a run that does not bring the whole system up to date: one that
