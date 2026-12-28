@@ -64,9 +64,11 @@ func (s *Scanner) notBusy(ctx context.Context) error {
 //     (ErrNotLost), and the records of every package could be read (ErrUnchecked);
 //   - nothing uses name, or a path below it, as the system is now (ErrInUse, with a UseError that tells every use):
 //     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file, the
-//     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; and no
-//     script, setting or link of OpenRC, nor unit of systemd, names it, unless its service neither runs nor starts;
-//   - the mount table could be read, unless there is none, as in a chroot without /proc (ErrUnchecked);
+//     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; fstab does
+//     not name it; and no script, setting or link of OpenRC, nor unit of systemd, names it, unless its service neither
+//     runs nor starts;
+//   - what tells these uses could be read, as the mount table, unless there is none, as in a chroot without /proc
+//     (ErrUnchecked);
 //   - below a directory, nothing is recorded, expected by a rule, a state directory, tmpfiles.d or a service that
 //     holds it open, nor on another file system, as its device tells without a mount table (ErrNotLost): the scan
 //     reports a directory without looking inside. A "dir" rule is no reason: it only makes a directory count as

@@ -534,9 +534,12 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   may hold the path);
 * nothing uses the path, nor a path below a directory, as the system is when
   the deletion comes, with or without `--in-use`: it is not a mount point and
-  holds none, nor is it what a bind mount shows at another path too; it is not
+  holds none, nor is it what a bind mount shows at another path too, and what
+  uses it through another mount of its file system counts; it is not
   an active swap file, the file behind a loop device nor a directory that the
-  NFS server exports, as `/proc/fs/nfs/exports` and `/var/lib/nfs/etab` list them; no
+  NFS server exports, as `/proc/fs/nfs/exports` and `/var/lib/nfs/etab` list them;
+  `/etc/fstab` does not name it, as a swap file that is off, the image of a mount
+  with `noauto` or the credentials of a share; no
   running process holds it open, as a descriptor, a working directory, a mapped
   file or the UNIX socket that it listens on (only root sees the processes of
   every user); and no file of OpenRC or systemd names it or links to it,
@@ -545,7 +548,9 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   the init scripts, their settings and the local scripts of `/etc/init.d`,
   `/etc/conf.d` and `/etc/local.d`, the runlevels of `/etc/runlevels`, and the
   units, their drop-ins and the links that start them below `/etc/systemd`,
-  `/run/systemd` and `/usr/lib/systemd`;
+  `/run/systemd` and `/usr/lib/systemd`, with the files elsewhere that a link
+  there leads to, as those of `systemctl link`. While one of these files is
+  there and cannot be read, nothing is deleted, since it may name the path;
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, nor on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file

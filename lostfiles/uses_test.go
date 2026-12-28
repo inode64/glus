@@ -15,6 +15,9 @@ import (
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
+// swapsFile is the list of the active swap files.
+const swapsFile = "/proc/swaps"
+
 // refusedAsUsed checks that Remove leaves name, which the scan saw as info, because of reasons.
 func refusedAsUsed(t *testing.T, scanner *lostfiles.Scanner, root *fsroot.Root, name string, info fs.FileInfo,
 	reasons ...string,
@@ -251,7 +254,7 @@ func TestRemoveRefusesWhatTheKernelHolds(t *testing.T) {
 
 	// A swap file below the leftovers, besides a partition, and the stray file behind loop0; loop1 is free.
 	for name, content := range map[string]string{
-		"/proc/swaps": "Filename\tType\tSize\tUsed\tPriority\n/dev/sda2 partition\t8388604\t0\t-2\n" +
+		swapsFile: "Filename\tType\tSize\tUsed\tPriority\n/dev/sda2 partition\t8388604\t0\t-2\n" +
 			leftover + "/sub/two file\t1024\t0\t-3\n",
 		"/sys/block/loop0/loop/backing_file": strayPath + "\n",
 		"/sys/block/loop1/size":              "0\n",
@@ -357,7 +360,7 @@ func TestRemoveRefusesWhatTheRunningSystemUsesByItsOwnPaths(t *testing.T) {
 	dir := tree.root.Dir()
 
 	// With --root, the kernel tells the paths as the running system sees them: below the directory of the tree.
-	vdbtest.File(t, dir, "/proc/swaps", "Filename\tType\tSize\tUsed\tPriority\n"+
+	vdbtest.File(t, dir, swapsFile, "Filename\tType\tSize\tUsed\tPriority\n"+
 		dir+leftover+"/sub/two file\t1024\t0\t-3\n")
 
 	for name, target := range map[string]string{
@@ -442,4 +445,156 @@ func TestRemoveRefusesAnExportThatNoClientUses(t *testing.T) {
 		seen[leftover],
 		leftover+"/sub below it is exported by the NFS server",
 	)
+}
+
+// Trigger: "systemctl link" or "systemctl enable" of a unit kept elsewhere, or an init script that is a link to one in
+// /opt: the file of the init system is a link, and what the file that it leads to names was not read.
+func TestRemoveRefusesWhatALinkedServiceNames(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.File(t, dir, "/opt/app/app.service", "[Service]\nExecStart="+strayPath+"\n")
+	vdbtest.Link(t, dir, "/etc/systemd/system/app.service", "/opt/app/app.service")
+	vdbtest.File(t, dir, "/opt/app/app.init", "#!/sbin/openrc-run\ncommand="+leftover+"/one\n")
+	vdbtest.Link(t, dir, "/etc/init.d/app", "/opt/app/app.init")
+	vdbtest.Link(t, dir, "/etc/runlevels/default/app", "/etc/init.d/app")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath],
+		"/etc/systemd/system/app.service:2 names "+strayPath)
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "/etc/init.d/app:2 names "+leftover+"/one")
+}
+
+// Trigger: a whole file system is mounted at two places, as "mount --bind /usr /srv/chroot/usr" with /usr on its own
+// partition: the mount table tells the root "/" for both. A process or a service that uses a file by the path of the
+// other mount uses it all the same.
+func TestRemoveRefusesWhatIsUsedWhereAnotherMountOfTheFileSystemShowsIt(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	cfg := tree.config(t)
+	dir := tree.root.Dir()
+
+	cfg.MountInfo = lostfilestest.MountInfo(t, "22 1 0:21 / / rw - ext4 /dev/root rw\n"+
+		"23 22 0:22 / "+dir+" rw - ext4 /dev/sdc1 rw\n"+
+		"40 23 8:5 / "+dir+"/usr rw - ext4 /dev/sda5 rw\n"+
+		"41 23 8:5 / "+dir+"/srv/chroot/usr rw - ext4 /dev/sda5 rw\n")
+	scanner, seen := lostInfo(t, cfg)
+
+	for name, target := range map[string]string{
+		selfNamespace:          hostNamespace,
+		daemonProc + "/ns/mnt": hostNamespace,
+		daemonProc + "/exe":    daemonPath,
+		daemonProc + "/fd/3":   "/srv/chroot" + leftover + "/sub/two",
+	} {
+		vdbtest.Link(t, dir, name, target)
+	}
+
+	vdbtest.File(t, dir, daemonProc+"/comm", "daemond\n")
+
+	refusedAsUsed(t, scanner, tree.root, leftover, seen[leftover], "held open by daemond (pid 110)")
+}
+
+// Trigger: a link of the init system leads to its script through another link, as those of alternatives do: only the
+// first target was looked at.
+func TestRemoveRefusesWhatServicesLinkThroughOtherLinks(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Link(t, dir, "/etc/alternatives/stray", strayPath)
+	vdbtest.Link(t, dir, "/etc/init.d/stray", "/etc/alternatives/stray")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath],
+		"/etc/init.d/stray links to /etc/alternatives/stray")
+}
+
+// lock takes every permission off the file or the directory name until the test ends.
+func lock(t *testing.T, name string) {
+	t.Helper()
+
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(name, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		err := os.Chmod(name, info.Mode().Perm())
+		if err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// Trigger: a script of /etc/local.d that only root reads, while a user deletes an own file that it names, or a file of
+// the init system on a damaged disk, or the exports of the NFS server or the swap files: what cannot be read may name
+// the path.
+func TestRemoveNeedsTheFilesOfTheServices(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	for _, name := range []string{
+		"/etc/local.d/stray.start", "/etc/systemd/system/stray.service.d", "/var/lib/nfs/etab", swapsFile,
+	} {
+		tree := newFixture(t)
+
+		for _, file := range []string{
+			"/etc/local.d/stray.start", "/etc/systemd/system/stray.service.d/run.conf", "/var/lib/nfs/etab", swapsFile,
+		} {
+			vdbtest.File(t, tree.root.Dir(), file, "")
+		}
+
+		scanner, seen := lostInfo(t, tree.config(t))
+
+		lock(t, tree.root.Host(name))
+
+		_, err := scanner.Remove(t.Context(), strayPath, seen[strayPath])
+		if !errors.Is(err, lostfiles.ErrUnchecked) || !exists(t, tree.root, strayPath) {
+			t.Errorf("%s unreadable: Remove(%s) = %v; want ErrUnchecked and the file kept", name, strayPath, err)
+		}
+	}
+}
+
+// Trigger: /etc/fstab names a swap file that is off, the image or the directory of a mount with noauto, or the
+// credentials of a share, under OpenRC or in the tree of --root: nothing uses the file now, and the next boot or mount
+// fails without it. On a running systemd, the units that its generator writes from fstab already keep it.
+func TestRemoveRefusesWhatFstabNames(t *testing.T) {
+	t.Parallel()
+
+	for line, reason := range map[string]string{
+		strayPath + " none swap sw 0 0":                                   strayPath,
+		strayPath + " /mnt/image ext4 loop,noauto 0 0":                    strayPath,
+		"//192.0.2.1/data /mnt/data cifs noauto,credentials=" + strayPath: strayPath,
+		"# " + strayPath + " none swap sw 0 0":                            "",
+	} {
+		tree := newFixture(t)
+		vdbtest.File(t, tree.root.Dir(), lostfiles.FstabFile, "/dev/sda2 / ext4 defaults 0 1\n"+line+"\n")
+
+		scanner, seen := lostInfo(t, tree.config(t))
+
+		if reason != "" {
+			refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "/etc/fstab:2 names "+reason)
+
+			continue
+		}
+
+		_, err := scanner.Remove(t.Context(), strayPath, seen[strayPath])
+		if err != nil {
+			t.Errorf("%s: Remove(%s) = %v; want it deleted", line, strayPath, err)
+		}
+	}
 }

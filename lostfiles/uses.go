@@ -85,7 +85,22 @@ func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, 
 	shown := append([]string{name}, s.aliases(mounts, name)...)
 
 	for _, other := range shown {
-		reasons = append(reasons, kernelUses(s.cfg.Root, other)...)
+		kernel, err := kernelUses(s.cfg.Root, other)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w: %w", name, ErrUnchecked, err)
+		}
+
+		reasons = append(reasons, kernel...)
+
+		// A swap file that is off or an image that is not mounted: the next boot needs it.
+		mounted, err := namedIn(s.cfg.Root, FstabFile, other)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w: %w", name, ErrUnchecked, err)
+		}
+
+		if mounted != "" {
+			reasons = append(reasons, mounted)
+		}
 	}
 
 	reasons = append(reasons, s.heldReasons(shown, isDir)...)
@@ -95,7 +110,11 @@ func (s *Scanner) uses(ctx context.Context, name string, isDir bool) ([]string, 
 	known := map[service]string{}
 
 	for _, other := range shown {
-		used, idle := s.initUses(ctx, other, known)
+		used, idle, err := s.initUses(ctx, other, known)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w: %w", name, ErrUnchecked, err)
+		}
+
 		reasons = append(reasons, used...)
 		unused = append(unused, idle...)
 	}
@@ -189,21 +208,36 @@ func (s *Scanner) descriptorDetail(pid int, names []string, isDir bool) string {
 	return detail
 }
 
-// aliases are the other paths of the tree where bind mounts of mounts show name, below the directories they show.
+// aliases are the other paths of the tree where mounts show name: a bind mount of a directory that holds it, or
+// another mount of its whole file system.
 func (s *Scanner) aliases(mounts []Mount, name string) []string {
+	host := s.cfg.Root.Host(name)
+
+	var holder *Mount
+
+	// A later mount on the same point hides the earlier one.
+	for position, mount := range mounts {
+		if fsroot.Within(host, mount.Point) && (holder == nil || len(mount.Point) >= len(holder.Point)) {
+			holder = &mounts[position]
+		}
+	}
+
+	if holder == nil {
+		return nil
+	}
+
 	var aliases []string
 
+	inside := path.Join(holder.Root, strings.TrimPrefix(host, holder.Point))
+
 	for _, mount := range mounts {
-		source, bound := bindSource(mounts, mount)
-		if !bound {
+		if mount.Device != holder.Device || !fsroot.Within(inside, mount.Root) {
 			continue
 		}
 
-		source, sourceInTree := s.cfg.Root.Inside(source)
-		target, targetInTree := s.cfg.Root.Inside(mount.Point)
-
-		if sourceInTree && targetInTree && source != name && fsroot.Within(name, source) {
-			aliases = append(aliases, path.Join(target, strings.TrimPrefix(name, source)))
+		alias, inTree := s.cfg.Root.Inside(path.Join(mount.Point, strings.TrimPrefix(inside, mount.Root)))
+		if inTree && alias != name {
+			aliases = append(aliases, alias)
 		}
 	}
 
@@ -277,12 +311,34 @@ func bindSource(mounts []Mount, bind Mount) (string, bool) {
 
 // kernelUses tells the active swap files, the files behind loop devices and the directories that the NFS server
 // exports that are name or below it: the kernel holds them without a descriptor that /proc shows. Deleting a swap
-// file fails, and would stop a directory half deleted; an export would go from under its clients.
-func kernelUses(root *fsroot.Root, name string) []string {
-	reasons := nfsUses(root, name)
+// file fails, and would stop a directory half deleted; an export would go from under its clients. What tells them but
+// cannot be read is an error.
+func kernelUses(root *fsroot.Root, name string) ([]string, error) {
+	var reasons []string
 
-	// /proc/swaps escapes the path as the mount table does; a partition has the type "partition".
-	for line := range strings.Lines(string(readSmall(root, procDir+"/swaps", smallLimit))) {
+	for _, uses := range []func(*fsroot.Root, string) ([]string, error){nfsUses, swapUses, loopUses} {
+		found, err := uses(root, name)
+		if err != nil {
+			return nil, err
+		}
+
+		reasons = append(reasons, found...)
+	}
+
+	return reasons, nil
+}
+
+// swapUses tells the active swap files that are name or below it. /proc/swaps escapes the path as the mount table
+// does; a partition has the type "partition".
+func swapUses(root *fsroot.Root, name string) ([]string, error) {
+	swaps, err := readPresent(root, procDir+"/swaps", smallLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	var reasons []string
+
+	for line := range strings.Lines(string(swaps)) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[1] != "file" {
 			continue
@@ -294,24 +350,56 @@ func kernelUses(root *fsroot.Root, name string) []string {
 		}
 	}
 
-	entries, err := root.ReadDir(sysBlock)
+	return reasons, nil
+}
+
+// loopUses tells the files behind loop devices that are name or below it.
+func loopUses(root *fsroot.Root, name string) ([]string, error) {
+	entries, err := readDirPresent(root, sysBlock)
 	if err != nil {
-		return reasons
+		return nil, err
 	}
+
+	var reasons []string
 
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), "loop") {
 			continue
 		}
 
-		file := strings.TrimSuffix(string(readSmall(root, path.Join(sysBlock, entry.Name(), "loop/backing_file"),
-			smallLimit)), "\n")
+		backing, err := readPresent(root, path.Join(sysBlock, entry.Name(), "loop/backing_file"), smallLimit)
+		if err != nil {
+			return nil, err
+		}
+
+		file := strings.TrimSuffix(string(backing), "\n")
 		if strings.HasPrefix(file, "/") && fsroot.Within(inTree(root, file), name) {
 			reasons = append(reasons, subject(inTree(root, file), name)+" backs /dev/"+entry.Name())
 		}
 	}
 
-	return reasons
+	return reasons, nil
+}
+
+// readPresent is readSmall for what tells whether the system uses a path: a file that is missing tells of no use, but
+// one that cannot be read is an error, since it may tell one.
+func readPresent(root *fsroot.Root, name string, limit int64) ([]byte, error) {
+	content, err := root.ReadFileLimit(name, limit)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	return content, err
+}
+
+// readDirPresent lists the directory name as readPresent reads a file.
+func readDirPresent(root *fsroot.Root, name string) ([]fs.DirEntry, error) {
+	entries, err := root.ReadDir(name)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENOTDIR) {
+		return nil, nil
+	}
+
+	return entries, err
 }
 
 // inTree is the path within root of file, a path of the running system as the kernel tells it, or file itself when
@@ -326,13 +414,20 @@ func inTree(root *fsroot.Root, file string) string {
 
 // nfsUses tells the directories that the NFS server exports that are name or below it, once each. The kernel and
 // nfs-utils escape their paths as the mount table does.
-func nfsUses(root *fsroot.Root, name string) []string {
+func nfsUses(root *fsroot.Root, name string) ([]string, error) {
+	kernel, kernelErr := readPresent(root, nfsExports, mapsLimit)
+	table, tableErr := readPresent(root, nfsTable, mapsLimit)
+
+	err := errors.Join(kernelErr, tableErr)
+	if err != nil {
+		return nil, err
+	}
+
 	var reasons []string
 
 	seen := map[string]bool{}
 
-	for line := range strings.Lines(string(slices.Concat(readSmall(root, nfsExports, mapsLimit),
-		readSmall(root, nfsTable, mapsLimit)))) {
+	for line := range strings.Lines(string(slices.Concat(kernel, table))) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
 			continue
@@ -347,7 +442,7 @@ func nfsUses(root *fsroot.Root, name string) []string {
 		reasons = append(reasons, subject(inTree(root, exported), name)+" is exported by the NFS server")
 	}
 
-	return reasons
+	return reasons, nil
 }
 
 // initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
@@ -375,8 +470,9 @@ func initDirs() []initDir {
 // initUses tells the files of OpenRC and systemd that name name, or a path below it, and their links that lead
 // there, as that of a runlevel to an init script: a service needs it, under either init system. A file that is
 // name, or below it, goes with it. Those of a service that neither runs nor starts, as idle tells with known, come
-// apart as unused: they keep nothing, but whoever starts the service again needs the path back.
-func (s *Scanner) initUses(ctx context.Context, name string, known map[service]string) ([]string, []string) {
+// apart as unused: they keep nothing, but whoever starts the service again needs the path back. A file that cannot be
+// read is an error, since it may name name.
+func (s *Scanner) initUses(ctx context.Context, name string, known map[service]string) ([]string, []string, error) {
 	var used, unused []string
 
 	seen := map[string]bool{}
@@ -390,7 +486,12 @@ func (s *Scanner) initUses(ctx context.Context, name string, known map[service]s
 
 		seen[resolved] = true
 
-		for _, use := range initDirUses(s.cfg.Root, resolved, name, initDepth) {
+		uses, err := initDirUses(s.cfg.Root, resolved, name, initDepth)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		for _, use := range uses {
 			svc, served := serviceOf(dir, resolved, use.file)
 
 			why := ""
@@ -406,14 +507,14 @@ func (s *Scanner) initUses(ctx context.Context, name string, known map[service]s
 		}
 	}
 
-	return used, unused
+	return used, unused, nil
 }
 
 // initDirUses tells which files of dir, and of its directories depth levels below, name name.
-func initDirUses(root *fsroot.Root, dir, name string, depth int) []initUse {
-	entries, err := root.ReadDir(dir)
+func initDirUses(root *fsroot.Root, dir, name string, depth int) ([]initUse, error) {
+	entries, err := readDirPresent(root, dir)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	var uses []initUse
@@ -421,37 +522,102 @@ func initDirUses(root *fsroot.Root, dir, name string, depth int) []initUse {
 	for _, entry := range entries {
 		file := path.Join(dir, entry.Name())
 
+		var (
+			found []initUse
+			err   error
+		)
+
 		switch {
 		case fsroot.Within(file, name):
 		case entry.Type()&fs.ModeSymlink != 0:
-			target, err := root.Readlink(file)
-			if err == nil && fsroot.Within(pkgdb.LinkTarget(root, file, target), name) {
-				uses = append(uses, initUse{file: file, reason: file + " links to " + target})
-			}
+			found, err = initLinkUses(root, file, name)
 		case entry.IsDir():
 			if depth > 0 {
-				uses = append(uses, initDirUses(root, file, name, depth-1)...)
+				found, err = initDirUses(root, file, name, depth-1)
 			}
 		case entry.Type().IsRegular():
-			reason := namedIn(root, file, name)
-			if reason != "" {
-				uses = append(uses, initUse{file: file, reason: reason})
-			}
+			found, err = initFileUses(root, file, name)
 		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		uses = append(uses, found...)
 	}
 
-	return uses
+	return uses, nil
+}
+
+// initLinkUses tells how file, a link in one of initDirs, uses name: it leads there, or to a file that names it, as
+// the link that "systemctl link" makes to a unit kept elsewhere. A file of initDirs is read where it is.
+func initLinkUses(root *fsroot.Root, file, name string) ([]initUse, error) {
+	target, err := root.Readlink(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	uses := []initUse{{file: file, reason: file + " links to " + target}}
+
+	linked := pkgdb.LinkTarget(root, file, target)
+	if fsroot.Within(linked, name) {
+		return uses, nil
+	}
+
+	resolved, err := root.Realpath(file)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, fsroot.ErrLoop):
+		// A link that leads nowhere names nothing.
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case fsroot.Within(resolved, name):
+		return uses, nil
+	case slices.ContainsFunc(initDirs(), func(dir initDir) bool {
+		resolvedDir := root.RealDir(dir.path)
+
+		return fsroot.Within(linked, resolvedDir) || fsroot.Within(resolved, resolvedDir)
+	}):
+		return nil, nil
+	}
+
+	info, err := root.Lstat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, err
+	}
+
+	return initFileUses(root, file, name)
+}
+
+// initFileUses tells how file, a script, a unit or their settings, names name.
+func initFileUses(root *fsroot.Root, file, name string) ([]initUse, error) {
+	reason, err := namedIn(root, file, name)
+	if err != nil || reason == "" {
+		return nil, err
+	}
+
+	return []initUse{{file: file, reason: reason}}, nil
 }
 
 // namedIn tells the first line of file that names name, or a path below it, as "file:line names path", and how many
 // more do; or is empty. Comments, the lines that start with "#" or ";", name nothing.
-func namedIn(root *fsroot.Root, file, name string) string {
+func namedIn(root *fsroot.Root, file, name string) (string, error) {
+	content, err := readPresent(root, file, maxInitFile)
+	if err != nil {
+		return "", err
+	}
+
 	var (
 		first        string
 		number, more int
 	)
 
-	for line := range strings.Lines(string(readSmall(root, file, maxInitFile))) {
+	for line := range strings.Lines(string(content)) {
 		number++
 
 		text := strings.TrimSpace(line)
@@ -475,11 +641,11 @@ func namedIn(root *fsroot.Root, file, name string) string {
 
 	switch more {
 	case 0:
-		return first
+		return first, nil
 	case 1:
-		return first + " (and 1 more line)"
+		return first + " (and 1 more line)", nil
 	default:
-		return first + " (and " + strconv.Itoa(more) + " more lines)"
+		return first + " (and " + strconv.Itoa(more) + " more lines)", nil
 	}
 }
 
