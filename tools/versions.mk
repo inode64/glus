@@ -1,7 +1,7 @@
 # Analysis tools are installed locally by make tools, never into the runtime module.
 GOLANGCI_VERSION := v2.16.0
 GOVULNCHECK_VERSION := v1.11.0
-NILAWAY_VERSION := v0.0.0-20261228022306-5a29d8c0e87c
+NILAWAY_VERSION := v0.0.0-20261228185734-f5f3f0eff7a5
 GOTOOLS_VERSION := v0.54.0
 GITLEAKS_VERSION := v8.30.1
 ACTIONLINT_VERSION := v1.7.12
