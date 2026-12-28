@@ -246,7 +246,7 @@ func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb
 
 	for _, packages := range owners {
 		for _, pkg := range packages {
-			slots[pkg.CPV.CP()+":"+pkg.Slot.Main] = struct{}{}
+			slots[pkg.SlotAtom()] = struct{}{}
 		}
 	}
 

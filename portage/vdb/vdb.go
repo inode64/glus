@@ -55,6 +55,16 @@ func (p Package) Match() atom.Match {
 	return atom.Match{CPV: p.CPV, Slot: p.Slot, Repo: p.Repo}
 }
 
+// SlotAtom is the atom of the slot of the package, as "dev-lang/python:3.12", or of the package when the database does
+// not say its slot.
+func (p Package) SlotAtom() string {
+	if p.Slot.Main == "" {
+		return p.CPV.CP()
+	}
+
+	return p.CPV.CP() + ":" + p.Slot.Main
+}
+
 // ByCP groups pkgs by their category and name, in the order of pkgs.
 func ByCP(pkgs []Package) map[string][]Package {
 	grouped := map[string][]Package{}

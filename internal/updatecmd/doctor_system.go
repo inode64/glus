@@ -255,7 +255,7 @@ func (o *oldSlot) selectedBy(world []atom.Dep, slots []vdb.Package) bool {
 
 // words tell the slot, its version and what keeps it installed, and whether something does.
 func (o *oldSlot) words() (string, bool) {
-	item := o.pkg.CPV.CP() + ":" + o.pkg.Slot.Main + " (" + o.pkg.CPV.VR() + "): "
+	item := o.pkg.SlotAtom() + " (" + o.pkg.CPV.VR() + "): "
 
 	switch {
 	case o.selected:

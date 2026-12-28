@@ -17,7 +17,7 @@ func (c *Checker) includeReverseRebuilds(ctx context.Context, results []Result, 
 	seen := make(map[string]bool, len(results))
 
 	for _, result := range results {
-		seen[result.CP+":"+result.Slot] = true
+		seen[result.SlotAtom()] = true
 	}
 
 	for _, pkg := range c.installed {
@@ -26,7 +26,7 @@ func (c *Checker) includeReverseRebuilds(ctx context.Context, results []Result, 
 			return nil, fmt.Errorf("check reverse rebuilds: %w", err)
 		}
 
-		key := pkg.CPV.CP() + ":" + pkg.Slot.Main
+		key := pkg.SlotAtom()
 		if seen[key] || !c.hasChangedProvider(pkg, view, withBdeps) {
 			continue
 		}

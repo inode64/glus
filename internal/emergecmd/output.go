@@ -114,7 +114,7 @@ func buildTime(total string) string {
 
 // writeText writes a result, with cell, how long building it takes, after its status.
 func (o *output) writeText(result update.Result, cell string) error {
-	head := []string{"[" + letters(result.Status) + "]", cell + target(result), versions(result)}
+	head := []string{"[" + letters(result.Status) + "]", cell + result.SlotAtom(), versions(result)}
 
 	words := make([]string, 0, len(head)+len(result.Labels))
 	words = append(words, head...)
@@ -141,15 +141,6 @@ func (o *output) writeText(result update.Result, cell string) error {
 	_, err := o.out.WriteString(strings.Join(lines, "\n") + "\n")
 
 	return wrap(err)
-}
-
-// target is the package and slot of a result.
-func target(result update.Result) string {
-	if result.Slot == "" {
-		return result.CP
-	}
-
-	return result.CP + ":" + result.Slot
 }
 
 // versions tells the installed version and the one emerge would install, or why there is none.

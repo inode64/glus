@@ -96,7 +96,7 @@ func slotItems(broken []revdep.Broken, owners map[string][]vdb.Package, targets 
 		}
 
 		for _, pkg := range owners[file.Path] {
-			slot := pkg.CPV.CP() + ":" + pkg.Slot.Main
+			slot := pkg.SlotAtom()
 			bySlot[slot] = append(bySlot[slot], file)
 			installed[slot] = pkg.CPV.String()
 		}

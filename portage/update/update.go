@@ -81,6 +81,15 @@ type Result struct {
 	Unread bool
 }
 
+// SlotAtom is the atom of the slot of the result, as "dev-lang/python:3.12", or of its package without a slot.
+func (r Result) SlotAtom() string {
+	if r.Slot == "" {
+		return r.CP
+	}
+
+	return r.CP + ":" + r.Slot
+}
+
 // Checker compares installed packages with the repositories.
 type Checker struct {
 	cfg     *config.Config
@@ -210,7 +219,7 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 		}
 
 		for _, result := range c.checkTarget(item) {
-			key := result.CP + ":" + result.Slot + ":" + result.Status.String()
+			key := result.SlotAtom() + " " + result.Status.String()
 			if !done[key] {
 				result.Unread = c.unread[result.CP]
 				done[key] = true
@@ -628,7 +637,7 @@ func Installable(results []Result) ([]string, []string) {
 	var targets, warnings []string
 
 	for _, result := range results {
-		target := result.CP + ":" + result.Slot
+		target := result.SlotAtom()
 
 		switch {
 		case result.Best != nil || result.Unread:

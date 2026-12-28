@@ -232,22 +232,13 @@ func exclude(checker *update.Checker, packages []vdb.Package, words []string) ([
 
 		matched, _ := cli.Select(checker.Installed(), deps)
 		for _, pkg := range matched {
-			names = append(names, slotAtom(pkg))
+			names = append(names, pkg.SlotAtom())
 		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(packages), func(pkg vdb.Package) bool {
 		return slices.ContainsFunc(excluded, func(dep atom.Dep) bool { return dep.Matches(pkg.Match()) })
 	}), names, nil
-}
-
-// slotAtom names the slot of pkg, without its version.
-func slotAtom(pkg vdb.Package) string {
-	if pkg.Slot.Main == "" {
-		return pkg.CPV.CP()
-	}
-
-	return pkg.CPV.CP() + ":" + pkg.Slot.Main
 }
 
 // binaryRecipe tells whether the name of pkg says that it installs prebuilt files.

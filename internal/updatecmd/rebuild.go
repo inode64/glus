@@ -85,7 +85,7 @@ func (j *job) installedSlots(installed []vdb.Package, categories []string) ([]st
 	for _, pkg := range installed {
 		if slices.Contains(categories, pkg.CPV.Category) {
 			found[pkg.CPV.Category] = true
-			slots = append(slots, pkg.CPV.CP()+":"+pkg.Slot.Main)
+			slots = append(slots, pkg.SlotAtom())
 		}
 	}
 
