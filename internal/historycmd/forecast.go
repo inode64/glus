@@ -109,15 +109,21 @@ func follow(root *fsroot.Root, sys host, since time.Time, building []string) (Pr
 		}
 	}
 
-	for _, action := range unfinished(log.Unfinished, options{}, sys.now) {
-		if !action.Started.Before(since) &&
-			(view.mayRun(action) || slices.Contains(building, action.CPV.String())) {
-			report := reportRunning(action, log.Actions, sys.now)
-			progress.Running = append(progress.Running, describeProgress(action, report))
+	latest := unfinished(log.Unfinished, options{}, sys.now)
 
-			if action.Kind == emergelog.Merge {
-				running[report.Package] = report
-			}
+	for _, action := range log.Unfinished {
+		// Two slots of a package may build at once, and only what emerge tells of its builds has both.
+		runs := action.Kind == emergelog.Merge && slices.Contains(building, action.CPV.String()) ||
+			slices.Contains(latest, action) && view.mayRun(action)
+		if !runs || action.Started.Before(since) {
+			continue
+		}
+
+		report := reportRunning(action, log.Actions, sys.now)
+		progress.Running = append(progress.Running, describeProgress(action, report))
+
+		if action.Kind == emergelog.Merge {
+			running[report.Package] = report
 		}
 	}
 

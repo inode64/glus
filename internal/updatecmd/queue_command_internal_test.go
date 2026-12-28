@@ -94,6 +94,30 @@ func TestQueueTellsWhatAQuietBuildBuilds(t *testing.T) {
 	)
 }
 
+// With --jobs, two slots of a package may build at once, as those of dev-lang/python.
+func TestQueueTellsTwoSlotsThatBuildAtOnce(t *testing.T) {
+	t.Parallel()
+
+	skips := ""
+	fix, log := buildingRun(t, &skips)
+	fix.write(t, log, `[ebuild     U  ] dev-lang/slow-3.1:3::gentoo [3.0:3::gentoo] 0 KiB
+[ebuild     U  ] dev-lang/slow-4.1:4::gentoo [4.0:4::gentoo] 0 KiB
+>>> Emerging (1 of 2) dev-lang/slow-3.1::gentoo
+>>> Emerging (2 of 2) dev-lang/slow-4.1::gentoo
+`)
+
+	err := os.WriteFile(filepath.Join(fix.sys.root, emergeLog), fmt.Appendf(nil,
+		"%[1]d:  >>> emerge (1 of 2) dev-lang/slow-3.1 to /\n%[1]d:  >>> emerge (2 of 2) dev-lang/slow-4.1 to /\n",
+		time.Now().Add(-20*time.Second).Unix()), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.show(t, showQueue)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, slowBuild+"  for 2", "dev-lang/slow-4.1  for 2")
+}
+
 func TestQueueTellsTheRunWhatToSkip(t *testing.T) {
 	t.Parallel()
 
