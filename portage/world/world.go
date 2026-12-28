@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 	"slices"
 	"strings"
 
@@ -186,6 +185,8 @@ func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
 		reason, removable, checkErr := c.entry(text)
 		if checkErr != nil {
 			c.report.Problems = append(c.report.Problems, text+": "+checkErr.Error())
+		} else if reason == "" && !config.InWorldFile(name, text) {
+			reason = "not selected: Portage reads the packages from world and the sets from world_sets; retained"
 		}
 
 		if reason != "" {
@@ -224,14 +225,6 @@ func (c *checker) entry(text string) (string, bool, error) {
 }
 
 func (c *checker) available(dep atom.Dep) (string, bool, error) {
-	// MatchingEbuilds ignores unreadable package directories; distinguish them from absent packages here.
-	for _, repository := range c.cfg.Repos().Repos() {
-		_, err := c.root.ReadDir(path.Join(repository.Location, dep.Category, dep.Name))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", false, err
-		}
-	}
-
 	// An ebuild without a current cache entry, as in a repository without md5-cache that only its builds fill,
 	// leaves the visibility of the selection unknown. It does not make the review incomplete: the selection is
 	// installed, so it is retained whatever its visibility, and no repair depends on it.

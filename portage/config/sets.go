@@ -117,18 +117,18 @@ func (c *Config) setMembers(name string) ([]line, error) {
 			{text: setPrefix + SetSystem, source: "", number: 0},
 		}, nil
 	case SetSelected:
-		packages, err := readSetFile(c.root, WorldFile)
+		packages, err := readWorldFile(c.root, WorldFile)
 		if err != nil {
 			return nil, err
 		}
 
-		sets, err := readSetFile(c.root, WorldSetsFile)
+		sets, err := readWorldFile(c.root, WorldSetsFile)
 
 		return append(packages, sets...), err
 	case SetSelectedPackages:
-		return readSetFile(c.root, WorldFile)
+		return readWorldFile(c.root, WorldFile)
 	case SetSelectedSets:
-		return readSetFile(c.root, WorldSetsFile)
+		return readWorldFile(c.root, WorldSetsFile)
 	case SetSystem:
 		return c.systemSet, nil
 	case SetProfile:
@@ -170,10 +170,23 @@ func readSetFile(root *fsroot.Root, name string) ([]line, error) {
 	return lines, nil
 }
 
+// InWorldFile reports whether Portage takes entry from the file name, WorldFile or WorldSetsFile: a set from the
+// second alone, and a package from the first alone.
+func InWorldFile(name, entry string) bool {
+	return strings.HasPrefix(entry, setPrefix) == (name == WorldSetsFile)
+}
+
+// readWorldFile reads the entries of WorldFile or WorldSetsFile that Portage takes from it.
+func readWorldFile(root *fsroot.Root, name string) ([]line, error) {
+	lines, err := readSetFile(root, name)
+
+	return slices.DeleteFunc(lines, func(item line) bool { return !InWorldFile(name, item.text) }), err
+}
+
 // Selected are the atoms and set names that the file name of root lists, as WorldFile and WorldSetsFile do, read
 // as Set reads them.
 func Selected(root *fsroot.Root, name string) ([]string, error) {
-	lines, err := readSetFile(root, name)
+	lines, err := readWorldFile(root, name)
 
 	selected := make([]string, 0, len(lines))
 	for _, item := range lines {

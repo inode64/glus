@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -235,7 +236,7 @@ func TestRepairRespectsLocksCancellationAndSymlinks(t *testing.T) {
 func TestRepairKeepsAnEntryWithANote(t *testing.T) {
 	t.Parallel()
 
-	const selection = kept + " needed by hand\n" + kept + ":0\t; note\n@custom of ours\n"
+	const selection = kept + " needed by hand\n" + kept + ":0\t; note\n"
 
 	tree := portagetest.New(t)
 	tree.Installed(kept+"-1", "0", nil)
@@ -261,5 +262,60 @@ func TestRepairKeepsAnEntryWithANote(t *testing.T) {
 		if setErr != nil || len(deps) == 0 || deps[0].Text != kept {
 			t.Errorf("@%s = %v, %v; want %s", set, deps, setErr, kept)
 		}
+	}
+}
+
+// TestAnEntryInTheFileOfTheOthersIsNotSelected has a set in world and a package in world_sets, as someone who edits
+// the files by hand may write them. Portage passes over both, so emerge --depclean removes what they name, and a
+// review that calls them clean hides it. They stay in the files: whoever wrote them wanted them selected.
+func TestAnEntryInTheFileOfTheOthersIsNotSelected(t *testing.T) {
+	t.Parallel()
+
+	const (
+		packages = kept + "\n@custom\n"
+		sets     = "app-misc/other\n@empty\n"
+	)
+
+	tree := portagetest.New(t)
+
+	for _, cp := range []string{kept, "app-misc/other", "app-misc/custom"} {
+		tree.Installed(cp+"-1", "0", nil)
+		tree.Ebuild(portagetest.Main, cp+"-1", map[string]string{keywords: stable})
+	}
+
+	tree.File(config.WorldFile, packages)
+	tree.File(config.WorldSetsFile, sets)
+	tree.File("/etc/portage/sets/custom", "app-misc/custom\n")
+	tree.File("/etc/portage/sets/empty", "")
+
+	report, err := world.Review(t.Context(), tree.Root(), true)
+	if err != nil || len(report.Problems) != 0 {
+		t.Fatalf("repair: %+v, %v", report, err)
+	}
+
+	told := make([]string, 0, len(report.Findings))
+
+	for _, finding := range report.Findings {
+		told = append(told, finding.Entry)
+
+		if finding.Removable || finding.Removed || !strings.Contains(finding.Reason, "not selected") {
+			t.Errorf("finding %+v; want an entry that is not selected, retained", finding)
+		}
+	}
+
+	if want := []string{"@custom", "app-misc/other"}; !slices.Equal(told, want) {
+		t.Errorf("entries told: %q; want %q", told, want)
+	}
+
+	assertFile(t, tree, packages)
+
+	cfg, err := config.Load(tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deps, err := cfg.Set(config.SetSelected)
+	if err != nil || len(deps) != 1 || deps[0].Text != kept {
+		t.Errorf("@selected = %v, %v; want %s alone", deps, err, kept)
 	}
 }
