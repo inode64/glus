@@ -355,9 +355,9 @@ func (j *job) clientPackages() ([]string, bool) {
 	for _, destination := range fields(j.set.clients) {
 		host := machine{destination: destination}
 
-		// find follows a link that it gets as its argument only when a slash ends it.
+		// A category or a package may be a link to a directory elsewhere, which find follows with -L.
 		list, status := j.read(
-			host.argv("find", vdb.DatabaseDir+"/", "-mindepth", "2", "-maxdepth", "2", "-type", "d"), 0,
+			host.argv("find", "-L", vdb.DatabaseDir+"/", "-mindepth", "2", "-maxdepth", "2", "-type", "d"), 0,
 		)
 		packages := installedIn(list)
 

@@ -2,6 +2,7 @@ package updatecmd
 
 import (
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
@@ -46,7 +47,7 @@ printf '%s: %s\n' "$dest" "$*" >>"$FAKES/remote"
 [ ! -f "$FAKES/client.sh" ] || . "$FAKES/client.sh"
 case "$*" in
 /usr/local/sbin/keeps) exit 1 ;;
-"find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
+"find -L /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/app-misc/both-2\n/var/db/pkg/nope\n' ;;
 "awk "*) printf 'share /usr/portage nfs defaults\nshare /home ext4 defaults\n' ;;
 "mountpoint "*) exit 32 ;;
 "command -v sermoctl") exit 1 ;;
@@ -530,7 +531,7 @@ func TestTheHostKeepsThePackagesWhateverTheirNames(t *testing.T) {
 	root := fix.sys.root
 	vdbtest.Install(t, root, "app-misc/both-1", "0")
 	fix.write(t, "client.sh", `case "$*" in
-"find /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
+"find -L /var/db/pkg/ "*) printf '/var/db/pkg/app-misc/theirs-1\n/var/db/pkg/dev-libs/libsigc++-3.6.0\n'; exit 0 ;;
 esac`)
 	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
 
@@ -565,7 +566,7 @@ func TestTheHostCleansNothingWhenAClientTellsNoPackages(t *testing.T) {
 	assertStatus(t, got, refused)
 	assertContains(t, got.stderr, vm1+": unable to tell its installed packages", "Depclean skipped")
 	assertLacks(t, allCalls(t, fix), "--depclean", ecleanCall)
-	assertContains(t, fix.read(t, "remote"), "find /var/db/pkg/ -mindepth 2")
+	assertContains(t, fix.read(t, "remote"), "find -L /var/db/pkg/ -mindepth 2")
 }
 
 func TestRemoteWords(t *testing.T) {
@@ -595,5 +596,37 @@ func TestTheHostRemovesNothingItCannotCheck(t *testing.T) {
 		assertStatus(t, got, refused)
 		assertContains(t, got.stderr, test.want)
 		assertLacks(t, allCalls(t, fix), "--depclean =")
+	}
+}
+
+// A client whose /var/db/pkg/app-misc is a link to a directory elsewhere, as after moving a part of a full
+// /var. Its packages counted as not installed, and the host removed the binary packages that it builds for it.
+func TestTheHostKeepsThePackagesOfALinkedCategoryOfAClient(t *testing.T) {
+	t.Parallel()
+
+	fix := localDepclean(t, twoClients)
+	root := fix.sys.root
+	vdbtest.Install(t, root, "app-misc/both-1", "0")
+	vdbtest.Install(t, fix.dir+"/client", "dev-libs/whole-1", "0")
+	vdbtest.File(t, fix.dir, "/client/srv/pkg/theirs-1/CONTENTS", "")
+	vdbtest.Link(t, fix.dir, "/client/var/db/pkg/app-misc", "../../../srv/pkg")
+	// The client has a find of its own, below the directory that stands for its root.
+	fix.write(t, "client.sh", `case "$*" in "find "*) command=$*
+	eval "${command/\/var/$FAKES/client/var}"
+	exit ;;
+esac`)
+
+	find, err := exec.LookPath("find")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.link(t, "bin/find", find)
+	fix.behave(t, glusFn, `[ "$1 $2" != "eclean -e" ] || cat "$3" >>"$FAKES/excluded"`)
+
+	assertStatus(t, fix.run(t, colorOff, quietFlag), 0)
+
+	if excluded := fix.read(t, "excluded"); excluded != "app-misc/theirs\ndev-libs/whole\n" {
+		t.Errorf("excluded %q; want the packages of both categories", excluded)
 	}
 }
