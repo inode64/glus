@@ -415,8 +415,8 @@ func deviceNumbers(dev uint64) (uint64, uint64) {
 	return major, minor
 }
 
-// readRuns lists the runs of glus in dir, oldest first. The newest run that did not finish is running when a run
-// holds the lock.
+// readRuns lists the runs of glus in dir, oldest first. When a run holds the lock, it is the newest one, unless this
+// one finished and only has its notifications left: an older one that did not finish was killed.
 func readRuns(dir string, locked bool) ([]runRecord, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -449,14 +449,8 @@ func readRuns(dir string, locked bool) ([]runRecord, error) {
 		return cmp.Or(one.started.Compare(other.started), strings.Compare(one.dir, other.dir))
 	})
 
-	if locked {
-		for index := len(runs) - 1; index >= 0; index-- {
-			if !runs[index].finished {
-				runs[index].state = stateRunning
-
-				break
-			}
-		}
+	if last := len(runs) - 1; locked && last >= 0 && !runs[last].finished {
+		runs[last].state = stateRunning
 	}
 
 	return runs, nil

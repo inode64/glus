@@ -201,6 +201,21 @@ func TestStatusFindsTheRunInProgressWithoutTakingTheLock(t *testing.T) {
 	assertContains(t, fix.show(t, showLogs, "running", "1").stdout, "(running)\nBuilding\n")
 }
 
+// The run in progress has its summary, and sends its notifications: one that was killed long ago does not go on.
+func TestStatusDoesNotTellAnOldRunAsTheOneInProgress(t *testing.T) {
+	t.Parallel()
+
+	fix := commandFixture(t, updateCommand, "")
+	killed := runningRun(t, fix, time.Now().Add(-48*time.Hour))
+	ending := runningRun(t, fix, time.Now().Add(-time.Hour))
+	fix.write(t, filepath.Join("logs", ending, summaryTx), "GLUS on web1: success (exit 0)\nDuration: 59m58s\n")
+	holdLock(t, fix)
+
+	got := fix.show(t, showStatus)
+	assertStatus(t, got, cli.ExitFound)
+	assertLacks(t, got.stdout, killed)
+}
+
 func TestALockThatOneReadLeavesOutIsFound(t *testing.T) {
 	t.Parallel()
 
