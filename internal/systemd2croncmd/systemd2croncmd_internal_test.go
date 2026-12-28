@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -184,7 +185,7 @@ func checkTimes(t *testing.T, tests ...timesTest) {
 	for _, test := range tests {
 		fix := newFixture(t, test.cron, test.timer, plain)
 
-		status := exitBlocked
+		status := migration.ExitBlocked
 		if strings.Contains(test.want, "root") || strings.Contains(test.want, "; ") {
 			status = cli.ExitOK
 		}
@@ -349,8 +350,8 @@ func TestWhatCronCannotDo(t *testing.T) {
 		fix := newFixture(t, crontab.Vixie, nightly, service)
 		vdbtest.File(t, fix.dir, "/etc/vars", "A=1 # one\n")
 
-		got := fix.convert(t, exitBlocked)
-		contains(t, got, "\n  backup.timer: ", want, blockedText)
+		got := fix.convert(t, migration.ExitBlocked)
+		contains(t, got, "\n  backup.timer: ", want, migration.BlockedText)
 
 		if fix.text(t, backup) != none || !fix.enabled(link+"backup.timer") {
 			t.Errorf("%q: run() with something in the way changed the system", service)
@@ -365,7 +366,7 @@ func TestWhatCronCannotDo(t *testing.T) {
 		nightly + "\nUnit=multi-user.target": "starts multi-user.target, which is no service of the system",
 	} {
 		fix := newFixture(t, crontab.Vixie, timer, plain)
-		contains(t, fix.convert(t, exitBlocked), "\n  backup.timer: "+want+"\n")
+		contains(t, fix.convert(t, migration.ExitBlocked), "\n  backup.timer: "+want+"\n")
 	}
 }
 
@@ -417,7 +418,7 @@ func TestAFailureLeavesTheTimers(t *testing.T) {
 			fix.opts.systemctl = fakeprogram.Write(t, t.TempDir(), "systemctl", "[ $1 != "+step+" ]")
 		}
 
-		fix.convert(t, exitBlocked)
+		fix.convert(t, migration.ExitBlocked)
 
 		if !fix.enabled(link + "backup.timer") {
 			t.Errorf("a failure of %s disabled the timer", step)
@@ -450,7 +451,7 @@ func TestConvertUnderOpenRC(t *testing.T) {
 	}
 
 	fix.opts.cron = crontab.SystemdCron
-	contains(t, fix.convert(t, exitBlocked), "systemd-cron needs that systemd runs the system")
+	contains(t, fix.convert(t, migration.ExitBlocked), "systemd-cron needs that systemd runs the system")
 }
 
 // TestJobsOfTheTablesStay does not write again a job that the cron has, as after glus cron2systemd.
@@ -485,7 +486,7 @@ func TestTablesOfOthersStay(t *testing.T) {
 
 	contains(
 		t,
-		fix.convert(t, exitBlocked),
+		fix.convert(t, migration.ExitBlocked),
 		"Tables that glus did not write",
 		"\n  /etc/cron.d/backup, for backup.timer\n",
 		"\n  /etc/cron.d/a-b, for a.b.timer\n",
@@ -495,7 +496,7 @@ func TestTablesOfOthersStay(t *testing.T) {
 	fix.opts.pretend = true
 
 	got := fix.convert(t, cli.ExitOK)
-	if !strings.HasSuffix(got, pretendText) || fix.text(t, crontab.Dir+"/a-b") != none {
+	if !strings.HasSuffix(got, migration.PretendText) || fix.text(t, crontab.Dir+"/a-b") != none {
 		t.Errorf("run() with --pretend =\n%s", got)
 	}
 }
@@ -509,7 +510,7 @@ func TestTimersByName(t *testing.T) {
 		"[Service]\nProtectHome=yes\nPrivateTmp=no\nExecStart=/bin/trim %i\n")
 
 	fix.opts.timers = []string{"trim@all.timer", "none.timer"}
-	contains(t, fix.convert(t, exitBlocked), "Timers that the system does not have:\n  none.timer\n")
+	contains(t, fix.convert(t, migration.ExitBlocked), "Timers that the system does not have:\n  none.timer\n")
 
 	fix.opts.timers = fix.opts.timers[:1]
 	got := fix.convert(t, cli.ExitOK)
@@ -529,19 +530,20 @@ func TestFcronThatDoesNotReadTheTables(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	contains(t, fix.convert(t, exitBlocked), "which is not there", "\n  "+systab+"\n")
+	contains(t, fix.convert(t, migration.ExitBlocked), "which is not there", "\n  "+systab+"\n")
 }
 
 func TestLongCommands(t *testing.T) {
 	t.Parallel()
 
 	for cron, status := range map[string]int{
-		crontab.Fcron: exitBlocked, crontab.Vixie: exitBlocked, crontab.Dcron: exitBlocked, crontab.Cronie: cli.ExitOK,
+		crontab.Fcron: migration.ExitBlocked, crontab.Vixie: migration.ExitBlocked,
+		crontab.Dcron: migration.ExitBlocked, crontab.Cronie: cli.ExitOK,
 	} {
 		fix := newFixture(t, cron, nightly, plain+" "+strings.Repeat("x", 1000))
 
 		got := fix.convert(t, status)
-		if strings.Contains(got, cron+" takes no command so long") != (status == exitBlocked) {
+		if strings.Contains(got, cron+" takes no command so long") != (status == migration.ExitBlocked) {
 			t.Errorf("%s with a long command =\n%s", cron, got)
 		}
 	}

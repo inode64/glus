@@ -2,6 +2,7 @@
 package crontab
 
 import (
+	"errors"
 	"io/fs"
 	"path"
 	"slices"
@@ -24,6 +25,9 @@ const (
 	// Target starts the timers of systemd-cron.
 	Target = "cron.target"
 )
+
+// ErrNone tells that the system has none of those crons.
+var ErrNone = errors.New("no cron that glus knows is installed")
 
 // Written begins the units that glus cron2systemd writes. Their first line ends with ofCron and the name of the cron.
 const (

@@ -52,11 +52,6 @@ Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in 
 2 usage errors; 3 incomplete: the system could not be read; else the status of emerge.
 `
 
-const (
-	// exitBlocked tells that something is in the way of the conversion, or that a change failed.
-	exitBlocked = 1
-)
-
 var (
 	errUnit    = errors.New("--unit takes SERVICE=UNIT[,UNIT...], with the suffix of the units, such as .service")
 	errSkip    = errors.New("--skip takes the name of a service")

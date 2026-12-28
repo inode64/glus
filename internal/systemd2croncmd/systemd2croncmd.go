@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/internal/unitfile"
 )
 
@@ -40,13 +41,9 @@ Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in 
 2 usage errors; 3 incomplete: the system could not be read.
 `
 
-// exitBlocked tells that something is in the way of the conversion, or that a change failed.
-const exitBlocked = 1
-
 var (
 	errCron    = errors.New("--cron takes " + strings.Join(crontab.Names(), ", "))
 	errTimer   = errors.New("is no name of a timer")
-	errNone    = errors.New("no cron that glus knows is installed")
 	errMissing = errors.New("is not installed")
 	errSystemd = errors.New("systemd-cron needs that systemd runs the system")
 	errSeveral = errors.New("tell with --cron which cron runs the jobs, of")
@@ -131,7 +128,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	cron, err := choose(crontab.Installed(root), opts.cron, initsys.Systemd(root))
 	if err != nil {
-		return cli.Fail(stderr, command, err, exitBlocked)
+		return cli.Fail(stderr, command, err, migration.ExitBlocked)
 	}
 
 	work := &conversion{root: root, opts: opts, stdout: stdout, stderr: stderr, cron: cron}
@@ -168,7 +165,7 @@ func choose(installed []crontab.Cron, asked string, systemd bool) (crontab.Cron,
 
 	switch len(candidates) {
 	case 0:
-		return none, errNone
+		return none, crontab.ErrNone
 	case 1:
 		return candidates[0], nil
 	default:

@@ -14,6 +14,7 @@ import (
 	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -171,7 +172,7 @@ func TestPretendChangesNothing(t *testing.T) {
 	fix.opts.pretend = true
 
 	got := fix.convert(t, cli.ExitOK)
-	if !strings.HasSuffix(got, pretendText) || fix.text(t, backup+".timer") != none {
+	if !strings.HasSuffix(got, migration.PretendText) || fix.text(t, backup+".timer") != none {
 		t.Errorf("run() with --pretend =\n%s", got)
 	}
 }
@@ -363,7 +364,7 @@ func TestAFailureOfSystemctlLeavesTheCron(t *testing.T) {
 	fix.boot(t, "fcron")
 	fix.opts.systemctl = fakeprogram.Write(t, t.TempDir(), "systemctl", "[ $1 != restart ]")
 
-	got := fix.convert(t, exitBlocked)
+	got := fix.convert(t, migration.ExitBlocked)
 
 	_, err := os.Lstat(filepath.Join(fix.dir, multiUser, "fcron.service"))
 	if err != nil || !strings.Contains(got, "systemctl restart: exit status 1") {
@@ -377,10 +378,10 @@ func TestWhatIsInTheWay(t *testing.T) {
 	fix := newFixture(t, nightly+"%daily * 3-5 /opt/tidy\n")
 	fix.boot(t, "fcron", "fcron", "backup.sh")
 
-	got := fix.convert(t, exitBlocked)
+	got := fix.convert(t, migration.ExitBlocked)
 	for _, want := range []string{
 		"In the way: Lines that glus cannot follow", "\n  " + rootTable + ":2: runs once in each period",
-		"In the way: Jobs that fcron runs now", "\n  101 fcron\n  102 backup.sh\n", blockedText,
+		"In the way: Jobs that fcron runs now", "\n  101 fcron\n  102 backup.sh\n", migration.BlockedText,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("run() lacks %q:\n%s", want, got)
@@ -392,7 +393,7 @@ func TestWhatIsInTheWay(t *testing.T) {
 	}
 
 	fix.opts.pretend = true
-	if got = fix.convert(t, exitBlocked); !strings.HasSuffix(got, pretendText) {
+	if got = fix.convert(t, migration.ExitBlocked); !strings.HasSuffix(got, migration.PretendText) {
 		t.Errorf("run() with --pretend =\n%s", got)
 	}
 }
@@ -426,7 +427,7 @@ func TestInputOfAJob(t *testing.T) {
 
 	fix.table(t, crontab.Main, "0 1 * * * root /opt/send me:key%one\n", 0o600)
 
-	if got := fix.convert(t, exitBlocked); !strings.Contains(got, "not every user may see") {
+	if got := fix.convert(t, migration.ExitBlocked); !strings.Contains(got, "not every user may see") {
 		t.Errorf("run() with a private input =\n%s", got)
 	}
 }

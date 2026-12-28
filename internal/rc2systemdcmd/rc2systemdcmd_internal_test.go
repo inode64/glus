@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb"
@@ -410,8 +411,8 @@ func checkBlockers(t *testing.T, blockers map[string]blocker) {
 			before := fix.snapshot(t)
 
 			status, stdout, stderr := fix.run(t)
-			if status != exitBlocked || stderr != "" || !strings.Contains(stdout, test.want) ||
-				!strings.HasSuffix(stdout, blockedText) {
+			if status != migration.ExitBlocked || stderr != "" || !strings.Contains(stdout, test.want) ||
+				!strings.HasSuffix(stdout, migration.BlockedText) {
 				t.Errorf("run() = %d, stderr %q, stdout\n%s\nwant %q", status, stderr, stdout, test.want)
 			}
 
@@ -467,7 +468,7 @@ func TestMountsThatSystemdWouldWaitForAreInTheWay(t *testing.T) {
 			blocked := strings.Contains(stdout, "systemd would start in the emergency mode:\n  /srv (")
 
 			if blocked != (test.want != "") || !strings.Contains(stdout, test.want) ||
-				(status == exitBlocked) != blocked {
+				(status == migration.ExitBlocked) != blocked {
 				t.Errorf("run() = %d, stdout\n%s\nwant %q", status, stdout, test.want)
 			}
 		})
@@ -499,8 +500,8 @@ func TestPlanCountsBlockedMountsAndServicesButNotNotes(t *testing.T) {
 	fix.start(t, "default", "own")
 
 	status, stdout, stderr := fix.run(t)
-	if status != exitBlocked || stderr != "" ||
-		!strings.HasSuffix(stdout, "3 items block the conversion.\n"+pretendText) {
+	if status != migration.ExitBlocked || stderr != "" ||
+		!strings.HasSuffix(stdout, "3 items block the conversion.\n"+migration.PretendText) {
 		t.Errorf("run() = %d, stderr %q, stdout\n%s", status, stderr, stdout)
 	}
 }
@@ -578,11 +579,10 @@ func TestAnUpdateThatFailsLeavesTheConversionToBeRunAgain(t *testing.T) {
 	fix.opts.program = fakeprogram.Write(t, t.TempDir(), "emerge", "exit 0")
 
 	status, stdout, _ = fix.run(t)
-	if status != exitBlocked || !strings.Contains(stdout, "In the way: Services still without a unit:\n  upsd: ") ||
-		!strings.Contains(
-			stdout,
-			"In the way: systemd is not installed:\n",
-		) || !strings.HasSuffix(stdout, unreadyText) {
+	if status != migration.ExitBlocked ||
+		!strings.Contains(stdout, "In the way: Services still without a unit:\n  upsd: ") ||
+		!strings.Contains(stdout, "In the way: systemd is not installed:\n") ||
+		!strings.HasSuffix(stdout, unreadyText) {
 		t.Errorf("run() without the units = %d, stdout\n%s", status, stdout)
 	}
 }

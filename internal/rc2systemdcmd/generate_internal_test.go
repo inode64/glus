@@ -7,6 +7,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/internal/openrc"
 	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -156,7 +157,7 @@ func TestAMaskedUnitIsNotWritten(t *testing.T) {
 	vdbtest.Link(t, fix.tree.Dir, workerUnit, unitfile.Masked)
 
 	status, stdout, _ := fix.run(t)
-	if status != exitBlocked || !strings.Contains(stdout, "; its script has the name of a masked unit\n") {
+	if status != migration.ExitBlocked || !strings.Contains(stdout, "; its script has the name of a masked unit\n") {
 		t.Errorf("run() = %d, stdout\n%s", status, stdout)
 	}
 }

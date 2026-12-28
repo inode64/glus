@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -66,7 +67,7 @@ func TestSambaGetsTheUnitsOfItsDaemons(t *testing.T) {
 		}
 
 		status, stdout, _ := fix.run(t)
-		if (status == exitBlocked) != (test.want == nil) {
+		if (status == migration.ExitBlocked) != (test.want == nil) {
 			t.Errorf("with %q, run() = %d, stdout\n%s", test.settings, status, stdout)
 		}
 
@@ -133,7 +134,7 @@ func TestAUnitWithoutItsProgramIsInTheWay(t *testing.T) {
 	fix.tree.File(unitsDir+"worker.service", line)
 
 	status, stdout, _ := fix.run(t)
-	if status != exitBlocked ||
+	if status != migration.ExitBlocked ||
 		!strings.Contains(stdout, "worker: worker.service starts /usr/libexec/worker-start, which is missing; its") {
 		t.Errorf("run() = %d, stdout\n%s", status, stdout)
 	}
@@ -246,7 +247,7 @@ func TestDCCStartsItsInterfaceWithItsSettings(t *testing.T) {
 		fix.tree.File(dccSettings, settings)
 
 		status, stdout, _ := fix.run(t)
-		if blocked != (status == exitBlocked) {
+		if blocked != (status == migration.ExitBlocked) {
 			t.Errorf("with %q, run() = %d, stdout\n%s", settings, status, stdout)
 		}
 
@@ -352,7 +353,7 @@ func TestOpenVPNStaysBlockedWhenTheUnitCannotDoAsOpenRC(t *testing.T) {
 		before := fix.snapshot(t)
 
 		status, stdout, _ := fix.run(t)
-		if status != exitBlocked || !strings.Contains(stdout, " does not do as OpenRC: its script ") ||
+		if status != migration.ExitBlocked || !strings.Contains(stdout, " does not do as OpenRC: its script ") ||
 			!strings.Contains(stdout, test.want+"\n") || fix.snapshot(t) != before {
 			t.Errorf("with %s, run() = %d, without %q in\n%s", test.file, status, test.want, stdout)
 		}

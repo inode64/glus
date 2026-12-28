@@ -14,8 +14,6 @@ import (
 )
 
 const (
-	blockedText = "Nothing changed: solve what is in the way first\n"
-	pretendText = "Nothing changed: --pretend only tells\n"
 	unreadyText = "The conversion is not complete: do not start systemd yet, and run glus rc2systemd again\n"
 	// grubText tells where GRUB takes the command line of the kernel from.
 	grubText = "with GRUB, in GRUB_CMDLINE_LINUX of /etc/default/grub, and grub-mkconfig -o /boot/grub/grub.cfg"
@@ -38,17 +36,11 @@ func (c *conversion) run(ctx context.Context) int {
 		return fail(c.stderr, err, cli.ExitIncomplete)
 	}
 
-	status := cli.Write(c.stdout, first.text(), cli.ExitOK)
-
-	switch {
-	case status != cli.ExitOK:
+	status, goesOn := migration.Plan{
+		Text: first.text(), Blockers: first.blockers, Empty: false, Pretend: c.opts.pretend,
+	}.Tell(c.stdout)
+	if !goesOn {
 		return status
-	case c.opts.pretend && len(first.blockers) > 0:
-		return cli.Write(c.stdout, pretendText, exitBlocked)
-	case c.opts.pretend:
-		return cli.Write(c.stdout, pretendText, cli.ExitOK)
-	case len(first.blockers) > 0:
-		return cli.Write(c.stdout, blockedText, exitBlocked)
 	}
 
 	err = c.write(first)
@@ -57,7 +49,7 @@ func (c *conversion) run(ctx context.Context) int {
 	}
 
 	if err != nil {
-		return max(fail(c.stderr, err, exitBlocked), cli.Write(c.stdout, unreadyText, cli.ExitOK))
+		return max(fail(c.stderr, err, migration.ExitBlocked), cli.Write(c.stdout, unreadyText, cli.ExitOK))
 	}
 
 	if first.updates() {
@@ -89,7 +81,7 @@ func (c *conversion) finish(ctx context.Context) int {
 	}
 
 	if err != nil {
-		return max(fail(c.stderr, err, exitBlocked), cli.Write(c.stdout, unreadyText, cli.ExitOK))
+		return max(fail(c.stderr, err, migration.ExitBlocked), cli.Write(c.stdout, unreadyText, cli.ExitOK))
 	}
 
 	left := slices.Concat(last.blockers, migration.Remarks(
@@ -104,7 +96,7 @@ func (c *conversion) finish(ctx context.Context) int {
 	if len(left) > 0 {
 		text := strings.Join(migration.Lines("In the way: ", left), "\n") + "\n"
 
-		return cli.Write(c.stdout, text+unreadyText, exitBlocked)
+		return cli.Write(c.stdout, text+unreadyText, migration.ExitBlocked)
 	}
 
 	return cli.Write(c.stdout, c.ending(), cli.ExitOK)

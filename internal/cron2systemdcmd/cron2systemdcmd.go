@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/crontab"
+	"github.com/inode64/glus/internal/migration"
 )
 
 const command = "glus cron2systemd"
@@ -42,14 +43,10 @@ Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in 
 2 usage errors; 3 incomplete: the system could not be read.
 `
 
-// exitBlocked tells that something is in the way of the conversion, or that a change failed.
-const exitBlocked = 1
-
 var (
 	errCron = errors.New("--cron takes " + crontab.Fcron + ", " + crontab.Cronie + ", " + crontab.Vixie + " or " +
 		crontab.Dcron)
 	errSkip    = errors.New("--skip takes the file and the line of a job, as /etc/crontab:12")
-	errNone    = errors.New("no cron that glus knows is installed")
 	errIdle    = errors.New("no cron starts with the system: tell with --cron whose tables to convert, of")
 	errSeveral = errors.New("several crons start with the system: tell with --cron which one to convert, of")
 )
@@ -112,7 +109,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	name, err := choose(installed, opts.cron)
 	if err != nil {
-		return cli.Fail(stderr, command, err, exitBlocked)
+		return cli.Fail(stderr, command, err, migration.ExitBlocked)
 	}
 
 	if name == crontab.SystemdCron {
@@ -154,7 +151,7 @@ func choose(installed []crontab.Cron, asked string) (string, error) {
 	case len(idle) > 0:
 		return "", fmt.Errorf("%w %s", errIdle, strings.Join(idle, ", "))
 	default:
-		return "", errNone
+		return "", crontab.ErrNone
 	}
 }
 

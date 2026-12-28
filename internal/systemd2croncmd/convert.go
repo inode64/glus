@@ -20,11 +20,6 @@ import (
 	"github.com/inode64/glus/internal/unitfile"
 )
 
-const (
-	blockedText = "Nothing changed: solve what is in the way first\n"
-	pretendText = "Nothing changed: --pretend only tells\n"
-)
-
 // conversion is a run of glus systemd2cron.
 type conversion struct {
 	root           *fsroot.Root
@@ -51,19 +46,11 @@ func (c *conversion) run(ctx context.Context) int {
 		return cli.Fail(c.stderr, command, err, cli.ExitIncomplete)
 	}
 
-	status := cli.Write(c.stdout, c.words(todo), cli.ExitOK)
-
-	switch {
-	case status != cli.ExitOK:
+	status, goesOn := migration.Plan{
+		Text: c.words(todo), Blockers: todo.blockers, Empty: len(todo.timers()) == 0, Pretend: c.opts.pretend,
+	}.Tell(c.stdout)
+	if !goesOn {
 		return status
-	case len(todo.blockers) > 0 && c.opts.pretend:
-		return cli.Write(c.stdout, pretendText, exitBlocked)
-	case len(todo.blockers) > 0:
-		return cli.Write(c.stdout, blockedText, exitBlocked)
-	case len(todo.timers()) == 0:
-		return cli.Write(c.stdout, "Nothing to convert\n", cli.ExitOK)
-	case c.opts.pretend:
-		return cli.Write(c.stdout, pretendText, cli.ExitOK)
 	}
 
 	err = c.write(todo)
@@ -76,7 +63,7 @@ func (c *conversion) run(ctx context.Context) int {
 	}
 
 	if err != nil {
-		return cli.Fail(c.stderr, command, err, exitBlocked)
+		return cli.Fail(c.stderr, command, err, migration.ExitBlocked)
 	}
 
 	return cli.Write(c.stdout, c.ending(todo), cli.ExitOK)
