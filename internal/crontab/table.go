@@ -67,6 +67,9 @@ var assignment = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s=]+)\s*=\s*(.*?)\s*$`
 // debianName matches the files of /etc/cron.d that the cron of Debian reads.
 var debianName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// escapes match what a backslash keeps in a command, and the "%" that ends it.
+var escapes = regexp.MustCompile(`\\.|%`)
+
 // Mail tells when cron mails the output of a job.
 type Mail uint8
 
@@ -372,7 +375,7 @@ func (r *reader) line(item *Job, line string, named bool) error {
 
 	item.Command = rest
 	if r.cron != Dcron {
-		item.Command, item.Input = input(rest)
+		item.Command, item.Input = r.input(rest)
 	}
 
 	if strings.TrimSpace(item.Command) == "" {
@@ -449,18 +452,31 @@ func dcronTags(command string) (string, error) {
 
 // input separates the command from its standard input, which begins at the first "%" without a backslash, where each
 // other one ends a line.
-func input(text string) (string, string) {
-	// No line of a table holds a zero, which stands for a "%" with its backslash.
-	const escaped = "\x00"
+func (r *reader) input(text string) (string, string) {
+	end := len(text)
 
-	command, rest, _ := strings.Cut(strings.ReplaceAll(text, `\%`, escaped), "%")
+	for _, found := range escapes.FindAllStringIndex(text, -1) {
+		if text[found[0]] == '%' {
+			end = found[0]
 
-	rest = strings.ReplaceAll(rest, "%", "\n")
+			break
+		}
+	}
+
+	command, rest := text[:end], strings.TrimPrefix(text[end:], "%")
+
+	// The cron of Debian also takes a backslash out of two.
+	pair := `\\`
+	if r.cron == Vixie {
+		pair = `\`
+	}
+
+	rest = strings.NewReplacer(`\%`, "%", "%", "\n").Replace(rest)
 	if rest != "" && !strings.HasSuffix(rest, "\n") {
 		rest += "\n"
 	}
 
-	return strings.ReplaceAll(command, escaped, "%"), strings.ReplaceAll(rest, escaped, "%")
+	return strings.NewReplacer(`\\`, pair, `\%`, "%").Replace(command), rest
 }
 
 // delay reads the random wait that cronie and systemd-cron give to the jobs of a table.

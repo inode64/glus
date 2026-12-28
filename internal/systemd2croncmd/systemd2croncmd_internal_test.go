@@ -638,3 +638,24 @@ func TestSystabOfItsOwn(t *testing.T) {
 		t.Errorf("run() =\n%s", got)
 	}
 }
+
+// cronie ends the command at a "%" after two backslashes, and the cron of Debian takes a backslash of any two.
+func TestBackslashesOfEachCron(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		cron, service, want string
+		status              int
+	}{
+		{crontab.Vixie, `ExecStart=/bin/a 'x\\\\y' 'b\\%%c'`, `/bin/a 'x\\\\y' 'b\\\%c'`, cli.ExitOK},
+		{crontab.Cronie, `ExecStart=/bin/a 'x\\\\y'`, `/bin/a 'x\\y'`, cli.ExitOK},
+		{crontab.Cronie, `ExecStart=/bin/a 'b\\%%c'`, "ends a command at the % after a backslash", migration.ExitBlocked},
+	} {
+		fix := newFixture(t, test.cron, nightly, test.service)
+
+		got := fix.convert(t, test.status)
+		if text := got + fix.text(t, crontab.Dir+"/backup"); !strings.Contains(text, test.want) {
+			t.Errorf("run() for %s of %s =\n%s\nwant %q", test.cron, test.service, text, test.want)
+		}
+	}
+}

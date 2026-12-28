@@ -77,6 +77,7 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
 
 * times that the cron cannot tell: a year, the days from the end of the month,
   several times in a minute, or what the table above has as *No*;
+* for cronie, a command with a backslash before a `%`, where it would end;
 * a service that would not be the same without systemd, as with `DynamicUser=`,
   `LoadCredential=`, `StateDirectory=`, `ExecStopPost=`, an input, or a condition
   other than `ConditionPathExists=`;

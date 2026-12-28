@@ -29,10 +29,13 @@ var (
 	errMinute = errors.New("cannot run a job more than once in a minute")
 	errZone   = errors.New("has no time zone for its jobs")
 	errEither = errors.New("cannot run a job on some days of the month and also on some days of the week")
+	errEnd    = errors.New("ends a command at the % after a backslash: put it in a script")
 	errLong   = errors.New("takes no command so long: put it in a script")
 
 	// plainValue matches the values that a table takes in quotes.
 	plainValue = regexp.MustCompile(`^[^"'\\\n]*$`)
+	// oddBackslashes matches a "%" with a backslash of its own: with one more, cronie ends the command there.
+	oddBackslashes = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*\\%`)
 	// tableName matches what is not in the names of /etc/cron.d that every cron reads.
 	tableName = regexp.MustCompile(`[^\w-]+`)
 )
@@ -162,6 +165,15 @@ func (t *table) line(job *task, schedule crontab.Schedule, variables map[string]
 	}
 
 	text := t.command(job, schedule, variables)
+
+	switch {
+	case t.cron == crontab.Cronie && oddBackslashes.MatchString(text):
+		return "", errEnd
+	case t.cron == crontab.Vixie:
+		// It makes one of two backslashes.
+		text = strings.NewReplacer(`\\`, `\\\\`, `\%`, `\\%`).Replace(text)
+	}
+
 	if t.percent {
 		text = strings.ReplaceAll(text, "%", `\%`)
 	}

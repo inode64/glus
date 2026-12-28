@@ -374,3 +374,25 @@ func TestInstalledTellsWhatTheInitStarts(t *testing.T) {
 		t.Errorf("Installed() with systemd = %+v; want %+v", got, want)
 	}
 }
+
+// TestBackslashes reads those of the command as the cron does.
+func TestBackslashes(t *testing.T) {
+	t.Parallel()
+
+	const pair = `sed s/a\\b//`
+
+	for _, test := range []struct{ cron, line, command, input string }{
+		{crontab.Vixie, pair, `sed s/a\b//`, ""},
+		{crontab.Cronie, pair, pair, ""},
+		{crontab.Vixie, `cat a\%b`, `cat a%b`, ""},
+		{crontab.Vixie, `cat a\\%b`, `cat a\`, "b\n"},
+		{crontab.Cronie, `cat a\\%b`, `cat a\\`, "b\n"},
+		{crontab.Cronie, `cat a%b\\%c`, `cat a`, "b\\%c\n"},
+	} {
+		got := one(t, test.cron, nightly+" root "+test.line)
+		if got.Command != test.command || got.Input != test.input {
+			t.Errorf("%s: %s = %q, input %q; want %q, %q",
+				test.cron, test.line, got.Command, got.Input, test.command, test.input)
+		}
+	}
+}
