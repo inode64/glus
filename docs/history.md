@@ -125,7 +125,7 @@ how long is left by that median; once it is past the median, by the longest of
 those merges, and once past that too, by how much:
 
 ```text
-Sun Dec  6 10:13:30 2026 (1/3) 30 app-misc/foo - -> 1.0 (running), about 1m left by the median of its last merge of 1.0
+Sun Dec  6 10:13:30 2026 (1/3) 30 app-misc/foo - -> 1.0 (running), about 1m left by its last merge of 1.0
 ```
 
 The log keeps what each run left unfinished, as a build that failed; once every

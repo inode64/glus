@@ -40,6 +40,10 @@ Use these instead of writing them again:
 | Files of `/etc/portage` that may be directories | `portage/conffile` |
 | Run emerge for the user | `cli.Emerge`, which adds `--ask=n` without a terminal |
 | Exit statuses, errors, JSON, plurals, quoting, sizes | `internal/cli` |
+| An option with a short form, output without colors, a program to run | `cli.BoolFlag`, `cli.Uncolored`, `cli.Program` |
+| Services of OpenRC, units of systemd, tables of cron | `internal/openrc`, `initsys`, `unitfile`, `crontab` |
+| The plan, the files and the links of a conversion | `internal/migration` |
+| The atom of an installed slot | `SlotAtom` of `vdb.Package` |
 | Replace a file at once | `internal/atomicfile` |
 | Work in parallel, take Portage's locks | `internal/parallel`, `internal/portagelock` |
 | Full-screen lists | `internal/tui` |

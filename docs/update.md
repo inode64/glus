@@ -61,9 +61,10 @@ dependency default of these three modes.
 ## Choosing what is built
 
 With `-i` (`--interactive`), each build of the run first shows on a full-screen
-list what emerge would merge, in its order: how emerge shows each merge, the
-version, and how long it is expected to take by the last merges like it. The
-first line tells the time of all those that stay in the build:
+list what emerge would merge, as emerge lists it, which with `--tree` is from the
+last to the first: how emerge shows each merge, the version, and how long it is
+expected to take by the last merges like it. The first line tells the time of all
+those that stay in the build:
 
 ```text
 glus update  about 3h22m10s for 41 of 43 packages, merged one after another
@@ -306,8 +307,8 @@ while glus status >/dev/null; [ $? -eq 1 ]; do sleep 60; done
 ### Skipping packages of a build that runs
 
 `glus queue` shows what the emerge that runs has left: the packages that it
-builds now, with how long is left of each, and those that it goes on with, in
-its order. On a terminal they show on a full-screen list, where packages can be
+builds now, with how long is left of each, and those that it goes on with, as it
+listed them. On a terminal they show on a full-screen list, where packages can be
 skipped without stopping the run:
 
 ```text
@@ -334,9 +335,11 @@ Skipped with glus queue: dev-db/big-8.3.13
 Not built, as they need a skipped package: dev-db/big-tools-8.3
 ```
 
-A version stays skipped for the rest of the run, in its later builds too, until
-the list takes it back. The next run builds it again: to leave it out from the
-start, use `--exclude`, or [`-i`](#choosing-what-is-built) before the build.
+A version stays skipped for the rest of the run, in its later updates and in the
+rebuild of the preserved packages too, until the list takes it back. The steps of
+Perl and of the broken libraries, which rebuild installed versions, do not look
+at it. The next run builds it again: to leave it out from the start, use
+`--exclude`, or [`-i`](#choosing-what-is-built) before the build.
 
 Elsewhere, and with `--no-interactive`, `glus queue` writes the packages, as it
 does for a build that cannot skip them: that of a run that an older glus began,

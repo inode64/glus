@@ -179,6 +179,13 @@ Debian and Ubuntu:
 | `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
 | `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
 | `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
+| `github.com/inode64/glus/portage/world` | The selected packages that are obsolete, behind `glus world` |
+| `github.com/inode64/glus/portage/conffile` | The files of a path of `/etc/portage`, a file or a directory |
+| `github.com/inode64/glus/portage/emergelog` | `emerge.log`: when each merge and unmerge began and finished |
+| `github.com/inode64/glus/portage/glsa` | The security advisories of Gentoo and what they affect |
+| `github.com/inode64/glus/portage/eclean` | The distfiles and binary packages not needed, behind `glus eclean` |
+| `github.com/inode64/glus/portage/revdep` | The programs that lack a library, behind `glus revdep` |
+| `github.com/inode64/glus/portage/perlclean` | What a Perl update leaves behind, behind `glus perl-cleaner` |
 | `github.com/inode64/glus/etcupdate` | Pending configuration updates and their merges, behind `glus etc-update` |
 | `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
 | `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
@@ -281,9 +288,9 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `status`, `logs`, `metrics`, `mcp`, `completion`, `cron2systemd`, `systemd2cron` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
-`config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,
-`revdep`, `webapps` and `world`, answer `only for Gentoo` with exit status 2, and `glus --help` does not
-list them. The guides of the other commands in [docs](docs) have a section on
+`config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `queue`,
+`rc2systemd`, `revdep`, `webapps` and `world`, answer `only for Gentoo` with exit
+status 2, and `glus --help` does not list them. The guides of the other commands in [docs](docs) have a section on
 Debian and Ubuntu, and [docs/update.md](docs/update.md#debian-and-ubuntu) tells
 the maintenance run.
 
@@ -548,7 +555,7 @@ so unclassified exit-1 failures are retried up to the configured limit. Use
 `--fetch-attempts 1` to disable retries or `--fetch-delay 0` to retry immediately.
 
 A compiler that runs out of memory dies with a message that does not say so.
-While emerge builds, Glus follows the `oom_kill` counter of `/proc/vmstat` and the
+While emerge updates packages, Glus follows the `oom_kill` counter of `/proc/vmstat` and the
 log of the kernel, and the summary tells each process that the OOM killer killed,
 its memory, its user and the packages that emerge was building:
 

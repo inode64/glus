@@ -18,13 +18,13 @@ import (
 const queueUsage = `usage: glus queue [--no-interactive] [--log-dir DIR]
 
 Shows what the run in progress of glus update or glus maintain has left to build: the packages that emerge builds now
-and those that it goes on with, in its order, with how long each is expected to take by the merges that the emerge log
-keeps. On a terminal they show on a full-screen list where packages can be left out while the run goes on: Space or x
-skips the package under the cursor, or builds it after all, and e, after a question, tells the run.
+and those that it goes on with, as it listed them, with how long each is expected to take by the merges that the emerge
+log keeps. On a terminal they show on a full-screen list where packages can be left out while the run goes on: Space or
+x skips the package under the cursor, or builds it after all, and e, after a question, tells the run.
 
 The run skips a package when its turn comes, and stops its build if it began already, but never a merge: what is
 installed stays as it was. emerge does not build either the packages that need a new one that was skipped. Neither
-fails the run, whose summary tells them. A package stays skipped for the rest of the run.
+fails the run, whose summary tells them. A package stays skipped in the later updates of the run.
 
 Elsewhere, with --no-interactive, and for a build that cannot skip packages, it writes them.
 

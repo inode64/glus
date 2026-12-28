@@ -9,7 +9,7 @@ database, or another command, such as `mariadb-upgrade` for MariaDB. `glus
 webapps` does both, as a definition per package tells:
 
 ```sh
-glus webapps --pretend            # what it would run, and the copies that wait
+glus webapps --pretend            # or -p: what it would run, and the copies that wait
 glus webapps                      # upgrade and configure what needs it
 glus webapps nextcloud            # only Nextcloud
 glus webapps --check              # list the definitions and their files
