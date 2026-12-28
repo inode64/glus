@@ -1,6 +1,7 @@
 package updatecmd
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -243,6 +244,38 @@ exit 1`)
 	got := fix.run(t, colorOff, packagesOnlyFlag, slowBuild)
 	assertStatus(t, got, 1)
 	assertLacks(t, got.stderr, "Merged before it could be skipped")
+}
+
+// The first build stops slow, and glus queue takes it back for the next one.
+func TestWhatFailsOnceTakenBackIsTold(t *testing.T) {
+	t.Parallel()
+
+	const fails = `
+	echo ' * ERROR: %[1]s::gentoo failed (compile phase):'
+	echo '>>> Failed to emerge %[1]s'
+	exit 1
+fi
+`
+
+	for name, builds := range map[string]string{
+		slowBuild: "sleep 0.3",
+		needsSlow: "sleep 0.3; echo '>>> Completed (1 of 2) dev-lang/slow-3.1::gentoo to /'\n" +
+			"echo '>>> Emerging (2 of 2) app-misc/needs-1::gentoo'",
+	} {
+		fix := newFixture(t, "")
+		fix.behave(t, emergeFn, listsThree+`
+if [ -e "$FAKES/again" ]; then
+	echo '>>> Emerging (1 of 2) dev-lang/slow-3.1::gentoo'
+	leave ""
+	`+builds+fmt.Sprintf(fails, name)+`: >"$FAKES/again"
+`+stopsSlow+buildsTheRest+"list; exit 1")
+
+		assertStatus(t, fix.run(t, noSync, noSec, colorOff), 1)
+
+		summary := fix.runFile(t, "summary.txt")
+		assertContains(t, summary, "\n  "+name+": compile error\n")
+		assertLacks(t, summary, "with glus queue: "+name, "need a skipped package: "+name)
+	}
 }
 
 func TestALaterBuildSkipsWhatAnEarlierOneDid(t *testing.T) {

@@ -273,9 +273,13 @@ func writeSkips(name string, versions []string) error {
 func (j *job) skipOutcome(watch *skipWatch, status int) int {
 	merged := func(name string) bool { return slices.Contains(watch.build.told.completed, name) }
 
-	// A package that was skipped may be taken back for a later build.
+	// A package that was skipped may be taken back for a later build, where it, or one that needs it, may fail.
+	built := func(name string) bool {
+		return merged(name) || slices.Contains(watch.build.told.failed, name) && !slices.Contains(watch.stopped, name)
+	}
+
 	j.skips = watch.wanted
-	j.leftOut, j.unbuilt = slices.DeleteFunc(j.leftOut, merged), slices.DeleteFunc(j.unbuilt, merged)
+	j.leftOut, j.unbuilt = slices.DeleteFunc(j.leftOut, built), slices.DeleteFunc(j.unbuilt, built)
 
 	late := slices.DeleteFunc(slices.Clone(watch.wanted), func(name string) bool { return !merged(name) })
 	if len(late) > 0 {
