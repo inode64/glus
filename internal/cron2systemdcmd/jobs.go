@@ -1,0 +1,304 @@
+package cron2systemdcmd
+
+import (
+	"encoding/base64"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/crontab"
+	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/unitfile"
+)
+
+const (
+	timerSuffix = ".timer"
+	envSuffix   = unitfile.ServiceSuffix + ".env"
+	written     = "# Written by glus cron2systemd"
+	// commandVariable holds the command of a job that not every user may read.
+	commandVariable = "CRON_COMMAND"
+	shellVariable   = "SHELL"
+	homeVariable    = "HOME"
+	// plainProgram is what plainCommand takes for a program.
+	plainProgram = `\s*(\[|[\w./+-]+(\s+[a-z][a-z-]*)?)(\s+(/[\w./+-]+|-\w{1,3}|--[\w-]+|\d{1,2}|\]|` +
+		`[012&]?>{1,2}\s*/[\w./-]+|[012]?>&[012]))*`
+	// mailer is the unit of systemd-cron that mails how a service ended, with its output.
+	mailer = "cron-mail@.service"
+)
+
+var (
+	// plainCommand matches a command without words that may be a secret: programs, each with the name of one of its
+	// commands at most, options without values, paths and small numbers, and what joins them.
+	plainCommand = regexp.MustCompile(`^` + plainProgram + `(\s*(&&|\|\|?|;)\s*` + plainProgram + `)*[\s;]*$`)
+	// directory matches what changes the directory in a command.
+	directory = regexp.MustCompile(`\bcd\s+\S*[^\s;&]`)
+	// program matches the paths in a command.
+	program = regexp.MustCompile(`/[\w./+-]*\w`)
+	// script matches the suffix of a script.
+	script = regexp.MustCompile(`\.(sh|bash|py|pl|php|rb)$`)
+	// notName matches what glus does not use in the name of a unit.
+	notName = regexp.MustCompile(`[^\w.-]+`)
+)
+
+// timer is a job with the units that glus writes for it.
+type timer struct {
+	*crontab.Job
+
+	// name is that of its units, without their suffixes.
+	name string
+	// hidden tells that its command and its variables go to a file that not every user may read.
+	hidden bool
+}
+
+// name is the name of the units of the job: that of its table, when a package or the administrator gave the table one
+// of its own, or else that of the first program of its command that does not only run another one.
+func name(job *crontab.Job) string {
+	text := path.Base(job.Table)
+
+	if path.Dir(job.Table) != crontab.Dir {
+		// The directory where the job works says little of it.
+		runs := strings.TrimLeft(directory.ReplaceAllString(job.Command, ""), " ;&")
+		first, _, _ := strings.Cut(runs, " ")
+		text = path.Base(first)
+
+		for _, found := range program.FindAllString(runs, -1) {
+			text = path.Base(found)
+			if !runsOthers(text) {
+				break
+			}
+		}
+	}
+
+	text = strings.Trim(notName.ReplaceAllString(script.ReplaceAllString(text, ""), "-"), "-.")
+	if text == "" {
+		return "job"
+	}
+
+	return text
+}
+
+// runsOthers tells whether the program says little of a job, since it runs what follows it.
+func runsOthers(program string) bool {
+	return slices.Contains([]string{
+		"sh",
+		"bash",
+		"env",
+		"test",
+		"nice",
+		"ionice",
+		"flock",
+		"timeout",
+		"sudo",
+		"chronic",
+		"systemd-cat",
+		"php",
+		"perl",
+		"python",
+		"python3",
+		"ruby",
+		"null",
+	}, program)
+}
+
+// timers name the units of jobs. Those that something else wrote keep their names, and so do the others of the list.
+func timers(root *fsroot.Root, jobs []crontab.Job) []timer {
+	taken := map[string]bool{}
+	list := make([]timer, 0, len(jobs))
+
+	for index := range jobs {
+		job := &jobs[index]
+		base := name(job)
+		item := timer{Job: job, name: base, hidden: hides(job)}
+
+		for number := 2; taken[item.name] || foreign(root, item.name); number++ {
+			item.name = base + "-" + strconv.Itoa(number)
+		}
+
+		taken[item.name] = true
+
+		list = append(list, item)
+	}
+
+	return list
+}
+
+// foreign tells whether the system has a unit called name that glus did not write.
+func foreign(root *fsroot.Root, name string) bool {
+	for _, suffix := range []string{unitfile.ServiceSuffix, timerSuffix} {
+		file, _ := unitfile.File(root, name+suffix)
+		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), written) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// hides tells whether the units of the job would show what its table does not: systemd shows the units to every user.
+func hides(job *crontab.Job) bool {
+	if !job.Private {
+		return false
+	}
+
+	for name := range job.Variables {
+		if !shown(name) {
+			return true
+		}
+	}
+
+	return !plainCommand.MatchString(job.Command)
+}
+
+// shown tells whether the variable called name holds no secret: those of cron itself and of the locale.
+func shown(name string) bool {
+	return strings.HasPrefix(name, "LC_") || slices.Contains([]string{
+		shellVariable, homeVariable, "PATH", "MAILTO", "MAILFROM", "LANG", "TZ", "CRON_TZ", "RANDOM_DELAY",
+		"CRON_MAIL_SUCCESS", "CONTENT_TYPE", "CONTENT_TRANSFER_ENCODING",
+	}, name)
+}
+
+// file is the path of a unit of the timer with the suffix.
+func (t *timer) file(suffix string) string { return path.Join(initsys.Units, t.name+suffix) }
+
+// heading are the first lines of the units of the timer.
+func (t *timer) heading() []string {
+	return []string{
+		written + " from " + t.Where(), "[Unit]", "Description=Job of cron in " + unitfile.Specifiers(t.Where()),
+	}
+}
+
+// service is the text of the service that runs the job as cron does: with its shell, in the directory of its user, and
+// leaving alone what it leaves in the background. mails tells whether systemd-cron can mail its output.
+func (t *timer) service(mails bool) string {
+	lines := t.heading()
+
+	if mails && t.Mail != crontab.MailNever {
+		lines = append(lines, "OnFailure=cron-mail@%n:Failure.service")
+	}
+
+	if mails && t.Mail == crontab.MailOutput {
+		lines = append(lines, "OnSuccess=cron-mail@%n:Success:nonempty.service")
+	}
+
+	home := t.Variables[homeVariable]
+	if home == "" {
+		home = "~"
+	}
+
+	lines = append(lines, "", "[Service]", "Type=oneshot", "User="+t.User,
+		"WorkingDirectory=-"+unitfile.Specifiers(home), "KillMode=process", "IgnoreSIGPIPE=false")
+
+	if t.Nice != 0 {
+		lines = append(lines, "Nice="+strconv.Itoa(t.Nice))
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(t.Variables)) {
+		// These two are the times of the timer.
+		if shown(name) && name != "CRON_TZ" && name != "RANDOM_DELAY" {
+			lines = append(lines, "Environment="+unitfile.Quoted(name+"="+t.Variables[name]))
+		}
+	}
+
+	if t.Input != "" {
+		lines = append(lines, "StandardInput=data",
+			"StandardInputData="+base64.StdEncoding.EncodeToString([]byte(t.Input)))
+	}
+
+	shell := t.Variables[shellVariable]
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+
+	start := "ExecStart=" + unitfile.CommandLine([]string{shell, "-c"}) + " "
+	if t.hidden {
+		lines = append(lines, "EnvironmentFile="+t.file(envSuffix), start+"${"+commandVariable+"}")
+	} else {
+		lines = append(lines, start+unitfile.CommandLine([]string{t.Command}))
+	}
+
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// secrets is the text of the file that holds what systemd would show of the job.
+func (t *timer) secrets() string {
+	variables := map[string]string{commandVariable: t.Command}
+
+	for name, value := range t.Variables {
+		if !shown(name) {
+			variables[name] = value
+		}
+	}
+
+	return unitfile.Variables(variables)
+}
+
+// triggers are the settings of [Timer] that tell when the job runs.
+func (t *timer) triggers() []string {
+	schedule := t.Schedule
+
+	switch {
+	case schedule.Boot:
+		// cron starts among the last services, and a timer among the first ones.
+		return []string{"OnBootSec=1min"}
+	case schedule.Times == nil:
+		// The time since the timer started, and not since the system did, which may be past when glus starts it.
+		return []string{"OnActiveSec=" + span(schedule.First), "OnUnitActiveSec=" + span(schedule.Every)}
+	}
+
+	calendars := schedule.Times.Calendars()
+
+	lines := make([]string, 0, len(calendars))
+	for _, calendar := range calendars {
+		lines = append(lines, "OnCalendar="+strings.TrimSpace(calendar+" "+schedule.Zone))
+	}
+
+	if t.CatchUp {
+		lines = append(lines, "Persistent=true")
+	}
+
+	return lines
+}
+
+// timer is the text of the timer that starts the service.
+func (t *timer) timer() string {
+	lines := append(append(t.heading(), "", "[Timer]"), t.triggers()...)
+
+	if t.Delay > 0 {
+		lines = append(lines, "RandomizedDelaySec="+span(t.Delay))
+	}
+
+	return strings.Join(append(lines, "", "[Install]", "WantedBy=timers.target"), "\n") + "\n"
+}
+
+// span writes a time as systemd reads it, as 1h30m.
+func span(length time.Duration) string {
+	text := length.String()
+	if strings.HasSuffix(text, "m0s") {
+		text = strings.TrimSuffix(text, "0s")
+	}
+
+	if strings.HasSuffix(text, "h0m") {
+		text = strings.TrimSuffix(text, "0m")
+	}
+
+	return text
+}
+
+// words tell the timer in the plan: when it runs its job, as whom and what, but for what it hides.
+func (t *timer) words() string {
+	text := t.Command
+	if t.hidden {
+		first, rest, _ := strings.Cut(text, " ")
+		if rest != "" {
+			text = first + " …"
+		}
+	}
+
+	return t.name + timerSuffix + ", for " + t.Where() + ": " + strings.Join(t.triggers(), " ") + ", as " + t.User +
+		": " + text
+}

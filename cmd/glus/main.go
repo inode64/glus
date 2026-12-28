@@ -17,6 +17,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/completioncmd"
 	"github.com/inode64/glus/internal/configcheckcmd"
+	"github.com/inode64/glus/internal/cron2systemdcmd"
 	"github.com/inode64/glus/internal/ebuilddiffcmd"
 	"github.com/inode64/glus/internal/ecleancmd"
 	"github.com/inode64/glus/internal/emergecmd"
@@ -62,6 +63,7 @@ const gentooUsage = usageHead +
   clients       install the binary packages of this host on its clients over SSH
   completion    print the script that makes bash complete the commands of glus
   config-check  tell the lines of the package files of /etc/portage that are obsolete, repeated or not needed
+  cron2systemd  convert the jobs of cron to timers of systemd, or tell what is in the way
   doctor        tell what the system needs, without changing anything
   ebuild-diff   tell how the ebuilds of the installed packages changed in their repositories since they were merged
   eclean        remove the distfiles or the binary packages that no installed package needs
@@ -94,6 +96,7 @@ const debianUsage = usageHead +
 	`  audit         check the accounts, the logins and the permissions of the files, without changing anything
   clean         remove the packages that nothing needs, keeping their configuration, and apt's archives
   completion    print the script that makes bash complete the commands of glus
+  cron2systemd  convert the jobs of cron to timers of systemd, or tell what is in the way
   doctor        tell what the system needs, without changing anything
   etc-update    review and merge the configuration updates that dpkg and ucf set aside
   history       tell what dpkg installed, upgraded and removed, from dpkg.log
@@ -152,6 +155,7 @@ func commands() map[string]command {
 		"clients":      maintenance("clients"),
 		"completion":   completioncmd.Run,
 		"config-check": configcheckcmd.Run,
+		"cron2systemd": cron2systemdcmd.Run,
 		"doctor":       updatecmd.Doctor,
 		"ebuild-diff":  ebuilddiffcmd.Run,
 		"eclean":       ecleancmd.Run,

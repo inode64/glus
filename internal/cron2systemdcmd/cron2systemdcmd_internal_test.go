@@ -1,0 +1,560 @@
+package cron2systemdcmd
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/crontab"
+	"github.com/inode64/glus/internal/fakeprogram"
+	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
+)
+
+const (
+	rootTable = "/var/spool/fcron/root.orig"
+	unitsDir  = "/usr/lib/systemd/system/"
+	backup    = initsys.Units + "/backup"
+	multiUser = initsys.Units + "/multi-user.target.wants/"
+	none      = "none"
+	nightly   = "10 2 * * * /opt/backup.sh\n"
+)
+
+// fixture is a system whose cron is fcron, which OpenRC starts.
+type fixture struct {
+	opts *options
+	dir  string
+	// called holds the arguments of the fake systemctl.
+	called string
+}
+
+func newFixture(t *testing.T, table string) *fixture {
+	t.Helper()
+
+	dir := t.TempDir()
+	called := filepath.Join(t.TempDir(), "called")
+	fix := &fixture{
+		dir: dir, called: called,
+		opts: &options{
+			skip: map[string]bool{}, cron: "", root: dir, pretend: false,
+			systemctl: fakeprogram.Write(t, t.TempDir(), "systemctl", `echo "$@" >> `+called),
+		},
+	}
+
+	fix.install(t, crontab.Fcron)
+	vdbtest.Link(t, dir, initsys.Runlevels+"/default/fcron", initsys.Scripts+"/fcron")
+	vdbtest.File(t, dir, "/etc/passwd", "root:x:0:0::/root:/bin/sh\nweb:x:80:80::/srv:/bin/false\n")
+	fix.table(t, rootTable, table, 0o600)
+
+	return fix
+}
+
+// install installs the cron called name.
+func (f *fixture) install(t *testing.T, name string) {
+	t.Helper()
+
+	vdbtest.File(t, f.dir, initsys.Scripts+"/"+name, "")
+	vdbtest.File(t, f.dir, unitsDir+name+".service", "[Install]\nWantedBy=multi-user.target\n")
+}
+
+func (f *fixture) table(t *testing.T, name, content string, mode os.FileMode) {
+	t.Helper()
+
+	vdbtest.File(t, f.dir, name, content)
+
+	err := os.Chmod(filepath.Join(f.dir, name), mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// boot has systemd run the system, with fcron and the processes in its service.
+func (f *fixture) boot(t *testing.T, processes ...string) {
+	t.Helper()
+
+	vdbtest.Dir(t, f.dir, initsys.SystemdBooted)
+	vdbtest.Link(t, f.dir, multiUser+"fcron.service", unitsDir+"fcron.service")
+	vdbtest.File(t, f.dir, "/proc/1/cgroup", "0::/init.scope\n")
+	vdbtest.File(t, f.dir, "/proc/uptime", "")
+
+	for index, name := range processes {
+		dir := "/proc/10" + string(rune('0'+index))
+		vdbtest.File(t, f.dir, dir+"/cgroup", "0::/system.slice/fcron.service\n")
+		vdbtest.File(t, f.dir, dir+"/comm", name+"\n")
+	}
+}
+
+// convert runs the conversion and checks its exit status.
+func (f *fixture) convert(t *testing.T, want int) string {
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(t.Context(), f.opts, &stdout, &stderr)
+	if status != want {
+		t.Fatalf("run() = %d, stdout\n%s\nstderr\n%s", status, stdout.String(), stderr.String())
+	}
+
+	return stdout.String() + stderr.String()
+}
+
+// text is the file called name, or none.
+func (f *fixture) text(t *testing.T, name string) string {
+	t.Helper()
+
+	content, err := vdbtest.Root(t, f.dir).ReadFile(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return none
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func TestConvertWritesAServiceAndATimer(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	got := fix.convert(t, cli.ExitOK)
+
+	const (
+		heading = "# Written by glus cron2systemd from " + rootTable + ":1\n[Unit]\n" +
+			"Description=Job of cron in " + rootTable + ":1\n\n"
+		service = heading + "[Service]\nType=oneshot\nUser=root\nWorkingDirectory=-~\nKillMode=process\n" +
+			"IgnoreSIGPIPE=false\nExecStart=/bin/sh -c /opt/backup.sh\n"
+		timer = heading + "[Timer]\nOnCalendar=*-*-* 02:10:00\n\n[Install]\nWantedBy=timers.target\n"
+	)
+
+	if text := fix.text(t, backup+".service"); text != service {
+		t.Errorf("the service =\n%s\nwant\n%s", text, service)
+	}
+
+	if text := fix.text(t, backup+".timer"); text != timer {
+		t.Errorf("the timer =\n%s\nwant\n%s", text, timer)
+	}
+
+	target, err := os.Readlink(filepath.Join(fix.dir, timersWants, "backup.timer"))
+	if err != nil || target != backup+".timer" {
+		t.Errorf("the link of the timer = %q, %v", target, err)
+	}
+
+	for _, want := range []string{
+		"Cron: fcron\n",
+		"  backup.timer, for " + rootTable + ":1: OnCalendar=*-*-* 02:10:00, as root: /opt/backup.sh\n",
+		"only goes to the journal", "1 timer runs its job once systemd starts the system; until then, fcron goes on\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run() lacks %q:\n%s", want, got)
+		}
+	}
+
+	// OpenRC runs the system: systemctl has nobody to talk to.
+	_, err = os.Lstat(fix.called)
+	if err == nil {
+		t.Error("run() under OpenRC called systemctl")
+	}
+}
+
+func TestPretendChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	fix.opts.pretend = true
+
+	got := fix.convert(t, cli.ExitOK)
+	if !strings.HasSuffix(got, pretendText) || fix.text(t, backup+".timer") != none {
+		t.Errorf("run() with --pretend =\n%s", got)
+	}
+}
+
+// TestUnitsOfAJob checks lines of the units that glus writes for a line of fcron.
+func TestUnitsOfAJob(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		line          string
+		service, time []string
+	}{
+		{
+			line:    "&bootrun,jitter(90),nice(5),runas(web) 0 4 * * 1 /opt/backup.sh",
+			service: []string{"User=web", "Nice=5"},
+			time:    []string{"OnCalendar=Mon *-*-* 04:00:00", "Persistent=true", "RandomizedDelaySec=1m30s"},
+		},
+		{
+			line: "&dayor,timezone(UTC) 0 4 1 * 1 /opt/backup.sh", service: nil,
+			time: []string{"OnCalendar=Mon *-*-* 04:00:00 UTC", "OnCalendar=*-*-01 04:00:00 UTC"},
+		},
+		{line: "@5 2h /opt/backup.sh", service: nil, time: []string{"OnActiveSec=5m", "OnUnitActiveSec=2h"}},
+		{line: "@reboot /opt/backup.sh", service: nil, time: []string{"OnBootSec=1min"}},
+		{
+			line: "SHELL=/bin/bash\nHOME=/srv/%x\nPATH=\"/bin:/opt/a b\"\n0 0 * * * /opt/backup.sh > /dev/null 2>&1",
+			service: []string{
+				"WorkingDirectory=-/srv/%%x", `Environment="HOME=/srv/%%x"`, `Environment="PATH=/bin:/opt/a b"`,
+				`ExecStart=/bin/bash -c "/opt/backup.sh > /dev/null 2>&1"`,
+			},
+			time: nil,
+		},
+	} {
+		fix := newFixture(t, test.line+"\n")
+		fix.convert(t, cli.ExitOK)
+
+		for file, want := range map[string][]string{".service": test.service, ".timer": test.time} {
+			text := fix.text(t, backup+file)
+			for _, line := range want {
+				if !strings.Contains(text, "\n"+line+"\n") {
+					t.Errorf("%q: the %s lacks %q:\n%s", test.line, file, line, text)
+				}
+			}
+		}
+	}
+}
+
+func TestMailWithSystemdCron(t *testing.T) {
+	t.Parallel()
+
+	const (
+		failure = "OnFailure=cron-mail@%n:Failure.service\n"
+		success = "OnSuccess=cron-mail@%n:Success:nonempty.service\n"
+	)
+
+	for option, want := range map[string]string{
+		"&": failure + success, "&erroronlymail ": failure, "&mail(false) ": "",
+	} {
+		fix := newFixture(t, option+" "+nightly)
+		vdbtest.File(t, fix.dir, unitsDir+"cron-mail@.service", "")
+
+		got := fix.convert(t, cli.ExitOK)
+		if text := fix.text(t, backup+".service"); !strings.Contains(text, ":1\n"+want+"\n[Service]") ||
+			strings.Contains(got, "journal") {
+			t.Errorf("%q: the service =\n%s", option, text)
+		}
+	}
+}
+
+// TestSecretsStayPrivate keeps what may be a secret out of the units, which systemd shows to every user, when the
+// table did not show it either.
+func TestSecretsStayPrivate(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hidden = "CRON_COMMAND=\"/usr/bin/curl -u me:\\\"key\\\" \\$URL\"\nTOKEN=\"abc\"\n"
+		line   = "TOKEN=abc\n0 1 * * * /usr/bin/curl -u me:\"key\" $URL\n"
+	)
+
+	fix := newFixture(t, line)
+	got := fix.convert(t, cli.ExitOK)
+	service := fix.text(t, initsys.Units+"/curl.service")
+	file := initsys.Units + "/curl.service.env"
+
+	if strings.Contains(got+service, "key") || strings.Contains(got+service, "abc") ||
+		!strings.Contains(service, "\nEnvironmentFile="+file+"\nExecStart=/bin/sh -c ${CRON_COMMAND}\n") {
+		t.Errorf("the output and the service show the secrets:\n%s\n%s", got, service)
+	}
+
+	info, err := os.Stat(filepath.Join(fix.dir, file))
+	if err != nil || info.Mode().Perm() != 0o600 || fix.text(t, file) != hidden {
+		t.Errorf("the file of the secrets = %v, %v:\n%s", info, err, fix.text(t, file))
+	}
+
+	// Everybody can read this one, and nothing is left of the file.
+	fix.table(t, rootTable, line, 0o644)
+	fix.convert(t, cli.ExitOK)
+
+	service = fix.text(t, initsys.Units+"/curl.service")
+	if !strings.Contains(service, `ExecStart=/bin/sh -c "/usr/bin/curl -u me:\"key\" $$URL"`) ||
+		fix.text(t, file) != none {
+		t.Errorf("the service of a table that everybody reads =\n%s", service)
+	}
+}
+
+func TestPlainCommands(t *testing.T) {
+	t.Parallel()
+
+	for text, plain := range map[string]bool{
+		"/opt/backup.sh":                                            true,
+		"/usr/bin/glus update --quiet":                              true,
+		"test -x /usr/sbin/run-crons && /usr/sbin/run-crons":        true,
+		"[ -x /opt/a ] && nice -n 19 /opt/a >> /var/log/a.log 2>&1": true,
+		"cd /srv/web; php artisan":                                  true,
+		"/usr/bin/mysqldump -psecret":                               false,
+		"/usr/bin/mysqldump --password=secret":                      false,
+		"/usr/bin/sshpass -p secret /opt/a":                         false,
+		"/usr/bin/curl https://example.org/key":                     false,
+		"KEY=a /opt/a":                                              false,
+		"/opt/a $(cat /etc/key)":                                    false,
+	} {
+		if got := plainCommand.MatchString(text); got != plain {
+			t.Errorf("plainCommand of %q = %v; want %v", text, got, plain)
+		}
+	}
+}
+
+func TestNamesOfTheUnits(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly+"0 3 * * * /opt/backup.sh\n0 4 * * * /usr/bin/php /srv/web/cron.php\n"+
+		"0 5 * * * sync\n0 6 * * * $RUN\n0 7 * * * test -x /usr/sbin/tidy && /usr/sbin/tidy\n"+
+		"0 8 * * * cd /srv/web; php artisan\n")
+	vdbtest.File(t, fix.dir, "/var/spool/fcron/systab.orig", "")
+	fix.table(t, crontab.Dir+"/mail queue", "0 8 * * * /opt/a\n0 9 * * * /opt/b\n", 0o644)
+	// A unit that glus did not write keeps its name.
+	vdbtest.File(t, fix.dir, unitsDir+"backup.service", "[Service]\n")
+
+	got := fix.convert(t, cli.ExitOK)
+	for _, want := range []string{
+		"backup-2.timer, for " + rootTable + ":1:", "backup-3.timer, for " + rootTable + ":2:",
+		"cron.timer, for " + rootTable + ":3:", "sync.timer, for " + rootTable + ":4:",
+		"RUN.timer, for " + rootTable + ":5:", "tidy.timer, for " + rootTable + ":6:",
+		"php.timer, for " + rootTable + ":7:",
+		"mail-queue.timer, for /etc/cron.d/mail queue:1:", "mail-queue-2.timer, for /etc/cron.d/mail queue:2:",
+	} {
+		if !strings.Contains(got, "\n  "+want) {
+			t.Errorf("run() lacks %q:\n%s", want, got)
+		}
+	}
+
+	// Another run finds its own units, and writes them again.
+	if again := fix.convert(t, cli.ExitOK); again != got {
+		t.Errorf("another run =\n%s\nwant\n%s", again, got)
+	}
+
+	fix.table(t, rootTable, nightly, 0o600)
+
+	if got = fix.convert(t, cli.ExitOK); !strings.Contains(got, "in no table now:\n  RUN.timer\n  backup-3.timer\n") {
+		t.Errorf("run() without some jobs =\n%s", got)
+	}
+}
+
+func TestConvertUnderSystemd(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly+"@reboot /opt/up\n")
+	fix.boot(t, "fcron")
+
+	got := fix.convert(t, cli.ExitOK)
+	if !strings.HasSuffix(got, "2 timers run their jobs now, and systemd does not start fcron\n") {
+		t.Errorf("run() =\n%s", got)
+	}
+
+	content, err := os.ReadFile(fix.called)
+	if want := "daemon-reload\nrestart backup.timer\nstop fcron.service\n"; err != nil || string(content) != want {
+		t.Errorf("systemctl got %q, %v; want %q", content, err, want)
+	}
+
+	_, err = os.Lstat(filepath.Join(fix.dir, multiUser, "fcron.service"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("fcron still starts: %v", err)
+	}
+}
+
+func TestAFailureOfSystemctlLeavesTheCron(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	fix.boot(t, "fcron")
+	fix.opts.systemctl = fakeprogram.Write(t, t.TempDir(), "systemctl", "[ $1 != restart ]")
+
+	got := fix.convert(t, exitBlocked)
+
+	_, err := os.Lstat(filepath.Join(fix.dir, multiUser, "fcron.service"))
+	if err != nil || !strings.Contains(got, "systemctl restart: exit status 1") {
+		t.Errorf("run() with a systemctl that fails, %v =\n%s", err, got)
+	}
+}
+
+func TestWhatIsInTheWay(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly+"%daily * 3-5 /opt/tidy\n")
+	fix.boot(t, "fcron", "fcron", "backup.sh")
+
+	got := fix.convert(t, exitBlocked)
+	for _, want := range []string{
+		"In the way: Lines that glus cannot follow", "\n  " + rootTable + ":2: runs once in each period",
+		"In the way: Jobs that fcron runs now", "\n  101 fcron\n  102 backup.sh\n", blockedText,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run() lacks %q:\n%s", want, got)
+		}
+	}
+
+	if fix.text(t, backup+".timer") != none {
+		t.Error("run() with something in the way wrote a timer")
+	}
+
+	fix.opts.pretend = true
+	if got = fix.convert(t, exitBlocked); !strings.HasSuffix(got, pretendText) {
+		t.Errorf("run() with --pretend =\n%s", got)
+	}
+}
+
+func TestSkipLeavesALineWithoutATimer(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly+"%daily * 3-5 /opt/tidy\n0 1 * * * /opt/kept\n")
+	fix.opts.skip = map[string]bool{rootTable + ":1": true, rootTable + ":2": true, rootTable + ":9": true}
+
+	got := fix.convert(t, cli.ExitOK)
+	if strings.Contains(got, "backup") || !strings.Contains(got, "kept.timer") ||
+		!strings.Contains(got, "Lines of --skip that have no job:\n  "+rootTable+":9\n") {
+		t.Errorf("run() with --skip =\n%s", got)
+	}
+}
+
+func TestInputOfAJob(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.install(t, crontab.Cronie)
+	fix.opts.cron = crontab.Cronie
+	fix.table(t, crontab.Main, "0 1 * * * root /opt/backup.sh%one%two\n", 0o644)
+	fix.convert(t, cli.ExitOK)
+
+	const want = "StandardInput=data\nStandardInputData=b25lCnR3bwo=\nExecStart=/bin/sh -c /opt/backup.sh\n"
+	if text := fix.text(t, backup+".service"); !strings.HasSuffix(text, want) {
+		t.Errorf("the service of a job with an input =\n%s", text)
+	}
+
+	fix.table(t, crontab.Main, "0 1 * * * root /opt/send me:key%one\n", 0o600)
+
+	if got := fix.convert(t, exitBlocked); !strings.Contains(got, "not every user may see") {
+		t.Errorf("run() with a private input =\n%s", got)
+	}
+}
+
+func TestSystemdCronKeepsItsTables(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	vdbtest.File(t, fix.dir, unitsDir+crontab.Target, "")
+	vdbtest.Link(t, fix.dir, multiUser+crontab.Target, unitsDir+crontab.Target)
+	vdbtest.File(t, fix.dir, "/var/spool/fcron/systab.orig", "")
+	fix.table(t, crontab.Main, "*/10 * * * * root /usr/sbin/run-crons\n&nice(5) 0 1 * * * root /opt/own\n", 0o644)
+
+	got := fix.convert(t, cli.ExitOK)
+	for _, want := range []string{
+		"\n  own.timer, ", "\n  backup.timer, ", "\nsystemd-cron runs 1 job of the tables that it reads",
+		"as systemd-cron does by itself: remove them:\n  /etc/crontab:1\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run() with systemd-cron lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestNotes(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "&serial,exesev(true) "+nightly+"@ 1d /opt/long\n")
+
+	got := fix.convert(t, cli.ExitOK)
+	for _, want := range []string{
+		"are lost:\n  " + rootTable + ":1: exesev, serial\n", "each start of the system begins it again:\n  long.timer\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run() lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestTheCronToConvert(t *testing.T) {
+	t.Parallel()
+
+	cron := func(name string, starts bool) crontab.Cron { return crontab.Cron{Name: name, Starts: starts} }
+
+	for _, test := range []struct {
+		asked, want, problem string
+		installed            []crontab.Cron
+	}{
+		{asked: "", want: "", problem: "no cron that glus knows is installed", installed: nil},
+		{
+			asked: "", want: crontab.Fcron, problem: "",
+			installed: []crontab.Cron{
+				cron(crontab.Fcron, true), cron(crontab.SystemdCron, true), cron(crontab.Cronie, false),
+			},
+		},
+		{
+			asked: "", want: "", problem: "whose tables to convert, of fcron, cronie",
+			installed: []crontab.Cron{cron(crontab.Fcron, false), cron(crontab.Cronie, false)},
+		},
+		{
+			asked: "", want: "", problem: "which one to convert, of fcron, cronie",
+			installed: []crontab.Cron{cron(crontab.Fcron, true), cron(crontab.Cronie, true)},
+		},
+		{
+			asked: "", want: crontab.SystemdCron, problem: "",
+			installed: []crontab.Cron{cron(crontab.SystemdCron, true), cron(crontab.Fcron, false)},
+		},
+		{asked: crontab.Dcron, want: crontab.Dcron, problem: "", installed: nil},
+	} {
+		got, err := choose(test.installed, test.asked)
+		if got != test.want || err == nil != (test.problem == "") ||
+			err != nil && !strings.HasSuffix(err.Error(), test.problem) {
+			t.Errorf(
+				"choose(%+v, %q) = %q, %v; want %q, %q",
+				test.installed,
+				test.asked,
+				got,
+				err,
+				test.want,
+				test.problem,
+			)
+		}
+	}
+}
+
+func TestNothingToConvert(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "# nothing\n")
+	if got := fix.convert(t, cli.ExitOK); !strings.HasSuffix(got, "Nothing to convert\n") {
+		t.Errorf("run() without jobs =\n%s", got)
+	}
+
+	vdbtest.Dir(t, fix.dir, initsys.SystemdBooted)
+	vdbtest.File(t, fix.dir, unitsDir+crontab.Target, "")
+	vdbtest.Link(t, fix.dir, multiUser+crontab.Target, unitsDir+crontab.Target)
+
+	const want = "systemd-cron makes timers of the tables of cron already: nothing to convert\n" +
+		"fcron is installed and does not start; --cron fcron converts its tables\n"
+	if got := fix.convert(t, cli.ExitOK); got != want {
+		t.Errorf("run() with systemd-cron = %q; want %q", got, want)
+	}
+
+	fix.opts.root = path.Join(fix.dir, none)
+	fix.convert(t, cli.ExitIncomplete)
+}
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	for args, want := range map[string]int{
+		"--help":                  cli.ExitOK,
+		"--cron systemd-cron":     cli.ExitUsage,
+		"--cron at":               cli.ExitUsage,
+		"--skip backup":           cli.ExitUsage,
+		"--skip --dry-run":        cli.ExitUsage,
+		"--skip /etc/crontab:1 x": cli.ExitUsage,
+	} {
+		var stdout, stderr bytes.Buffer
+
+		status := Run(t.Context(), strings.Fields(args), &stdout, &stderr)
+		if status != want || !strings.Contains(stdout.String()+stderr.String(), "usage: glus cron2systemd") {
+			t.Errorf("Run(%s) = %d, %q; want %d", args, status, stderr.String(), want)
+		}
+	}
+
+	opts, err := parse([]string{"-p", "--cron", crontab.Fcron, "--skip", "/etc/crontab:3"})
+	if err != nil || !opts.pretend || opts.cron != crontab.Fcron || !opts.skip["/etc/crontab:3"] {
+		t.Errorf("parse() = %+v, %v", opts, err)
+	}
+}

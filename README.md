@@ -148,6 +148,9 @@ Debian and Ubuntu:
   tells what would keep systemd from starting the system, and leaves OpenRC as
   the init until the kernel gets `init=`. See
   [docs/rc2systemd.md](docs/rc2systemd.md);
+* `glus cron2systemd`, which converts the jobs of fcron, cronie, Debian's cron or
+  dcron, each read as that cron does, to timers of systemd. See
+  [docs/cron2systemd.md](docs/cron2systemd.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -272,7 +275,7 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `etc-update` | The `.dpkg-dist`, `.dpkg-new`, `.ucf-dist` and `.ucf-new` files that dpkg and ucf set aside |
 | `history` | What dpkg installed, upgraded and removed, from `dpkg.log`, without durations |
 | `inventory` | The release, the architecture, and each package with its version, whether asked for and whether held |
-| `status`, `logs`, `metrics`, `mcp`, `completion` | As on Gentoo |
+| `status`, `logs`, `metrics`, `mcp`, `completion`, `cron2systemd` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
 `config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,
@@ -991,7 +994,8 @@ glus update --qcheck
 The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus clean`, `glus maintain` and `glus clients`, `glus status`, `glus logs` and
 `glus queue`, which follow their runs, and `glus audit`, `glus binpkg-check`,
-`glus completion`, `glus config-check`, `glus doctor`, `glus ebuild-diff`,
+`glus completion`, `glus config-check`, `glus cron2systemd`, `glus doctor`,
+`glus ebuild-diff`,
 `glus eclean`, `glus emerge`, `glus etc-update`, `glus history`,
 `glus inventory`, `glus kernel`, `glus lostfiles`, `glus mcp`,
 `glus perl-cleaner`, `glus qcheck`, `glus query`, `glus rc2systemd`,

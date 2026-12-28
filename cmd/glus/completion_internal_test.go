@@ -57,6 +57,7 @@ func TestCompletionReadsTheHelp(t *testing.T) {
 		{"emerge --with-bdeps ", "n y"},
 		{"emerge @", "@profile @selected @system @world"},
 		{"rc2systemd --dry", "--dry-run"},
+		{"cron2systemd --cr", "--cron"},
 		{"rc2systemd -- --", ""},
 	} {
 		if got := complete(t, distro.Gentoo, test.line); got != test.want {

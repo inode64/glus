@@ -208,6 +208,8 @@ jobs:
             target: FuzzSplitHook
           - package: ./internal/mcpbridge
             target: FuzzRequestCommand
+          - package: ./internal/crontab
+            target: FuzzRead
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}
