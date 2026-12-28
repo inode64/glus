@@ -539,3 +539,35 @@ func TestNumberAndFlagsReadWhatAPackageRecords(t *testing.T) {
 		t.Errorf("flags %v, want %v", flags, want)
 	}
 }
+
+// Trigger: the system went down before the content of CONTENTS reached the disk, which leaves an empty file, while
+// SIZE tells that the package installed files. The CONTENTS of a virtual package is empty too, with a SIZE of 0.
+func TestAnEmptyRecordOfAPackageWithFilesIsDamaged(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for name, size := range map[string]string{"app-misc/lost-1": "5120\n", "virtual/none-1": "0\n", "virtual/old-1": ""} {
+		vdbtest.Install(t, dir, name, "0")
+		vdbtest.File(t, dir, "/var/db/pkg/"+name+"/CONTENTS", "")
+
+		if size != "" {
+			vdbtest.File(t, dir, "/var/db/pkg/"+name+"/SIZE", size)
+		}
+	}
+
+	database, err := vdb.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	index, err := pkgdb.BuildIndex(t.Context(), database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	damaged := index.Stats().MalformedPackages
+	if !slices.Equal(damaged, []string{"app-misc/lost-1"}) {
+		t.Errorf("damaged %q; want app-misc/lost-1 alone", damaged)
+	}
+}

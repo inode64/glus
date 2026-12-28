@@ -99,10 +99,11 @@ tells the bind mounts.
 ### Damaged records
 
 A line of a package's `CONTENTS` that cannot be read, as one that a crash or a
-full disk cut, records a path that then reads as lost. The scan names those
-packages and is incomplete, with exit status 3, and `--interactive` deletes
-nothing but the directories of [interrupted merges](#merges-in-progress) until
-the packages are merged again.
+full disk cut, records a path that then reads as lost. So do all those of a
+`CONTENTS` left empty, when `SIZE` tells that the package has files. The scan
+names those packages and is incomplete, with exit status 3, and `--interactive`
+deletes nothing but the directories of [interrupted merges](#merges-in-progress)
+until the packages are merged again.
 
 ### Merges in progress
 

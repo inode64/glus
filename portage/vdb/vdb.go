@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"iter"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -24,6 +25,8 @@ const DatabaseDir = "/var/db/pkg"
 
 const (
 	contentsFile   = "CONTENTS"
+	sizeFile       = "SIZE"
+	maskFile       = "INSTALL_MASK"
 	slotFile       = "SLOT"
 	repositoryFile = "repository"
 	mergingPrefix  = "-MERGING-"
@@ -155,12 +158,18 @@ func (db *DB) Busy(ctx context.Context) ([]string, error) {
 // Fingerprint identifies the set of installed packages: installing or removing one changes the modification
 // time of its category directory.
 func (db *DB) Fingerprint() (string, error) {
-	categories, err := db.root.ReadDir(db.dir)
+	categories, err := db.directories(db.dir)
 	if err != nil {
 		return "", fmt.Errorf("fingerprint installed-package database: %w", err)
 	}
 
-	fingerprint, err := pkgdb.Fingerprint(db.root, db.dir, append([]string{"."}, names(categories)...))
+	names := []string{db.dir}
+	for _, category := range categories {
+		// The link to a category kept elsewhere does not change with it.
+		names = append(names, db.root.RealDir(path.Join(db.dir, category)))
+	}
+
+	fingerprint, err := pkgdb.Fingerprint(db.root, "/", names)
 	if err != nil {
 		return "", fmt.Errorf("fingerprint installed-package database: %w", err)
 	}
@@ -260,6 +269,10 @@ func (db *DB) contents(pkgDir string, visit func(pkgdb.Entry) error) (int, error
 	}
 
 	skipped, err := ReadContents(file, visit)
+	if err == nil && skipped == 0 && db.lostContents(file, pkgDir) {
+		skipped = 1
+	}
+
 	closeErr := file.Close()
 
 	if err != nil {
@@ -273,15 +286,31 @@ func (db *DB) contents(pkgDir string, visit func(pkgdb.Entry) error) (int, error
 	return skipped, nil
 }
 
+// lostContents tells whether file, the CONTENTS of the package whose directory is pkgDir, is empty although the
+// package installed files, as SIZE tells: Portage renames the file into place without waiting for the disk, so a
+// crash may leave it empty. That of a virtual package is empty too, with a SIZE of 0, and INSTALL_MASK, which Portage
+// keeps when it is set, may leave nothing of a package.
+func (db *DB) lostContents(file *os.File, pkgDir string) bool {
+	info, err := file.Stat()
+	if err != nil || info.Size() > 0 {
+		return false
+	}
+
+	dir := path.Join(db.dir, pkgDir)
+	size, err := strconv.ParseInt(db.readMetadata(path.Join(dir, sizeFile), maxMetadataSize), 10, 64)
+
+	return err == nil && size > 0 && db.readMetadata(path.Join(dir, maskFile), maxMetadataSize) == ""
+}
+
 // eachPackageDir calls visit for every directory inside every category directory.
 func (db *DB) eachPackageDir(ctx context.Context, visit func(category, name string) error) error {
-	categories, err := db.root.ReadDir(db.dir)
+	categories, err := db.directories(db.dir)
 	if err != nil {
 		return fmt.Errorf("list installed packages: %w", err)
 	}
 
 	for _, category := range categories {
-		if !category.IsDir() || !atom.ValidCategory(category.Name()) {
+		if !atom.ValidCategory(category) {
 			continue
 		}
 
@@ -290,7 +319,7 @@ func (db *DB) eachPackageDir(ctx context.Context, visit func(category, name stri
 			return fmt.Errorf("list installed packages: %w", err)
 		}
 
-		err = db.eachPackageIn(category.Name(), visit)
+		err = db.eachPackageIn(category, visit)
 		if err != nil {
 			return err
 		}
@@ -300,17 +329,13 @@ func (db *DB) eachPackageDir(ctx context.Context, visit func(category, name stri
 }
 
 func (db *DB) eachPackageIn(category string, visit func(category, name string) error) error {
-	packages, err := db.root.ReadDir(path.Join(db.dir, category))
+	packages, err := db.directories(path.Join(db.dir, category))
 	if err != nil {
 		return fmt.Errorf("list installed packages: %w", err)
 	}
 
 	for _, pkg := range packages {
-		if !pkg.IsDir() {
-			continue
-		}
-
-		err = visit(category, pkg.Name())
+		err = visit(category, pkg)
 		if err != nil {
 			return err
 		}
@@ -347,13 +372,35 @@ func (db *DB) readMetadata(name string, limit int64) string {
 	return strings.TrimSpace(string(content))
 }
 
-func names(entries []fs.DirEntry) []string {
-	list := make([]string, 0, len(entries))
+// directories are the names of the directories of dir, and of the links to directories, which Portage follows. A link
+// that leads nowhere, as into a file system that is not mounted, counts too: a category that cannot be read is an
+// error, and a package without its CONTENTS is one that Busy reports.
+func (db *DB) directories(dir string) ([]string, error) {
+	entries, err := db.root.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	names := make([]string, 0, len(entries))
+
 	for _, entry := range entries {
-		if entry.IsDir() {
-			list = append(list, entry.Name())
+		isDir := entry.IsDir()
+
+		if entry.Type()&fs.ModeSymlink != 0 {
+			info, err := db.root.Stat(path.Join(dir, entry.Name()))
+			if err != nil {
+				names = append(names, entry.Name())
+
+				continue
+			}
+
+			isDir = info.IsDir()
+		}
+
+		if isDir {
+			names = append(names, entry.Name())
 		}
 	}
 
-	return list
+	return names, nil
 }

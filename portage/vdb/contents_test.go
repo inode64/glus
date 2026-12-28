@@ -131,3 +131,35 @@ func FuzzReadContents(f *testing.F) {
 		}
 	})
 }
+
+// Trigger: a crash or a full disk cuts CONTENTS in the middle of its last line, and what is left of that line still
+// has the form of one: "dir /srv/sha", or an obj whose time lost its last digits. Portage ends every line with a
+// newline. The other lines are gone, and nothing told that the record is damaged. A line with NUL bytes, which some
+// file systems leave where a write did not end, is corrupt for Portage too, whatever its form.
+func TestReadContentsTellsACutRecord(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		input, want string
+		skipped     int
+	}{
+		{input: "dir /srv\nobj /srv/a d41d8cd98f00b204e9800998ecf8427e 1700000000\n", want: "/srv /srv/a", skipped: 0},
+		{input: "dir /srv\nobj /srv/a d41d8cd98f00b204e9800998ecf8427e 1700", want: "/srv", skipped: 1},
+		{input: "dir /srv\ndir /srv/sha", want: "/srv", skipped: 1},
+		{input: "dir /srv\ndir /srv/sha\x00\x00\x00re\ndir /srv/b\n", want: "/srv /srv/b", skipped: 1},
+		{input: "", want: "", skipped: 0},
+		{input: "\n", want: "", skipped: 0},
+	} {
+		var paths []string
+
+		skipped, err := vdb.ReadContents(strings.NewReader(test.input), func(entry pkgdb.Entry) error {
+			paths = append(paths, entry.Path)
+
+			return nil
+		})
+		if err != nil || skipped != test.skipped || strings.Join(paths, " ") != test.want {
+			t.Errorf("ReadContents(%q) = %q, %d skipped, %v; want %q, %d", test.input, paths, skipped, err, test.want,
+				test.skipped)
+		}
+	}
+}

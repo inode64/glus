@@ -2,6 +2,7 @@ package vdb
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +34,8 @@ var ErrMalformed = errors.New("malformed CONTENTS line")
 // Portage versions ends in a stat tuple instead of the modification time.
 func ParseContentsLine(line string) (pkgdb.Entry, error) {
 	keyword, rest, found := strings.Cut(line, " ")
-	if !found {
+	// Portage takes a NUL byte for corruption too: a write that did not end may leave a run of them.
+	if !found || strings.Contains(rest, "\x00") {
 		return pkgdb.Entry{}, malformed(line)
 	}
 
@@ -170,21 +172,26 @@ func AppendContentsLine(dst []byte, entry pkgdb.Entry) []byte {
 }
 
 // ReadContents calls visit for every well-formed entry of a CONTENTS file and returns how many lines it skipped
-// as malformed. Empty lines are ignored. A read error, a line longer than 1 MiB or an error from visit stops it.
+// as malformed, a last line without its newline among them: Portage ends every line with one, so that line is cut,
+// however it reads, and those after it are missing. Empty lines are ignored. A read error, a line longer than 1 MiB
+// or an error from visit stops it.
 func ReadContents(r io.Reader, visit func(pkgdb.Entry) error) (int, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(nil, maxLineSize)
+	scanner.Split(scanWholeLines)
 
 	skipped := 0
 
 	for scanner.Scan() {
-		line := scanner.Text()
+		line, whole := strings.CutSuffix(scanner.Text(), "\n")
+
+		line = strings.TrimSuffix(line, "\r")
 		if line == "" {
 			continue
 		}
 
 		entry, err := ParseContentsLine(line)
-		if err != nil {
+		if err != nil || !whole {
 			skipped++
 
 			continue
@@ -202,4 +209,18 @@ func ReadContents(r io.Reader, visit func(pkgdb.Entry) error) (int, error) {
 	}
 
 	return skipped, nil
+}
+
+// scanWholeLines is bufio.ScanLines, but keeps the newline of each line, which tells a last line that lacks it.
+func scanWholeLines(data []byte, atEOF bool) (int, []byte, error) {
+	end := bytes.IndexByte(data, '\n') + 1
+
+	switch {
+	case end > 0:
+		return end, data[:end], nil
+	case atEOF && len(data) > 0:
+		return len(data), data, nil
+	default:
+		return 0, nil, nil
+	}
 }
