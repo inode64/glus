@@ -1,8 +1,10 @@
 package updatecmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -477,4 +479,33 @@ esac`)
 	}
 
 	assertLacks(t, fix.runFile(t, summaryTx), "Still mounted")
+}
+
+// A container has no /etc/fstab: every glus update stopped before its first step, and doctor told the tree unknown.
+func TestASystemWithoutFstabHasNoSharedTrees(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+
+	err := os.Remove(filepath.Join(tree.Dir, lostfiles.FstabFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertContains(t, fix.doctor(t).stdout, "\n  ok         tree: gentoo synced ")
+
+	var stdout, stderr bytes.Buffer
+
+	status := run(
+		t.Context(),
+		updateCommand,
+		[]string{noSync, noSec, colorOff},
+		fix.env,
+		&stdout,
+		&stderr,
+		nil,
+		fix.sys,
+	)
+	assertStatus(t, outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}, 0)
+	assertLacks(t, stderr.String(), "fstab")
 }

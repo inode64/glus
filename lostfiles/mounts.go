@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -228,9 +229,15 @@ func Fstab(root *fsroot.Root) []FstabEntry {
 	return entries
 }
 
-// ReadFstab includes types and decoded paths. A partial list cannot establish whether a tree needs mounting.
+// ReadFstab includes types and decoded paths. A partial list cannot establish whether a tree needs mounting. A system
+// without fstab, as a container, has no entries.
 func ReadFstab(root *fsroot.Root) ([]Mount, error) {
-	return readFstab(root, true)
+	entries, err := readFstab(root, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	return entries, err
 }
 
 func readFstab(root *fsroot.Root, strict bool) ([]Mount, error) {
