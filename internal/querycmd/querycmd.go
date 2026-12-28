@@ -310,6 +310,11 @@ func (o *output) json(value any) {
 	o.raise(cli.WriteJSON(o.out, o.stderr, command, value, cli.ExitOK))
 }
 
+// unread tells the lines of the CONTENTS of name, a package, that are damaged.
+func (o *output) unread(name string, lines int) {
+	o.problem(name+": "+cli.Plural(lines, "line", "lines")+" of CONTENTS could not be read", cli.ExitIncomplete)
+}
+
 // problem tells on stderr what kept an argument from an answer.
 func (o *output) problem(text string, status int) {
 	o.raise(status)

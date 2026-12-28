@@ -130,8 +130,7 @@ func (o *output) belongs(ctx context.Context, root *fsroot.Root, source pkgdb.So
 	}
 
 	for _, pkg := range unread {
-		o.problem(pkg.Package.String()+": "+cli.Plural(pkg.Lines, "line", "lines")+" of CONTENTS could not be read",
-			cli.ExitIncomplete)
+		o.unread(pkg.Package.String(), pkg.Lines)
 	}
 
 	if opts.asJSON {
@@ -223,8 +222,7 @@ func (o *output) entries(source pkgdb.Source, pkg pkgdb.Package, kinds map[pkgdb
 	}
 
 	if skipped > 0 {
-		o.problem(pkg.ID+": "+cli.Plural(skipped, "line", "lines")+" of CONTENTS could not be read",
-			cli.ExitIncomplete)
+		o.unread(pkg.ID, skipped)
 	}
 
 	// CONTENTS lists the paths in the order of the merge; sorted, those of a directory come together.

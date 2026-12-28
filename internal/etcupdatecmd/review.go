@@ -8,6 +8,9 @@ import (
 	"github.com/inode64/glus/internal/tui"
 )
 
+// unmergeable tells why the blocks of an update cannot be taken apart.
+const unmergeable = "this update cannot be merged in part: a accepts it, d discards it"
+
 // review opens the selected update: its unified diff, or what each side is when they are not text.
 func (s *screen) review() {
 	item := s.selected()
@@ -116,7 +119,7 @@ func (s *screen) jump(block, rows int) {
 func (s *screen) toggle() {
 	switch {
 	case !s.open.change.Mergeable:
-		s.status = "this update cannot be merged in part: a accepts it, d discards it"
+		s.status = unmergeable
 	case len(s.starts) > 0:
 		s.open.take[s.block] = !s.open.take[s.block]
 	}
@@ -135,7 +138,7 @@ func (s *screen) askMerge() {
 
 	switch {
 	case !change.Mergeable:
-		s.status = "this update cannot be merged in part: a accepts it, d discards it"
+		s.status = unmergeable
 
 		return
 	case taken == 0:

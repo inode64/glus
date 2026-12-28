@@ -42,6 +42,11 @@ func unknown(name string, err error) finding {
 	return found(name, stateUnknown, err.Error(), "", nil)
 }
 
+// foreignKernel is the finding of a check of the kernel in a container.
+func foreignKernel(name string) finding {
+	return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)
+}
+
 // unready is the finding of a check that needs the Portage tree and its packages, and whether the check must stop
 // at it: the tree is not mounted, or the packages could not be read.
 func (d *doctor) unready(name string) (finding, bool) {
@@ -672,7 +677,7 @@ func (d *doctor) kernel() finding {
 			return found(name, stateAttention, strings.Join(required, "; "), "restart the container", nil)
 		}
 
-		return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)
+		return foreignKernel(name)
 	}
 
 	kernel := stale.ReadKernel(d.sys.root)
@@ -693,7 +698,7 @@ func (d *doctor) modules(ctx context.Context) finding {
 	const name = "modules"
 
 	if distro.Container(d.root) {
-		return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)
+		return foreignKernel(name)
 	}
 
 	database, err := vdb.Open(d.root)
