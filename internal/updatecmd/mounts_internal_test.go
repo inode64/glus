@@ -509,3 +509,31 @@ func TestASystemWithoutFstabHasNoSharedTrees(t *testing.T) {
 	assertStatus(t, outcome{stdout: stdout.String(), stderr: stderr.String(), status: status}, 0)
 	assertLacks(t, stderr.String(), "fstab")
 }
+
+// A signal stops the mount of the second tree of a client, which lies within the first: the end of the run unmounted
+// the first one first, which is busy, and left it mounted.
+func TestTheTreeWhoseMountASignalStoppedGoesFirstOnAClient(t *testing.T) {
+	t.Parallel()
+
+	const packages = portageTree + "/packages"
+
+	fix := clientsFixture(t, clientsCommand, twoClients)
+	fix.write(t, "client.sh", `case "$*" in
+"awk "*) printf 'share /usr/portage nfs defaults\nshare /usr/portage/packages nfs defaults\n'; exit 0 ;;
+"mount /usr/portage") : >"$FAKES/tree" ;;
+"mount /usr/portage/packages") : >"$FAKES/packages"; sleep 60 & echo "$!" >"$FAKES/child.pid"; wait ;;
+"mountpoint "*/packages) [ -e "$FAKES/packages" ] || exit 32; exit 0 ;;
+"mountpoint "*) [ -e "$FAKES/tree" ] || exit 32; exit 0 ;;
+"umount /usr/portage/packages") : >"$FAKES/unmounted" ;;
+"umount /usr/portage") [ -e "$FAKES/unmounted" ] || { echo "target is busy" >&2; exit 32; } ;;
+esac`)
+
+	got := signalled(t, fix, colorOff)
+	assertStatus(t, got, 143)
+	assertLacks(t, got.stdout, "Still mounted")
+
+	const want = "umount " + packages + "\numount " + portageTree
+	if commands := strings.Join(remote(t, fix, vm1), "\n"); !strings.HasSuffix(commands, want) {
+		t.Errorf("%s ran\n%s\nwant it to end with\n%s", vm1, commands, want)
+	}
+}

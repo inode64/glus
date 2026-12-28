@@ -137,7 +137,8 @@ func (j *job) keepCut() {
 	case cut.host.destination == "":
 		j.mounted = append(j.mounted, cut.mounted...)
 	default:
-		j.clientMounts = append(j.clientMounts, cut)
+		// It goes before the trees of the client that were mounted earlier, which may hold it.
+		j.clientMounts = slices.Insert(j.clientMounts, 0, cut)
 	}
 }
 
