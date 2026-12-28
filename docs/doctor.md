@@ -52,7 +52,7 @@ restricted helper while the MCP server remains unprivileged.
 
 | Check | Needs attention when |
 | --- | --- |
-| `profile` | the profile is deprecated; the hint names the one that replaces it |
+| `profile` | the profile, or one that it inherits from another repository, is deprecated; the hint names the new one |
 | `tree` | the main repository was synced more than 7 days ago, as its `metadata/timestamp.chk` says |
 | `update` | the last `glus update` did not succeed, or the last update that did started more than 7 days ago |
 | `news` | Gentoo news wait to be read |

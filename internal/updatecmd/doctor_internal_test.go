@@ -981,3 +981,32 @@ func TestPreservedLibsCountsWhatPortageCounts(t *testing.T) {
 		assertContains(t, got.stdout, "\n  ok         preserved-libs: none\n")
 	}
 }
+
+// make.profile is a directory of the administrator whose parent is a profile of gentoo that is deprecated: Portage
+// warns at each emerge, and profile told "ok".
+func TestADeprecatedProfileThatTheProfileInherits(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	profiles := filepath.Join(portagetest.MainLocation, "profiles")
+
+	err := os.Remove(filepath.Join(tree.Dir, makeProfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File(filepath.Join(makeProfile, "parent"), filepath.Join(profiles, portagetest.Profile)+"\n")
+	assertContains(t, fix.doctor(t).stdout, "\n  ok         profile: "+makeProfile+"\n")
+
+	tree.File(filepath.Join(profiles, portagetest.Profile, "deprecated"), "default/linux/amd64/99.0\n")
+	assertContains(t, fix.doctor(t).stdout, "\n  attention  profile: "+makeProfile+" inherits "+portagetest.Profile+
+		", which is deprecated; inherit default/linux/amd64/99.0 instead\n")
+
+	// Portage does not warn of a profile that another one of the same repository inherits.
+	tree.File(filepath.Join(profiles, "custom", "parent"), "../"+portagetest.Profile+"\n")
+	tree.File(filepath.Join(makeProfile, "parent"), filepath.Join(profiles, "custom")+"\n")
+	assertContains(t, fix.doctor(t).stdout, "\n  ok         profile: "+makeProfile+"\n")
+
+	tree.File(filepath.Join(makeProfile, "deprecated"), "default/linux/amd64/99.0\n")
+	assertContains(t, fix.doctor(t).stdout, "\n  attention  profile: "+makeProfile+" is deprecated; ")
+}

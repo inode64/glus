@@ -37,6 +37,9 @@ type profileNode struct {
 	eapi    string
 	formats []string
 	user    bool
+	// entry is set for the profile of a repository that make.profile, or a profile of another repository, names:
+	// Portage warns of those that are deprecated, and not of the ones that they inherit within their repository.
+	entry bool
 }
 
 // loadProfile lists the profile directories from the most general to make.profile, then /etc/portage/profile.
@@ -52,7 +55,7 @@ func loadProfileAt(root *fsroot.Root, repos *repo.Set, prefix string) ([]profile
 
 	loader := profileLoader{root: root, repos: repos, nodes: nil}
 
-	err = loader.add(dir, 0)
+	err = loader.add(dir, nil, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +65,26 @@ func loadProfileAt(root *fsroot.Root, repos *repo.Set, prefix string) ([]profile
 		// Portage gives the profile of the user the profile-set format: its packages file adds to @profile.
 		loader.nodes = append(loader.nodes, profileNode{
 			dir: user, eapi: firstWord(root, path.Join(user, "eapi")), formats: []string{profileSetFormat}, user: true,
+			entry: false,
 		})
 	}
 
 	return loader.nodes, nil
+}
+
+// EntryProfiles are the directories of the profiles whose deprecated file Portage reads, the most specific first:
+// make.profile when a repository has it, and those that a profile of the administrator, or of another repository,
+// inherits.
+func (c *Config) EntryProfiles() []string {
+	var dirs []string
+
+	for _, node := range slices.Backward(c.nodes) {
+		if node.entry {
+			dirs = append(dirs, node.dir)
+		}
+	}
+
+	return dirs
 }
 
 // ProfileLinks are the links that lead to the profile: make.profile, and the old /etc/make.profile that Portage
@@ -171,13 +190,15 @@ type profileLoader struct {
 	nodes []profileNode
 }
 
-func (l *profileLoader) add(dir string, depth int) error {
+// add adds the profile at dir after those that it inherits. heir is the repository of the profile that inherits it, or
+// nil.
+func (l *profileLoader) add(dir string, heir *repo.Repo, depth int) error {
 	if depth > maxProfileDepth {
 		return fmt.Errorf("%w: parents of %s nest too deep", ErrProfile, dir)
 	}
 
 	owner := l.repoOf(dir)
-	node := profileNode{dir: dir, eapi: "0", formats: nil, user: false}
+	node := profileNode{dir: dir, eapi: "0", formats: nil, user: false, entry: owner != nil && owner != heir}
 
 	if owner != nil {
 		node.formats = owner.ProfileFormats
@@ -193,7 +214,7 @@ func (l *profileLoader) add(dir string, depth int) error {
 			return err
 		}
 
-		err = l.add(parentDir, depth+1)
+		err = l.add(parentDir, owner, depth+1)
 		if err != nil {
 			return err
 		}

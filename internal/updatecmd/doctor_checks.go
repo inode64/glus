@@ -64,7 +64,7 @@ func (d *doctor) unready(name string) (finding, bool) {
 }
 
 // profile tells a deprecated profile, which Portage no longer updates: its deprecated file names the profile that
-// replaces it.
+// replaces it. As Portage, it looks too at those that a profile of the administrator, or of an overlay, inherits.
 func (d *doctor) profile() finding {
 	const name = "profile"
 
@@ -78,19 +78,33 @@ func (d *doctor) profile() finding {
 	}
 
 	profile := portageconfig.ProfileName(dir)
+	// The last one that Portage looks at is make.profile, whatever holds it.
+	entries := []string{dir}
 
-	content, err := d.root.ReadFile(path.Join(dir, "deprecated"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return found(name, stateOK, profile, "", nil)
+	if d.checker != nil {
+		entries = append(d.checker.Config().EntryProfiles(), dir)
 	}
 
-	if err != nil {
-		return found(name, stateUnknown, profile+": "+err.Error(), "", nil)
+	for _, entry := range entries {
+		content, err := d.root.ReadFile(path.Join(entry, "deprecated"))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return found(name, stateUnknown, profile+": "+err.Error(), "", nil)
+		}
+
+		replacement, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
+		if entry != dir {
+			return found(name, stateAttention, profile+" inherits "+portageconfig.ProfileName(entry)+
+				", which is deprecated", "inherit "+replacement+" instead", nil)
+		}
+
+		return found(name, stateAttention, profile+" is deprecated", "eselect profile set "+replacement, nil)
 	}
 
-	replacement, _, _ := strings.Cut(strings.TrimSpace(string(content)), "\n")
-
-	return found(name, stateAttention, profile+" is deprecated", "eselect profile set "+replacement, nil)
+	return found(name, stateOK, profile, "", nil)
 }
 
 // tree tells how long ago the main repository was synced, as its metadata/timestamp.chk says.
