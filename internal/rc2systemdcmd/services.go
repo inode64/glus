@@ -362,6 +362,12 @@ func (s *system) match(ctx context.Context, item *service) {
 			continue
 		}
 
+		if strings.HasPrefix(unitfile.Text(s.root, units[0].File), crontab.Written) {
+			item.why = unitList(units) + " runs a job of cron: convert its tables again, for another name"
+
+			return
+		}
+
 		if program := s.lacksProgram(units); program != "" {
 			item.why = unitList(units) + " starts " + program + ", which is missing"
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/migration"
 	"github.com/inode64/glus/pkgdb"
@@ -367,5 +368,24 @@ func TestOpenVPNStaysBlockedWhenTheUnitCannotDoAsOpenRC(t *testing.T) {
 	status, stdout, _ := fix.run(t)
 	if status != 0 || fix.read(t, initsys.Units+"/openvpn-client@office.service.d/"+ownDropIn) != "" {
 		t.Errorf("run() with --unit = %d, stdout\n%s", status, stdout)
+	}
+}
+
+// TestServiceOfAJobIsNoDaemon does not take the service that glus cron2systemd wrote for a job of the same name for the
+// unit of a service of OpenRC.
+func TestServiceOfAJobIsNoDaemon(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File(initsys.Scripts+"/intranet", "#!/sbin/openrc-run\nstart() { /opt/intranet/daemon & }\n")
+	fix.start(t, "default", "intranet")
+	fix.tree.File(initsys.Units+"/intranet.service", crontab.Written+" from /etc/cron.d/intranet:1 of cronie\n"+
+		"[Service]\nType=oneshot\nExecStart=/bin/sh -c /opt/intranet/clean\n")
+
+	fix.opts.pretend = true
+
+	_, stdout, _ := fix.run(t)
+	if !strings.Contains(stdout, "\n  intranet: intranet.service runs a job of cron") {
+		t.Errorf("run() =\n%s", stdout)
 	}
 }
