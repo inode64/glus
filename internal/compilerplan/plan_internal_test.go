@@ -682,3 +682,51 @@ func TestPackageThatOnlyNamesClangIsNotOfTheDefaultCompiler(t *testing.T) {
 		t.Fatalf("package of Clang not told as indeterminate: %+v", record)
 	}
 }
+
+// The ebuilds of the LLVM runtimes take Clang in a local variable, of which only the text of the function tells: a
+// rebuild for GCC selected them. That text is the same with USE=-clang, but then the package did not need Clang.
+func TestPackageWithALocalClangIsOfClangWhenItNeededIt(t *testing.T) {
+	t.Parallel()
+
+	const (
+		byClang = "app-misc/runtime-1"
+		byGCC   = "app-misc/runtime-2"
+		pinned  = "app-misc/runtime-3"
+	)
+
+	tree := compilerTree(t)
+
+	environment, err := environments.ReadFile("testdata/local.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, needs := range map[string]string{
+		byClang: "dev-build/cmake llvm-core/clang",
+		byGCC:   "dev-build/cmake llvm-core/clang-linker-config:23",
+		pinned:  "|| ( ~llvm-core/clang-23.1.8:23[llvm_targets_AMDGPU] )",
+	} {
+		tree.Installed(name, name[len(name)-1:], map[string]string{buildDepends: needs})
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable, "SLOT": name[len(name)-1:]})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+		tree.File("/var/db/pkg/"+name+"/CONTENTS", "obj /usr/bin/stripped hash 1\n")
+	}
+
+	for compiler, want := range map[string][]string{
+		GCC:   {"=" + byGCC + ":2::gentoo"},
+		Clang: {"=" + byClang + ":1::gentoo", "=" + pinned + ":3::gentoo"},
+	} {
+		opts := gccOptions("app-misc/runtime")
+		opts.Compilers = compiler
+
+		plan, buildErr := Build(t.Context(), tree.Root(), opts)
+		if buildErr != nil {
+			t.Fatal(buildErr)
+		}
+
+		targets, targetsErr := plan.Targets()
+		if targetsErr != nil || !slices.Equal(targets, want) {
+			t.Errorf("%s: targets %v, %v; want %v", compiler, targets, targetsErr, want)
+		}
+	}
+}

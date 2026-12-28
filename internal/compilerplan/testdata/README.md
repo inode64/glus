@@ -4,6 +4,8 @@ The `.bz2` fixtures contain only saved `CC`/`CXX` assignments, compressed with
 Python's `bz2.compress`. `default.bz2` has only `CHOST`, so the default compiler
 applies, and the `CC` of `unknown.bz2` does not tell the family of the compiler.
 `prebuilt.bz2` also sets `QA_PREBUILT`, as bash saves a value of several lines.
+`local.bz2` has `CHOST` and a function that takes Clang in a local `CC` and `CXX`
+with `USE=clang`, as the ebuilds of the LLVM runtimes do.
 
 The ELF fixtures are relocatable objects compiled from `sample.c`, with GCC
 and Clang. To regenerate from this directory, replace `/path/to/testdata`

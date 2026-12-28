@@ -19,6 +19,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/pkgdb"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -29,12 +30,14 @@ const (
 	prebuiltVar  = "QA_PREBUILT"
 	chostVar     = "CHOST"
 	inheritedVar = "INHERITED"
+	buildDepends = "BDEPEND"
 	// rustSource is in the constants of each program that holds Rust, stripped or not: the messages of its panics
 	// name the files of its core library, wherever that was built.
 	rustSource = "library/core/src/"
 )
 
-var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-[0-9.]+)?$`)
+// compilerName takes the version from a variable too, as the functions of an ebuild write it.
+var compilerName = regexp.MustCompile(`(?:^|-)(gcc|g\+\+|gfortran|clang\+\+|clang|flang)(?:-(?:[0-9.]+|\$\{\w+\}))?$`)
 
 func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.Package) Record {
 	var record Record
@@ -54,11 +57,10 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		record.problem(err)
 	}
 
-	for _, key := range compilers {
-		family := savedCompiler(env[key])
-		if family != "" {
-			record.add(family, key+"="+env[key]+" (saved configuration)")
-		}
+	record.addSaved(env, compilers)
+
+	if len(record.Compilers) == 0 {
+		record.addLocalClang(database, pkg)
 	}
 
 	configured := len(record.Compilers) > 0
@@ -208,6 +210,57 @@ func (r *Record) addDefault(env map[string]string, compilers []string) {
 	}
 
 	r.add(GCC, env[chostVar]+"-gcc (default, as the saved configuration sets no compiler)")
+}
+
+// addSaved adds the compilers that the saved environment, env, sets in the variables compilers.
+func (r *Record) addSaved(env map[string]string, compilers []string) {
+	for _, key := range compilers {
+		family := savedCompiler(env[key])
+		if family != "" {
+			r.add(family, key+"="+env[key]+" (saved configuration)")
+		}
+	}
+}
+
+// addLocalClang adds Clang to a package whose phases take it in a local CC or CXX, as those of the LLVM runtimes do:
+// the saved environment sets no compiler then, and the package would count as one of the default. The line may be
+// within a condition that did not hold, so the package must also have needed Clang to build.
+func (r *Record) addLocalClang(database *vdb.DB, pkg vdb.Package) {
+	needed := false
+
+	for key, tree := range database.Dependencies(pkg, func(key string, err error) {
+		if key == buildDepends {
+			r.problem(fmt.Errorf("%s: %w", key, err))
+		}
+	}) {
+		needed = needed || key == buildDepends && slices.ContainsFunc(tree.Leaves(), isClang)
+	}
+
+	if !needed {
+		return
+	}
+
+	values, err := database.Locals(pkg, "CC", "CXX")
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			r.problem(err)
+		}
+
+		return
+	}
+
+	for _, value := range values {
+		if savedCompiler(value) == Clang {
+			r.add(Clang, value+" (local to a phase of the ebuild, which needs Clang to build)")
+		}
+	}
+}
+
+// isClang tells whether text is a dependency on the package of Clang, by its name of now or by the one it had.
+func isClang(text string) bool {
+	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: false})
+
+	return err == nil && slices.Contains([]string{"llvm-core/clang", "sys-devel/clang"}, dep.CP())
 }
 
 func (r *Record) problem(err error) { r.Problems = append(r.Problems, r.Atom+": "+err.Error()) }

@@ -270,9 +270,15 @@ other evidence and a saved environment that sets none of those variables counts 
 `configure` take: a `CC` of `make.conf`, of the profile or of the ebuild would be in
 that environment. The inventory tells such evidence as the default, and still marks it
 as incomplete, because an ebuild may choose another compiler inside one of its
-phases, as those of the LLVM runtimes do. A package whose files name Clang and not
-GCC in `.comment` is not counted so. That, a `CC` that does not tell its family,
-such as `cc` or `hipcc`, and a `-bin` recipe leave the package indeterminate.
+phases. A package whose files name Clang and not GCC in `.comment` is not counted
+so. That, a `CC` that does not tell its family, such as `cc` or `hipcc`, and a
+`-bin` recipe leave the package indeterminate.
+
+The ebuilds of the LLVM runtimes, such as OpenMP and compiler-rt, choose Clang in a
+local `CC` or `CXX` of a phase, which the environment keeps only in the text of its
+functions. A package with such a line that also needed Clang to build, by its
+recorded `BDEPEND`, is **one of Clang**. LLVM, Clang and LLD themselves are of the
+compiler that built them, GCC by default: use `--exclude` to leave them alone.
 
 Missing evidence is explicit. `--include-unknown` adds indeterminate packages,
 including archives and potentially scripts/data packages. It is intentionally

@@ -33,6 +33,26 @@ var function = regexp.MustCompile(`^\S+ \(\) ?$`)
 // environment does not set missing from the result. A value that bash escaped, which Portage leaves so, is as the
 // ebuild set it.
 func (db *DB) Environment(pkg Package, names ...string) (map[string]string, error) {
+	lines, err := db.environmentLines(pkg)
+	if err != nil {
+		return nil, err
+	}
+
+	return environmentValues(lines, names), nil
+}
+
+// Locals are the values, as written, that the functions of the environment that Portage saved for pkg give to their
+// local variables names. An ebuild that sets one so leaves no other trace of it, not even that the line ran.
+func (db *DB) Locals(pkg Package, names ...string) ([]string, error) {
+	lines, err := db.environmentLines(pkg)
+	if err != nil {
+		return nil, err
+	}
+
+	return localValues(lines, names), nil
+}
+
+func (db *DB) environmentLines(pkg Package) ([]string, error) {
 	file, err := db.root.Open(path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), environmentFile))
 	if err != nil {
 		return nil, fmt.Errorf("read the environment of %s: %w", pkg.CPV, err)
@@ -49,7 +69,34 @@ func (db *DB) Environment(pkg Package, names ...string) (map[string]string, erro
 		return nil, fmt.Errorf("read the environment of %s: %w", pkg.CPV, err)
 	}
 
-	return environmentValues(strings.Split(string(data), "\n"), names), nil
+	return strings.Split(string(data), "\n"), nil
+}
+
+// localValues are the values that the functions among lines give to their local variables names. bash prints each
+// command of a function on a line of its own, which a condition such as "use debug ||" may open.
+func localValues(lines, names []string) []string {
+	var values []string
+
+	first := slices.IndexFunc(lines, function.MatchString)
+	if first < 0 {
+		return nil
+	}
+
+	for _, line := range lines[first:] {
+		_, declared, found := strings.Cut(" "+strings.TrimSpace(line), " local ")
+		if !found {
+			continue
+		}
+
+		for word := range strings.FieldsSeq(declared) {
+			name, value, set := strings.Cut(strings.TrimSuffix(word, ";"), "=")
+			if set && slices.Contains(names, name) {
+				values = append(values, strings.Trim(value, `"'`))
+			}
+		}
+	}
+
+	return values
 }
 
 // environmentValues are the values of the variables names that lines set; the last setting wins. Portage saves the
