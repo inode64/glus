@@ -53,7 +53,8 @@ func Environment(root *fsroot.Root, env map[string]string) (map[string]string, e
 func environmentLayers(root *fsroot.Root, env map[string]string) ([]map[string]string, error) {
 	locations := environmentPaths(env)
 
-	envD, err := readVars(root, path.Join(locations["EROOT"], profileEnv), nil)
+	// env-update quotes the values with ', and Portage, as a shell, expands nothing in this file.
+	envD, err := ReadVars(root, path.Join(locations["EROOT"], profileEnv), nil)
 	if err != nil {
 		return nil, err
 	}

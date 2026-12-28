@@ -101,3 +101,28 @@ func TestEnvironmentWithoutAProfileAndResetFeatures(t *testing.T) {
 		t.Fatalf("shell execution: %v, %v", got, err)
 	}
 }
+
+// Portage reads profile.env without expanding anything: a "$" of a file of env.d, which env-update writes there within
+// single quotes, was taken for a variable, as in make.conf, and the path lost a part.
+func TestProfileEnvExpandsNothing(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/profile.env", "export APP='app'\nexport CONFIG_PROTECT='/srv/$APP/conf /srv/${NOPE}x'\n")
+
+	const protected = "/srv/$APP/conf /srv/${NOPE}x"
+
+	got, err := config.Environment(tree.Root(), nil)
+	if err != nil || got["CONFIG_PROTECT"] != protected {
+		t.Errorf("Environment: CONFIG_PROTECT %q, %v; want %q", got["CONFIG_PROTECT"], err, protected)
+	}
+
+	cfg, err := config.Load(tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if paths := cfg.ConfigProtect(); !slices.Contains(paths, "/srv/$APP/conf") {
+		t.Errorf("ConfigProtect %q; want it to hold /srv/$APP/conf", paths)
+	}
+}

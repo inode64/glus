@@ -265,7 +265,8 @@ func confExpand(globals, defaults map[string]string, nodes []map[string]string) 
 func (c *Config) loadVars(globals map[string]string, nodes []profileNode) error {
 	var profileKeywords []string
 
-	envD, envErr := readVars(c.root, profileEnv, nil)
+	// Read as in Environment.
+	envD, envErr := ReadVars(c.root, profileEnv, nil)
 	if envErr != nil {
 		return envErr
 	}
