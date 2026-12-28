@@ -422,3 +422,24 @@ func TestRemoveRefusesTheSourceOfABindMount(t *testing.T) {
 		t.Errorf("Remove(%s), which no bind mount shows = %v", strayPath, err)
 	}
 }
+
+// The kernel holds only the exports that a client asked for in the last half hour, which mountd gives it.
+func TestRemoveRefusesAnExportThatNoClientUses(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	vdbtest.File(t, tree.root.Dir(), "/proc/fs/nfs/exports", "# Version 1.1\n# Path Client(Flags) # IPs\n")
+	vdbtest.File(t, tree.root.Dir(), "/var/lib/nfs/etab",
+		leftover+"/sub\t192.0.2.0/24(rw,sync,wdelay,hide,nocrossmnt,secure,root_squash,no_all_squash)\n")
+
+	refusedAsUsed(
+		t,
+		scanner,
+		tree.root,
+		leftover,
+		seen[leftover],
+		leftover+"/sub below it is exported by the NFS server",
+	)
+}

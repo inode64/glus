@@ -531,7 +531,7 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   the deletion comes, with or without `--in-use`: it is not a mount point and
   holds none, nor is it what a bind mount shows at another path too; it is not
   an active swap file, the file behind a loop device nor a directory that the
-  NFS server exports, as `/proc/fs/nfs/exports` lists them while it runs; no
+  NFS server exports, as `/proc/fs/nfs/exports` and `/var/lib/nfs/etab` list them; no
   running process holds it open, as a descriptor, a working directory, a mapped
   file or the UNIX socket that it listens on (only root sees the processes of
   every user); and no file of OpenRC or systemd names it or links to it,

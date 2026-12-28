@@ -30,8 +30,10 @@ const (
 	// deletedRoot ends the root of a bind mount whose directory was deleted: it shows nothing that a path holds.
 	deletedRoot = "//deleted"
 	sysBlock    = "/sys/block"
-	// nfsExports lists what the NFS server of the kernel exports while it runs, one line for each client.
+	// nfsExports lists what the NFS server of the kernel exports while it runs, one line for each client. It holds only
+	// what the clients asked for in the last half hour; nfs-utils keeps all the exports in nfsTable.
 	nfsExports = procDir + "/fs/nfs/exports"
+	nfsTable   = "/var/lib/nfs/etab"
 )
 
 // ErrInUse reports a lost path that the system uses: Remove leaves it, and a UseError tells what uses it.
@@ -322,14 +324,15 @@ func inTree(root *fsroot.Root, file string) string {
 	return file
 }
 
-// nfsUses tells the directories that the NFS server exports that are name or below it, once each. The kernel
-// escapes their paths as the mount table does.
+// nfsUses tells the directories that the NFS server exports that are name or below it, once each. The kernel and
+// nfs-utils escape their paths as the mount table does.
 func nfsUses(root *fsroot.Root, name string) []string {
 	var reasons []string
 
 	seen := map[string]bool{}
 
-	for line := range strings.Lines(string(readSmall(root, nfsExports, mapsLimit))) {
+	for line := range strings.Lines(string(slices.Concat(readSmall(root, nfsExports, mapsLimit),
+		readSmall(root, nfsTable, mapsLimit)))) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
 			continue
