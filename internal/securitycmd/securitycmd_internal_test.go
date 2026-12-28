@@ -106,6 +106,24 @@ func TestSecurity(t *testing.T) {
 	}
 }
 
+func TestSecurityTellsHowLongEachUpgradeTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/foo-1 to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "-t")
+
+	want := "1m30s  202601-01: app-misc/foo-1: app-misc/foo: Multiple vulnerabilities; upgrade to app-misc/foo-2\n" +
+		"       202601-02: app-misc/bar-1: app-misc/bar: Multiple vulnerabilities; no version is fixed\n" +
+		"       202601-04: app-misc/foo-1: app-misc/foo: Multiple vulnerabilities; " +
+		"no fixed version of its slot that emerge may install\n"
+	if status != cli.ExitFound || stdout != want || stderr != threeAffect+"glus security: build time: about 1m30s\n" {
+		t.Fatalf("security -t = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
 func TestSecurityAsJSON(t *testing.T) {
 	t.Parallel()
 
@@ -188,6 +206,7 @@ func TestSecurityUsage(t *testing.T) {
 		args    []string
 	}{
 		{args: []string{"all"}, message: "glus security: unexpected argument all\n\nusage: glus security "},
+		{args: []string{"--time", "--json"}, message: "glus security: -t and --json do not go together\n"},
 		{args: []string{"--bogus"}, message: "glus security: flag provided but not defined: -bogus\n"},
 		{args: []string{rootFlag, t.TempDir()}, message: "glus security: "},
 		{args: []string{rootFlag, "/nonexistent/glus"}, message: "glus security: "},

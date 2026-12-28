@@ -20,6 +20,9 @@ const (
 	eapi     = "EAPI=8"
 	arch     = "amd64"
 	unstable = "~amd64"
+	// fooBuilt is an emerge log where building foo took a minute and a half.
+	fooBuilt = "1700000000:  >>> emerge (1 of 1) app-misc/foo-1 to /\n" +
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n"
 )
 
 // merged is the ebuild of foo as Portage merged it.
@@ -121,6 +124,28 @@ func TestEbuildDiff(t *testing.T) {
 	status, stdout, _ = run(t, rootFlag, tree.Dir, "--list")
 	if status != cli.ExitFound || stdout != "app-misc/foo-1::gentoo: 1 line added; keyword ~amd64 -> amd64\n" {
 		t.Fatalf("ebuild-diff --list = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestEbuildDiffTellsHowLongEachPackageTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := changed(t)
+	tree.File("/var/log/emerge.log", fooBuilt)
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "--list", "-t")
+
+	want := "unknown  app-misc/baz-3::gentoo: 3 lines removed\n" +
+		"  1m30s  app-misc/foo-1::gentoo: 1 line added; keyword ~amd64 -> amd64\n"
+	if status != cli.ExitFound || stdout != want ||
+		!strings.HasSuffix(stderr, "\nglus ebuild-diff: build time: at least 1m30s\n") {
+		t.Fatalf("ebuild-diff --list -t = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	status, stdout, stderr = run(t, rootFlag, tree.Dir, "--json", "--time")
+	if status != cli.ExitUsage || stdout != "" ||
+		!strings.HasPrefix(stderr, "glus ebuild-diff: -t and --json do not go together\n") {
+		t.Fatalf("ebuild-diff --json --time = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
 

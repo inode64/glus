@@ -40,7 +40,7 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revd
 	noTerminal := func() int {
 		status := cli.Write(stderr, command+": -i needs a terminal: nothing is built\n", cli.ExitOK)
 
-		return max(status, cli.Write(stdout, report(broken, owners), cli.ExitFound))
+		return max(status, cli.Write(stdout, report(broken, owners)+buildTimes(opts, owners), cli.ExitFound))
 	}
 
 	// Without a terminal it does not look for what emerge can install, which only the list needs.
@@ -50,7 +50,7 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revd
 
 	targets, status := installable(ctx, root, owners, stderr)
 	if status != cli.ExitOK || len(targets) == 0 {
-		return max(status, cli.Write(stdout, report(broken, owners), cli.ExitOK))
+		return max(status, cli.Write(stdout, report(broken, owners)+buildTimes(opts, owners), cli.ExitOK))
 	}
 
 	term, err := opts.console()
@@ -144,7 +144,7 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 	list.Details = func(index int) []tui.Line { return details(items[index].files) }
 
 	root := cmp.Or(opts.root, "/")
-	times := historycmd.AddBuildTimes(list, opts.root, versions)
+	times := historycmd.AddBuildTimes(list, opts.root, versions, opts.times)
 	list.Header = func() string {
 		return "glus revdep  " + cli.Plural(broken, "broken file", "broken files") + "  " +
 			cli.Plural(len(list.Chosen()), "package", "packages") + " to rebuild" + times() + "  root " + root

@@ -67,6 +67,8 @@ type Record struct {
 	Atom    string `json:"atom"`
 	Family  string `json:"family"`
 	Blocked string `json:"blocked,omitempty"`
+	// BuildTime is what the text tells before the atom of how long building the package takes, or empty.
+	BuildTime string `json:"-"`
 	// recipe is the language that the recipe builds, Go or Rust, or empty.
 	recipe    string
 	Compilers []string `json:"compilers,omitempty"`

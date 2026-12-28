@@ -16,6 +16,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/parallel"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/atom"
@@ -44,6 +45,8 @@ Options:
   --list              write only the packages that changed, without their changes
   --json              write one JSON object: the packages that changed, with their changes, and the problems
   --no-interactive    write the packages that changed with their changes, without the full-screen list
+  -t, --time          tell how long building each package takes, and all of them, by the emerge log; the full-screen
+                      list opens with it, as t shows it
 
 For each package that changed, a line tells it, with its repository, and what changed; the changes follow as
 diff -u shows them, each hunk headed by the lines of the two ebuilds where it begins. A summary on standard error
@@ -82,6 +85,7 @@ type options struct {
 	names         []string
 	asJSON        bool
 	list          bool
+	times         bool
 	noInteractive bool
 }
 
@@ -114,7 +118,7 @@ type report struct {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	opts := options{
 		console: nil, program: "emerge", elsewhere: "", root: "/", deps: nil, names: nil, asJSON: false, list: false,
-		noInteractive: false,
+		times: false, noInteractive: false,
 	}
 
 	flags := cli.Flags(command)
@@ -122,8 +126,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&opts.list, "list", false, "")
 	flags.BoolVar(&opts.asJSON, "json", false, "")
 	flags.BoolVar(&opts.noInteractive, "no-interactive", false, "")
+	flags.BoolVar(&opts.times, "t", false, "")
+	flags.BoolVar(&opts.times, "time", false, "")
 
 	names, err := cli.ParseWords(flags, args)
+	if err == nil && opts.asJSON && opts.times {
+		err = historycmd.ErrTimesJSON
+	}
+
 	if err == nil {
 		opts.names = names
 		opts.deps, err = cli.ParseAtoms(names)
@@ -155,8 +165,28 @@ func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 	case opts.console != nil && len(out.Changes) > 0 && ctx.Err() == nil:
 		return browse(ctx, opts, out, status, stdout, stderr)
 	default:
-		return cli.Report(stdout, stderr, describe(out.Changes, opts.list), notes(out, out.Changes), status)
+		return write(opts, out, status, stdout, stderr)
 	}
+}
+
+// write writes the changes, with how long building each package takes when opts asks for it.
+func write(opts options, out report, status int, stdout, stderr io.Writer) int {
+	builds := make([]string, len(out.Changes))
+
+	for index, found := range out.Changes {
+		if opts.times {
+			builds[index] = found.Package
+		}
+	}
+
+	cells, total := historycmd.BuildTimes(opts.root, builds, builds)
+	messages := notes(out, out.Changes)
+
+	if total != "" {
+		messages += command + ": build time: " + total + "\n"
+	}
+
+	return cli.Report(stdout, stderr, describe(out.Changes, cells, opts.list), messages, status)
 }
 
 // browse shows the changes on the full-screen list, then rebuilds the packages not left out there when the list
@@ -165,10 +195,10 @@ func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 func browse(ctx context.Context, opts options, out report, status int, stdout, stderr io.Writer) int {
 	term, err := opts.console()
 	if err != nil {
-		return cli.Report(stdout, stderr, describe(out.Changes, false), notes(out, out.Changes), status)
+		return write(opts, out, status, stdout, stderr)
 	}
 
-	list := newScreen(out, opts.root, opts.elsewhere)
+	list := newScreen(opts, out)
 
 	err = tui.Session(ctx, list, term)
 	if err != nil {
@@ -347,12 +377,12 @@ func number(lines []line, index int) int {
 	}
 }
 
-// describe writes a line for each change, and unless list, its changes.
-func describe(changes []change, list bool) string {
+// describe writes a line for each change after its cell, and unless list, its changes.
+func describe(changes []change, cells []string, list bool) string {
 	lines := make([]string, 0, len(changes))
 
-	for _, found := range changes {
-		lines = append(lines, found.Package+"::"+found.Repository+": "+summary(found))
+	for index, found := range changes {
+		lines = append(lines, cells[index]+found.Package+"::"+found.Repository+": "+summary(found))
 
 		if !list && len(found.Diff) > 0 {
 			lines = slices.Concat(lines, []string{"--- " + found.Installed, "+++ " + found.Ebuild}, found.Diff)

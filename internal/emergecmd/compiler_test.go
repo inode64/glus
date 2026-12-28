@@ -52,6 +52,29 @@ func TestCompilerInventoryJSONAndCheck(t *testing.T) {
 	}
 }
 
+func TestCompilerInventoryTellsHowLongTheSelectedPackagesTakeToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	data, err := os.ReadFile("../compilerplan/testdata/gcc.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/var/db/pkg/app-misc/current-1/environment.bz2", string(data))
+	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/current-1 to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/current-1 to /\n")
+
+	status, stdout, stderr := run(t, "-t", rootFlag, tree.Dir, compilerFlag, gccFamily)
+	if status != cli.ExitFound || stderr != "" ||
+		!strings.HasPrefix(stdout, "[R] 1m30s  =app-misc/current-1:0::gentoo compiler=gcc ") ||
+		!strings.Contains(stdout, "\n[-]        =app-misc/updated-1:0::gentoo compiler=unknown ") ||
+		!strings.HasSuffix(stdout, " blocked\nBuild time: about 1m30s\n") {
+		t.Fatalf("inventory -t = %d\n%s%s", status, stdout, stderr)
+	}
+}
+
 func TestCompilerInventoryRejectsInvalidModes(t *testing.T) {
 	t.Parallel()
 

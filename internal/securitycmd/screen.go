@@ -31,17 +31,10 @@ type affected struct {
 func browse(ctx context.Context, opts options, checked report, status int, stdout, stderr io.Writer) int {
 	term, err := opts.console()
 	if err != nil {
-		return cli.Report(stdout, stderr, describe(checked), summary(checked), status)
+		return write(opts, checked, status, stdout, stderr)
 	}
 
-	rows := make([]affected, 0, len(checked.Advisories))
-
-	for _, advisory := range checked.Advisories {
-		for _, pkg := range advisory.Packages {
-			rows = append(rows, affected{advisory: advisory, pkg: pkg})
-		}
-	}
-
+	rows := affectedRows(checked)
 	list := newScreen(opts, checked, rows)
 
 	err = tui.Session(ctx, list, term)
@@ -74,6 +67,19 @@ func browse(ctx context.Context, opts options, checked report, status int, stdou
 	return status
 }
 
+// affectedRows are the packages that the advisories of checked affect, one for each advisory and package.
+func affectedRows(checked report) []affected {
+	rows := make([]affected, 0, len(checked.Advisories))
+
+	for _, advisory := range checked.Advisories {
+		for _, pkg := range advisory.Packages {
+			rows = append(rows, affected{advisory: advisory, pkg: pkg})
+		}
+	}
+
+	return rows
+}
+
 // newScreen is the list of rows: the packages with a fixed version that emerge may install are in the upgrade, the
 // others stay.
 func newScreen(opts options, checked report, rows []affected) *tui.Picker {
@@ -101,7 +107,7 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 	list.Opens, list.Elsewhere, list.Linked = "advisory", opts.elsewhere, true
 	list.Details = func(index int) []tui.Line { return details(rows[index]) }
 
-	times := historycmd.AddBuildTimes(list, opts.root, versions)
+	times := historycmd.AddBuildTimes(list, opts.root, versions, opts.times)
 
 	list.Header = func() string {
 		packages := map[string]bool{}

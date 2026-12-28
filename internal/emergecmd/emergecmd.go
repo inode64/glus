@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/portage/update"
 )
 
@@ -41,6 +42,7 @@ Options:
                          "glus update --rebuild-compiler LIST" rebuilds
   --include-unknown      also select indeterminate packages (may include scripts and data)
   -X, --exclude LIST     omit installed atoms or sets from the compiler inventory before inspecting them
+  -t, --time             tell how long building each package takes, and all of them, by the emerge log
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
   --json                 write JSON Lines: header, one record per slot, summary
   --check                print nothing and answer with the exit status: 0 when there is something to install,
@@ -72,6 +74,7 @@ type options struct {
 	targets                     []string
 	includeUnknown              bool
 	deep                        bool
+	times                       bool
 	verbose                     bool
 	json                        bool
 	check                       bool
@@ -177,7 +180,7 @@ func status(checker *update.Checker, results []update.Result, stderr io.Writer) 
 func parse(args []string) (*options, error) {
 	opts := options{
 		compiler: "", exclude: "", includeUnknown: false,
-		root: "/", targets: nil, deep: false, verbose: false, json: false, check: false,
+		root: "/", targets: nil, deep: false, times: false, verbose: false, json: false, check: false,
 		withBdeps: "y", ignoreBuiltSlotOperatorDeps: "n",
 	}
 
@@ -195,6 +198,10 @@ func parse(args []string) (*options, error) {
 
 	for _, name := range []string{"D", "deep"} {
 		flags.BoolVar(&opts.deep, name, false, "")
+	}
+
+	for _, name := range []string{"t", "time"} {
+		flags.BoolVar(&opts.times, name, false, "")
 	}
 
 	for _, name := range []string{"v", "verbose"} {
@@ -222,14 +229,26 @@ func parse(args []string) (*options, error) {
 		}
 	}
 
-	switch {
-	case opts.json && opts.verbose:
-		return nil, fmt.Errorf("%w: --json already lists every slot and mask; leave out --verbose", errUsage)
-	case opts.check && (opts.json || opts.verbose):
-		return nil, fmt.Errorf("%w: --check prints nothing; leave out --json and --verbose", errUsage)
+	err = opts.formats()
+	if err != nil {
+		return nil, err
 	}
 
 	return &opts, nil
+}
+
+// formats refuses the options of the output that do not go together.
+func (o *options) formats() error {
+	switch {
+	case o.json && o.verbose:
+		return fmt.Errorf("%w: --json already lists every slot and mask; leave out --verbose", errUsage)
+	case o.check && (o.json || o.verbose || o.times):
+		return fmt.Errorf("%w: --check prints nothing; leave out --json, --verbose and --time", errUsage)
+	case o.json && o.times:
+		return historycmd.ErrTimesJSON
+	default:
+		return nil
+	}
 }
 
 // failure is the exit status of an error: an interrupted check is incomplete, any other error is the

@@ -11,6 +11,7 @@ glus revdep                 # find them, and build their packages again
 glus revdep -p              # what emerge would build again: emerge --pretend
 glus revdep -l              # list them, and build nothing
 glus revdep -i              # choose on a full-screen list what is built again
+glus revdep -l -t           # list them, and tell how long building their packages takes
 glus revdep -- --jobs=2 -k  # emerge gets the options after --
 ```
 
@@ -99,6 +100,7 @@ and `--list` do not go together.
 | `-p`, `--pretend` | Show what emerge would build again, with `emerge --pretend`. |
 | `-l`, `--list` | List the broken files and their packages, and build nothing. |
 | `-i`, `--interactive` | Choose on a full-screen list what is built again. |
+| `-t`, `--time` | Tell, after the broken files, [how long each of their packages takes to build](ebuild-diff.md#build-times). |
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`; implies `--list`, but with `-i`. |
 
 Exit status: 0 nothing is broken, or emerge built again what it can, which

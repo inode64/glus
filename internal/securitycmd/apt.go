@@ -21,6 +21,9 @@ import (
 // errRootOnDebian refuses --root on Debian and Ubuntu, where apt-get tells the upgrades of the running system.
 var errRootOnDebian = errors.New("--root is only for Gentoo: apt-get tells the upgrades of the running system")
 
+// errTimesOnDebian refuses -t there: apt-get builds nothing, and installs what it downloads.
+var errTimesOnDebian = errors.New("-t is only for Gentoo: apt-get builds no package")
+
 // aptReport is what glus security tells on Debian and Ubuntu.
 type aptReport struct {
 	Packages []aptPackage `json:"packages"`

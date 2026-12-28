@@ -10,6 +10,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/compilerplan"
+	"github.com/inode64/glus/internal/historycmd"
 )
 
 func compilerOptions(opts *options) error {
@@ -52,7 +53,13 @@ func checkCompilers(ctx context.Context, root *fsroot.Root, opts *options, out *
 	}
 
 	if !opts.check {
+		total := addTimes(plan, opts)
+
 		err = plan.Write(out, opts.json)
+		if err == nil {
+			_, err = out.WriteString(buildTime(total))
+		}
+
 		if err != nil {
 			return fail(stderr, err, cli.ExitIncomplete)
 		}
@@ -80,6 +87,25 @@ func checkCompilers(ctx context.Context, root *fsroot.Root, opts *options, out *
 	}
 
 	return cli.ExitOK
+}
+
+// addTimes gives the packages that plan selects how long building each one takes, with -t, and returns how long all of
+// them do.
+func addTimes(plan *compilerplan.Plan, opts *options) string {
+	builds := make([]string, len(plan.Records))
+
+	for index, record := range plan.Records {
+		if opts.times && record.Selected {
+			builds[index], _, _ = strings.Cut(strings.TrimPrefix(record.Atom, "="), ":")
+		}
+	}
+
+	cells, total := historycmd.BuildTimes(opts.root, builds, builds)
+	for index, cell := range cells {
+		plan.Records[index].BuildTime = cell
+	}
+
+	return total
 }
 
 func (o *options) setCompiler(value string) error {

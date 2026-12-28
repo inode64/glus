@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/internal/buildinfo"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/update"
@@ -76,24 +77,44 @@ func (o *output) write(checker *update.Checker, results []update.Result) error {
 		return o.writeJSON(checker, results, counts)
 	}
 
-	for _, result := range results {
+	builds := make([]string, len(results))
+
+	for index, result := range results {
+		if o.opts.times && result.Status.Pending() {
+			builds[index] = result.Best.CPV.String()
+		}
+	}
+
+	cells, total := historycmd.BuildTimes(o.opts.root, builds, builds)
+
+	for index, result := range results {
 		if result.Status == update.StatusCurrent && !o.opts.verbose {
 			continue
 		}
 
-		err := o.writeText(result)
+		err := o.writeText(result, cells[index])
 		if err != nil {
 			return err
 		}
 	}
 
-	_, err := o.out.WriteString(counts.String() + "\n")
+	_, err := o.out.WriteString(counts.String() + "\n" + buildTime(total))
 
 	return wrap(err)
 }
 
-func (o *output) writeText(result update.Result) error {
-	head := []string{"[" + letters(result.Status) + "]", target(result), versions(result)}
+// buildTime is the line that tells total, how long building the packages takes, or nothing when it is empty.
+func buildTime(total string) string {
+	if total == "" {
+		return ""
+	}
+
+	return "Build time: " + total + "\n"
+}
+
+// writeText writes a result, with cell, how long building it takes, after its status.
+func (o *output) writeText(result update.Result, cell string) error {
+	head := []string{"[" + letters(result.Status) + "]", cell + target(result), versions(result)}
 
 	words := make([]string, 0, len(head)+len(result.Labels))
 	words = append(words, head...)

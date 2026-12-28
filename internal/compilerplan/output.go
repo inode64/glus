@@ -65,7 +65,7 @@ func (r *Record) String() string {
 		status = "!"
 	}
 
-	line := fmt.Sprintf("[%s] %s compiler=%s", status, r.Atom, r.Family)
+	line := fmt.Sprintf("[%s] %s%s compiler=%s", status, r.BuildTime, r.Atom, r.Family)
 	if len(r.Uses) > 0 {
 		line += " uses=" + strings.Join(r.Uses, ",")
 	}

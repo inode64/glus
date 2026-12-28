@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/revdep"
 	"github.com/inode64/glus/portage/update"
@@ -42,6 +43,8 @@ Options:
   -p, --pretend      show what emerge would build again, with emerge --pretend
   -l, --list         list the broken files and their packages, and build nothing
   -i, --interactive  choose on a full-screen list what is built again
+  -t, --time         tell how long building each package of the broken files takes, and all of them, by the emerge log;
+                     the list of -i opens with it, as t shows it
   --root DIR         check the system mounted at DIR instead of /; implies --list but with -i
 
 The options after -- go to emerge. They follow --keep-going, so that --keep-going=n there turns it off.
@@ -67,6 +70,7 @@ type options struct {
 	pretend     bool
 	list        bool
 	interactive bool
+	times       bool
 }
 
 // Run runs "glus revdep" with args, the arguments after the command name, and returns the exit status.
@@ -101,6 +105,8 @@ func parse(args []string) (*options, error) {
 	flags.BoolVar(&opts.list, "list", false, "")
 	flags.BoolVar(&opts.interactive, "i", false, "")
 	flags.BoolVar(&opts.interactive, "interactive", false, "")
+	flags.BoolVar(&opts.times, "t", false, "")
+	flags.BoolVar(&opts.times, "time", false, "")
 	flags.StringVar(&opts.root, "root", "", "")
 
 	emerge, err := cli.EmergeArgs(flags, args)
@@ -155,7 +161,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		return browse(ctx, opts, root, broken, owners, stdout, stderr)
 	}
 
-	status := cli.Write(stdout, report(broken, owners), cli.ExitOK)
+	status := cli.Write(stdout, report(broken, owners)+buildTimes(opts, owners), cli.ExitOK)
 	if status != cli.ExitOK || opts.list {
 		return max(status, cli.ExitFound)
 	}
@@ -201,6 +207,35 @@ func report(broken []revdep.Broken, owners map[string][]vdb.Package) string {
 
 		lines = append(lines, cli.Quote(file.Path)+" ("+strings.Join(names, ", ")+") needs "+
 			strings.Join(quoted, ", ")+"\n")
+	}
+
+	return strings.Join(lines, "")
+}
+
+// buildTimes is, with -t, a line for each package of owners with how long building it takes, and another for all.
+func buildTimes(opts *options, owners map[string][]vdb.Package) string {
+	if !opts.times {
+		return ""
+	}
+
+	builds := map[string]struct{}{}
+
+	for _, packages := range owners {
+		for _, pkg := range packages {
+			builds[pkg.CPV.String()] = struct{}{}
+		}
+	}
+
+	versions := slices.Sorted(maps.Keys(builds))
+	cells, total := historycmd.BuildTimes(opts.root, versions, versions)
+	lines := make([]string, 0, len(versions)+1)
+
+	for index, version := range versions {
+		lines = append(lines, cells[index]+version+"\n")
+	}
+
+	if total != "" {
+		lines = append(lines, "Build time: "+total+"\n")
 	}
 
 	return strings.Join(lines, "")

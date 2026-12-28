@@ -9,6 +9,7 @@ unless `e` on its full-screen list asks for the upgrades:
 ```sh
 glus security                   # on a terminal, the advisories on a full-screen list
 glus security --no-interactive  # the advisories that affect the system, written
+glus security -t                # with how long building each upgrade takes
 glus security --json            # as one JSON object
 ```
 
@@ -109,6 +110,7 @@ both propose the same upgrade. `glus security` takes 0.2 seconds where
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`. |
 | `--json` | Write one JSON object. |
 | `--no-interactive` | Write the affected packages rather than show them on the full-screen list. |
+| `-t`, `--time` | Tell [how long each upgrade takes to build](ebuild-diff.md#build-times), on Gentoo. |
 
 With `--json`, `advisories` holds each advisory that affects the system, with
 its `id`, `title` and `packages`; each package has its `package`, `slot`,

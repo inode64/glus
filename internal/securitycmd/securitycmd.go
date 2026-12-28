@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/glsa"
@@ -47,6 +48,8 @@ Options:
   --json              write one JSON object: the advisories that affect the system, with their packages, or the
                       security upgrades
   --no-interactive    write the affected packages, without the full-screen list
+  -t, --time          tell how long building each upgrade takes, and all of them, by the emerge log, on Gentoo; the
+                      full-screen list opens with it, as t shows it
 
 Each affected package is a line: the advisory, the installed version, the title of the advisory and what fixes
 it, or on Debian and Ubuntu, the package, its version and its upgrade; a summary follows on standard error.
@@ -94,6 +97,7 @@ type options struct {
 	program   string
 	elsewhere string
 	asJSON    bool
+	times     bool
 }
 
 // Run runs "glus security" with args, the arguments after the command name, and returns the exit status.
@@ -102,8 +106,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	root := flags.String("root", "/", "")
 	asJSON := flags.Bool("json", false, "")
 	noInteractive := flags.Bool("no-interactive", false, "")
+	times := flags.Bool("t", false, "")
+	flags.BoolVar(times, "time", false, "")
 
 	err := cli.ParseNoArgs(flags, args)
+	if err == nil && *asJSON && *times {
+		err = historycmd.ErrTimesJSON
+	}
+
 	if err != nil {
 		return cli.Usage(stdout, stderr, command, usage, err)
 	}
@@ -114,6 +124,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	if distro.Detect(tree).Family == distro.Debian {
+		if *times {
+			return cli.Fail(stderr, command, errTimesOnDebian, cli.ExitUsage)
+		}
+
 		if cli.Elsewhere(*root) != "" {
 			return cli.Fail(stderr, command, errRootOnDebian, cli.ExitUsage)
 		}
@@ -121,7 +135,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runApt(ctx, tree, *asJSON, stdout, stderr)
 	}
 
-	opts := options{console: nil, root: *root, program: "emerge", elsewhere: cli.Elsewhere(*root), asJSON: *asJSON}
+	opts := options{
+		console: nil, root: *root, program: "emerge", elsewhere: cli.Elsewhere(*root), asJSON: *asJSON, times: *times,
+	}
 
 	// The list is the default on a terminal alone, so that a pipe, a script or cron still get the packages written.
 	if !*asJSON && !*noInteractive && tui.IsTerminal(stdout) {
@@ -147,8 +163,32 @@ func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 	case opts.console != nil && len(checked.Advisories) > 0 && ctx.Err() == nil:
 		return browse(ctx, opts, checked, status, stdout, stderr)
 	default:
-		return cli.Report(stdout, stderr, describe(checked), summary(checked), status)
+		return write(opts, checked, status, stdout, stderr)
 	}
+}
+
+// write writes the affected packages, with how long building each upgrade takes when opts asks for it.
+func write(opts options, checked report, status int, stdout, stderr io.Writer) int {
+	rows := affectedRows(checked)
+	names := make([]string, 0, len(rows))
+	builds := make([]string, len(rows))
+
+	for index, row := range rows {
+		names = append(names, row.pkg.Package)
+
+		if opts.times {
+			builds[index] = row.pkg.Upgrade
+		}
+	}
+
+	cells, total := historycmd.BuildTimes(opts.root, names, builds)
+	messages := summary(checked)
+
+	if total != "" {
+		messages += command + ": build time: " + total + "\n"
+	}
+
+	return cli.Report(stdout, stderr, describe(rows, cells), messages, status)
 }
 
 // load reads the configuration of the system at rootDir, unless its tree is not mounted.
@@ -303,14 +343,13 @@ func injected(root *fsroot.Root) map[string]bool {
 	return applied
 }
 
-// describe is a line for each affected package.
-func describe(checked report) string {
-	var lines []string
+// describe is a line for each of rows, after its cell.
+func describe(rows []affected, cells []string) string {
+	lines := make([]string, 0, len(rows))
 
-	for _, advisory := range checked.Advisories {
-		for _, pkg := range advisory.Packages {
-			lines = append(lines, advisory.ID+": "+pkg.Package+": "+advisory.Title+"; "+remedy(pkg)+"\n")
-		}
+	for index, row := range rows {
+		lines = append(lines, cells[index]+row.advisory.ID+": "+row.pkg.Package+": "+row.advisory.Title+"; "+
+			remedy(row.pkg)+"\n")
 	}
 
 	return strings.Join(lines, "")

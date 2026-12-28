@@ -111,3 +111,15 @@ func TestSecurityOnDebianRefusesAnotherRoot(t *testing.T) {
 			errRootOnDebian)
 	}
 }
+
+func TestSecurityOnDebianRefusesTheBuildTimes(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(t.Context(), []string{rootFlag, debianTree(t), "-t"}, &stdout, &stderr)
+	if status != cli.ExitUsage || stderr.String() != "glus security: "+errTimesOnDebian.Error()+"\n" {
+		t.Errorf("glus security -t = %d, %q; want %d and %q", status, stderr.String(), cli.ExitUsage,
+			errTimesOnDebian)
+	}
+}

@@ -15,6 +15,7 @@ glus emerge -D --with-bdeps=y @world # including build tools and their sub-slot 
 glus emerge -v go                   # Go and applications needing a rebuild against its sub-slot
 glus emerge dev-lang/python         # every installed slot, and a newer one
 glus emerge -v dev-lang/python:3.13 # with the masked newer versions and why
+glus emerge -t @world               # with how long building each one takes
 glus emerge --json > updates.jsonl  # for scripts
 glus emerge --check @world && emerge --ask --update --deep @world
 ```
@@ -159,6 +160,20 @@ mask them, but `package.mask`, licenses and an unsupported EAPI do.
   skip, and problems go to standard error.
 * `-v`, `--verbose`: also the current slots, and the masked newer versions of
   each slot.
+* `-t`, `--time`: how long building each package takes, after its status, and
+  all of them, one after another, below the `Total:` line. The times are the
+  medians of the emerge log that
+  [glus ebuild-diff](ebuild-diff.md#build-times) tells:
+
+  ```text
+  [U ]   12m30s  dev-lang/php:8.4 8.4.28 -> 8.4.29::gentoo @world
+  [NS] 1h10m20s  sys-kernel/gentoo-kernel:7.3.7 7.3.7::gentoo @world
+  Total: 2 packages (1 upgrade, 1 in new slot)
+  Build time: about 1h22m50s
+  ```
+
+  With `--rebuild-compiler`, it tells them of the packages selected. It goes with
+  neither `--json` nor `--check`.
 * `--json`: [JSON Lines](https://jsonlines.org/), described below.
 * `--check`: nothing; the exit status is the answer, success when there is
   something to install, so that `if` and `&&` read it (see

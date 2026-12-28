@@ -74,6 +74,37 @@ func TestRunListsUpdates(t *testing.T) {
 	}
 }
 
+func TestRunTellsHowLongEachPackageTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+
+	status, stdout, stderr := run(t, "-t", rootFlag, tree.Dir)
+	want := "[U ] app-misc/updated:0 1 -> 2::gentoo @world\nTotal: 1 package (1 upgrade)\n" +
+		"Build time: unknown: read the log: "
+
+	if status != cli.ExitFound || !strings.HasPrefix(stdout, want) || stderr != "" {
+		t.Errorf("run -t without a log = %d\n%s%s", status, stdout, stderr)
+	}
+
+	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/updated-1 to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/updated-1 to /\n")
+
+	status, stdout, stderr = run(t, "--time", "-v", rootFlag, tree.Dir)
+	want = "[= ]        app-misc/current:0 1::gentoo\n     masked 2::gentoo: keyword ~amd64\n" +
+		"[U ] 1m30s  app-misc/updated:0 1 -> 2::gentoo @world\n" +
+		"Total: 1 package (1 upgrade)\nBuild time: about 1m30s\n"
+
+	if status != cli.ExitFound || stdout != want || stderr != "" {
+		t.Errorf("run --time = %d\n%s%s\nwant\n%s", status, stdout, stderr, want)
+	}
+
+	status, stdout, stderr = run(t, "-t", "--json", rootFlag, tree.Dir)
+	if status != cli.ExitUsage || stdout != "" || !strings.HasPrefix(stderr, "glus emerge: -t and --json do not go") {
+		t.Errorf("run -t --json = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
 func TestRunRefusesATreeThatIsNotMounted(t *testing.T) {
 	t.Parallel()
 
@@ -217,6 +248,7 @@ func TestRunRejectsUsageAndConfigurationErrors(t *testing.T) {
 		{"--json", "-v"},
 		{checkFlag, "--json"},
 		{checkFlag, "-v"},
+		{checkFlag, "-t"},
 		{"--unknown"},
 		{rootFlag, tree.Dir, "unknown"},
 		{rootFlag, tree.Dir, "@unknown"},

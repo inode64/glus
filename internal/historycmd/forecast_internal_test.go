@@ -159,7 +159,7 @@ func TestFollowGoesByTheListOfWhatEmergeGoesOnWith(t *testing.T) {
 func TestEstimateAddsUpTheMergesAsTheLastOfEachWas(t *testing.T) {
 	t.Parallel()
 
-	names := []string{"sys-devel/gcc-14.1.0-r3", "dev-lang/go-1.25.3", "app-misc/never-1"}
+	names := []string{gccVersion, "dev-lang/go-1.25.3", neverVersion}
 	versions := make([]atom.CPV, 0, len(names))
 
 	for _, name := range names {

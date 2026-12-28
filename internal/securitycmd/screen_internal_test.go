@@ -49,7 +49,7 @@ func interactiveOn(t *testing.T, tree *portagetest.Tree, status string, elsewher
 	opts := options{
 		console: console.Opener(), root: tree.Dir,
 		program: fakeprogram.Write(t, dir, "emerge", "echo \"$@\" >"+called+"\nexit "+status), elsewhere: "",
-		asJSON: false,
+		asJSON: false, times: false,
 	}
 	if elsewhere {
 		opts.elsewhere = tree.Dir
@@ -158,7 +158,7 @@ func TestInteractiveWithoutATerminalWritesThePackages(t *testing.T) {
 
 	tree := system(t)
 	opts := options{
-		console: tuitest.NoTerminal(), root: tree.Dir, program: "", elsewhere: "", asJSON: false,
+		console: tuitest.NoTerminal(), root: tree.Dir, program: "", elsewhere: "", asJSON: false, times: false,
 	}
 
 	var stdout, stderr bytes.Buffer

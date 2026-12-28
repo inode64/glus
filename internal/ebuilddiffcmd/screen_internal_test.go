@@ -41,14 +41,14 @@ func screenOf(t *testing.T, tree *portagetest.Tree) (*tui.Picker, []change) {
 		t.Fatalf("compare = %d, %+v", status, out)
 	}
 
-	return newScreen(out, tree.Dir, ""), out.Changes
+	return newScreen(optionsOf(tree, nil), out), out.Changes
 }
 
 // optionsOf are the options of a comparison of tree on console, or without one when it is nil.
 func optionsOf(tree *portagetest.Tree, console *tuitest.Console) options {
 	opts := options{
 		console: nil, program: "", elsewhere: "", root: tree.Dir, deps: nil, names: nil, asJSON: false, list: false,
-		noInteractive: false,
+		times: false, noInteractive: false,
 	}
 
 	if console != nil {
@@ -355,8 +355,7 @@ func TestTTellsHowLongEachPackageTakesToBuild(t *testing.T) {
 	t.Parallel()
 
 	tree := changed(t)
-	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/foo-1 to /\n"+
-		"1700000090:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n")
+	tree.File("/var/log/emerge.log", fooBuilt)
 
 	list, _ := screenOf(t, tree)
 	press(t, list, "t")
@@ -366,5 +365,21 @@ func TestTTellsHowLongEachPackageTakesToBuild(t *testing.T) {
 		plain(screen[1]) != "rebuild   unknown  app-misc/baz-3::gentoo  3 lines removed" ||
 		plain(screen[2]) != "rebuild     1m30s  app-misc/foo-1::gentoo  1 line added; keyword ~amd64 -> amd64" {
 		t.Fatalf("screen %q", screen)
+	}
+}
+
+func TestTheListOpensWithTheBuildTimes(t *testing.T) {
+	t.Parallel()
+
+	tree := changed(t)
+	tree.File("/var/log/emerge.log", fooBuilt)
+
+	term := tuitest.New(rows, columns, "q")
+	opts := optionsOf(tree, term)
+	opts.times = true
+
+	status := execute(t.Context(), opts, io.Discard, io.Discard)
+	if status != cli.ExitFound || !strings.Contains(term.Screen.String(), "  2 to rebuild, at least 1m30s  root ") {
+		t.Fatalf("run = %d, screen %q", status, term.Screen.String())
 	}
 }

@@ -10,8 +10,8 @@ import (
 )
 
 // newScreen is the list of what changed in out, all of it in the rebuild, which e does not run on the root of
-// another system, elsewhere. The ebuilds that could not be read show on its status line.
-func newScreen(out report, root, elsewhere string) *tui.Picker {
+// another system. The ebuilds that could not be read show on its status line.
+func newScreen(opts options, out report) *tui.Picker {
 	choices := make([]tui.Choice, 0, len(out.Changes))
 	versions := make([]string, 0, len(out.Changes))
 
@@ -24,14 +24,14 @@ func newScreen(out report, root, elsewhere string) *tui.Picker {
 	}
 
 	list := tui.NewEmerge(choices, "rebuild")
-	list.Opens, list.Elsewhere = "changes", elsewhere
+	list.Opens, list.Elsewhere = "changes", opts.elsewhere
 	list.Details = func(index int) []tui.Line { return changeLines(out.Changes[index]) }
 
-	times := historycmd.AddBuildTimes(list, root, versions)
+	times := historycmd.AddBuildTimes(list, opts.root, versions, opts.times)
 
 	list.Header = func() string {
 		header := fmt.Sprintf("glus ebuild-diff  %d of %s changed  %d to rebuild%s  root %s", len(out.Changes),
-			cli.Plural(out.Compared, "ebuild", "ebuilds"), len(list.Chosen()), times(), root)
+			cli.Plural(out.Compared, "ebuild", "ebuilds"), len(list.Chosen()), times(), opts.root)
 		if out.WithoutEbuild > 0 {
 			header += "  " + cli.Plural(out.WithoutEbuild, "package", "packages") + " without an ebuild"
 		}

@@ -28,6 +28,9 @@ const (
 	broken  = "/usr/bin/broken"
 	gone    = "libgone.so.2"
 	brokenP = "app-misc/broken-1"
+	// brokenBuilt is an emerge log where building the package of broken took a minute and a half.
+	brokenBuilt = "1700000000:  >>> emerge (1 of 1) " + brokenP + " to /\n" +
+		"1700000090:  ::: completed emerge (1 of 1) " + brokenP + " to /\n"
 )
 
 // fixture is a system with a broken program of an installed package, and a fake emerge that records its
@@ -55,6 +58,7 @@ func newFixture(t *testing.T, status string) *fixture {
 		console: nil, root: tree.Dir, elsewhere: "",
 		search: revdep.Options{SearchDirs: "", SearchDirsMask: "", LibraryMask: ""}, program: program,
 		emerge: []string{"-v"}, pretend: false, list: false, interactive: false,
+		times: false,
 	}
 
 	return fix
@@ -160,6 +164,26 @@ func TestAListBuildsNothing(t *testing.T) {
 	}
 }
 
+func TestTimeTellsHowLongEachPackageTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "0")
+	fix.breakProgram(t, stable())
+	revdeptest.Object(t, fix.tree.Dir, "/usr/bin/other", elf.ELFCLASS64, "", gone)
+	vdbtest.Install(t, fix.tree.Dir, other, "0", "dir /usr/bin", "obj /usr/bin/other 0 1")
+	fix.tree.File("/var/log/emerge.log", brokenBuilt)
+
+	fix.opts.list, fix.opts.times = true, true
+
+	status, stdout, stderr := fix.run(t)
+
+	want := broken + " (" + brokenP + ") needs " + gone + "\n/usr/bin/other (" + other + ") needs " + gone + "\n" +
+		"  1m30s  " + brokenP + "\nunknown  " + other + "\nBuild time: at least 1m30s\n"
+	if status != cli.ExitFound || stdout != want || stderr != "" {
+		t.Errorf("run() = %d, %q, %q; want %q", status, stdout, stderr, want)
+	}
+}
+
 func TestWhatCannotBeInstalledIsLeftOut(t *testing.T) {
 	t.Parallel()
 
@@ -204,15 +228,18 @@ func TestParse(t *testing.T) {
 		emerge  []string
 		pretend bool
 		list    bool
+		times   bool
 	}{
-		{nil, []string{"-p", "--", "-v", "--color", "n"}, []string{"-v", "--color", "n"}, true, false},
-		{nil, []string{"--root", "/mnt"}, []string{}, false, true},
-		{nil, []string{"--list"}, []string{}, false, true},
+		{nil, []string{"-p", "--", "-v", "--color", "n"}, []string{"-v", "--color", "n"}, true, false, false},
+		{nil, []string{"--root", "/mnt"}, []string{}, false, true, false},
+		{nil, []string{"--list"}, []string{}, false, true, false},
+		{nil, []string{"-t", "-p"}, []string{}, true, false, true},
+		{nil, []string{"--time"}, []string{}, false, false, true},
 		// -i lists nothing itself, of another root either.
-		{nil, []string{"-i", "--root", "/mnt"}, []string{}, false, false},
-		{errInteractive, []string{"-i", "-l"}, nil, false, false},
-		{cli.ErrEmergeArguments, []string{"-p", "app-misc/foo"}, nil, false, false},
-		{flag.ErrHelp, []string{"--help"}, nil, false, false},
+		{nil, []string{"-i", "--root", "/mnt"}, []string{}, false, false, false},
+		{errInteractive, []string{"-i", "-l"}, nil, false, false, false},
+		{cli.ErrEmergeArguments, []string{"-p", "app-misc/foo"}, nil, false, false, false},
+		{flag.ErrHelp, []string{"--help"}, nil, false, false, false},
 	} {
 		opts, err := parse(test.args)
 		if !errors.Is(err, test.err) {
@@ -222,7 +249,7 @@ func TestParse(t *testing.T) {
 		}
 
 		if err == nil && (!slices.Equal(opts.emerge, test.emerge) || opts.pretend != test.pretend ||
-			opts.list != test.list) {
+			opts.list != test.list || opts.times != test.times) {
 			t.Errorf("parse(%q) = %+v", test.args, opts)
 		}
 	}

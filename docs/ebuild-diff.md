@@ -12,6 +12,7 @@ same version in the repository that the package came from:
 glus ebuild-diff                    # on a terminal, the packages that changed on a full-screen list
 glus ebuild-diff --no-interactive   # the packages that changed, with their changes, written
 glus ebuild-diff --list             # only the packages
+glus ebuild-diff --list -t          # and how long building each one takes
 glus ebuild-diff gcc nodejs         # only those packages
 glus ebuild-diff --json             # as one JSON object
 ```
@@ -110,6 +111,24 @@ Several builds at once, as with `emerge --jobs`, take less in all. Only root and
 the group `portage` read `emerge.log`; for the others, the status line says that
 it could not be read.
 
+`-t` (`--time`) tells the same without the list, through a pipe, from cron or from
+a script: the column before each package, and how long all of them take after the
+summary. On a terminal, the list opens with the column shown.
+
+```text
+$ glus ebuild-diff --no-interactive --list -t
+    2m30s  dev-libs/glib-2.88.4-r1::gentoo: 1 line added
+binary 8s  media-video/pipewire-1.6.12::gentoo: keyword ~amd64 -> amd64
+  1h40m0s  sys-devel/gcc-16.2.1_p20260926::gentoo: 3 lines removed, 4 added
+glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge
+glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --keep-going ...
+glus ebuild-diff: build time: about 1h42m38s
+```
+
+`glus emerge`, `glus revdep` and `glus security` take `-t` too. When `emerge.log`
+cannot be read, the packages come without the column, and the total tells why; the
+exit status is the same. `-t` does not go with `--json`.
+
 ## What it leaves out
 
 A change matters when building the package again would give something else.
@@ -194,6 +213,7 @@ summary still gives the command.
 * `--json`: write one JSON object, below.
 * `--no-interactive`: write the packages that changed with their changes, as
   without a terminal, rather than show them on the full-screen list.
+* `-t`, `--time`: tell [how long each package takes to build](#build-times).
 
 `PACKAGE`, such as `sys-devel/gcc` or `gcc`, limits the comparison to the
 installed packages that it matches; one that matches none is an error.

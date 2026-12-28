@@ -114,8 +114,7 @@ func TestTTellsHowLongEachPackageTakesToBuild(t *testing.T) {
 	t.Parallel()
 
 	fix, console := interactive(t, "t", "q")
-	fix.tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) "+brokenP+" to /\n"+
-		"1700000090:  ::: completed emerge (1 of 1) "+brokenP+" to /\n")
+	fix.tree.File("/var/log/emerge.log", brokenBuilt)
 	fix.run(t)
 
 	screen := console.Screen.String()
