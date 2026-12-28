@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -18,8 +19,17 @@ import (
 // where it refuses to ask.
 const NoAsk = "--ask=n"
 
+// escapes are the sequences of color and of the cursor that emerge writes.
+var escapes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
 // ErrEmergeArguments reports words before -- that are not options.
 var ErrEmergeArguments = errors.New("the options of emerge go after --")
+
+// Uncolored is what emerge writes without its colors, which it writes to a pipe too with --color=y, as
+// EMERGE_DEFAULT_OPTS may say, and without the sequences that move the cursor.
+func Uncolored(text string) string {
+	return escapes.ReplaceAllString(text, "")
+}
 
 // EmergeArgs parses args with flags, and returns the options of emerge that follow -- after those of the command.
 func EmergeArgs(flags *flag.FlagSet, args []string) ([]string, error) {

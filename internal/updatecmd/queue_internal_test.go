@@ -144,6 +144,39 @@ func TestInteractiveShowsNoListWithNothingToBuild(t *testing.T) {
 	assertStatus(t, fix.run(t, colorOff, planFlag, packagesOnlyFlag, "app-misc/new", interactiveFlag), 0)
 }
 
+// emerge paints its list also for a pipe with --color=y, which EMERGE_DEFAULT_OPTS may hold.
+func TestInteractiveReadsAListWithColors(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, `case " $* " in *" -p "*) ;; *) exit 0 ;; esac
+printf '[\033[32;01mebuild\033[39;49;00m     \033[36;01mU\033[0m  ] \033[32;01mdev-libs/needed-2::gentoo\033[0m\n'`)
+	consoles := screens(t, fix, []string{"q"})
+
+	assertStatus(t, fix.run(t, "--color=true", packagesOnlyFlag, "app-misc/new", interactiveFlag), interruptStatus)
+	assertContains(t, consoles[0].Screen.String(), "build     [ebuild     U  ] dev-libs/needed-2")
+}
+
+// With --columns in EMERGE_DEFAULT_OPTS, emerge puts the version in a column of its own.
+func TestInteractiveBuildsNothingThatItCannotShow(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, `case " $* " in *" -p "*) ;; *) exit 0 ;; esac
+echo '[ebuild     U  ] dev-libs/needed                         [2::gentoo]       [1::gentoo] 0 KiB'
+echo 'Total: 1 package (1 upgrade), Size of downloads: 0 KiB'`)
+	screens(t, fix)
+
+	got := fix.run(t, colorOff, packagesOnlyFlag, "app-misc/new", interactiveFlag)
+	assertStatus(t, got, refused)
+	assertContains(t, got.stderr, "[ERROR] Unable to tell what emerge would merge: emerge lists them in another form, "+
+		"such as that of --columns: 0 of 1 can be read\n")
+
+	if calls := fix.calls(t, emergeFn); len(calls) != 1 {
+		t.Errorf("calls %q", calls)
+	}
+}
+
 func TestInteractiveStopsWithTheRefusalOfEmerge(t *testing.T) {
 	t.Parallel()
 

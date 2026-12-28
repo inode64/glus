@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -157,7 +159,7 @@ func (j *job) finalize(ctx context.Context, status int) int {
 		j.run.colors.problems(j.staleSummary()))
 	colored := j.summary(state, status)
 	// Only a terminal shows the colors: not the file, nor the mail and the check that get the text.
-	text := escapes.ReplaceAllString(colored, "")
+	text := cli.Uncolored(colored)
 
 	err := appendFile(filepath.Join(j.run.logs, summary), text)
 	if err != nil {

@@ -86,8 +86,9 @@ downloaded either: a list of a later step does not show it again. A build with
 nothing to merge shows no list. The mode works with any selection, such as
 `--packages-only`, `--rebuild` or `--rebuild-compiler`, and with `--pretend` and
 `--fetch`; `--plan` shows no list. It needs a terminal: without one, the run
-does not start. The steps that repair the system after the updates, such as
-`@preserved-rebuild`, show no list.
+does not start. Nor does it build when emerge lists the packages in a form that
+glus cannot read, as with `--columns` in `EMERGE_DEFAULT_OPTS`. The steps that
+repair the system after the updates, such as `@preserved-rebuild`, show no list.
 
 ## Configuration
 

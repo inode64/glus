@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +13,12 @@ import (
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 )
+
+// mergesTotal is how many packages emerge -v merges, which it tells after its list.
+var mergesTotal = regexp.MustCompile(`^Total: (\d+) package`)
+
+// errUnreadList is a list of emerge that glus cannot read, or reads in part.
+var errUnreadList = errors.New("emerge lists them in another form, such as that of --columns")
 
 // chooseBuilds shows on the full-screen list of -i what emerge would merge with args, and leaves out of the rest of
 // the run what the user leaves out there. The list comes back as emerge calculates it without that, since leaving a
@@ -56,6 +64,10 @@ func (j *job) wouldMerge(emerge string, args []string) ([]historycmd.Merge, int)
 	}
 
 	queue, err := readQueue(j.sys, j.lastCommand())
+	if err == nil {
+		err = wholeList(j.lastCommand(), len(queue))
+	}
+
 	if err != nil {
 		j.run.error("Unable to tell what emerge would merge: " + err.Error())
 
@@ -63,6 +75,28 @@ func (j *job) wouldMerge(emerge string, args []string) ([]historycmd.Merge, int)
 	}
 
 	return queue, 0
+}
+
+// wholeList refuses the list of command, an emerge -p -v, when glus read fewer merges in it than emerge counts: the
+// others would be built without asking.
+func wholeList(command commandRecord, read int) error {
+	total := "0"
+
+	err := eachLine(command, func(line string) {
+		if match := mergesTotal.FindStringSubmatch(line); match != nil {
+			total = match[1]
+		}
+	})
+	if err != nil {
+		return err
+	}
+
+	count, err := strconv.Atoi(total)
+	if err != nil || read < count {
+		return fmt.Errorf("%w: %d of %s can be read", errUnreadList, read, total)
+	}
+
+	return nil
 }
 
 // lastCommand is the command that ran last, for who reads its output.

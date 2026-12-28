@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -38,8 +40,6 @@ const (
 )
 
 var (
-	// escapes are the sequences of color and of the cursor that emerge writes.
-	escapes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 	// dieLine starts what die tells of a package that failed, as isolated-functions.sh writes it.
 	dieLine = regexp.MustCompile(`^\s*\* ERROR: (\S+?)(?:::\S+)? failed(?: \((\w+) phase\))?:$`)
 	// notMerged is what Portage tells of a package that it built but would not merge, as vartree.py writes it.
@@ -246,7 +246,7 @@ func plainLine(line string) string {
 		line = line[:lineLimit]
 	}
 
-	return escapes.ReplaceAllString(line, "")
+	return cli.Uncolored(line)
 }
 
 // failureParser reads the output of emerge line by line.

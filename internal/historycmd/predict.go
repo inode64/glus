@@ -134,6 +134,7 @@ func readPretend(input io.Reader) ([]target, error) {
 	for {
 		// The output of a build may hold lines of any length, such as those of a progress bar.
 		line, err := reader.ReadString('\n')
+		line = cli.Uncolored(line)
 		again = again || strings.Contains(line, resumed)
 
 		if wanted, listed := listedMerge(line); listed {

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 func TestRunKeepsLogsAndASummary(t *testing.T) {
@@ -136,7 +138,7 @@ func TestTheSummaryShowsTheProblemsInColorOnTheTerminalAlone(t *testing.T) {
 		assertLacks(t, plain, "\x1b")
 
 		// The colors are all the difference.
-		if shown := escapes.ReplaceAllString(got.stdout, ""); !strings.HasSuffix(shown, plain) {
+		if shown := cli.Uncolored(got.stdout); !strings.HasSuffix(shown, plain) {
 			t.Errorf("shown %q, and the file has %q", shown, plain)
 		}
 

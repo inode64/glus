@@ -86,7 +86,6 @@ done
 
 var (
 	selected = regexp.MustCompile(`(?m)^All selected packages: (.*)$`)
-	escapes  = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 	// pulledIn heads the block of the packages that need one that emerge --depclean --verbose keeps.
 	pulledIn = regexp.MustCompile(`^ {2}(\S+) pulled in by:$`)
 	// phpFPM is the name of the init script of a slot of PHP-FPM, a link to the script of eselect-php.
@@ -95,7 +94,7 @@ var (
 
 // Selection is what emerge --pretend --depclean would remove, as category/name-version, from what it writes.
 func Selection(output string) []string {
-	match := selected.FindStringSubmatch(escapes.ReplaceAllString(output, ""))
+	match := selected.FindStringSubmatch(cli.Uncolored(output))
 	if match == nil {
 		return nil
 	}
@@ -118,7 +117,7 @@ func PulledIn(output string) map[string][]string {
 	needed := map[string][]string{}
 	current := ""
 
-	for line := range strings.Lines(escapes.ReplaceAllString(output, "")) {
+	for line := range strings.Lines(cli.Uncolored(output)) {
 		line = strings.TrimPrefix(strings.TrimRight(line, " \r\n"), " * ")
 
 		switch match := pulledIn.FindStringSubmatch(line); {
