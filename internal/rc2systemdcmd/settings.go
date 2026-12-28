@@ -324,25 +324,34 @@ func versioned(vars map[string]string, name, release string) string {
 
 // sysctl links sysctl.conf, which systemd does not read, from a directory that it reads.
 func (s *system) sysctl() ([]setting, error) {
-	const link = "99-sysctl.conf"
-
 	if s.lacks(sysctlConf) {
 		return nil, nil
 	}
 
-	for _, dir := range []string{"/etc/sysctl.d", "/usr/lib/sysctl.d"} {
-		target, err := s.root.Realpath(path.Join(dir, link))
-		if err == nil && target == sysctlConf {
-			return nil, nil
-		}
+	link := "/etc/sysctl.d/99-sysctl.conf"
+	leads := func(name string) bool {
+		target, err := s.root.Realpath(name)
+
+		return err == nil && target == sysctlConf
+	}
+
+	_, err := s.root.Lstat(link)
+
+	switch {
+	// One of the user takes the place of that of the package of systemd, which has the same name.
+	case err == nil && !leads(link):
+		link = "/etc/sysctl.d/99-zz-openrc.conf"
+	case err != nil && leads("/usr/lib/sysctl.d/99-sysctl.conf"):
+		return nil, nil
+	}
+
+	if leads(link) {
+		return nil, nil
 	}
 
 	return []setting{
 		{
-			name: path.Join(
-				"/etc/sysctl.d",
-				link,
-			),
+			name:    link,
 			content: "",
 			target:  "../sysctl.conf",
 			from:    "systemd does not read it",

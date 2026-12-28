@@ -604,3 +604,101 @@ func TestABridgeWaitsForTheDevicesOfItsPorts(t *testing.T) {
 		t.Errorf("the bridge does not wait for the device of its port:\n%s", got)
 	}
 }
+
+// OpenRC built with USE=newnet brings up the network itself, from /etc/conf.d/network, which systemd does not read.
+func TestTheNetworkOfOpenRCIsInTheWay(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.install(t, "sys-apps/openrc-0.64.4", "", initsys.Scripts+"/hwclock", initsys.Scripts+"/hostname",
+		initsys.Scripts+"/local", initsys.Scripts+"/network", initsys.Scripts+"/staticroute", initsys.Scripts+"/user")
+	fix.tree.File("/etc/conf.d/network", "ifconfig_eth0=\"192.0.2.10 netmask 255.255.255.0\"\n")
+	fix.tree.File("/etc/conf.d/staticroute", "staticroute=\"net 198.51.100.0 netmask 255.255.255.0 gw 192.0.2.2\"\n")
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/user.alice", "user")
+	fix.start(t, "boot", "network", "staticroute")
+	fix.start(t, "default", "user.alice")
+
+	fix.opts.pretend = true
+
+	status, stdout, stderr := fix.run(t)
+	if status != 1 {
+		t.Errorf("status %d; want 1: systemd does not bring up that network\n%s\n%s", status, stdout, stderr)
+	}
+
+	_, blockers, _ := strings.Cut(stdout, "In the way: ")
+
+	for _, name := range []string{"network", "staticroute", "user.alice"} {
+		if !strings.Contains(blockers, "\n  "+name+": ") {
+			t.Errorf("the blockers do not name %s:\n%s", name, blockers)
+		}
+	}
+}
+
+// A file of the user with the name that glus gives to its link.
+func TestTheSysctlSettingsOfTheUserStay(t *testing.T) {
+	t.Parallel()
+
+	const own = "/etc/sysctl.d/99-sysctl.conf"
+
+	fix := newFixture(t)
+	fix.tree.File("/etc/sysctl.conf", "# Settings of the kernel\n")
+	fix.tree.File(own, "net.ipv4.ip_forward=1\n")
+
+	status, stdout, stderr := fix.run(t)
+	if status != 0 {
+		t.Fatalf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+
+	if got := fix.read(t, own); got != "net.ipv4.ip_forward=1\n" {
+		t.Errorf("%s = %q; the settings of the user are lost", own, got)
+	}
+}
+
+// OpenRC still runs local_start of /etc/conf.d/local, and only advises to move it.
+func TestTheFunctionsOfLocalAreTold(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File("/etc/conf.d/local", "local_start() {\n\t/sbin/ip route add 198.51.100.0/24 via 192.0.2.2\n}\n")
+
+	fix.opts.pretend = true
+
+	status, stdout, stderr := fix.run(t)
+	if !strings.Contains(stdout+stderr, "/etc/conf.d/local") {
+		t.Errorf("status %d, and nothing tells that local_start is lost\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+// The unit of netifrc reads /etc/conf.d/net alone, and OpenRC the file of the interface too.
+func TestTheFileOfAnInterfaceIsInTheWay(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File("/etc/conf.d/net.eth0", "config_eth0=\"192.0.2.10/24\"\nroutes_eth0=\"default via 192.0.2.1\"\n")
+
+	fix.opts.pretend = true
+
+	status, stdout, stderr := fix.run(t)
+	if !strings.Contains(stdout+stderr, "/etc/conf.d/net.eth0") {
+		t.Errorf("status %d, and nothing tells that net@eth0.service does not read /etc/conf.d/net.eth0\n%s\n%s",
+			status, stdout, stderr)
+	}
+}
+
+// start-stop-daemon opens a session of PAM for a daemon with a user, which gives it the limits of /etc/security.
+func TestTheLimitsOfPAMAreTold(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.worker(t)
+	fix.tree.File("/etc/pam.d/start-stop-daemon", "account required pam_permit.so\nsession include system-services\n")
+	fix.tree.File("/etc/security/limits.conf", "# limits\nworker - nofile 65536\n")
+	fix.tree.File("/etc/security/limits.d/50-comment.conf", "# nothing\n")
+
+	fix.opts.pretend = true
+
+	status, stdout, stderr := fix.run(t)
+	if !strings.Contains(stdout, "/etc/security/limits.conf") || strings.Contains(stdout, "50-comment") {
+		t.Errorf("status %d, and nothing tells that the limits of worker are lost\n%s\n%s", status, stdout, stderr)
+	}
+}

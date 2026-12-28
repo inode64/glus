@@ -20,6 +20,7 @@ const (
 	// openRCStarted holds a link for each service that runs, and openRCTree the dependencies between the services.
 	openRCStarted = "/run/openrc/started"
 	openRCTree    = "/run/openrc/deptree"
+	openRCPackage = "sys-apps/openrc"
 	// localService runs the scripts of /etc/local.d, and localUnit is the unit that glus writes to do it.
 	localService = "local"
 	localUnit    = "openrc-local.service"
@@ -130,7 +131,7 @@ func isNative(name, owner string) bool {
 	}
 
 	return !strings.HasPrefix(name, "agetty") && slices.Contains([]string{
-		"sys-apps/openrc", "sys-apps/opentmpfiles", "sys-apps/systemd-utils", "sys-auth/elogind",
+		openRCPackage, "sys-apps/opentmpfiles", "sys-apps/systemd-utils", "sys-auth/elogind",
 		"sys-fs/udev-init-scripts",
 	}, owner)
 }
@@ -324,6 +325,8 @@ func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 		item.kind = skipped
 	case len(given) > 0:
 		s.takeGiven(&item, given)
+	case item.owner == openRCPackage && slices.Contains([]string{"network", "staticroute", "user"}, script):
+		item.why = "systemd does not do its work by itself, and no unit reads its settings"
 	case name == localService && len(localScripts(s.root)) > 0:
 		item.kind, item.units = converted, []unitfile.Unit{{Name: localUnit, File: path.Join(initsys.Units, localUnit)}}
 	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings(),

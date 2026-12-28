@@ -36,6 +36,9 @@ var openRCCall = regexp.MustCompile(`(?m)^[^#\n]*(\brc-service\b|\brc-update\b|\
 // effective matches a line of a file of settings that sets something.
 var effective = regexp.MustCompile(`(?m)^\s*[^#\s]`)
 
+// localFunction matches the functions that the service local of OpenRC runs after the scripts of /etc/local.d.
+var localFunction = regexp.MustCompile(`(?m)^\s*(function\s+)?local_(start|stop)\b`)
+
 // tagLinks are the directories of the links that udev makes for the tags of fstab.
 func tagLinks() map[string]string {
 	return map[string]string{
@@ -298,6 +301,47 @@ func (s *system) deviceFault(device string) string {
 	default:
 		return ""
 	}
+}
+
+// unseen are the files of /etc/conf.d that hold what a service does and that its unit does not read: that of one
+// interface, since netifrc only reads the one that they all share, and the functions of local.
+func (s *system) unseen() []string {
+	var found []string
+
+	for _, item := range s.items {
+		file := path.Join(initsys.Settings, item.name)
+		text := unitfile.Text(s.root, file)
+
+		switch {
+		case strings.HasPrefix(item.name, netPrefix) && effective.MatchString(text) &&
+			strings.HasPrefix(item.serviceUnit(), "net@"):
+			found = append(found, file+": move its settings to "+path.Join(initsys.Settings, netifrc))
+		case item.name == localService && localFunction.MatchString(text) &&
+			(item.kind == native || item.serviceUnit() == localUnit):
+			found = append(found, file+": move its functions to scripts of "+initsys.LocalScripts)
+		}
+	}
+
+	return found
+}
+
+// sessions are the files with settings that PAM gives to a daemon with a user when start-stop-daemon starts it.
+func (s *system) sessions() []string {
+	const limits = "/etc/security/limits.d"
+
+	_, err := s.root.Stat("/etc/pam.d/start-stop-daemon")
+	if err != nil {
+		return nil
+	}
+
+	files := []string{"/etc/environment", "/etc/security/limits.conf", "/etc/security/pam_env.conf"}
+	for name := range s.root.Files(limits) {
+		files = append(files, path.Join(limits, name))
+	}
+
+	return slices.DeleteFunc(files, func(name string) bool {
+		return !effective.MatchString(unitfile.Text(s.root, name))
+	})
 }
 
 // callers are the scripts of cron, logrotate and other programs that call OpenRC and not systemctl.

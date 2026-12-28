@@ -40,8 +40,8 @@ or of the BMC: the system may start without its network.
    them.
 2. Enables the units of the services that OpenRC starts: those in the runlevels
    `sysinit`, `boot` and `default`, with the runlevels stacked on them, and
-   those that run because one of them needs or wants them. It makes the links of the
-   `[Install]` section of each unit, as `systemctl enable` does.
+   those that run because one of them needs or wants them. It makes the links of
+   the `[Install]` section of each unit, as `systemctl enable` does.
    For a service without a unit, glus writes one from its script, as told
    [below](#units-that-glus-writes).
 3. Selects the systemd variant of the profile, `PROFILE/systemd`, and updates
@@ -185,7 +185,11 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   one. The plan tells why no unit is for it, and what its script does that a unit
   written by glus would not. Give the unit with `--unit`, write one in
   `/etc/systemd/system`, or leave the service out with `--skip`;
-* a file of `/etc/conf.d` that glus cannot read, as one with shell code.
+* a file of `/etc/conf.d` that glus cannot read, as one with shell code;
+* `network`, `staticroute` or `user` of OpenRC, whose settings no unit reads;
+* what the unit of a service leaves unread: `/etc/conf.d/net.eth0`, since the unit
+  of `netifrc` reads `/etc/conf.d/net` alone, and `local_start` or `local_stop` in
+  `/etc/conf.d/local`. The plan tells where to move them.
 
 ## What it leaves to you
 
@@ -203,6 +207,8 @@ The plan ends with notes, which do not stop the conversion:
 * scripts of cron, logrotate, ppp, OpenVPN and others that call `rc-service` or
   `/etc/init.d`;
 * programs that `/etc/inittab` keeps running;
+* the limits and the variables of `/etc/security` and `/etc/environment`, which
+  PAM gives to the daemons that `start-stop-daemon` starts as a user;
 * packages that `/etc/portage` still builds without systemd, and `eudev`, which the
   udev of systemd replaces.
 

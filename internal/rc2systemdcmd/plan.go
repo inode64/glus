@@ -51,6 +51,7 @@ func (s *system) makePlan() *plan {
 				Items: s.named(unmatched),
 			},
 			migration.Remark{Text: "Settings that cannot be read", Items: problems},
+			migration.Remark{Text: "Files that OpenRC reads and the units do not", Items: s.unseen()},
 		)),
 		notes: slices.Concat(recommended, waiting, s.serviceNotes(links), s.hostNotes(), migration.Remarks(
 			migration.Remark{Text: "Packages that the configuration builds without systemd", Items: kept},
@@ -128,6 +129,10 @@ func (s *system) hostNotes() []migration.Remark {
 	return migration.Remarks(
 		migration.Remark{Text: "Files that call OpenRC", Items: callers(s.root)},
 		migration.Remark{Text: "Programs that inittab keeps running, which need a unit", Items: programs},
+		migration.Remark{
+			Text:  "Settings that PAM gives to the daemons of a user in OpenRC, and systemd does not: give them to their units",
+			Items: s.sessions(),
+		},
 		migration.Remark{
 			Text:  "The udev of systemd takes the place of this one: check that it gives the interfaces the same names",
 			Items: replaced,
