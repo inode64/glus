@@ -81,9 +81,7 @@ type ordering struct {
 // that of /etc/conf.d that the services with its prefix share, its own, and rc.conf, whose settings also apply to
 // every service unless they name one.
 func (s *system) ordering(name string) []ordering {
-	prefix, _, _ := strings.Cut(name, ".")
-	files := slices.Compact([]string{path.Join(initsys.Settings, prefix), path.Join(initsys.Settings, name)})
-	files = append(files, rcConf)
+	files := append(settingsFiles(name), rcConf)
 
 	for more := range s.root.Files(rcConf + ".d") {
 		if path.Ext(more) == ".conf" {
@@ -132,6 +130,11 @@ func (s *system) settings() ([]setting, []string) {
 	}
 
 	return list, problems
+}
+
+// unwritten are the files of list that the system does not have as they are.
+func (s *system) unwritten(list []setting) []setting {
+	return slices.DeleteFunc(list, func(item setting) bool { return unitfile.Text(s.root, item.name) == item.content })
 }
 
 // conf are the settings of the file of /etc/conf.d called name.
@@ -470,17 +473,13 @@ func (s *system) interfaces() ([]setting, error) {
 			continue
 		}
 
-		drop := setting{
+		list = append(list, setting{
 			name:    path.Join(initsys.Units, item.units[0].Name+".d", ownDropIn),
 			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name, like: "",
-		}
-
-		if unitfile.Text(s.root, drop.name) != drop.content {
-			list = append(list, drop)
-		}
+		})
 	}
 
-	return list, nil
+	return s.unwritten(list), nil
 }
 
 // interfaceOrder is the drop-in of the unit of the interface called name.

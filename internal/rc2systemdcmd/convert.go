@@ -142,16 +142,5 @@ func (c *conversion) write(todo *plan) error {
 		}
 	}
 
-	for _, item := range todo.links {
-		err := migration.MakeDir(c.root, path.Dir(item.Name))
-		if err == nil {
-			err = migration.Relink(c.root, item.Name, item.Target)
-		}
-
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return migration.Enable(c.root, todo.links)
 }

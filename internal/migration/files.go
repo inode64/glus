@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 // WriteFile writes content to the file name of root, or to the one that its link leads to, such as one into a
@@ -67,6 +68,34 @@ func MakeDir(root *fsroot.Root, name string) error {
 	err = os.Mkdir(root.Host(name), above.Mode().Perm())
 	if err != nil {
 		return fmt.Errorf("make the directory %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// Enable makes links, with the directories that hold them.
+func Enable(root *fsroot.Root, links []unitfile.Link) error {
+	for _, link := range links {
+		err := MakeDir(root, path.Dir(link.Name))
+		if err == nil {
+			err = Relink(root, link.Name, link.Target)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Disable removes links, those that start the unit called name.
+func Disable(root *fsroot.Root, name string, links []string) error {
+	for _, link := range links {
+		err := os.Remove(root.Host(link))
+		if err != nil {
+			return fmt.Errorf("disable %s: %w", name, err)
+		}
 	}
 
 	return nil

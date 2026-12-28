@@ -80,10 +80,7 @@ func (s *system) carried() ([]setting, error) {
 		})
 	}
 
-	return slices.DeleteFunc(
-		list,
-		func(item setting) bool { return unitfile.Text(s.root, item.name) == item.content },
-	), nil
+	return s.unwritten(list), nil
 }
 
 // given are the limits, the priorities and the variables that the settings of the service give to its drop-in, with

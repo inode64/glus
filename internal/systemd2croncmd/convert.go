@@ -346,15 +346,9 @@ func (c *conversion) write(todo *plan) error {
 		}
 	}
 
-	for _, link := range todo.links {
-		err := migration.MakeDir(c.root, path.Dir(link.Name))
-		if err == nil {
-			err = migration.Relink(c.root, link.Name, link.Target)
-		}
-
-		if err != nil {
-			return fmt.Errorf("enable %s: %w", c.cron.Name, err)
-		}
+	err := migration.Enable(c.root, todo.links)
+	if err != nil {
+		return fmt.Errorf("enable %s: %w", c.cron.Name, err)
 	}
 
 	return nil
@@ -412,11 +406,9 @@ func (c *conversion) start(ctx context.Context, todo *plan) error {
 // disable keeps systemd from starting the timers.
 func (c *conversion) disable(todo *plan) error {
 	for _, name := range todo.timers() {
-		for _, link := range unitfile.Links(c.root, name) {
-			err := os.Remove(c.root.Host(link))
-			if err != nil {
-				return fmt.Errorf("disable %s: %w", name, err)
-			}
+		err := migration.Disable(c.root, name, unitfile.Links(c.root, name))
+		if err != nil {
+			return err
 		}
 	}
 

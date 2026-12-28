@@ -98,10 +98,7 @@ func (s *system) generated() ([]setting, error) {
 		})
 	}
 
-	return slices.DeleteFunc(
-		list,
-		func(item setting) bool { return unitfile.Text(s.root, item.name) == item.content },
-	), nil
+	return s.unwritten(list), nil
 }
 
 // variableLines give the variables of the daemon to the unit of file, with the file to write when not everyone may

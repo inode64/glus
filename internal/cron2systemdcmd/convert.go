@@ -70,7 +70,8 @@ func (c *conversion) run(ctx context.Context) int {
 	}
 
 	if err == nil {
-		err = c.disable(todo)
+		// Nothing starts the cron from now on.
+		err = migration.Disable(c.root, c.cron, todo.links)
 	}
 
 	if err != nil {
@@ -347,18 +348,6 @@ func (c *conversion) start(ctx context.Context, todo *plan) error {
 	}
 
 	return migration.Systemctl(ctx, c.opts.systemctl, c.stderr, steps...)
-}
-
-// disable keeps systemd from starting the cron.
-func (c *conversion) disable(todo *plan) error {
-	for _, link := range todo.links {
-		err := os.Remove(c.root.Host(link))
-		if err != nil {
-			return fmt.Errorf("disable %s: %w", c.cron, err)
-		}
-	}
-
-	return nil
 }
 
 // ending tells who runs the jobs from now on.
