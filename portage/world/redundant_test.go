@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,8 @@ const (
 	lib     = "dev-libs/lib"
 	rdepend = "RDEPEND"
 	useVar  = "USE"
+	slotVar = "SLOT"
+	flag    = "ssl"
 	backup  = "/var/lib/portage/world.copy"
 )
 
@@ -89,7 +92,7 @@ func TestRedundantEntriesAreThoseOthersNeed(t *testing.T) {
 			profile: "", want: "",
 		},
 		{
-			name: "flag on", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", useVar: "ssl"}, ebuild: nil,
+			name: "flag on", vars: map[string]string{rdepend: "ssl? ( " + lib + " )", useVar: flag}, ebuild: nil,
 			profile: "", want: lib,
 		},
 		{
@@ -273,6 +276,77 @@ func TestRedundantEntriesStayWhenEmergeDisagrees(t *testing.T) {
 		_, err = os.Stat(filepath.Join(tree.Dir, backup))
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("copy made: %v", err)
+		}
+	}
+}
+
+// TestRedundantEntriesKeepWhatEmergeKeepsOfSeveralVersions has two slots of a package installed, and both in world.
+// What needs it was built against the lower one, or asks for the lower one and for any: emerge --depclean keeps the
+// lower one alone for it, so the entry of the higher one is not redundant, and that of the lower one is.
+func TestRedundantEntriesKeepWhatEmergeKeepsOfSeveralVersions(t *testing.T) {
+	t.Parallel()
+
+	const (
+		server = "dev-db/server"
+		lower  = server + ":16"
+	)
+
+	for name, test := range map[string]struct {
+		recorded, ebuild string
+	}{
+		"built against the lower one": {recorded: lower + "/16=", ebuild: server + ":="},
+		"both atoms in the ebuild":    {recorded: server, ebuild: "ssl? ( " + lower + " ) " + server},
+		"both atoms recorded":         {recorded: server + " " + lower, ebuild: ""},
+	} {
+		tree := redundantTree(t, map[string]string{rdepend: test.recorded, useVar: flag}, lower, server+":17")
+		tree.Installed(server+"-16.2", "16", nil)
+		tree.Installed(server+"-17.1", "17", nil)
+
+		if test.ebuild != "" {
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{rdepend: test.ebuild, "IUSE": flag})
+		}
+
+		got := redundantEntries(t, tree, redundantOptions(false, nil))
+		if !slices.Equal(got, []string{lower}) {
+			t.Errorf("%s: redundant %q; want %s alone", name, got, lower)
+		}
+	}
+}
+
+// TestRedundantEntriesPassOverAVersionWithoutItsEbuild has two slots of a package installed, the higher one of an
+// ebuild that is gone, as those of a kernel are soon, or masked since. emerge --depclean keeps the lower one for who
+// asks for any, so the entry of the higher one is all that keeps it. An ebuild that cannot be judged may be there.
+func TestRedundantEntriesPassOverAVersionWithoutItsEbuild(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sources = "sys-kernel/sources"
+		lower   = sources + ":6"
+		higher  = sources + ":7"
+	)
+
+	for name, test := range map[string]struct {
+		ebuild map[string]string
+		want   string
+		gone   bool
+	}{
+		"gone":         {ebuild: nil, gone: true, want: lower},
+		"masked":       {ebuild: map[string]string{keywords: "~amd64", slotVar: "7"}, gone: false, want: lower},
+		"there":        {ebuild: map[string]string{keywords: stable, slotVar: "7"}, gone: false, want: higher},
+		"not readable": {ebuild: nil, gone: false, want: higher},
+	} {
+		tree := redundantTree(t, map[string]string{rdepend: sources}, lower, higher)
+		tree.Installed(sources+"-6.12", "6", nil)
+		tree.Installed(sources+"-7.3", "7", nil)
+		tree.Ebuild(portagetest.Main, sources+"-6.12", map[string]string{keywords: stable, slotVar: "6"})
+
+		if !test.gone {
+			tree.Ebuild(portagetest.Main, sources+"-7.3", test.ebuild)
+		}
+
+		got := redundantEntries(t, tree, redundantOptions(false, nil))
+		if !slices.Equal(got, []string{test.want}) {
+			t.Errorf("%s: redundant %q; want %s alone", name, got, test.want)
 		}
 	}
 }

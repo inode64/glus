@@ -94,7 +94,7 @@ func TestSelectionsMatchVersionSlotAndRepository(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.Installed(kept+"-1-r1", "0/1", nil)
-	tree.Ebuild(portagetest.Main, kept+"-1-r1", map[string]string{"SLOT": "0/1", keywords: stable})
+	tree.Ebuild(portagetest.Main, kept+"-1-r1", map[string]string{slotVar: "0/1", keywords: stable})
 	want := "=" + kept + "-1-r1:0/1::gentoo\n"
 	tree.File(config.WorldFile, want+">="+kept+"-2\n"+kept+":1\n"+kept+"::other\n")
 

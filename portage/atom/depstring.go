@@ -139,3 +139,19 @@ func (n Node) Leaves() []string {
 
 	return leaves
 }
+
+// WithoutFlags is text, an atom of a dependency, without its USE flags and its repository.
+func WithoutFlags(text string) string {
+	text, _, _ = strings.Cut(text, "[")
+	text, _, _ = strings.Cut(text, "::")
+
+	return text
+}
+
+// BuiltSubSlot reports whether text, an atom of a recorded dependency, names a sub-slot with the "=" operator: the one
+// that the package was built against.
+func BuiltSubSlot(text string) bool {
+	_, slot, found := strings.Cut(WithoutFlags(text), ":")
+
+	return found && strings.Contains(slot, "/") && strings.HasSuffix(slot, "=")
+}

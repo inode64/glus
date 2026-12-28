@@ -2,7 +2,6 @@ package update
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/repo"
@@ -203,7 +202,7 @@ func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 	// The sub-slot of "dev-libs/icu:0/77=" is the one that the package was built against, which an update of the
 	// dependency alone leaves behind: emerge then rebuilds the package against the version it chooses in the slot,
 	// as its _slot_operator_unsatisfied_probe finds through the ":=" of the ebuild.
-	if builtSubSlot(text) {
+	if atom.BuiltSubSlot(text) {
 		dep.SubSlot = ""
 	}
 
@@ -218,21 +217,6 @@ func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 	}
 
 	return found, true
-}
-
-// withoutFlags is text, an atom of a dependency, without its USE flags and its repository.
-func withoutFlags(text string) string {
-	text, _, _ = strings.Cut(text, "[")
-	text, _, _ = strings.Cut(text, "::")
-
-	return text
-}
-
-// builtSubSlot reports whether text, an atom of a recorded dependency, names a sub-slot with the "=" operator.
-func builtSubSlot(text string) bool {
-	_, slot, found := strings.Cut(withoutFlags(text), ":")
-
-	return found && strings.Contains(slot, "/") && strings.HasSuffix(slot, "=")
 }
 
 // chosen is the installed package of matched, those that dep matches, that emerge takes for dep, an atom of a set or

@@ -90,7 +90,7 @@ func (c *Checker) rebuildReasons(result Result, view rebuildView, withBdeps bool
 	}
 
 	for key, recorded := range c.db.Dependencies(pkg, problem) {
-		if !followed(key, withBdeps) || !slices.ContainsFunc(recorded.Leaves(), builtSubSlot) {
+		if !followed(key, withBdeps) || !slices.ContainsFunc(recorded.Leaves(), atom.BuiltSubSlot) {
 			continue
 		}
 
@@ -140,7 +140,7 @@ func (v rebuildView) changedBinding(text string, current atom.Node) []string {
 }
 
 func (v rebuildView) bindingProviders(text string) []atom.Match {
-	if !builtSubSlot(text) {
+	if !atom.BuiltSubSlot(text) {
 		return nil
 	}
 
@@ -165,7 +165,7 @@ func (v rebuildView) bindingProviders(text string) []atom.Match {
 // since the installed package was built.
 func subscribesTo(node atom.Node, provider atom.Match) bool {
 	for _, text := range node.Leaves() {
-		if !strings.HasSuffix(withoutFlags(text), "=") {
+		if !strings.HasSuffix(atom.WithoutFlags(text), "=") {
 			continue
 		}
 

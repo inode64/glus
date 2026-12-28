@@ -42,11 +42,12 @@ made when the scan is cancelled.
 
 ## Redundant entries
 
-An entry of `world` is redundant when its package, the highest installed
-version that the entry matches (the one that `emerge --depclean` keeps), stays
-needed without it: something that `@system`, `@profile`, the sets of
-`world_sets` or the rest of `world` pulls in needs it at run time. Such an entry
-holds back nothing today, but it keeps the package after the packages that
+An entry of `world` is redundant when its package, the installed version that
+`emerge --depclean` keeps for the entry, stays needed without it: something that
+`@system`, `@profile`, the sets of `world_sets` or the rest of `world` pulls in
+needs it at run time. That version is the highest that the entry matches, but
+for one that is masked or whose ebuild is gone while another one stays. Such an
+entry holds back nothing today, but it keeps the package after the packages that
 need it are gone, and its line of the report hides the reason it was added.
 `glus world --redundant` tells them, with what needs each one:
 
@@ -55,15 +56,17 @@ need it are gone, and its line of the report hides the reason it was added.
 /var/lib/portage/world:5: net-misc/chrony: redundant, kept: the service chronyd starts at boot; needed by virtual/base
 ```
 
-The dependencies come from `/var/db/pkg`, reduced with the USE flags the
-package was built with. As Portage's dynamic dependencies, those of the ebuild
-of the same version in the repository the package came from replace them while
-its metadata cache entry is current. Only the run-time dependencies count:
-`RDEPEND`, `PDEPEND` and `IDEPEND`. `emerge --depclean` also keeps the build
-dependencies, but `emerge -uD @world` does not update them, so a package that
-only they need would age without its entry. An any-of group pulls in its
-alternative only when one alone is installed: with several, the one that Portage
-keeps depends on the order it walks its graph. Blockers keep nothing.
+The dependencies come from `/var/db/pkg`, reduced with the USE flags the package
+was built with. As Portage's dynamic dependencies, those of the ebuild of the
+same version in the repository the package came from replace them while its
+metadata cache entry is current, but for the slots that the package was built
+against, as `dev-db/postgresql:16/16=`. Of several versions that the atoms of a
+package match, those that satisfy them all are enough. Only the run-time
+dependencies count: `RDEPEND`, `PDEPEND` and `IDEPEND`. `emerge --depclean` also
+keeps the build dependencies, but `emerge -uD @world` does not update them, so a
+package that only they need would age without its entry. An any-of group pulls
+in its alternative only when one alone is installed: with several, the one that
+Portage keeps depends on the order it walks its graph. Blockers keep nothing.
 
 The entries are taken out one at a time, in the order of the file, each with
 those before it already out, so that two entries whose packages only need each

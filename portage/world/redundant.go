@@ -13,6 +13,7 @@ import (
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
+	"github.com/inode64/glus/portage/repo"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -55,23 +56,27 @@ func newDepGraph(ctx context.Context, cfg *config.Config, root *fsroot.Root) (*d
 	}, nil
 }
 
-// bestMatch is the highest installed version that dep matches, the one that emerge --depclean keeps for it, or empty.
+// bestMatch is the installed version that emerge --depclean keeps for dep, or empty: the highest that dep matches, but
+// for those that an update would replace, while another one stays.
 func (g *depGraph) bestMatch(dep atom.Dep) string {
 	if found, known := g.best[dep.Text]; known {
 		return found
 	}
 
-	var best *vdb.Package
-
-	for _, pkg := range g.installed[dep.CP()] {
-		if dep.Matches(pkg.Match()) && (best == nil || pkg.CPV.Compare(best.CPV) > 0) {
-			best = &pkg
-		}
-	}
+	matched := slices.DeleteFunc(slices.Clone(g.installed[dep.CP()]), func(pkg vdb.Package) bool {
+		return !dep.Matches(pkg.Match())
+	})
+	slices.SortFunc(matched, func(a, b vdb.Package) int { return b.CPV.Compare(a.CPV) })
 
 	found := ""
-	if best != nil {
-		found = best.CPV.String()
+
+	if len(matched) > 0 {
+		found = matched[0].CPV.String()
+	}
+
+	if len(matched) > 1 {
+		stays := slices.IndexFunc(matched, func(pkg vdb.Package) bool { return !g.replaceable(pkg) })
+		found = matched[max(stays, 0)].CPV.String()
 	}
 
 	g.best[dep.Text] = found
@@ -79,10 +84,30 @@ func (g *depGraph) bestMatch(dep atom.Dep) string {
 	return found
 }
 
+// replaceable reports whether pkg is masked, or its own ebuild is gone or masked, as the _equiv_ebuild_visible of
+// Portage tells. An ebuild whose metadata could not be read is there.
+func (g *depGraph) replaceable(pkg vdb.Package) bool {
+	value := func(name string) string { return g.database.Var(pkg, name) }
+	if len(g.cfg.InstalledMasks(pkg.Match(), value("EAPI"), value("LICENSE"), strings.Fields(value("USE")))) > 0 {
+		return true
+	}
+
+	dep, err := atom.ParseDep("="+pkg.CPV.String(), atom.DepOptions{Wildcards: false, Blockers: false})
+	if err != nil {
+		return false
+	}
+
+	ebuilds, errs := g.cfg.Repos().MatchingEbuilds(dep)
+
+	return len(errs) == 0 && !slices.ContainsFunc(ebuilds, func(ebuild repo.Ebuild) bool {
+		return ebuild.Stale || len(g.cfg.EbuildMasks(ebuild)) == 0
+	})
+}
+
 // dependencies are the installed packages that the package cpv needs at run time. As Portage's dynamic
 // dependencies, those of its ebuild count while the repository keeps the same version, with the USE flags it was
-// built with; else those it was built with. A dependency that cannot be read keeps nothing: what only it needs
-// stays selected.
+// built with and the slots it was built against; else those it was built with. A dependency that cannot be read keeps
+// nothing: what only it needs stays selected.
 func (g *depGraph) dependencies(cpv string) []string {
 	if found, known := g.deps[cpv]; known {
 		return found
@@ -98,7 +123,7 @@ func (g *depGraph) dependencies(cpv string) []string {
 	for _, key := range runtimeKeys() {
 		text := g.database.Var(pkg, key)
 		if current != nil {
-			text = current[key]
+			text = current[key] + " " + strings.Join(built(text, enabled), " ")
 		}
 
 		tree, err := atom.ParseDepString(text)
@@ -108,8 +133,7 @@ func (g *depGraph) dependencies(cpv string) []string {
 			continue
 		}
 
-		needed, _ := g.resolve(tree.Reduce(enabled), false)
-		found = append(found, needed...)
+		found = append(found, g.needs(tree.Reduce(enabled))...)
 	}
 
 	slices.Sort(found)
@@ -139,38 +163,95 @@ func (g *depGraph) ebuildDependencies(pkg vdb.Package) map[string]string {
 	return ebuilds[0].Dependencies
 }
 
-// resolve tells the installed packages that a dependency tree, reduced to its USE flags, pulls in. An any-of group
-// pulls in its alternative only when one alone is installed: with several, emerge --depclean keeps the one that its
-// graph met first, which depends on the order it walks it. strict fails a tree that needs a package that is not
-// installed, as an alternative does.
-func (g *depGraph) resolve(node atom.Node, strict bool) ([]string, bool) {
+// built are the atoms of text, a recorded dependency, with the slot that the package was built against.
+func built(text string, enabled func(flag string) bool) []string {
+	tree, err := atom.ParseDepString(text)
+	if err != nil {
+		return nil
+	}
+
+	return slices.DeleteFunc(tree.Reduce(enabled).Leaves(), func(leaf string) bool { return !atom.BuiltSubSlot(leaf) })
+}
+
+// needs are the installed packages that a dependency tree, reduced to its USE flags, pulls in. A dependency that
+// nothing installed satisfies pulls in none.
+func (g *depGraph) needs(tree atom.Node) []string {
+	var deps []atom.Dep
+
+	pending := []atom.Node{tree}
+	for len(pending) > 0 {
+		node := pending[0]
+		pending = pending[1:]
+
+		if node.AnyOf || node.Leaf != "" {
+			satisfied, _ := g.resolve(node)
+			deps = append(deps, satisfied...)
+		} else {
+			pending = append(pending, node.Children...)
+		}
+	}
+
+	return g.fewest(deps)
+}
+
+// fewest are the installed packages that satisfy deps, the atoms that a package needs all: the best match of each,
+// but for one whose atoms the others chosen satisfy too, from the lowest version up, as the _minimize_children of
+// Portage leaves it out.
+func (g *depGraph) fewest(deps []atom.Dep) []string {
+	var chosen []string
+
+	for _, dep := range deps {
+		if cpv := g.bestMatch(dep); cpv != "" && !slices.Contains(chosen, cpv) {
+			chosen = append(chosen, cpv)
+		}
+	}
+
+	slices.SortFunc(chosen, func(a, b string) int { return g.packages[a].CPV.Compare(g.packages[b].CPV) })
+
+	for _, cpv := range slices.Clone(chosen) {
+		others := slices.DeleteFunc(slices.Clone(chosen), func(other string) bool { return other == cpv })
+
+		alone := slices.ContainsFunc(deps, func(dep atom.Dep) bool {
+			return dep.Matches(g.packages[cpv].Match()) && !slices.ContainsFunc(others, func(other string) bool {
+				return dep.Matches(g.packages[other].Match())
+			})
+		})
+		if !alone {
+			chosen = others
+		}
+	}
+
+	return chosen
+}
+
+// resolve tells the atoms of node, reduced to its USE flags, that keep an installed package, and whether all that it
+// needs is installed. An any-of group gives its alternative only when one alone is installed: with several, emerge
+// --depclean keeps the one that its graph met first, which depends on the order it walks it.
+func (g *depGraph) resolve(node atom.Node) ([]atom.Dep, bool) {
 	if node.Leaf != "" {
-		return g.resolveLeaf(node.Leaf, strict)
+		return g.resolveLeaf(node.Leaf)
 	}
 
 	if node.AnyOf {
-		var satisfied [][]string
+		var satisfied [][]atom.Dep
 
 		for _, child := range node.Children {
-			if found, ok := g.resolve(child, true); ok {
+			if found, ok := g.resolve(child); ok {
 				satisfied = append(satisfied, found)
 			}
 		}
 
-		switch len(satisfied) {
-		case 0:
-			return nil, !strict
-		case 1:
+		if len(satisfied) == 1 {
 			return satisfied[0], true
-		default:
-			return nil, true
 		}
+
+		return nil, len(satisfied) > 0
 	}
 
-	var found []string
+	var found []atom.Dep
 
 	for _, child := range node.Children {
-		needed, ok := g.resolve(child, strict)
+		needed, ok := g.resolve(child)
 		if !ok {
 			return nil, false
 		}
@@ -181,12 +262,12 @@ func (g *depGraph) resolve(node atom.Node, strict bool) ([]string, bool) {
 	return found, true
 }
 
-func (g *depGraph) resolveLeaf(text string, strict bool) ([]string, bool) {
+func (g *depGraph) resolveLeaf(text string) ([]atom.Dep, bool) {
 	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 	if err != nil {
 		g.warnings = append(g.warnings, text+": "+err.Error())
 
-		return nil, !strict
+		return nil, false
 	}
 
 	// A blocker keeps nothing installed, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers
@@ -195,12 +276,11 @@ func (g *depGraph) resolveLeaf(text string, strict bool) ([]string, bool) {
 		return nil, true
 	}
 
-	found := g.bestMatch(dep)
-	if found == "" {
-		return nil, !strict
+	if g.bestMatch(dep) == "" {
+		return nil, false
 	}
 
-	return []string{found}, true
+	return []atom.Dep{dep}, true
 }
 
 // reachable are the packages that roots need at run time, themselves included.
