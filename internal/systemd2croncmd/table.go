@@ -31,10 +31,19 @@ var (
 	errZone   = errors.New("has no time zone for its jobs")
 	errEither = errors.New("cannot run a job on some days of the month and also on some days of the week")
 	errEnd    = errors.New("ends a command at the % after a backslash: put it in a script")
-	errLong   = errors.New("takes no command so long: put it in a script")
+	errLong   = errors.New("takes no line so long: put the command in a script")
+	errLines  = errors.New("takes no variable of several lines")
+	errBlanks = errors.New("takes several blanks for one: put the command in a script")
+	errWord   = errors.New("puts a time in place of @daily and the like, in a command too: put it in a script")
 
 	// plainValue matches the values that a table takes in quotes.
 	plainValue = regexp.MustCompile(`^[^"'\\\n]*$`)
+	// systemdCronValue matches those that systemd-cron gives to systemd as they are.
+	systemdCronValue = regexp.MustCompile(`^(?:[^\s"'\\%]+(?: +[^\s"'\\%]+)*)?$`)
+	// severalBlanks matches what systemd-cron makes a single blank of.
+	severalBlanks = regexp.MustCompile(`\t| {2}`)
+	// fcronWord matches what check_system_crontabs replaces in all of the tables.
+	fcronWord = regexp.MustCompile(`@(?:yearly|annually|monthly|weekly|daily|midnight|hourly)`)
 	// oddBackslashes matches a "%" with a backslash of its own: with one more, cronie ends the command there.
 	oddBackslashes = regexp.MustCompile(`(?:^|[^\\])(?:\\\\)*\\%`)
 	// tableName matches what is not in the names of /etc/cron.d that every cron reads.
@@ -73,11 +82,12 @@ func heading(timer string) string { return written + " from " + timer }
 
 // text is the table of the job, and what the cron does in another way.
 func (t *table) text(job *task) (string, error) {
-	lines := []string{heading(job.timer)}
+	var lines []string
+
 	variables := maps.Clone(job.variables)
 
 	if t.variables {
-		lines = append(lines, t.assignments(job, variables)...)
+		lines = t.assignments(job, variables)
 	}
 
 	for _, schedule := range job.schedules {
@@ -86,14 +96,17 @@ func (t *table) text(job *task) (string, error) {
 			return "", fmt.Errorf("%s %w", t.cron, err)
 		}
 
-		if len(line) > longestLine && slices.Contains([]string{crontab.Fcron, crontab.Vixie, crontab.Dcron}, t.cron) {
-			return "", fmt.Errorf("%s %w", t.cron, errLong)
-		}
-
 		lines = append(lines, line)
 	}
 
-	return strings.Join(lines, "\n") + "\n", nil
+	for _, line := range lines {
+		err := t.takes(line)
+		if err != nil {
+			return "", fmt.Errorf("%s %w", t.cron, err)
+		}
+	}
+
+	return heading(job.timer) + "\n" + strings.Join(lines, "\n") + "\n", nil
 }
 
 // assignments are the lines that set variables, which it takes from variables, and the options that are variables.
@@ -113,7 +126,7 @@ func (t *table) assignments(job *task, variables map[string]string) []string {
 			continue
 		}
 
-		if value := variables[name]; plainValue.MatchString(value) {
+		if value := variables[name]; t.plain(value) {
 			// The shell of the table runs the script of the job alone.
 			if name != crontab.ShellVariable || t.ownShell(job) {
 				lines = append(lines, setting(name, value))
@@ -150,6 +163,25 @@ func (t *table) options(job *task) []string {
 	}
 
 	return lines
+}
+
+// takes tells why the cron would not take the line of a table as it is.
+func (t *table) takes(line string) error {
+	switch {
+	case t.cron == crontab.Fcron && fcronWord.MatchString(line):
+		return errWord
+	case strings.Contains(line, "\n"):
+		return errLines
+	case len(line) > longestLine && slices.Contains([]string{crontab.Fcron, crontab.Vixie, crontab.Dcron}, t.cron):
+		return errLong
+	default:
+		return nil
+	}
+}
+
+// plain tells whether the job gets the value as it is from a table.
+func (t *table) plain(value string) bool {
+	return plainValue.MatchString(value) && (t.cron != crontab.SystemdCron || systemdCronValue.MatchString(value))
 }
 
 // ownShell tells whether the shell of the variables of the job runs its script, as cron does.
@@ -192,6 +224,8 @@ func (t *table) line(job *task, schedule crontab.Schedule, variables map[string]
 	switch {
 	case t.cron == crontab.Cronie && oddBackslashes.MatchString(text):
 		return "", errEnd
+	case t.cron == crontab.SystemdCron && severalBlanks.MatchString(text):
+		return "", errBlanks
 	case t.cron == crontab.Vixie:
 		// It makes one of two backslashes.
 		text = strings.NewReplacer(`\\`, `\\\\`, `\%`, `\\%`).Replace(text)

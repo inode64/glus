@@ -354,7 +354,7 @@ func TestWhatCronCannotDo(t *testing.T) {
 		"EnvironmentFile=/etc/none\n" + plain:             "no such file or directory",
 		"EnvironmentFile=/etc/vars\n" + plain:             "holds what a shell reads in another way than systemd",
 		plain + "\n[Unit]\nConditionHost=a":               "ConditionHost= decides whether the job runs",
-		"ExecStart=/bin/a " + strings.Repeat("x", 1000):   "cron takes no command so long: put it in a script",
+		"ExecStart=/bin/a " + strings.Repeat("x", 1000):   "cron takes no line so long: put the command in a script",
 	} {
 		fix := newFixture(t, crontab.Vixie, nightly, service)
 		vdbtest.File(t, fix.dir, "/etc/vars", "A=1 # one\n")
@@ -552,7 +552,7 @@ func TestLongCommands(t *testing.T) {
 		fix := newFixture(t, cron, nightly, plain+" "+strings.Repeat("x", 1000))
 
 		got := fix.convert(t, status)
-		if strings.Contains(got, cron+" takes no command so long") != (status == migration.ExitBlocked) {
+		if strings.Contains(got, cron+" takes no line so long") != (status == migration.ExitBlocked) {
 			t.Errorf("%s with a long command =\n%s", cron, got)
 		}
 	}
@@ -1036,4 +1036,46 @@ func TestConditionsGoFirst(t *testing.T) {
 	vdbtest.File(t, fix.dir, "/etc/vars", "A=1\n")
 	fix.convert(t, cli.ExitOK)
 	contains(t, fix.text(t, backup), "root [ -e /etc/vars ] || exit 0; set -a; . /etc/vars; set +a; exec > /a 2>&1; ")
+}
+
+// A value of several lines does not fit in a line.
+func TestVariableOfSeveralLines(t *testing.T) {
+	t.Parallel()
+
+	for _, cron := range []string{crontab.Cronie, crontab.Vixie, crontab.Fcron, crontab.Dcron} {
+		fix := newFixture(t, cron, nightly, `Environment="A=b\nc"`+"\n"+plain)
+		contains(t, fix.convert(t, migration.ExitBlocked), "\n  backup.timer: ")
+	}
+}
+
+// The cron of Debian leaves out a table with a long variable.
+func TestLongVariables(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Vixie, nightly, "Environment=A="+strings.Repeat("x", 1000)+"\n"+plain)
+	contains(t, fix.convert(t, migration.ExitBlocked), "cron takes no")
+}
+
+// check_system_crontabs replaces @daily and its like in the commands too.
+func TestWordsThatFcronReplaces(t *testing.T) {
+	t.Parallel()
+
+	for _, service := range []string{
+		"ExecStart=/sbin/zfs snapshot tank@daily", "Environment=MAILTO=ops@daily.example.com\n" + plain,
+	} {
+		fix := newFixture(t, crontab.Fcron, nightly, service)
+		contains(t, fix.convert(t, migration.ExitBlocked), "@daily")
+	}
+}
+
+// systemd-cron joins the words of a line with a single blank, and systemd reads the "%" of its variables.
+func TestBlanksOfSystemdCron(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.SystemdCron, nightly, `ExecStart=/bin/a "b  c"`)
+	contains(t, fix.convert(t, migration.ExitBlocked), "systemd-cron takes several blanks for one")
+
+	fix = newFixture(t, crontab.SystemdCron, nightly, "Environment=F=%%Y \"B= b\"\n"+plain)
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup+"-cron"), `root export B=' b' F=\%Y; cd / || exit; /opt/backup.sh`+"\n")
 }

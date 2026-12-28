@@ -79,7 +79,9 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
 * times that the cron cannot tell: a year, the days from the end of the month,
   several times in a minute, or what the table above has as *No*;
 * a time zone that is not in `/usr/share/zoneinfo`, which cron takes for UTC;
-* for cronie, a command with a backslash before a `%`, where it would end;
+* what the cron would read in another way: a variable of several lines, a line of
+  more than 990 bytes in fcron, dcron or the cron of Debian, a backslash before a
+  `%` in cronie, several blanks together in `systemd-cron`, or an `@daily` in fcron;
 * a service that would not be the same without systemd, as with `DynamicUser=`,
   `LoadCredential=`, `StateDirectory=`, `ExecStopPost=`, an input, or a condition
   other than `ConditionPathExists=`, or one with a `|`;
