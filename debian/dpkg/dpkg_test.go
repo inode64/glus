@@ -579,3 +579,60 @@ func TestNativeArchitectureIsThatOfDpkg(t *testing.T) {
 		t.Errorf("NativeArchitecture() without dpkg = %q", native)
 	}
 }
+
+// dpkg ends the name of an option at the first character that is not a letter, a digit or a dash, and skips an "=" and
+// the blanks after it: a tab separates the value as a space does, and the value may hold an "=".
+func TestExcludedReadsOptionsAsDpkg(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/dpkg/dpkg.cfg", "path-exclude\t/usr/share/man/*\npath-exclude = /usr/share/doc/*\n"+
+		"path-include /usr/share/doc/a=b\npath-excluded=/usr/games/*\n")
+
+	excluded, err := dpkg.Excluded(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]bool{
+		"/usr/share/man/man1/ls.1.gz": true,
+		"/usr/share/doc/sl":           true,
+		"/usr/share/doc/a=b":          false,
+		"/usr/games/sl":               false,
+	} {
+		if got := excluded(name); got != want {
+			t.Errorf("excluded(%q) = %v; want %v", name, got, want)
+		}
+	}
+}
+
+// A package built by hand, with "find . -type f -exec md5sum", records its checksums as "./opt/tool/run". dpkg skips
+// the "./", and dpkg --verify checks the file.
+func TestChecksumsOfPathsThatBeginWithADot(t *testing.T) {
+	t.Parallel()
+
+	const name = "/opt/tool/run"
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, name, "tool\n")
+	dpkgtest.Install(t, dir, dpkgtest.New("tool", "1.0"), name)
+
+	const sum = "0123456789abcdef0123456789abcdef"
+
+	vdbtest.File(t, dir, dpkg.DatabaseDir+"/info/tool.md5sums", sum+"  ./opt/tool/run\n")
+
+	database, err := dpkg.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	packages, err := database.Packages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sums, err := database.Checksums(packages[0])
+	if err != nil || sums[name] != sum {
+		t.Errorf("Checksums() = %v, %v; want that of %s", sums, err, name)
+	}
+}

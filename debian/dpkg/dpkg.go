@@ -189,11 +189,12 @@ func (db *DB) List(pkg Package) ([]string, error) {
 func (db *DB) Checksums(pkg Package) (map[string]string, error) {
 	sums := map[string]string{}
 
-	// Each line is the checksum, two spaces and the path without its leading slash.
+	// Each line is the checksum, two spaces and the path without its leading slash, or with "./" when the package
+	// was built by hand.
 	err := db.readLines(db.infoFile(pkg, "md5sums"), func(line string) {
 		sum, name, found := strings.Cut(line, "  ")
 		if found && name != "" {
-			sums["/"+strings.TrimPrefix(name, "/")] = sum
+			sums[path.Join("/", name)] = sum
 		}
 	})
 	if errors.Is(err, fs.ErrNotExist) {

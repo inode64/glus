@@ -23,6 +23,9 @@ const (
 // the copies that editors and dpkg itself leave.
 var configName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// optionName is the name of an option that starts a line of the configuration of dpkg.
+var optionName = regexp.MustCompile(`^[A-Za-z0-9-]*`)
+
 // filter is a path-exclude or path-include option of dpkg.
 type filter struct {
 	pattern *regexp.Regexp
@@ -94,13 +97,11 @@ func parseFilters(content string) []filter {
 
 	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
+		// The name ends at the first character that no option has, and one "=" may follow it.
+		option := optionName.FindString(line)
+		value := strings.TrimPrefix(strings.TrimSpace(line[len(option):]), "=")
 
-		option, value, found := strings.Cut(line, "=")
-		if !found {
-			option, value, _ = strings.Cut(line, " ")
-		}
-
-		option, value = strings.TrimSpace(option), unquote(strings.TrimSpace(value))
+		value = unquote(strings.TrimSpace(value))
 		if (option != "path-exclude" && option != "path-include") || value == "" {
 			continue
 		}
