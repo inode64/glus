@@ -167,9 +167,8 @@ func (a *audit) sshFiles() finding {
 
 	result := tally(name, "only their accounts can change the SSH files of the homes", "problem", "problems",
 		"sshd refuses those keys while StrictModes is on", problems)
-	if unread > 0 && result.State == stateOK {
-		return found(name, stateUnknown, cli.Plural(unread, "directory .ssh", "directories .ssh")+
-			" could not be read", asRoot, nil)
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "directory .ssh", "directories .ssh")+" could not be read")
 	}
 
 	return result

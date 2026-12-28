@@ -570,6 +570,35 @@ func TestAuditFollowsTheLinksOfTheSSHFiles(t *testing.T) {
 	)
 }
 
+// A directory .ssh that audit cannot list, as a user, may hold keys that others can write: the problems found do not
+// hide that some files were not looked at.
+func TestAuditTellsTheSSHDirectoriesThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	const sshDir = "/home/alice/.ssh"
+
+	fix, tree := auditFixture(t, "")
+	closedDirectory(t, tree.dir, sshDir)
+
+	got := fix.audit(t, "--quick")
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    ssh-files: only their accounts can change the SSH files of the homes, "+
+			"but 1 directory .ssh could not be read; ",
+	)
+
+	tree.chmod(sshDir, 0o020)
+
+	got = fix.audit(t, "--quick")
+	assertContains(
+		t,
+		got.stdout,
+		"\n  attention  ssh-files: 1 problem; 1 directory .ssh could not be read; sshd refuses "+
+			"those keys while StrictModes is on\n               "+sshDir+": mode 0020: its group can write\n",
+	)
+}
+
 func TestAuditChecksWhereALinkedBaseDirectoryLeads(t *testing.T) {
 	t.Parallel()
 
