@@ -83,14 +83,14 @@ func (j *job) createLogs() int {
 
 	err := os.MkdirAll(dir, 0o700)
 	if err != nil {
-		j.run.error("Unable to create the persistent run log directory")
+		j.run.error("Unable to create the persistent run log directory: " + err.Error())
 
 		return refused
 	}
 
 	logs, err := os.MkdirTemp(dir, j.set.logPrefix()+time.Now().UTC().Format("20060102T150405Z")+"-*")
 	if err != nil {
-		j.run.error("Unable to create the persistent run log directory")
+		j.run.error("Unable to create the persistent run log directory: " + err.Error())
 
 		return refused
 	}
@@ -105,7 +105,7 @@ func (j *job) createLogs() int {
 	}
 
 	if err != nil {
-		j.run.error("Unable to initialize the run logs")
+		j.run.error("Unable to initialize the run logs: " + err.Error())
 
 		return refused
 	}

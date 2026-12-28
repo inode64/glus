@@ -308,7 +308,7 @@ func TestALogDirectoryThatCannotBeCreatedStopsTheRun(t *testing.T) {
 
 	got := fix.run(t, noSync, colorOff)
 	assertStatus(t, got, 1)
-	assertContains(t, got.stderr, "Unable to create the persistent run log directory")
+	assertContains(t, got.stderr, "Unable to create the persistent run log directory: mkdir ")
 
 	if calls := fix.calls(t, emergeFn); len(calls) > 0 {
 		t.Fatalf("emerge ran: %q", calls)
