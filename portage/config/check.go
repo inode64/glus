@@ -120,7 +120,7 @@ func (c *Config) Check(ctx context.Context, opts CheckOptions) (Review, error) {
 		ebuilds: map[string][]repo.Ebuild{},
 		unread:  map[string]bool{},
 		since:   map[string]map[string]line{},
-		review:  Review{Findings: nil, Problems: nil, Lines: 0},
+		review:  Review{Findings: nil, Problems: c.Unread(), Lines: 0},
 	}
 
 	for _, file := range userFiles() {

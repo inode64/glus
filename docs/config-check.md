@@ -187,6 +187,11 @@ empty, as after a sync that failed, may hold other versions of any package: the
 summary names it, and no line is judged by the versions that it matches, nor any
 flag of `make.conf`.
 
+A file or directory of `/etc/portage` that is there and cannot be read, as a link
+to a shared file on a file system that is not mounted, may undo what the others
+set: the summary names it, and the flags that seem to change nothing are kept,
+as with `--keep-redundant`.
+
 Once a flag goes, another that was there to undo it may change nothing: a
 local `ssl` that undid a shared `-ssl`, or a flag of `package.use` that undid
 one of `make.conf`. glus judges the files again as long as a flag goes, so that
@@ -361,4 +366,4 @@ are not checked.
 | 0 | Nothing to review: after the full-screen list, nothing left; with `--diff` or `--fix`, nothing left to change. |
 | 1 | Some lines to review: after the full-screen list, some left; with `--diff` or `--fix`, changes not written. |
 | 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
-| 3 | Incomplete: the metadata of an ebuild, or a repository, could not be read: its packages were not judged. |
+| 3 | Incomplete: an ebuild, a repository or a file of `/etc/portage` could not be read, so its part was not judged. |

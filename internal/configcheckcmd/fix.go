@@ -79,7 +79,7 @@ func runFix(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	out := newFixReport(fixes)
+	out := newFixReport(fixes, loaded.cfg.Unread())
 
 	if opts.fix {
 		write(loaded.root, fixes, &out)
@@ -150,9 +150,10 @@ func realDir(root *fsroot.Root, name string) string {
 	return path.Join(dir, path.Base(name))
 }
 
-// newFixReport is what fixes change and leave, with the ebuilds that kept them from judging a rule.
-func newFixReport(fixes []config.FileFix) fixReport {
-	out := fixReport{Backup: "", Files: make([]fileFix, 0, len(fixes)), Problems: []string{}}
+// newFixReport is what fixes change and leave, with the files that could not be read, unread, and the ebuilds that kept
+// them from judging a rule.
+func newFixReport(fixes []config.FileFix, unread []string) fixReport {
+	out := fixReport{Backup: "", Files: make([]fileFix, 0, len(fixes)), Problems: append([]string{}, unread...)}
 
 	for _, item := range fixes {
 		file := fileFix{

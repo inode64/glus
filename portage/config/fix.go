@@ -2,7 +2,9 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strconv"
@@ -102,6 +104,11 @@ func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
 		fixer.ebuilds = NewEbuilds()
 	}
 
+	// A file that cannot be read may undo a flag that seems to change nothing without it.
+	if len(c.Unread()) > 0 {
+		fixer.opts.KeepRedundant = true
+	}
+
 	fixes := []FileFix{}
 
 	var groups []int
@@ -134,6 +141,43 @@ func (c *Config) Fix(ctx context.Context, opts FixOptions) ([]FileFix, error) {
 	}
 
 	return fixes, err
+}
+
+// Unread tells the files and directories of /etc/portage that are there and cannot be read, as a link to a file system
+// that is not mounted. Load leaves them out, as Portage does with such a link: what they set is unknown.
+func (c *Config) Unread() []string {
+	var unread []string
+
+	tell := func(err error) {
+		if err != nil {
+			unread = append(unread, "the configuration is incomplete: "+err.Error())
+		}
+	}
+
+	for _, name := range []string{
+		keywordsFile, keywordsGroup, maskFile, unmaskFile, licenseFile, useFile, envFile, "env", "profile", makeConfKind,
+	} {
+		name = path.Join(userConfigDir, name)
+
+		_, err := c.root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		// Files tells nothing of a path that it cannot follow.
+		_, err = c.root.Stat(name)
+		tell(err)
+
+		for file, fileErr := range conffile.Files(c.root, name) {
+			if fileErr == nil {
+				_, fileErr = c.root.ReadFile(file)
+			}
+
+			tell(fileErr)
+		}
+	}
+
+	return unread
 }
 
 // packageFiles are the files of the package file or directory name of /etc/portage, in the order Portage reads

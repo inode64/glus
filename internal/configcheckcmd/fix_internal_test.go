@@ -229,7 +229,7 @@ func TestFixLeavesAllWhenOneChanged(t *testing.T) {
 		{File: useFile, Before: unfixed, After: fixed, Kept: "", Findings: nil, Notes: nil, Unread: nil},
 		{File: unmask, Before: "app-misc/foo\n", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil},
 	}
-	out := newFixReport(fixes)
+	out := newFixReport(fixes, nil)
 	write(tree.Root(), fixes, &out)
 
 	for _, file := range out.Files {
@@ -503,4 +503,55 @@ func TestTakingBackAFixKeepsTheAccessControlList(t *testing.T) {
 	}
 
 	checkList(t, name)
+}
+
+// TestFixKeepsWhatAnUnreadFileMayUndo has a shared file of package.use that is a link to a file system that is not
+// mounted, or that cannot be read, and that takes away a flag that a local file gives back. Without the shared file
+// the flag of the local one seems needless, as the ebuild enables it: a fix that takes it away disables the flag once
+// the shared file is there again. So the flag stays, and the status and the messages tell of the file.
+func TestFixKeepsWhatAnUnreadFileMayUndo(t *testing.T) {
+	t.Parallel()
+
+	const (
+		local  = "/etc/portage/package.use/local"
+		shared = "/etc/portage/package.use/00-shared"
+		flag   = "ssl"
+		rule   = "app-misc/bar " + flag + "\n"
+		conf   = "USE=\"" + flag + "\"\n"
+	)
+
+	for name, target := range map[string]string{
+		"file away":        "/mnt/shared/package.use",
+		"unreadable file":  shared,
+		"unreadable files": "/etc/portage/package.use/00-shared/x",
+	} {
+		tree := system(t)
+		tree.Ebuild(portagetest.Main, "app-misc/bar-3", map[string]string{keywords: stable, iuse: "+" + flag})
+
+		err := os.RemoveAll(filepath.Join(tree.Dir, useFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tree.File(local, rule)
+		tree.File(makeConf, conf)
+
+		err = os.Symlink(target, filepath.Join(tree.Dir, shared))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, args := range [][]string{{rootFlag, tree.Dir}, {rootFlag, tree.Dir, fixArg}} {
+			status, stdout, stderr := run(t, args...)
+			if status != cli.ExitIncomplete || !strings.Contains(stderr, "incomplete: read "+shared) {
+				t.Errorf("%s: %q = %d, stderr %q; want %d and the file", name, args, status, stderr,
+					cli.ExitIncomplete)
+			}
+
+			if read(t, tree, local) != rule || read(t, tree, makeConf) != conf {
+				t.Errorf("%s: %q leaves %q and %q; want them as they were\n%s", name, args, read(t, tree, local),
+					read(t, tree, makeConf), stdout)
+			}
+		}
+	}
 }
