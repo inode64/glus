@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -34,6 +35,17 @@ const (
 // containsPattern is the category, the name and the word of a wildcard atom with a version, after its "=", as
 // Portage's extended syntax takes it.
 var containsPattern = regexp.MustCompile(`^([\w+*][\w+.*-]*)/([\w+*][\w+*-]*?)-\*(\w+)\*$`)
+
+// wildcardPattern is the category and the name of any other wildcard atom, repoPattern the name of a repository and
+// useDepPattern a USE dependency, as Portage's Atom takes them.
+var (
+	wildcardPattern = regexp.MustCompile(`^[\w+*][\w+.*-]*/[\w+*][\w+*-]*$`)
+	repoPattern     = regexp.MustCompile(`^\w[\w-]*$`)
+	useDepPattern   = regexp.MustCompile(`^(?:-?` + useFlag + `|!?` + useFlag + `[?=])$`)
+)
+
+// useFlag is the flag of a USE dependency with its default.
+const useFlag = `[A-Za-z0-9][\w+@-]*(?:\(\+\)|\(-\))?`
 
 // Dep is a package dependency specification, such as ">=dev-lang/python-3.12:3.12::gentoo", as the Package Manager
 // Specification and Portage's configuration files write it. USE dependencies are accepted and ignored.
@@ -91,17 +103,13 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 	}
 
 	// USE dependencies close the atom and do not change which packages match.
-	if before, use, found := strings.Cut(rest, "["); found {
-		flags, closed := strings.CutSuffix(use, "]")
-		if !closed || flags == "" || strings.ContainsAny(flags, "[]") {
-			return Dep{}, fmt.Errorf("%w: USE dependencies in atom %q", ErrInvalid, text)
-		}
-
-		rest = before
+	rest, use, hasUse := strings.Cut(rest, "[")
+	if hasUse && !validUseDeps(use) {
+		return Dep{}, fmt.Errorf("%w: USE dependencies in atom %q", ErrInvalid, text)
 	}
 
 	if before, repo, found := strings.Cut(rest, "::"); found {
-		if !ValidCategory(repo) {
+		if !repoPattern.MatchString(repo) {
 			return Dep{}, fmt.Errorf("%w: repository in atom %q", ErrInvalid, text)
 		}
 
@@ -126,7 +134,21 @@ func ParseDep(text string, opts DepOptions) (Dep, error) {
 		return Dep{}, fmt.Errorf("%w: atom %q", err, text)
 	}
 
+	// Portage takes no USE dependencies in an atom with wildcards.
+	if hasUse && dep.Wildcard {
+		return Dep{}, fmt.Errorf("%w: USE dependencies in atom %q", ErrInvalid, text)
+	}
+
 	return dep, nil
+}
+
+// validUseDeps tells whether text, what follows the "[" of an atom, is a list of USE dependencies.
+func validUseDeps(text string) bool {
+	flags, closed := strings.CutSuffix(text, "]")
+
+	return closed && !slices.ContainsFunc(strings.Split(flags, ","), func(flag string) bool {
+		return !useDepPattern.MatchString(flag)
+	})
 }
 
 // parseSlotDep reads a slot dependency: "slot", "slot/sub", "slot=", "slot/sub=", "=" or "*". Only the slot and the
@@ -208,10 +230,7 @@ func checkNames(dep Dep, wildcards bool) (Dep, error) {
 	if wildcards && strings.Contains(dep.Category+dep.Name, "*") {
 		dep.Wildcard = true
 
-		_, categoryErr := path.Match(dep.Category, "")
-		_, nameErr := path.Match(dep.Name, "")
-
-		if categoryErr != nil || nameErr != nil {
+		if !wildcardPattern.MatchString(dep.CP()) || strings.Contains(dep.CP(), "**") {
 			return dep, ErrInvalid
 		}
 
@@ -257,7 +276,7 @@ func (d Dep) matchesName(cpv CPV) bool {
 		return cpv.Category == d.Category && cpv.Name == d.Name
 	}
 
-	// ParseDep checked that both patterns are well formed.
+	// wildcardPattern leaves in them no "?" nor "[", which Portage does not take.
 	categoryMatch, categoryErr := path.Match(d.Category, cpv.Category)
 	nameMatch, nameErr := path.Match(d.Name, cpv.Name)
 

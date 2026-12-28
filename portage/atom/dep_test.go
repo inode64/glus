@@ -226,3 +226,34 @@ func TestCPVMatchHasNoSlotOrRepository(t *testing.T) {
 		}
 	}
 }
+
+// TestParseDepRefusesWhatPortageRefuses holds ParseDep to the atoms that Portage's Atom takes. The trigger is a line
+// such as "dev-python/*[test]" in package.mask or package.unmask: Portage warns of an invalid atom and skips the
+// line, so a glus that takes it masks, or unmasks, packages that emerge does not, and config-check says nothing.
+func TestParseDepRefusesWhatPortageRefuses(t *testing.T) {
+	t.Parallel()
+
+	opts := atom.DepOptions{Wildcards: true, Blockers: true}
+
+	for _, text := range []string{
+		"dev-python/*[test]", "*/foo[-test]", "=dev-lang/python-*3*[test]", "dev-python/**",
+		"dev-python/f?o*", "dev-python/f[o]o*", "dev-python/foo.b*", "app-misc/foo[a,]", "app-misc/foo[,a]",
+		"app-misc/foo[a b]", "app-misc/foo[+a]", "app-misc/foo[!a]", "app-misc/foo[-a?]", "app-misc/foo[@a]",
+		"app-misc/foo::x.y", "app-misc/foo::x+y",
+	} {
+		dep, err := atom.ParseDep(text, opts)
+		if err == nil {
+			t.Errorf("ParseDep(%q) = %+v; want the error of Portage", text, dep)
+		}
+	}
+
+	for _, text := range []string{
+		"app-misc/foo[a,-b,c?,!d?,e=,!f=,g(+),-h(-),i(+)?,!j(-)=,k@l,m+_-]", "app-misc/foo:0/1=::my-overlay[a]",
+		"*/*", "dev-*/foo*:1::my_overlay", "app.x*/a+*", "=*/*-*9999*",
+	} {
+		_, err := atom.ParseDep(text, opts)
+		if err != nil {
+			t.Errorf("ParseDep(%q): %v; Portage takes it", text, err)
+		}
+	}
+}
