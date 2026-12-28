@@ -313,3 +313,69 @@ func TestReadChangesNothing(t *testing.T) {
 		t.Error("Read() ran a program of the script")
 	}
 }
+
+// A real one: media-sound/mt-daapd compares variables that it did not set.
+func TestReadRefusesATestThatTheInterpreterCannotTell(t *testing.T) {
+	t.Parallel()
+
+	_, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "if [ -n ${INSTANCE} -a ${NAME} != worker ]; then :; fi\n",
+	})
+	if err == nil {
+		t.Error("Read() took a test that the shell refuses")
+	}
+}
+
+func TestReadLoadsTheModulesThatTheScriptLoads(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command +
+			"start_pre() { [ -d /sys/module/8021q ] || modprobe 8021q || return 1; }\n",
+		"/sys/module/8021q/refcnt": "0\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got.Prepare, []openrc.Command{{Args: []string{"modprobe", "8021q"}, Ignored: false}}) {
+		t.Errorf("Read() prepares %+v; want modprobe 8021q", got.Prepare)
+	}
+}
+
+func TestReadDoesNotKeepTheFilesOfToday(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command +
+			"start_pre() { rm -f /var/lib/worker/*.lock; chown worker /var/log/worker/*.log; }\n",
+		"/var/lib/worker/20261228.lock": "",
+		"/var/log/worker/20261228.log":  "",
+	})
+	if err != nil {
+		return
+	}
+
+	for _, item := range got.Prepare {
+		if strings.Contains(strings.Join(item.Args, " "), "20261228") {
+			t.Errorf("Read() prepares %q, with the files of today", item.Args)
+		}
+	}
+}
+
+func TestReadTakesTheSettingsOfTheRunlevel(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker":          shebang + command + "command_args=$opts\n",
+		initsys.Settings + "/worker":         "opts=--slow\n",
+		initsys.Settings + "/worker.default": "opts=--quick\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got.Command, []string{program, "--quick"}) {
+		t.Errorf("Read() starts %q; want --quick", got.Command)
+	}
+}

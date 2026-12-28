@@ -128,8 +128,9 @@ A script of one's own has no unit, and neither do those of some packages. A few
 packages install one that cannot start, because its program is missing, which
 counts as none. When such a script does no more than start a daemon, glus writes
 `/etc/systemd/system/SERVICE.service` to start it as OpenRC does. To know how, it
-follows the script with `/etc/rc.conf` and its files of `/etc/conf.d`, in an
-interpreter that runs no program and writes no file. The unit gets:
+follows the script with `/etc/rc.conf` and its files of `/etc/conf.d`, where
+`SERVICE.default` takes the place of `SERVICE` as in OpenRC, in an interpreter
+that runs no program and writes no file. The unit gets:
 
 * the command line, with the values that the variables have now, the user, the
   group, the directory, the umask, the files of the output, the priorities, the
@@ -156,8 +157,9 @@ A pool of PHP-FPM with a service of its own, as `php8.4_shop`, also gets a unit
 so: the package only has the unit of `php8.4`.
 
 A script that does something else cannot be followed: one that reads what a
-program tells, as `$(java-config …)`, starts several daemons, or runs something
-after them. The service is then in the way, and the plan tells why.
+program tells, as `$(java-config …)`, takes the files that a directory such as
+`/var/lib` has now, starts several daemons, or runs something after them. The
+service is then in the way, and the plan tells why.
 
 ## What is in the way
 

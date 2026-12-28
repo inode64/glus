@@ -171,9 +171,9 @@ func (f *follower) open(_ context.Context, name string, flag int, _ fs.FileMode)
 }
 
 // lasting tells whether name is still there after a restart. What the service made in /run is there now, and the
-// script makes it only when it is not.
+// script makes it only when it is not, as it loads a module.
 func lasting(name string) bool {
-	return !fsroot.WithinAny(name, "/run", "/var/run", "/var/lock", "/tmp", "/dev/shm")
+	return !fsroot.WithinAny(name, "/run", "/var/run", "/var/lock", "/tmp", "/dev/shm", "/sys/module")
 }
 
 func (f *follower) stat(_ context.Context, name string, follow bool) (fs.FileInfo, error) {
@@ -204,6 +204,15 @@ func (f *follower) access(ctx context.Context, name string, mode interp.AccessMo
 	return nil
 }
 
+// readDir reads the directories of the settings. The files of another one may be others at the next start.
 func (f *follower) readDir(_ context.Context, name string) ([]fs.DirEntry, error) {
-	return f.root.ReadDir(path.Join("/", name))
+	name = path.Join("/", name)
+
+	entries, err := f.root.ReadDir(name)
+	// A word such as [::]:80 is a pattern too, for the files of the directory where the script runs.
+	if err == nil && name != "/" && !fsroot.Within(name, "/etc") {
+		return nil, f.refuse("takes the files that " + name + " has now")
+	}
+
+	return entries, err
 }

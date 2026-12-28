@@ -131,6 +131,7 @@ stop_post() { :; }
 const load = `
 for _file in /etc/rc.conf /etc/rc.conf.d/*.conf "/etc/conf.d/${RC_SVCNAME%%.*}" "/etc/conf.d/$RC_SVCNAME" \
 	"$RC_SERVICE"; do
+	case "$_file" in /etc/conf.d/*) [ ! -e "$_file.$RC_RUNLEVEL" ] || _file="$_file.$RC_RUNLEVEL" ;; esac
 	[ "$_file" = "$_last" ] || [ ! -f "$_file" ] || . "$_file" || exit 1
 	_last="$_file"
 done
@@ -285,7 +286,17 @@ func (f *follower) run(ctx context.Context, runner *interp.Runner, text string) 
 	}
 
 	f.calls, f.refused = [][]string{}, ""
-	err = runner.Run(ctx, file)
+
+	func() {
+		// The interpreter panics with some tests that a shell only complains of.
+		defer func() {
+			if recover() != nil {
+				f.refused = "has a test that cannot be followed"
+			}
+		}()
+
+		err = runner.Run(ctx, file)
+	}()
 
 	switch {
 	// The interpreter goes on after some errors, such as one of a program that gives the value of an export.
