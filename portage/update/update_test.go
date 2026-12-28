@@ -614,3 +614,63 @@ func TestCheckKeepsAVersionWhoseEbuildCannotBeJudged(t *testing.T) {
 		t.Errorf("results %q, problems %q; want %q and a problem", got, checker.Problems, want)
 	}
 }
+
+// TestCheckTakesANewSlotThatALimitedAtomAllows has an atom that leaves out the newest installed slot, as one that keeps
+// a server below a version: emerge installs the newest slot that the atom allows, whatever else is installed.
+func TestCheckTakesANewSlotThatALimitedAtomAllows(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+
+	for _, slot := range []string{"1", "3"} {
+		tree.Installed("app-misc/server-"+slot, slot, nil)
+	}
+
+	for _, slot := range []string{"1", "2", "3"} {
+		tree.Ebuild(portagetest.Main, "app-misc/server-"+slot, map[string]string{keywordsVar: stable, slotVar: slot})
+	}
+
+	_, results := check(t, tree, false, "<app-misc/server-3")
+
+	want := []string{"current app-misc/server:1 1 -> 1::gentoo", "NS app-misc/server:2 -> 2::gentoo"}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestCheckDeepTakesTheNewSlotOfADependency has a dependency without a slot on a package with a newer slot, as that
+// of virtual/linux-sources on the kernel sources: emerge --update --deep installs the new slot for it, and
+// updates the installed one only for a dependency that names it, even when @world takes the new one.
+func TestCheckDeepTakesTheNewSlotOfADependency(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Installed(top+"-1", "0", map[string]string{rdepend: "|| ( app-misc/any app-misc/none ) app-misc/one:1"})
+	tree.File("/var/lib/portage/world", top+"\napp-misc/one\n")
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+
+	for _, cp := range []string{"app-misc/any", "app-misc/one"} {
+		tree.Installed(cp+"-1.0", "1", nil)
+		tree.Ebuild(portagetest.Main, cp+"-1.1", map[string]string{keywordsVar: stable, slotVar: "1"})
+		tree.Ebuild(portagetest.Main, cp+"-2.0", map[string]string{keywordsVar: stable, slotVar: "2"})
+	}
+
+	_, results := check(t, tree, true, world)
+
+	want := []string{
+		"NS app-misc/any:2 -> 2.0::gentoo deep",
+		"U app-misc/one:1 1.0 -> 1.1::gentoo @world deep", "NS app-misc/one:2 -> 2.0::gentoo @world",
+		topCurrent + " @world",
+	}
+
+	got := describeAll(results)
+	for index, result := range results {
+		if result.Deep {
+			got[index] += " deep"
+		}
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

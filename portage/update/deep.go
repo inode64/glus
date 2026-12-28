@@ -9,18 +9,40 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
+// dependency is an installed package that satisfies a dependency, with the atom that names it.
+type dependency struct {
+	pkg vdb.Package
+	dep atom.Dep
+}
+
+// target is what to check of the dependency, and the atom that tells it apart from the others of its package. An atom
+// without a slot may take a newer slot than the installed ones, and one with a slot keeps to it, whatever another atom
+// of the package takes.
+func (d *dependency) target() (target, string) {
+	if d.dep.Slot != "" {
+		return target{dep: nil, installed: &d.pkg, deep: true, greedy: false}, ""
+	}
+
+	return target{dep: &d.dep, installed: &d.pkg, deep: true, greedy: false}, d.dep.String()
+}
+
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
 // emerge --deep follows them. The dependencies are those each package recorded when it was installed, with its
 // USE flags; of a "|| ( )" group, the first member that installed packages satisfy is followed, as emerge prefers.
 func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	seen := map[string]bool{}
+	first := func(name string) bool {
+		known := seen[name]
+		seen[name] = true
+
+		return !known
+	}
 
 	var queue []vdb.Package
 
 	for _, item := range targets {
 		for _, pkg := range c.installedOf(item) {
-			if !seen[pkg.CPV.String()] {
-				seen[pkg.CPV.String()] = true
+			if first(pkg.CPV.String()) {
 				queue = append(queue, pkg)
 			}
 		}
@@ -30,14 +52,16 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 		pkg := queue[0]
 		queue = queue[1:]
 
-		for _, dep := range c.dependencies(pkg, withBdeps) {
-			if seen[dep.CPV.String()] {
-				continue
+		for _, found := range c.dependencies(pkg, withBdeps) {
+			name := found.pkg.CPV.String()
+			if first(name) {
+				queue = append(queue, found.pkg)
 			}
 
-			seen[dep.CPV.String()] = true
-			queue = append(queue, dep)
-			targets = append(targets, target{dep: nil, installed: &dep, deep: true, greedy: false})
+			item, text := found.target()
+			if first(name + " " + text) {
+				targets = append(targets, item)
+			}
 		}
 	}
 
@@ -100,8 +124,8 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 }
 
 // dependencies are the installed packages that satisfy the recorded dependencies of pkg.
-func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []vdb.Package {
-	var found []vdb.Package
+func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []dependency {
+	var found []dependency
 
 	problem := func(key string, err error) {
 		c.Problems = append(c.Problems, dependencyProblem(pkg, key, err))
@@ -136,7 +160,7 @@ func parseLeaf(text string) (atom.Dep, error) {
 }
 
 // A partial all-of group still has installed dependencies to follow, but cannot win an any-of choice.
-func (c *Checker) satisfying(node atom.Node) ([]vdb.Package, bool) {
+func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
 	if node.Leaf != "" {
 		return c.matchLeaf(node.Leaf)
 	}
@@ -151,7 +175,7 @@ func (c *Checker) satisfying(node atom.Node) ([]vdb.Package, bool) {
 		return nil, false
 	}
 
-	var found []vdb.Package
+	var found []dependency
 
 	complete := true
 
@@ -166,7 +190,7 @@ func (c *Checker) satisfying(node atom.Node) ([]vdb.Package, bool) {
 
 // A blocker pulls in no package, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers out of
 // its choice.
-func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
+func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 	dep, err := parseLeaf(text)
 	if err != nil {
 		return nil, false
@@ -188,7 +212,12 @@ func (c *Checker) matchLeaf(text string) ([]vdb.Package, bool) {
 		return nil, false
 	}
 
-	return c.chosen(matched, &dep), true
+	var found []dependency
+	for _, pkg := range c.chosen(matched, &dep) {
+		found = append(found, dependency{pkg: pkg, dep: dep})
+	}
+
+	return found, true
 }
 
 // withoutFlags is text, an atom of a dependency, without its USE flags and its repository.

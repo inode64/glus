@@ -115,7 +115,8 @@ type candidate struct {
 	ebuild repo.Ebuild
 }
 
-// target is an installed package or an atom to check.
+// target is an installed package, with the atom of the dependency without a slot that reached it, or an atom to
+// check.
 type target struct {
 	dep       *atom.Dep
 	installed *vdb.Package
@@ -220,10 +221,13 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 		}
 
 		for _, result := range c.checkTarget(item) {
-			key := result.SlotAtom() + " " + result.Status.String()
-			if !done[key] {
+			slot := result.SlotAtom()
+			key := slot + " " + result.Status.String()
+
+			// A dependency does not change what emerge does with a slot that a target holds.
+			if !done[key] && (!item.deep || !done[slot]) {
 				result.Unread = c.unread[result.CP]
-				done[key] = true
+				done[key], done[slot] = true, true
 
 				results = append(results, c.label(result))
 			}
@@ -344,12 +348,7 @@ func (c *Checker) qualify(arg string) (string, error) {
 // checkTarget checks the installed slots that a target matches, and for an atom without a slot the newest slot.
 func (c *Checker) checkTarget(item target) []Result {
 	if item.installed != nil {
-		results := []Result{c.checkSlot(*item.installed, nil, item.deep)}
-		if !item.deep {
-			results = append(results, c.newSlot(item.installed.CPV.CP(), nil)...)
-		}
-
-		return results
+		return c.checkInstalled(item)
 	}
 
 	dep := *item.dep
@@ -381,6 +380,27 @@ func (c *Checker) checkTarget(item target) []Result {
 	}
 
 	return append(results, added...)
+}
+
+// checkInstalled checks an installed package, and the newer slot that emerge installs along with it, or, for the
+// dependency of an atom without a slot, in its place.
+func (c *Checker) checkInstalled(item target) []Result {
+	if item.deep && item.dep == nil {
+		return []Result{c.checkSlot(*item.installed, nil, true)}
+	}
+
+	added := c.newSlot(item.installed.CPV.CP(), item.dep)
+	if !item.deep {
+		return append([]Result{c.checkSlot(*item.installed, nil, false)}, added...)
+	}
+
+	if len(added) == 0 {
+		return []Result{c.checkSlot(*item.installed, nil, true)}
+	}
+
+	added[0].Deep = true
+
+	return added
 }
 
 func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
@@ -426,6 +446,11 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 	}
 
 	for _, pkg := range installed {
+		// A version that the atom leaves out does not satisfy it, whatever its slot.
+		if dep != nil && pkg.Slot.Main != best.Slot.Main && !dep.Matches(pkg.Match()) {
+			continue
+		}
+
 		// An installed version newer than every visible one stays, unless emerge replaces it.
 		if pkg.Slot.Main == best.Slot.Main || (pkg.CPV.Compare(best.CPV) >= 0 && !c.replaceable(pkg)) {
 			return nil
