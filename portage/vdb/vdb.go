@@ -24,9 +24,12 @@ import (
 const DatabaseDir = "/var/db/pkg"
 
 const (
-	contentsFile   = "CONTENTS"
-	sizeFile       = "SIZE"
+	contentsFile = "CONTENTS"
+	sizeFile     = "SIZE"
+	// maskFile and binaryMaskFile are what Portage left out of the package when it installed it, and when it built its
+	// binary package, of which SIZE does not know.
 	maskFile       = "INSTALL_MASK"
+	binaryMaskFile = "PKG_INSTALL_MASK"
 	slotFile       = "SLOT"
 	repositoryFile = "repository"
 	mergingPrefix  = "-MERGING-"
@@ -288,8 +291,8 @@ func (db *DB) contents(pkgDir string, visit func(pkgdb.Entry) error) (int, error
 
 // lostContents tells whether file, the CONTENTS of the package whose directory is pkgDir, is empty although the
 // package installed files, as SIZE tells: Portage renames the file into place without waiting for the disk, so a
-// crash may leave it empty. That of a virtual package is empty too, with a SIZE of 0, and INSTALL_MASK, which Portage
-// keeps when it is set, may leave nothing of a package.
+// crash may leave it empty. That of a virtual package is empty too, with a SIZE of 0, and INSTALL_MASK, or the
+// PKG_INSTALL_MASK of the host that built it, which Portage keeps when they are set, may leave nothing of a package.
 func (db *DB) lostContents(file *os.File, pkgDir string) bool {
 	info, err := file.Stat()
 	if err != nil || info.Size() > 0 {
@@ -299,7 +302,8 @@ func (db *DB) lostContents(file *os.File, pkgDir string) bool {
 	dir := path.Join(db.dir, pkgDir)
 	size, err := strconv.ParseInt(db.readMetadata(path.Join(dir, sizeFile), maxMetadataSize), 10, 64)
 
-	return err == nil && size > 0 && db.readMetadata(path.Join(dir, maskFile), maxMetadataSize) == ""
+	return err == nil && size > 0 && db.readMetadata(path.Join(dir, maskFile), maxMetadataSize) == "" &&
+		db.readMetadata(path.Join(dir, binaryMaskFile), maxMetadataSize) == ""
 }
 
 // eachPackageDir calls visit for every directory inside every category directory.

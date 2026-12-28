@@ -667,3 +667,32 @@ func TestAPackageWhoseLinkLeadsNowhereIsUnknown(t *testing.T) {
 		t.Errorf("Busy() = %q, %v; want %s", busy, err, linkedPackage)
 	}
 }
+
+// A binary package built with PKG_INSTALL_MASK=/boot on another host, which has no other file. SIZE is that of
+// before the mask and CONTENTS is empty, so every scan of glus lostfiles was incomplete, and deleted nothing.
+func TestTheRecordOfAMaskedBinaryPackageIsWhole(t *testing.T) {
+	t.Parallel()
+
+	const name = "sys-firmware/masked-1"
+
+	dir := t.TempDir()
+	vdbtest.Install(t, dir, name, "0")
+
+	for file, content := range map[string]string{"CONTENTS": "", "SIZE": "5120\n", "PKG_INSTALL_MASK": "/boot\n"} {
+		vdbtest.File(t, dir, vdb.DatabaseDir+"/"+name+"/"+file, content)
+	}
+
+	database, err := vdb.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	index, err := pkgdb.BuildIndex(t.Context(), database.Source(), pkgdb.IndexOptions{StatePrefixes: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if damaged := index.Stats().MalformedPackages; len(damaged) > 0 {
+		t.Errorf("damaged %q; want none", damaged)
+	}
+}
