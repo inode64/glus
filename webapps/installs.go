@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
@@ -33,6 +34,8 @@ const (
 
 // Install is a copy of a web application that webapp-config installed.
 type Install struct {
+	// Unread is what kept the directory from being read, which tells nothing of the copy, or nil.
+	Unread error
 	// App and Version are the application and the version that webapp-config recorded.
 	App, Version string
 	// Dir is the directory of the copy.
@@ -118,8 +121,9 @@ func readInstalls(root *fsroot.Root, app, version string) ([]Install, error) {
 
 		install := Install{
 			App: app, Version: version, Dir: path.Clean(fields[3]), Host: "", InstallDir: "", Owner: "", Stale: "",
+			Unread: nil,
 		}
-		install.Stale = install.read(root)
+		install.Stale, install.Unread = install.read(root)
 		installs = append(installs, install)
 	}
 
@@ -206,26 +210,40 @@ func (i *Install) PendingConfig(root *fsroot.Root, version string) []string {
 	return pending
 }
 
-// read fills in what the .webapp of the copy says, and returns why the copy does not match its record, if it does not.
-func (i *Install) read(root *fsroot.Root) string {
+// read fills in what the .webapp of the copy says, and returns why the copy does not match its record, if it does not,
+// or what kept it from being read.
+func (i *Install) read(root *fsroot.Root) (string, error) {
 	_, err := root.Lstat(i.Dir)
+	if gone(err) {
+		return "the directory is gone", nil
+	}
+
 	if err != nil {
-		return "the directory is gone"
+		return "", err
 	}
 
 	content, err := root.ReadFile(path.Join(i.Dir, dotWebapp))
+	if gone(err) {
+		return "the directory has no " + dotWebapp, nil
+	}
+
 	if err != nil {
-		return "the directory has no " + dotWebapp
+		return "", err
 	}
 
 	vars := shellVars(string(content))
 	if vars["WEB_PN"] != i.App || vars["WEB_PVR"] != i.Version {
-		return "the directory holds " + vars["WEB_PN"] + " " + vars["WEB_PVR"]
+		return "the directory holds " + vars["WEB_PN"] + " " + vars["WEB_PVR"], nil
 	}
 
 	i.Host, i.InstallDir, i.Owner = vars["WEB_HOSTNAME"], vars["WEB_INSTALLDIR"], vars["WEB_INSTALLEDFOR"]
 
-	return ""
+	return "", nil
+}
+
+// gone tells whether err reports that a path is not there, or that a directory of it is something else now.
+func gone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
 func isDigits(text string) bool {

@@ -25,6 +25,8 @@ const (
 	copyDir      = "/var/www/cloud/htdocs"
 	// redmineVersion is the version of Redmine that the database records.
 	redmineVersion = "6.0.11"
+	// outside tells why a path is no file of the copy.
+	outside = "relative to its directory"
 )
 
 func mapFile(content string) *fstest.MapFile {
@@ -190,8 +192,9 @@ func TestDefinitionsRejected(t *testing.T) {
 		"too deep":        {"www-apps/x/nextcloud.yml", "", "name it category/package.yml"},
 		"unknown key":     {nextcloudYML, "steps: major\n", `unknown key "steps"`},
 		"step":            {nextcloudYML, "step: minor\n", "step takes major or any"},
-		"absolute owner":  {nextcloudYML, "run_as_owner_of: /etc/passwd\n", "relative to its directory"},
-		"outside owner":   {nextcloudYML, "run_as_owner_of: ../x\n", "relative to its directory"},
+		"absolute owner":  {nextcloudYML, "run_as_owner_of: /etc/passwd\n", outside},
+		"outside owner":   {nextcloudYML, "run_as_owner_of: ../x\n", outside},
+		"parent":          {nextcloudYML, "run_as_owner_of: ..\n", outside},
 		"relative exists": {nextcloudYML, "if_exists: etc/x\n", "an absolute path"},
 		"relative path":   {nextcloudYML, "path: usr/lib64/php8.4/bin\n", "path takes an absolute path"},
 		"config":          {nextcloudYML, "config: yes\n", "config takes true or false"},
@@ -337,7 +340,7 @@ func TestPendingConfig(t *testing.T) {
 
 	install := webapps.Install{
 		App: "roundcube", Version: "1.6.14", Dir: "/var/www/mail/htdocs", Host: "",
-		InstallDir: "", Owner: "", Stale: "",
+		InstallDir: "", Owner: "", Stale: "", Unread: nil,
 	}
 
 	got := install.PendingConfig(root, "1.6.22")

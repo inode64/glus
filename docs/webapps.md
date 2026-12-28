@@ -55,7 +55,8 @@ version of a web application in its own slot.
 
 A record whose directory is gone, or holds another application or version, is
 listed as `stale` and left alone; `webapp-config --prune-database` removes such
-records. After an upgrade, the new versions of the configuration files that
+records. A copy that cannot be read is `failed` instead: nothing tells what it
+holds. After an upgrade, the new versions of the configuration files that
 `webapp-config` set aside beside the ones that the copy changed, as
 `._cfg0000_name`, are listed with the command that merges them,
 `glus etc-update DIR`.

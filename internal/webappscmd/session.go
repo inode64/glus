@@ -101,13 +101,14 @@ func (s *session) upgradeAll(ctx context.Context, installs []webapps.Install) {
 			continue
 		}
 
-		if install.Stale != "" {
+		switch {
+		case install.Unread != nil:
+			s.failed(install.String(), install.Unread)
+		case install.Stale != "":
 			s.notef(staleNote, "%s: %s", install, install.Stale)
-
-			continue
+		default:
+			s.upgradeCopy(ctx, install, definition)
 		}
-
-		s.upgradeCopy(ctx, install, definition)
 	}
 }
 

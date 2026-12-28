@@ -282,7 +282,7 @@ func (l *layer) readScalar(key, value string) error {
 		l.Step = value
 	case ownerKey:
 		if value != "" && (path.IsAbs(value) || path.Clean(value) != value || value == "." ||
-			strings.HasPrefix(value, "../")) {
+			value == ".." || strings.HasPrefix(value, "../")) {
 			return fmt.Errorf("%w: %s takes a file of the copy, relative to its directory, not %q", ErrDefinition,
 				key, value)
 		}

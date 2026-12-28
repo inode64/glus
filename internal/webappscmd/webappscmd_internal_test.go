@@ -821,3 +821,29 @@ func TestAFailedPingKeepsTheExitStatus(t *testing.T) {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
 	}
 }
+
+// The .webapp of a copy cannot be read, as on a share that keeps root out: the copy is there, and may wait for an
+// upgrade. It is no record to prune, and the run did not look at everything.
+func TestACopyThatCannotBeReadIsNotStale(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	dir := fixture(t)
+
+	err := os.Chmod(filepath.Join(dir, mailDir, ".webapp"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exec := &fakeExecutor{status: nil, running: nil, ran: nil}
+	got := runFixture(t.Context(), t, dir, exec, "roundcube")
+
+	if got.status != cli.ExitFound || len(got.ran) != 0 || strings.Contains(got.stdout, "stale") ||
+		!strings.Contains(got.stdout, "failed: roundcube 1.6.14 in "+mailDir+": ") ||
+		!strings.Contains(got.stdout, "permission denied") {
+		t.Errorf("status %d, ran %v, output:\n%s", got.status, got.ran, got.stdout)
+	}
+}
