@@ -334,7 +334,7 @@ func (c *conversion) writeUnits(item *timer, mails bool) error {
 	}
 
 	if err == nil && item.hidden {
-		err = migration.WriteFile(c.root, secrets, item.secrets(), item.Table)
+		err = migration.WriteFile(c.root, secrets, item.secrets(), item.Private)
 	}
 
 	if err == nil {

@@ -87,6 +87,8 @@ type Job struct {
 	Table, User, Command string
 	// Input is what cron gives to the command on its standard input.
 	Input string
+	// Private is the table that not every user may read and that tells something of the job, or empty.
+	Private string
 	// Lost are the options of the job that only its cron has.
 	Lost     []string
 	Schedule Schedule
@@ -97,8 +99,6 @@ type Job struct {
 	Mail  Mail
 	// CatchUp runs the job as soon as the system starts, when it was off at its time.
 	CatchUp bool
-	// Private tells that not every user may read the table.
-	Private bool
 }
 
 // Where is the place of the job, as FILE:LINE.
@@ -232,23 +232,28 @@ func (r *reader) list(dir string) ([]string, error) {
 	return names, nil
 }
 
-// content is the text of the file name and whether not every user may read it. A file that is not there is empty.
-func (r *reader) content(name string) (string, bool, error) {
+// content is the text of the file name, and its name again when not every user may read it. A file that is not there is
+// empty.
+func (r *reader) content(name string) (string, string, error) {
 	info, err := r.root.Stat(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", false, nil
+		return "", "", nil
 	}
 
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 
 	content, err := r.root.ReadFile(name)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 
-	return string(content), info.Mode()&readable == 0, nil
+	if info.Mode()&readable == 0 {
+		return string(content), name, nil
+	}
+
+	return string(content), "", nil
 }
 
 // table reads the jobs of a table of a cron other than fcron.

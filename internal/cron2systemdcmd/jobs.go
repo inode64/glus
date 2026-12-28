@@ -146,7 +146,7 @@ func foreign(root *fsroot.Root, name string) bool {
 
 // hides tells whether the units of the job would show what its table does not: systemd shows the units to every user.
 func hides(job *crontab.Job) bool {
-	if !job.Private {
+	if job.Private == "" {
 		return false
 	}
 

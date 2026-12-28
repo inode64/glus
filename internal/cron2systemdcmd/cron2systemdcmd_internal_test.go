@@ -625,3 +625,48 @@ func TestTableWithATimerOfItsPackage(t *testing.T) {
 		t.Errorf("run() =\n%s", got)
 	}
 }
+
+// TestSystabOfItsOwn reads the table of the system of fcron when no script makes it from the others, as emerge --config
+// installs it without USE=system-crontab.
+func TestSystabOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	fix.table(
+		t,
+		systabText,
+		"!serial(true)\n*/10 * * * * /usr/bin/test -x /usr/sbin/run-crons && /usr/sbin/run-crons\n!serial(false)\n",
+		0o600,
+	)
+	vdbtest.File(t, fix.dir, "/etc/cron.d/package", "0 1 * * * root /opt/never\n")
+
+	got := fix.convert(t, cli.ExitOK)
+	if !strings.Contains(got, "run-crons.timer") || strings.Contains(got, "/opt/never") {
+		t.Errorf("run() =\n%s", got)
+	}
+
+	if text := fix.text(t, initsys.Units+"/run-crons.timer"); text == none {
+		t.Error("the job of systab has no timer")
+	}
+}
+
+// TestVariableOfAPrivateTable keeps a variable of a private table, which fcron gives to the jobs of the others too, out
+// of what every user may read.
+func TestVariableOfAPrivateTable(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.table(t, systabText, systabHeading, 0o600)
+	fix.table(t, crontab.Dir+"/a", "TOKEN=abc\n0 1 * * * root /opt/a\n", 0o600)
+	fix.table(t, crontab.Dir+"/b", "0 2 * * * root /opt/b\n", 0o644)
+	fix.convert(t, cli.ExitOK)
+
+	secrets := initsys.Units + "/b.service.env"
+
+	info, err := os.Stat(filepath.Join(fix.dir, secrets))
+	if err != nil || info.Mode().Perm() != 0o600 || !strings.Contains(fix.text(t, secrets), `TOKEN="abc"`) ||
+		strings.Contains(fix.text(t, initsys.Units+"/b.service"), "abc") {
+		t.Errorf("the service =\n%s\nits file %v, %v:\n%s", fix.text(t, initsys.Units+"/b.service"), info, err,
+			fix.text(t, secrets))
+	}
+}

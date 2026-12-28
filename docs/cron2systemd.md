@@ -21,11 +21,12 @@ first finds the one that starts with the system: in the runlevels of OpenRC, or
 in the enabled units when systemd runs. With several, or with none that starts,
 it asks for `--cron`.
 
-* `fcron`: the tables of `fcrontab`, and, when it runs those of the system,
-  `/etc/crontab`, `/etc/cron.d` and `/etc/fcron/fcrontab`. It takes the options of
-  the lines `&`, `!` and `@`, asks for both the day of the month and that of the
-  week unless `dayor` is set, counts the days from 0, lets the hours go past
-  midnight, as `22-3`, and uses the shell of `fcron.conf`.
+* `fcron`: the tables of `fcrontab`, and, when `check_system_crontabs` makes its
+  `systab` from those of the system, `/etc/crontab`, `/etc/cron.d` and
+  `/etc/fcron/fcrontab`. It takes the options of the lines `&`, `!` and `@`, asks
+  for both the day of the month and that of the week unless `dayor` is set, counts
+  the days from 0, lets the hours go past midnight, as `22-3`, and uses the shell
+  of `fcron.conf`. A variable holds for the whole table, wherever its line is.
 * `cronie`: `/etc/crontab`, `/etc/cron.d` and the tables of `crontab`. Any of the
   two days is enough, a `%` begins the input of the command, `-n` mails only the
   failures, and `RANDOM_DELAY` and `CRON_TZ` change the times.
