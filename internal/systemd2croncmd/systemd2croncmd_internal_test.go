@@ -310,7 +310,7 @@ func TestCommandOfTheService(t *testing.T) {
 		"IOSchedulingClass=best-effort\nIOSchedulingPriority=7\n" + plain: "ionice -c 2 -n 7 -p $$; " + start +
 			"/opt/backup.sh",
 		"StandardOutput=append:/var/log/a b\n" + plain:         "exec >> '/var/log/a b' 2>&1; " + start + "/opt/backup.sh",
-		"StandardOutput=null\nStandardError=file:/e\n" + plain: "exec > /dev/null 2> /e; " + start + "/opt/backup.sh",
+		"StandardOutput=null\nStandardError=file:/e\n" + plain: "exec > /dev/null 2<> /e; " + start + "/opt/backup.sh",
 		"StandardOutput=journal\n" + plain:                     start + "/opt/backup.sh",
 		"User=web\nGroup=web\nStandardOutput=null\n" + plain:   "exec > /dev/null 2>&1; " + start + "/opt/backup.sh",
 		"Environment=\"Q=it's\"\n" + plain:                     `export Q='it'\''s'; ` + start + "/opt/backup.sh",
@@ -936,7 +936,7 @@ func TestErrorsWithTheOutput(t *testing.T) {
 	for service, want := range map[string]string{
 		"StandardOutput=append:/a\nStandardError=inherit\n":       "exec >> /a 2>&1; ",
 		"StandardOutput=null\nStandardError=inherit\n":            "exec > /dev/null 2>&1; ",
-		"StandardOutput=file:/a\nStandardError=file:/a\n":         "exec > /a 2>&1; ",
+		"StandardOutput=file:/a\nStandardError=file:/a\n":         "exec 1<> /a 2>&1; ",
 		"StandardOutput=truncate:/a\nStandardError=truncate:/a\n": "exec > /a 2>&1; ",
 	} {
 		fix := newFixture(t, crontab.Vixie, nightly, service+plain)

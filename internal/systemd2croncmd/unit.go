@@ -602,7 +602,10 @@ func (r *reading) redirection(name, operator string) (string, bool) {
 		return operator + " /dev/null", true
 	case "append":
 		return operator + "> " + cli.ShellWord(file), true
-	case "file", "truncate":
+	case "file":
+		// systemd writes over the beginning of the file, and leaves the rest of it.
+		return cmp.Or(strings.TrimSuffix(operator, ">"), "1") + "<> " + cli.ShellWord(file), true
+	case "truncate":
 		return operator + " " + cli.ShellWord(file), true
 	default:
 		r.refuse(name + "=" + value + " is no file")
