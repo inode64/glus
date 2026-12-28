@@ -113,14 +113,19 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 // vmlinuz-6.12.9-gentoo.sig that GRUB checks, or a copy that someone keeps: they are no other kernel, which would count
 // among the newest. A release with modules or sources, or that runs, is a kernel whatever its name.
 func joinCompanions(found map[string]*Kernel, running string) {
+	isKernel := func(item *Kernel) bool {
+		return item.Modules != "" || item.Sources != "" || item.Release == running
+	}
+
 	for release, item := range found {
-		if item.Modules != "" || item.Sources != "" || release == running {
+		if isKernel(item) {
 			continue
 		}
 
 		var owner *Kernel
 
-		for base := release; suffixed.MatchString(base); {
+		// The nearest one that is a kernel for sure, or else the one of the shortest name.
+		for base := release; suffixed.MatchString(base) && (owner == nil || !isKernel(owner)); {
 			base = strings.TrimSuffix(base, path.Ext(base))
 			if found[base] != nil {
 				owner = found[base]

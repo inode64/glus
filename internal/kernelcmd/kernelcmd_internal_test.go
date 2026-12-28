@@ -717,6 +717,9 @@ func TestTheRunningKernelIsNoCompanionOfAnother(t *testing.T) {
 		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
 	}
 
+	// Its signature goes with it, and not with the one whose name is shorter.
+	vdbtest.File(t, dir, "/boot/vmlinuz-"+custom+".sig", "signature")
+
 	const want = `6.12.5-gentoo: kept: among the 2 newest
 6.12.4-gentoo: kept: among the 2 newest
 6.6.1-gentoo.custom: kept: running
