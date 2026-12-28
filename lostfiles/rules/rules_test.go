@@ -541,3 +541,44 @@ func TestMacrosNeedAPackageHeader(t *testing.T) {
 		t.Errorf("Parse() error = %v; want none below a header with a package", err)
 	}
 }
+
+// Trigger: a Gentoo system with ccache, sccache, distcc or icecream: after each installation of a compiler,
+// "eselect compiler-shadow" writes the links to the wrapper in the directory that the package names in
+// /usr/share/shadowman/tools. No package records them, so they were lost; without them FEATURES=ccache is dropped.
+func TestShippedRulesKeepTheLinksOfTheCompilerWrappers(t *testing.T) {
+	t.Parallel()
+
+	files, err := rules.Load(treeRoot(t, nil), rules.LoadOptions{
+		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct{ pkg, dir, link string }{
+		{pkg: "dev-util/ccache", dir: "/usr/lib/ccache", link: "/usr/lib/ccache/bin/gcc"},
+		{pkg: "dev-util/sccache", dir: "/usr/lib/sccache", link: "/usr/lib/sccache/bin/gcc"},
+		{pkg: "sys-devel/distcc", dir: "", link: "/usr/lib/distcc/gcc"},
+		{pkg: "sys-devel/icecream", dir: "/usr/libexec/icecc", link: "/usr/libexec/icecc/bin/gcc"},
+	} {
+		for _, pkg := range []string{test.pkg, "app-misc/other"} {
+			set := rules.Compile(files, rules.Env{
+				Installed: installed(pkg), RealDir: nil, Versions: nil,
+				OS: func(id string) bool { return id == gentoo }, Init: "",
+			})
+			want := pkg == test.pkg
+
+			if _, _, found := set.Explain(test.link, false); found != want {
+				t.Errorf("with %s, Explain(%s) = %v; want %v", pkg, test.link, found, want)
+			}
+
+			if test.dir == "" {
+				continue
+			}
+
+			if _, _, found := set.Explain(test.dir, true); found != want {
+				t.Errorf("with %s, Explain(%s) = %v; want %v", pkg, test.dir, found, want)
+			}
+		}
+	}
+}
