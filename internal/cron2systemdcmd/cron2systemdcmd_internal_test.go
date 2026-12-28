@@ -858,3 +858,24 @@ func TestLinesThatSystemdCronReadsInAnotherWay(t *testing.T) {
 		t.Error("the job that --skip leaves to systemd-cron has a timer")
 	}
 }
+
+// TestSecretsWithBlanksStayOutOfTheNames keeps out of the names of the units, and of the plan, a variable of a private
+// table whose quotes hold blanks, one that goes after a "cd", and an address without its protocol.
+func TestSecretsWithBlanksStayOutOfTheNames(t *testing.T) {
+	t.Parallel()
+
+	for command, want := range map[string]string{
+		"KEY='my s3cret' sync":            "sync.timer",
+		`KEY="my \" s3cret" /opt/a`:       "a.timer",
+		"cd /srv; KEY=s3cret sync":        "sync.timer",
+		"curl -fsS example.org/ps/s3cret": "curl.timer",
+		"cd /srv && ./bin/run.sh":         "run.timer",
+	} {
+		fix := newFixture(t, "0 1 * * * "+command+"\n")
+
+		got := fix.convert(t, cli.ExitOK)
+		if strings.Contains(got, "s3cret") || !strings.Contains(got, "\n  "+want+", for ") {
+			t.Errorf("run() of %q =\n%s", command, got)
+		}
+	}
+}
