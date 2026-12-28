@@ -460,6 +460,29 @@ func TestAKillIsOfTheBuildByItsAccountAndCgroup(t *testing.T) {
 	}
 }
 
+// With cgroups v1, OpenRC leaves the services in the root cgroup of the memory, and each container has one of its own.
+func TestAContainerIsNotOfTheBuildInTheRootCgroup(t *testing.T) {
+	t.Parallel()
+
+	for cgroup, want := range map[string]bool{"/": true, "/docker/f00": false} {
+		watch, _ := testWatch(t)
+		watch.own = "/"
+
+		for _, line := range []string{
+			"6,1,1,-;oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0,oom_memcg=" + cgroup +
+				",task_memcg=" + cgroup + ",task=java,pid=9,uid=0",
+			"3,1,1,-;Memory cgroup out of memory: Killed process 9 (java) total-vm:9kB, anon-rss:4kB, file-rss:2kB, " +
+				"shmem-rss:1kB, UID:0 pgtables:1kB oom_score_adj:0",
+		} {
+			watch.record(line + "\n")
+		}
+
+		if len(watch.kills) != 1 || watch.kills[0].ofBuild != want {
+			t.Errorf("%s: %+v", cgroup, watch.kills)
+		}
+	}
+}
+
 func TestTheCgroupOfTheRunIsTheOneOfItsMemory(t *testing.T) {
 	t.Parallel()
 

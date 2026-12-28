@@ -261,8 +261,10 @@ func (w *oomWatch) killed(match []string) {
 	case -1, w.builder:
 		kill.builder = true
 	case superuser:
-		// Root installs what the builds make, and builds it without userpriv. FEATURES=cgroup has a cgroup for each.
-		kill.builder = fsroot.Within(kill.cgroup, w.own) || strings.Contains(kill.cgroup, "/portage/emerge-")
+		// Root installs what the builds make, and builds it without userpriv. FEATURES=cgroup has a cgroup for each. A run
+		// in the root cgroup shares it with nothing of a container or a service, which have theirs below it.
+		kill.builder = kill.cgroup == w.own || w.own != "/" && fsroot.Within(kill.cgroup, w.own) ||
+			strings.Contains(kill.cgroup, "/portage/emerge-")
 	}
 
 	// The kernel kills the largest process, which may be a service that was there before the builds took the rest.
@@ -281,8 +283,8 @@ func decimal(text string) int64 {
 	return number
 }
 
-// ownCgroup is the cgroup of this run, which its commands share, that accounts for the memory, or "/", which has
-// every other within, when the kernel does not tell it.
+// ownCgroup is the cgroup of this run, which its commands share, that accounts for the memory, or "/" when the
+// kernel does not tell it.
 func (j *job) ownCgroup() string {
 	content, err := os.ReadFile(j.sys.proc("self", "cgroup"))
 	if err != nil {
