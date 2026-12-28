@@ -215,7 +215,8 @@ The world file is readable by root only on most systems. Run as another user,
 
 ```sh
 glus emerge --rebuild-compiler gcc,clang
-glus emerge --rebuild-compiler llvm app-arch/zstd
+glus emerge --rebuild-compiler clang app-arch/zstd
+glus emerge --rebuild-compiler llvm,go,rust
 glus emerge --rebuild-compiler gcc -D @world
 glus emerge --rebuild-compiler gcc,clang --include-unknown -X "dev-lang/rust-bin sys-kernel/*"
 glus emerge --rebuild-compiler gcc,clang --include-unknown --json > compilers.json
@@ -240,12 +241,13 @@ without atoms.
 This explicit mode inventories installed packages, including libraries and
 native extensions, and selects **exact installed versions, slots and original
 repositories** for rebuilding. It does not update the compiler or run emerge.
-`llvm` is an alias for the Clang/Flang family; Rust and Go remain separate
-families, even when their tools use LLVM or link GCC startup objects.
+`gcc` and `clang`, which includes Flang, select what they compiled; `llvm`, `go`
+and `rust` [what uses them](#users-of-llvm-go-and-rust). Rust and Go remain
+separate families, even when their tools use LLVM or link GCC startup objects.
 
-A package of **only Go or only Rust is never selected**, not even with
-`--include-unknown`: another GCC or Clang gives the same programs, though nearly
-all their ebuilds save a `CC`. It is one of Go when each of its native files has
+A package of **only Go or only Rust is never selected for `gcc` or `clang`**, not
+even with `--include-unknown`: another GCC or Clang gives the same programs, though
+nearly all their ebuilds save a `CC`. It is one of Go when each of its native files has
 the build information of Go, with cgo or without. It is one of Rust when its
 ebuild builds with the `cargo` eclass and with no build system of C or C++, such
 as Meson, CMake or Autotools, and each of its native files names the sources of
@@ -294,6 +296,35 @@ continues. The files of a filesystem that is not mounted count as missing too.
 The files that an ebuild declares prebuilt in `QA_PREBUILT` are counted but not
 inspected: their compiler was that of the vendor, and a rebuild only installs
 them again. A package that has nothing else is indeterminate.
+
+### Users of LLVM, Go and Rust
+
+`llvm`, `go` and `rust` select by the dependencies that Portage recorded when it
+built each package, whatever its other languages are, and the inventory tells
+them as `uses=rust`:
+
+| Name | Selected packages |
+| --- | --- |
+| `go` | Those with `dev-lang/go` in `BDEPEND` or `DEPEND`, such as Podman or Kitty |
+| `rust` | Those with Rust in `BDEPEND` or `DEPEND`, such as Ripgrep, Git or Firefox |
+| `llvm` | Those built against LLVM, which have it in `DEPEND`, such as Mesa |
+
+`llvm` and `clang` differ as `USE=llvm` and `USE=clang` do in most ebuilds. `llvm`
+is for what uses LLVM as a library, such as Mesa or PostgreSQL with `USE=llvm`;
+`clang` is for what Clang compiled, such as Firefox with `USE=clang`, which has
+LLVM only in `BDEPEND`. A package can be of both. A package that has only Clang in
+`DEPEND` may link its library, as KDevelop does, or just be compiled by it: it is
+selected for `llvm` when the libraries that Portage recorded for its files tell so. A
+dependency that another package can meet, such as `|| ( sys-devel/gcc
+llvm-core/clang )`, tells nothing. The packages of a toolchain, such as Clang and
+its runtimes for `llvm`, are not among its own users.
+
+A program of Go or Rust that its ebuild installs already built, without that
+dependency, is told as of that compiler but not selected: a rebuild would install
+the same program. As these dependencies are known, `--include-unknown`, which is
+about the compiler of C, requires `gcc` or `clang`.
+
+### Results of the inventory
 
 Every inspected package is shown, with `[R]` for a selected rebuild and `[!]`
 for a blocked selection. Missing or masked installed versions, stale metadata

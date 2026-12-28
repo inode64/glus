@@ -73,7 +73,7 @@ func TestCompilerSelectionPreservesVersionsAndUnknowns(t *testing.T) {
 		unknown  bool
 	}{
 		{compiler: GCC, unknown: false, want: []string{"=" + gccPackage + ":0::gentoo", mixedAtom}},
-		{compiler: "llvm", unknown: false, want: []string{"=app-misc/llvm-example-1:0::gentoo", mixedAtom}},
+		{compiler: Clang, unknown: false, want: []string{"=app-misc/llvm-example-1:0::gentoo", mixedAtom}},
 		{compiler: GCC, unknown: true, want: []string{
 			"=" + gccPackage + ":0::gentoo", mixedAtom, "=app-misc/stripped-1:0::gentoo",
 		}},
@@ -175,7 +175,9 @@ func TestCompilerPlanFiltersAndFailures(t *testing.T) {
 	}
 
 	for _, opts := range []Options{
-		{Compilers: rustFamily, Packages: nil, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
+		{Compilers: "tcc", Packages: nil, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
+		// Whether a package uses Go is known without its C compiler.
+		{Compilers: goFamily, Packages: nil, Exclude: nil, IncludeUnknown: true, Deep: false, WithBdeps: true},
 		{Compilers: GCC, Packages: []string{"absent"}, Exclude: nil, IncludeUnknown: false, Deep: false, WithBdeps: true},
 		{
 			Compilers: GCC, Exclude: []string{"cat/pkg:bad:slot"}, Packages: nil,

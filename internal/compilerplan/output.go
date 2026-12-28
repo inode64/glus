@@ -65,7 +65,12 @@ func (r *Record) String() string {
 		status = "!"
 	}
 
-	line := fmt.Sprintf("[%s] %s compiler=%s native-files=%d", status, r.Atom, r.Family, r.NativeFiles)
+	line := fmt.Sprintf("[%s] %s compiler=%s", status, r.Atom, r.Family)
+	if len(r.Uses) > 0 {
+		line += " uses=" + strings.Join(r.Uses, ",")
+	}
+
+	line += fmt.Sprintf(" native-files=%d", r.NativeFiles)
 	if r.Unknown {
 		line += " (incomplete compiler evidence)"
 	}

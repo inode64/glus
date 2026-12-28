@@ -16,15 +16,15 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
-// Compiler family names accepted by the selector.
+// Names accepted by the selector. GCC and Clang select what they compiled, by the evidence of the package; the others
+// select what uses them, by its recorded dependencies.
 const (
-	GCC     = "gcc"
-	Clang   = "clang"
-	unknown = "unknown"
-	// goFamily and rustFamily are the compilers of Go and Rust, which the inventory tells and the selector does not
-	// take.
+	GCC        = "gcc"
+	Clang      = "clang"
+	llvmFamily = "llvm"
 	goFamily   = "go"
 	rustFamily = "rust"
+	unknown    = "unknown"
 )
 
 var errSelection = errors.New("invalid compiler rebuild selection")
@@ -39,24 +39,22 @@ type Options struct {
 	Deep, WithBdeps bool
 }
 
-// Parse accepts gcc and clang (also spelled llvm), separated by commas or spaces.
+// Parse accepts gcc, clang, llvm, go and rust, separated by commas or spaces.
 func Parse(value string) ([]string, error) {
+	const expected = "gcc, clang, llvm, go or rust"
+
 	var names []string
 
 	for _, name := range strings.FieldsFunc(value, func(char rune) bool { return char == ',' || char == ' ' }) {
-		if name == "llvm" {
-			name = Clang
-		}
-
-		if name != GCC && name != Clang {
-			return nil, fmt.Errorf("%w: compiler %q; expected gcc or clang (llvm)", errSelection, name)
+		if !slices.Contains([]string{GCC, Clang, llvmFamily, goFamily, rustFamily}, name) {
+			return nil, fmt.Errorf("%w: compiler %q; expected %s", errSelection, name, expected)
 		}
 
 		names = append(names, name)
 	}
 
 	if len(names) == 0 {
-		return nil, fmt.Errorf("%w: --rebuild-compiler requires gcc or clang (llvm)", errSelection)
+		return nil, fmt.Errorf("%w: --rebuild-compiler requires %s", errSelection, expected)
 	}
 
 	slices.Sort(names)
@@ -70,8 +68,10 @@ type Record struct {
 	Family  string `json:"family"`
 	Blocked string `json:"blocked,omitempty"`
 	// recipe is the language that the recipe builds, Go or Rust, or empty.
-	recipe      string
-	Compilers   []string `json:"compilers,omitempty"`
+	recipe    string
+	Compilers []string `json:"compilers,omitempty"`
+	// Uses are Go, Rust and LLVM when the recorded dependencies tell that the package uses them.
+	Uses        []string `json:"uses,omitempty"`
 	Evidence    []string `json:"evidence,omitempty"`
 	Hints       []string `json:"hints,omitempty"`
 	Problems    []string `json:"problems,omitempty"`
@@ -102,6 +102,11 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, err
 	}
 
+	if opts.IncludeUnknown && !slices.ContainsFunc(families, compiles) {
+		return nil, fmt.Errorf("%w: --include-unknown is about the compiler of C, and requires gcc or clang",
+			errSelection)
+	}
+
 	checker, err := update.New(ctx, root)
 	if err != nil {
 		return nil, err
@@ -130,10 +135,7 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 	for _, pkg := range packages {
 		record := inspect(ctx, root, database, pkg)
 
-		record.Selected = opts.IncludeUnknown && record.Unknown ||
-			slices.ContainsFunc(families, func(family string) bool {
-				return slices.Contains(record.Compilers, family)
-			})
+		record.Selected = opts.IncludeUnknown && record.Unknown || slices.ContainsFunc(families, record.isOf)
 		if record.Selected && binaryRecipe(pkg) {
 			record.Blocked = "binary recipe (-bin); a source recipe must be chosen separately"
 		}

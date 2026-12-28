@@ -406,6 +406,7 @@ it from another machine. To go back, restore `/root/glus.sh.bash` as
 ```sh
 glus update --rebuild-compiler gcc,clang --plan
 glus update --rebuild-compiler gcc,clang --include-unknown --pretend
+glus update --rebuild-compiler go,rust --pretend
 glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch/zstd --pretend
 glus update --rebuild-compiler gcc -X "net-libs/webkit-gtk =dev-lang/python-3.13* @heavy" --pretend
 # After reviewing the inventory and Portage's resolution:
@@ -413,7 +414,13 @@ glus update --rebuild-compiler gcc --include-unknown --rebuild-packages app-arch
 ```
 
 The selection uses the same [compiler inventory](emerge.md#inventory-by-compiler)
-as `glus emerge`. `--rebuild-packages` limits the inventory to installed atoms
+as `glus emerge`: `gcc` and `clang` take what they compiled, and
+[`llvm`, `go` and `rust`](emerge.md#users-of-llvm-go-and-rust) what uses them:
+`llvm` takes Mesa, and `clang` a Firefox built with `USE=clang`. Programs of Go
+and Rust hold the standard library of the compiler that built them, so a fix
+there reaches them only when they are built again.
+
+`--rebuild-packages` limits the inventory to installed atoms
 or sets; `--exclude` (`-X`, also `-e`) removes packages before inspection, and
 replaces the `exclude` of `glus.yml`. It takes sets here too, such as one of
 `/etc/portage/sets`. emerge accepts only names and slots to exclude, so Glus gives

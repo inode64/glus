@@ -17,6 +17,7 @@ const (
 	deepFlag     = "--deep"
 	bdepsFlag    = "--with-bdeps"
 	worldSet     = "@world"
+	unknownFlag  = "--include-unknown"
 )
 
 func TestCompilerInventoryJSONAndCheck(t *testing.T) {
@@ -45,7 +46,7 @@ func TestCompilerInventoryJSONAndCheck(t *testing.T) {
 		t.Fatalf("check %d: %s %s", status, stdout, stderr)
 	}
 
-	status, _, _ = run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, "--include-unknown")
+	status, _, _ = run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, unknownFlag)
 	if status != cli.ExitIncomplete {
 		t.Fatalf("missing installed version accepted: %d", status)
 	}
@@ -55,9 +56,10 @@ func TestCompilerInventoryRejectsInvalidModes(t *testing.T) {
 	t.Parallel()
 
 	for _, args := range [][]string{
-		{"--include-unknown"},
+		{unknownFlag},
 		{compilerFlag, ""},
-		{compilerFlag, "rust"},
+		{compilerFlag, "not-a-compiler"},
+		{compilerFlag, "go,rust", unknownFlag},
 		{compilerFlag, gccFamily, bdepsFlag, "n"},
 		{compilerFlag, gccFamily, deepFlag, "--ignore-built-slot-operator-deps", "y"},
 	} {
@@ -79,7 +81,7 @@ func TestCompilerExclusionSkipsUnreadablePackagesBeforeInspection(t *testing.T) 
 		{"-X", "=app-misc/updated-1:0::gentoo"},
 		{"--exclude=app-misc/up*"},
 	} {
-		args := append([]string{rootFlag, tree.Dir, compilerFlag, gccFamily, "--include-unknown"}, exclusion...)
+		args := append([]string{rootFlag, tree.Dir, compilerFlag, gccFamily, unknownFlag}, exclusion...)
 
 		status, stdout, stderr := run(t, args...)
 		if status != cli.ExitFound || stderr != "" || strings.Contains(stdout, "updated") ||
@@ -94,13 +96,13 @@ func TestCompilerExclusionSupportsListsAndRejectsInvalidAtoms(t *testing.T) {
 
 	tree := system(t)
 
-	status, stdout, stderr := run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, "--include-unknown",
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, unknownFlag,
 		"-X", "updated current", "--json")
 	if status != cli.ExitOK || stderr != "" || stdout != `{"packages":[]}`+"\n" {
 		t.Fatalf("all excluded: %d, %s %s", status, stdout, stderr)
 	}
 
-	status, stdout, stderr = run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, "--include-unknown",
+	status, stdout, stderr = run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, unknownFlag,
 		"--exclude", "app-misc/*", checkFlag)
 	if status != cli.ExitFound || stdout != "" || stderr != "" {
 		t.Fatalf("check all excluded: %d, %s %s", status, stdout, stderr)

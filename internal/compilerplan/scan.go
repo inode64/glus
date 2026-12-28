@@ -30,7 +30,12 @@ const (
 	prebuiltVar  = "QA_PREBUILT"
 	chostVar     = "CHOST"
 	inheritedVar = "INHERITED"
+	depends      = "DEPEND"
 	buildDepends = "BDEPEND"
+	neededVar    = "NEEDED.ELF.2"
+	// clangPackage and oldClang are the package of Clang, by its name of now and by the one it had.
+	clangPackage = "llvm-core/clang"
+	oldClang     = "sys-devel/clang"
 	// rustSource is in the constants of each program that holds Rust, stripped or not: the messages of its panics
 	// name the files of its core library, wherever that was built.
 	rustSource = "library/core/src/"
@@ -59,9 +64,9 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 
 	record.addSaved(env, compilers)
 
-	if len(record.Compilers) == 0 {
-		record.addLocalClang(database, pkg)
-	}
+	dependencies := record.dependencies(database, pkg)
+	record.addUses(pkg, dependencies, database.Var(pkg, neededVar))
+	record.addLocalClang(database, pkg, dependencies[buildDepends])
 
 	configured := len(record.Compilers) > 0
 
@@ -225,18 +230,8 @@ func (r *Record) addSaved(env map[string]string, compilers []string) {
 // addLocalClang adds Clang to a package whose phases take it in a local CC or CXX, as those of the LLVM runtimes do:
 // the saved environment sets no compiler then, and the package would count as one of the default. The line may be
 // within a condition that did not hold, so the package must also have needed Clang to build.
-func (r *Record) addLocalClang(database *vdb.DB, pkg vdb.Package) {
-	needed := false
-
-	for key, tree := range database.Dependencies(pkg, func(key string, err error) {
-		if key == buildDepends {
-			r.problem(fmt.Errorf("%s: %w", key, err))
-		}
-	}) {
-		needed = needed || key == buildDepends && slices.ContainsFunc(tree.Leaves(), isClang)
-	}
-
-	if !needed {
+func (r *Record) addLocalClang(database *vdb.DB, pkg vdb.Package, needed atom.Node) {
+	if len(r.Compilers) > 0 || !slices.ContainsFunc(needed.Leaves(), isClang) {
 		return
 	}
 
@@ -256,11 +251,11 @@ func (r *Record) addLocalClang(database *vdb.DB, pkg vdb.Package) {
 	}
 }
 
-// isClang tells whether text is a dependency on the package of Clang, by its name of now or by the one it had.
+// isClang tells whether text is a dependency on the package of Clang.
 func isClang(text string) bool {
 	dep, err := atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: false})
 
-	return err == nil && slices.Contains([]string{"llvm-core/clang", "sys-devel/clang"}, dep.CP())
+	return err == nil && slices.Contains([]string{clangPackage, oldClang}, dep.CP())
 }
 
 func (r *Record) problem(err error) { r.Problems = append(r.Problems, r.Atom+": "+err.Error()) }
