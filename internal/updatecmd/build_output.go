@@ -65,6 +65,8 @@ func (p *buildProgress) read(line string) string {
 		if match[1] == "" {
 			p.completed = append(p.completed, match[2])
 		} else {
+			// Portage tells first that a merge that fails completed.
+			p.completed = slices.DeleteFunc(p.completed, func(name string) bool { return name == match[2] })
 			p.failed = append(p.failed, match[2])
 		}
 	}

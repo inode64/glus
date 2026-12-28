@@ -228,6 +228,23 @@ echo '>>> Completed (1 of 3) dev-lang/slow-3.1::gentoo to /'`)
 	assertLacks(t, fix.runFile(t, "summary.txt"), "Skipped with")
 }
 
+// Portage tells ">>> Completed" also of a merge that failed, before ">>> Failed to install".
+func TestAMergeThatFailedIsNotToldAsMerged(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, listsThree+`echo '>>> Emerging (1 of 3) dev-lang/slow-3.1::gentoo'
+leave dev-lang/slow-3.1
+build dev-lang/slow-3.1 preinst 0.5 || exit 9
+echo '>>> Completed (1 of 3) dev-lang/slow-3.1::gentoo to /'
+echo '>>> Failed to install dev-lang/slow-3.1, Log file:'
+exit 1`)
+
+	got := fix.run(t, colorOff, packagesOnlyFlag, slowBuild)
+	assertStatus(t, got, 1)
+	assertLacks(t, got.stderr, "Merged before it could be skipped")
+}
+
 func TestALaterBuildSkipsWhatAnEarlierOneDid(t *testing.T) {
 	t.Parallel()
 
