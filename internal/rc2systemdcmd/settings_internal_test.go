@@ -527,3 +527,21 @@ func TestCronWhoseJobsAreTimersDoesNotStart(t *testing.T) {
 		t.Errorf("run() with the jobs of fcron as timers, stdout\n%s", stdout)
 	}
 }
+
+// OpenRC takes the clock for the local time unless clock is UTC in capitals.
+func TestTheClockFollowsOpenRC(t *testing.T) {
+	t.Parallel()
+
+	for text, local := range map[string]bool{
+		"": false, "clock=\"UTC\"\n": false, "clock=\"utc\"\n": true, "clock=\"local\"\n": true,
+		"clock=\"localtime\"\n": true, "clock=\"Local Time\"\n": true, "CLOCK=\"local\"\n": true,
+	} {
+		fix := newFixture(t)
+		fix.tree.File("/etc/conf.d/hwclock", text)
+
+		got := fix.settings(t)[adjtime].content
+		if strings.HasSuffix(got, "\nLOCAL\n") != local {
+			t.Errorf("with %q, %s = %q; want the local time: %t", text, adjtime, got, local)
+		}
+	}
+}

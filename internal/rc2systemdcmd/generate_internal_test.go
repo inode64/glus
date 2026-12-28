@@ -2,6 +2,7 @@ package rc2systemdcmd
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 )
 
 const (
+	retryOption = "retry"
+
 	runScript  = "#!/sbin/openrc-run\n"
 	workerUnit = initsys.Units + "/worker.service"
 	workerEnv  = workerUnit + envSuffix
@@ -171,14 +174,15 @@ func TestDaemonLines(t *testing.T) {
 		limits  [][2]string
 	}{
 		"forks": {
-			options: map[string]string{"pidfile": "/run/worker.pid", "retry": "60"}, limits: nil,
-			want: "Type=forking\nPIDFile=/run/worker.pid\nExecStart=/bin/x\nTimeoutStopSec=60",
+			options: map[string]string{"pidfile": "/run/worker.pid", retryOption: "60"}, limits: nil,
+			want: "Type=forking\nPIDFile=/run/worker.pid\nSetLoginEnvironment=yes\nExecStart=/bin/x\nTimeoutStopSec=60",
 		},
 		"priorities": {
 			options: map[string]string{"nicelevel": "-5", "ionice": "2:7", "oom-score-adj": "100", "no-new-privs": "y"},
 			limits:  [][2]string{{"-l", "64"}, {"-n", "1024"}, {"-c", "unlimited"}},
 			want: "Type=forking\nNice=-5\nOOMScoreAdjust=100\nIOSchedulingClass=2\nIOSchedulingPriority=7\n" +
-				"LimitMEMLOCK=64K\nLimitNOFILE=1024\nLimitCORE=infinity\nNoNewPrivileges=yes\nExecStart=/bin/x",
+				"LimitMEMLOCK=64K\nLimitNOFILE=1024\nLimitCORE=infinity\nNoNewPrivileges=yes\nSetLoginEnvironment=yes\n" +
+				"ExecStart=/bin/x",
 		},
 		"files": {
 			options: map[string]string{
@@ -186,12 +190,13 @@ func TestDaemonLines(t *testing.T) {
 				"signal": "SIGQUIT",
 			},
 			limits: nil,
-			want: "Type=notify\nWorkingDirectory=/srv/%%x\nStandardInput=file:/in\nStandardOutput=append:/out\n" +
+			want: "Type=notify\nSetLoginEnvironment=yes\nWorkingDirectory=/srv/%%x\nStandardInput=file:/in\n" +
+				"StandardOutput=append:/out\n" +
 				"StandardError=append:/err\nExecStart=/bin/x\nKillSignal=SIGQUIT",
 		},
 		"stops without a limit": {
-			options: map[string]string{"retry": "SIGTERM/forever"}, limits: nil,
-			want: "Type=forking\nExecStart=/bin/x\nTimeoutStopSec=infinity",
+			options: map[string]string{retryOption: "SIGTERM/forever"}, limits: nil,
+			want: "Type=forking\nSetLoginEnvironment=yes\nExecStart=/bin/x\nTimeoutStopSec=infinity",
 		},
 	} {
 		lines, err := daemonLines(&openrc.Daemon{
@@ -239,5 +244,45 @@ func TestAUnitCannotDoWhatSomeOptionsDo(t *testing.T) {
 	_, err := limitLines([][2]string{{"-c", "100"}})
 	if err == nil {
 		t.Error("limitLines() takes a size of core in blocks")
+	}
+}
+
+// A signal may be a number, which systemd reads without SIG, and "-9" is SIGKILL and not a time.
+func TestTheSignalsMayBeNumbers(t *testing.T) {
+	t.Parallel()
+
+	for retry, want := range map[string]string{
+		"3": "TimeoutStopSec=3", "-3/30/-9/5": "KillSignal=3 TimeoutStopSec=30",
+		"SIGQUIT/30/KILL/5": "KillSignal=SIGQUIT TimeoutStopSec=30",
+	} {
+		if got := strings.Join(stopLines(map[string]string{retryOption: retry}), " "); got != want {
+			t.Errorf("stopLines(%s) = %s; want %s", retry, got, want)
+		}
+	}
+
+	if got := stopLines(map[string]string{"signal": "3"}); !slices.Equal(got, []string{"KillSignal=3"}) {
+		t.Errorf("stopLines() of the signal 3 = %q", got)
+	}
+}
+
+// OpenRC runs reload as root, as what goes before the daemon: the test of the settings may read a key.
+func TestTheChecksOfAReloadRunAsRoot(t *testing.T) {
+	t.Parallel()
+
+	check := []string{"/usr/bin/worker", "-t"}
+
+	lines, err := daemonLines(&openrc.Daemon{
+		Environment: nil, Variables: nil, Options: map[string]string{"user": "worker"}, Description: "",
+		Reload: "HUP", Checks: [][]string{check}, Private: "", Command: check[:1],
+		Prepare: []openrc.Command{{Args: check, Ignored: false}}, Limits: nil, Supervised: false, Forks: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"ExecStartPre=+/usr/bin/worker -t", "ExecReload=+/usr/bin/worker -t"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("the unit lacks %s:\n%s", want, strings.Join(lines, "\n"))
+		}
 	}
 }

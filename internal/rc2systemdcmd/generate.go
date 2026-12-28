@@ -155,6 +155,11 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 		lines = append(lines, "NoNewPrivileges=yes")
 	}
 
+	if user == "" {
+		// start-stop-daemon gives root its HOME, and systemd only to a unit with a user.
+		lines = append(lines, "SetLoginEnvironment=yes")
+	}
+
 	return slices.Concat(lines, directoryLines(daemon), given([][2]string{
 		{"StandardInput=file:", unitfile.Specifiers(options["stdin"])},
 		{"StandardOutput=append:", unitfile.Specifiers(options["stdout"])},
@@ -229,7 +234,14 @@ func directoryLines(daemon *openrc.Daemon) []string {
 
 // commandLines are the commands of the service: as root what goes before the daemon, and the daemon as user.
 func commandLines(daemon *openrc.Daemon, user string) []string {
-	var lines []string
+	var (
+		lines  []string
+		asRoot string
+	)
+
+	if user != "" && user != "root" {
+		asRoot = "+"
+	}
 
 	for _, item := range daemon.Prepare {
 		prefix := ""
@@ -237,18 +249,14 @@ func commandLines(daemon *openrc.Daemon, user string) []string {
 			prefix = "-"
 		}
 
-		if user != "" && user != "root" {
-			prefix += "+"
-		}
-
-		lines = append(lines, "ExecStartPre="+prefix+unitfile.CommandLine(item.Args))
+		lines = append(lines, "ExecStartPre="+prefix+asRoot+unitfile.CommandLine(item.Args))
 	}
 
 	lines = append(lines, "ExecStart="+unitfile.CommandLine(daemon.Command))
 
 	if daemon.Reload != "" {
 		for _, check := range daemon.Checks {
-			lines = append(lines, "ExecReload="+unitfile.CommandLine(check))
+			lines = append(lines, "ExecReload="+asRoot+unitfile.CommandLine(check))
 		}
 
 		lines = append(lines, "ExecReload=/bin/kill -"+strings.TrimPrefix(daemon.Reload, "SIG")+" $MAINPID")
@@ -296,19 +304,20 @@ func stopLines(options map[string]string) []string {
 	)
 
 	for step := range strings.SplitSeq(options["retry"], "/") {
-		wait, err := strconv.Atoi(step)
+		// A number is a time, and after a dash a signal.
+		wait, err := strconv.ParseUint(step, 10, 31)
 		name := strings.TrimPrefix(strings.TrimPrefix(step, "-"), "SIG")
 
 		switch {
 		case err == nil:
-			seconds += wait
+			seconds += int(wait)
 		case step == "forever":
 			endless = true
 		case signal == "":
 			signal = name
 		}
 
-		if name == "KILL" {
+		if name == "KILL" || name == "9" {
 			break
 		}
 	}
@@ -327,7 +336,13 @@ func stopLines(options map[string]string) []string {
 		return given([][2]string{{"TimeoutStopSec=", timeout}})
 	}
 
-	return given([][2]string{{"KillSignal=SIG", signal}, {"TimeoutStopSec=", timeout}})
+	// systemd takes the number of a signal alone.
+	_, err := strconv.Atoi(signal)
+	if err != nil {
+		signal = "SIG" + signal
+	}
+
+	return given([][2]string{{"KillSignal=", signal}, {"TimeoutStopSec=", timeout}})
 }
 
 // limitLines are the limits of the daemon, from the options of ulimit and their values.

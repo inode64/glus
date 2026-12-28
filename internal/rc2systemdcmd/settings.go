@@ -226,7 +226,8 @@ func (s *system) clock() ([]setting, error) {
 	}
 
 	wanted, current := "UTC", "UTC"
-	if strings.EqualFold(vars["clock"], "local") {
+	// OpenRC takes the clock for the local time unless this is UTC, in capitals. CLOCK is its old name.
+	if cmp.Or(vars["clock"], vars["CLOCK"], wanted) != wanted {
 		wanted = "LOCAL"
 	}
 

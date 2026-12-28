@@ -123,6 +123,8 @@ func openVPNOptions(text string) map[string]bool {
 			if line == end {
 				end = ""
 			}
+		// The script of OpenRC finds the options of these too.
+		case line == "<connection>", line == "</connection>":
 		case strings.HasPrefix(line, "<"):
 			end = "</" + line[1:]
 		case len(words) > 0:

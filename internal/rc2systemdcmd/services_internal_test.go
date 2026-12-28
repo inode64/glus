@@ -389,3 +389,22 @@ func TestServiceOfAJobIsNoDaemon(t *testing.T) {
 		t.Errorf("run() =\n%s", stdout)
 	}
 }
+
+// The script of OpenRC takes for a client a configuration with "remote" on any line, also inside <connection>.
+func TestAClientWithConnectionsIsAClient(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tunnel(t, "branch", "client\ndev tun\n<connection>\nremote vpn1.example 1194 udp\n</connection>\n"+
+		"<connection>\nremote vpn2.example 443 tcp\n</connection>\n<ca>\ncd x\n</ca>\nuser nobody\n")
+
+	status, stdout, stderr := fix.run(t)
+	if !strings.Contains(stdout, "openvpn.branch: openvpn-client@branch.service") {
+		t.Errorf("status %d, and the tunnel is no client\n%s\n%s", status, stdout, stderr)
+	}
+
+	got := openVPNOptions("<connection>\nremote a\n</connection>\n<ca>\ncd x\n</ca>\nuser nobody\n")
+	if !got["remote"] || got["cd"] || !got["user"] {
+		t.Errorf("openVPNOptions() = %v", got)
+	}
+}
