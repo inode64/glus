@@ -149,16 +149,26 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 	name := filepath.Join(dir, confFile)
 	legacy := filepath.Join(dir, legacyConfFile)
 
+	named, err := inPlace(name)
+	if err != nil {
+		return nil, name, err
+	}
+
+	old, err := inPlace(legacy)
+	if err != nil {
+		return nil, legacy, err
+	}
+
 	switch {
-	case isRegular(name):
-		if isRegular(legacy) {
+	case named:
+		if old {
 			warn(legacy + " is not read: " + name + " holds the settings")
 		}
 
 		values, err := readYAMLConf(name, vars)
 
 		return values, name, err
-	case isRegular(legacy):
+	case old:
 		warn(legacy + " is deprecated: write its settings in " + name)
 
 		values, err := readConf(legacy, vars)
@@ -167,6 +177,21 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 	default:
 		return nil, name, nil
 	}
+}
+
+// inPlace tells whether the directory of the settings holds the file name. A link whose target is gone counts: reading
+// it fails, where the defaults would take its place without a word.
+func inPlace(name string) (bool, error) {
+	_, err := os.Lstat(name)
+	if absent(err) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("find the settings: %w", err)
+	}
+
+	return true, nil
 }
 
 // gentooSettings are the variables of the settings that only the runs on Gentoo use, with how glus.yml names them.

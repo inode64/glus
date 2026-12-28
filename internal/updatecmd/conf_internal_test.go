@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/yamlconf"
 )
 
@@ -264,5 +265,31 @@ func TestGlusYmlIsInTheDirectoryOfTheDistribution(t *testing.T) {
 		if got := sys.confDir(test.vars); got != test.want {
 			t.Errorf("confDir with %q and %v = %q; want %q", test.osRelease, test.vars, got, test.want)
 		}
+	}
+}
+
+// glus.yml is a link to a file that is gone, as to a configuration that is not mounted: the run went on with the
+// defaults, without the exclusions, the clients or the hooks of the administrator.
+func TestARunStopsWithoutTheGlusYMLOfADanglingLink(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	name := filepath.Join(fix.dir, "etc", "portage", confFile)
+
+	err := os.Remove(name)
+	if err == nil {
+		err = os.Symlink(filepath.Join(fix.dir, "gone.yml"), name)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.run(t, noSync, noSec, colorOff)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "[ERROR] ", confFile)
+
+	if calls := fix.calls(t, emergeFn); len(calls) > 0 {
+		t.Errorf("emerge ran: %q", calls)
 	}
 }
