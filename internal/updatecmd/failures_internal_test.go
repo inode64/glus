@@ -173,6 +173,8 @@ func TestFailureCauses(t *testing.T) {
 		{phase: compile, line: "cc1plus: out of memory allocating 65536 bytes", want: memory},
 		{phase: compile, line: "collect2: fatal error: ld terminated with signal 9 [Killed]", want: memory},
 		{phase: compile, line: "  process didn't exit successfully: `rustc` (signal: 9, SIGKILL: kill)", want: memory},
+		{phase: compile, line: "a.cpp:8:23: warning: catching type 'class std::bad_alloc' by value", want: "compile error"},
+		{phase: compile, line: "    8 |         } catch (std::bad_alloc) {", want: "compile error"},
 		{phase: "test", line: "ACCESS DENIED:  open_wr:      /root/.cache", want: "sandbox violation"},
 		{phase: "test", line: "FAIL: test_foo", want: "test failure"},
 		{phase: "prepare", line: "patch failed", want: "unpack or patch error"},

@@ -65,6 +65,8 @@ var (
 	errorLine = regexp.MustCompile(`(?i)(^|[\s:])(fatal )?error(\[\w+\])?:|undefined reference to|` +
 		`No space left on device|Killed signal terminated program|virtual memory exhausted|Cannot allocate memory|` +
 		`ACCESS DENIED|CMake Error|^\S+\.py", line \d+|Traceback \(most recent call last\)`)
+	// warningLine is a warning of a compiler, or a line of the program that it shows: none tells what happened.
+	warningLine = regexp.MustCompile(`: warning: |^ *\d* \| `)
 	// noiseLine is a line of a build tool that tells that a step failed, after the error itself.
 	noiseLine = regexp.MustCompile(`^(g?make(\[\d+\])?: \*{3}|ninja: build stopped|FAILED: )`)
 )
@@ -551,7 +553,7 @@ func (f *failure) classify() {
 
 // causeOfSigns is the cause that the signs in lines tell of the disk, the memory or the sandbox, or empty.
 func causeOfSigns(lines []string) string {
-	text := strings.Join(lines, "\n")
+	text := strings.Join(slices.DeleteFunc(slices.Clone(lines), warningLine.MatchString), "\n")
 
 	for _, resource := range resourceCauses() {
 		for _, sign := range resource.signs {
