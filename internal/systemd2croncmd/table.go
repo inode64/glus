@@ -19,7 +19,7 @@ const (
 	// longestDelay is that of RANDOM_DELAY in cronie, and longestJitter that of fcron.
 	longestDelay  = 24 * time.Hour
 	longestJitter = 255 * time.Second
-	// longestLine is what the cron of Debian and dcron take of a command.
+	// longestLine is what fcron, the cron of Debian and dcron take of a line, but for a few bytes.
 	longestLine = 990
 )
 
@@ -81,7 +81,7 @@ func (t *table) text(job *task) (string, error) {
 			return "", fmt.Errorf("%s %w", t.cron, err)
 		}
 
-		if len(line) > longestLine && (t.cron == crontab.Vixie || t.cron == crontab.Dcron) {
+		if len(line) > longestLine && slices.Contains([]string{crontab.Fcron, crontab.Vixie, crontab.Dcron}, t.cron) {
 			return "", fmt.Errorf("%s %w", t.cron, errLong)
 		}
 

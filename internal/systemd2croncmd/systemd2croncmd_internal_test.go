@@ -532,6 +532,21 @@ func TestFcronThatDoesNotReadTheTables(t *testing.T) {
 	contains(t, fix.convert(t, exitBlocked), "which is not there", "\n  "+systab+"\n")
 }
 
+func TestLongCommands(t *testing.T) {
+	t.Parallel()
+
+	for cron, status := range map[string]int{
+		crontab.Fcron: exitBlocked, crontab.Vixie: exitBlocked, crontab.Dcron: exitBlocked, crontab.Cronie: cli.ExitOK,
+	} {
+		fix := newFixture(t, cron, nightly, plain+" "+strings.Repeat("x", 1000))
+
+		got := fix.convert(t, status)
+		if strings.Contains(got, cron+" takes no command so long") != (status == exitBlocked) {
+			t.Errorf("%s with a long command =\n%s", cron, got)
+		}
+	}
+}
+
 func TestMail(t *testing.T) {
 	t.Parallel()
 
