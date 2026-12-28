@@ -818,3 +818,43 @@ func TestOutputToMail(t *testing.T) {
 		t.Errorf("the service =\n%s", text)
 	}
 }
+
+// TestABackslashThatSystemdCronDrops leaves with systemd-cron a line of /etc/crontab with a "\%", which fcron leaves
+// to the shell and systemd-cron reads as "%": with a timer too, the job ran twice.
+func TestABackslashThatSystemdCronDrops(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.systemdCron(t)
+	fix.table(t, systabText, systabHeading, 0o600)
+	fix.table(t, crontab.Main, "0 1 * * * root /opt/dump $(date +\\%F)\n", 0o644)
+
+	got := fix.convert(t, cli.ExitOK)
+	if !strings.Contains(got, "systemd-cron runs 1 job of") || fix.text(t, initsys.Units+"/dump.timer") != none {
+		t.Errorf("run() =\n%s", got)
+	}
+}
+
+// TestLinesThatSystemdCronReadsInAnotherWay stops at a line that both fcron and systemd-cron run, each one with
+// a command of its own, since the job would have a timer and that of systemd-cron.
+func TestLinesThatSystemdCronReadsInAnotherWay(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.systemdCron(t)
+	fix.table(t, systabText, systabHeading, 0o600)
+	fix.table(t, crontab.Main, "0 1 * * * root /opt/report --format=%d\n", 0o644)
+
+	got := fix.convert(t, migration.ExitBlocked)
+	if !strings.Contains(got, "Jobs that systemd-cron also runs, in another way") ||
+		!strings.Contains(got, "\n  /etc/crontab:1\n") {
+		t.Errorf("run() =\n%s", got)
+	}
+
+	fix.opts.skip["/etc/crontab:1"] = true
+	fix.convert(t, cli.ExitOK)
+
+	if fix.text(t, initsys.Units+"/report.timer") != none {
+		t.Error("the job that --skip leaves to systemd-cron has a timer")
+	}
+}

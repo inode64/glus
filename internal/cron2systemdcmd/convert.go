@@ -42,6 +42,8 @@ type plan struct {
 	timers []timer
 	// kept are the jobs whose tables systemd-cron reads.
 	kept []crontab.Job
+	// twice are the places of the jobs with a timer whose lines systemd-cron runs too.
+	twice []string
 	// links start the cron with systemd: the conversion removes them.
 	links []string
 	// running are the processes of the cron under systemd: the daemon, and its jobs.
@@ -101,7 +103,7 @@ func (c *conversion) plan() (*plan, error) {
 	jobs = slices.DeleteFunc(jobs, func(job crontab.Job) bool { return skips(job.Where()) })
 	problems = slices.DeleteFunc(problems, func(item crontab.Problem) bool { return skips(item.Where) })
 
-	jobs, kept, err := c.divide(jobs)
+	jobs, kept, twice, err := c.divide(jobs)
 	if err != nil {
 		return nil, err
 	}
@@ -110,6 +112,7 @@ func (c *conversion) plan() (*plan, error) {
 	todo := &plan{
 		timers:   timers(c.root, c.cron, jobs, kept),
 		kept:     kept,
+		twice:    twice,
 		links:    unitfile.Links(c.root, initsys.Units, c.cron+unitfile.ServiceSuffix),
 		mails:    mails,
 		running:  c.running(),
@@ -124,38 +127,57 @@ func (c *conversion) plan() (*plan, error) {
 }
 
 // divide separates the jobs that need a timer from those that systemd-cron runs, when it starts with the system: those
-// that it reads in the same line and in the same way.
-func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, error) {
+// that it reads in the same line and in the same way. The last ones are the places of those that it reads in another
+// way and runs too.
+func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, []string, error) {
 	if !slices.Contains(unitfile.Enabled(c.root), crontab.Target) {
-		return jobs, nil, nil
+		return jobs, nil, nil, nil
 	}
 
 	own, _, err := crontab.Read(c.root, crontab.SystemdCron)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the tables of %s: %w", crontab.SystemdCron, err)
+		return nil, nil, nil, fmt.Errorf("read the tables of %s: %w", crontab.SystemdCron, err)
 	}
 
-	runs := map[string]string{}
+	runs := map[string]*crontab.Job{}
 
 	for index := range own {
 		// It passes over a table of /etc/cron.d when a timer is called as it.
 		file, _ := unitfile.File(c.root, path.Base(own[index].Table)+unitfile.TimerSuffix)
 		if file == "" || path.Dir(own[index].Table) != crontab.Dir {
-			runs[own[index].Where()] = own[index].User + " " + own[index].Command
+			runs[own[index].Where()] = &own[index]
 		}
 	}
 
-	var others, kept []crontab.Job
+	var (
+		others, kept []crontab.Job
+		twice        []string
+	)
 
 	for index := range jobs {
-		if runs[jobs[index].Where()] == jobs[index].User+" "+jobs[index].Command {
-			kept = append(kept, jobs[index])
-		} else {
-			others = append(others, jobs[index])
+		job := &jobs[index]
+		other, found := runs[job.Where()]
+
+		if found && other.User == job.User && sameCommand(other.Command, job.Command) {
+			kept = append(kept, *job)
+
+			continue
 		}
+
+		if found {
+			twice = append(twice, job.Where())
+		}
+
+		others = append(others, *job)
 	}
 
-	return others, kept, nil
+	return others, kept, twice, nil
+}
+
+// sameCommand tells whether systemd-cron runs the command of a cron. fcron and dcron leave the backslash before a "%",
+// which their shell drops, and systemd-cron drops it itself.
+func sameCommand(ofSystemdCron, command string) bool {
+	return ofSystemdCron == command || ofSystemdCron == strings.ReplaceAll(command, `\%`, "%")
 }
 
 // refusal tells why systemd would not load the units of the timer, or is empty.
@@ -199,6 +221,10 @@ func (c *conversion) blockers(todo *plan, problems []crontab.Problem) []migratio
 			Items: unread,
 		},
 		migration.Remark{Text: "Jobs that systemd cannot run: change them, or use --skip", Items: refused},
+		migration.Remark{
+			Text:  "Jobs that systemd-cron also runs, in another way: change them, or leave them to it with --skip",
+			Items: todo.twice,
+		},
 		migration.Remark{
 			Text:  "Jobs that read what follows a % and that not every user may see: put it in a file, or use --skip",
 			Items: inputs,
