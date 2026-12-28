@@ -26,13 +26,9 @@ const (
 	// original ends the name of the text of a table of fcron, which keeps it next to the one that it reads.
 	original = ".orig"
 	// builder is the program that makes the table of the system for fcron. Nothing else needs it.
-	builder    = "check_system_crontabs"
-	shellName  = "SHELL"
-	plainShell = "/bin/sh"
+	builder = "check_system_crontabs"
 	// longestNice bounds the priorities.
 	longestNice = 20
-	// longestJitter is that of fcron, in seconds.
-	longestJitter = 255
 )
 
 var (
@@ -105,7 +101,7 @@ func Systab(root *fsroot.Root) (string, bool) {
 
 // fcronSettings are the directory of the tables and the shell of the jobs in content, that of fcron.conf.
 func fcronSettings(content string) (string, string) {
-	spool, shell := fcronSpool, plainShell
+	spool, shell := fcronSpool, PlainShell
 
 	for _, match := range fcronSetting.FindAllStringSubmatch(content, -1) {
 		switch match[1] {
@@ -140,8 +136,8 @@ func (r *reader) fcron() error {
 		}
 
 		state := &fcronState{variables: map[string]string{}, options: newOptions(), owner: owner}
-		if shell != plainShell {
-			state.variables[shellName] = shell
+		if shell != PlainShell {
+			state.variables[ShellVariable] = shell
 		}
 
 		err = r.fcronTables(state, path.Join(spool, file))
@@ -159,7 +155,7 @@ func (r *reader) fcronTables(state *fcronState, name string) error {
 		return r.fcronTable(state, name)
 	}
 
-	state.owner = administrator
+	state.owner = Administrator
 
 	tables, err := r.systemTables()
 	if err != nil {
@@ -281,7 +277,7 @@ func (r *reader) fcronLine(state *fcronState, item *Job, line string) (bool, err
 func (r *reader) complete(state *fcronState, item *Job, options *fcronOptions, rest string) error {
 	// Only root runs jobs as another user, whose name goes before the command.
 	word, command := cut(rest)
-	if state.owner == administrator && command != "" && r.accounts[word] {
+	if state.owner == Administrator && command != "" && r.accounts[word] {
 		options.user, rest = word, command
 	}
 
@@ -300,7 +296,7 @@ func (r *reader) complete(state *fcronState, item *Job, options *fcronOptions, r
 	}
 
 	if options.mailTo != "" {
-		item.Variables[mailTo] = options.mailTo
+		item.Variables[MailVariable] = options.mailTo
 	}
 
 	return nil
@@ -313,7 +309,7 @@ func (s *fcronState) assign(line string) error {
 	switch {
 	case !sets || !fcronName.MatchString(name):
 		return errShort
-	case name == mailTo:
+	case name == MailVariable:
 		s.options.address(value)
 
 		return nil
@@ -539,7 +535,7 @@ func (o *fcronOptions) number(name, value string) error {
 
 		o.nice = number
 	case "jitter":
-		if number < 0 || number > longestJitter {
+		if number < 0 || number > int(LongestJitter/time.Second) {
 			return errValue
 		}
 

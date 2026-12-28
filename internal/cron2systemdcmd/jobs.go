@@ -1,6 +1,7 @@
 package cron2systemdcmd
 
 import (
+	"cmp"
 	"encoding/base64"
 	"maps"
 	"path"
@@ -17,12 +18,9 @@ import (
 )
 
 const (
-	timerSuffix = ".timer"
-	envSuffix   = unitfile.ServiceSuffix + ".env"
+	envSuffix = unitfile.ServiceSuffix + ".env"
 	// commandVariable holds the command of a job that not every user may read.
 	commandVariable = "CRON_COMMAND"
-	shellVariable   = "SHELL"
-	homeVariable    = "HOME"
 	// plainProgram is what plainCommand takes for a program.
 	plainProgram = `\s*(\[|[\w./+-]+(\s+[a-z][a-z-]*)?)(\s+(/[\w./+-]+|-\w{1,3}|--[\w-]+|\d{1,2}|\]|` +
 		`[012&]?>{1,2}\s*/[\w./-]+|[012]?>&[012]))*`
@@ -131,7 +129,7 @@ func timers(root *fsroot.Root, cron string, jobs []crontab.Job) []timer {
 
 // foreign tells whether the system has a unit called name that glus did not write.
 func foreign(root *fsroot.Root, name string) bool {
-	for _, suffix := range []string{unitfile.ServiceSuffix, timerSuffix} {
+	for _, suffix := range []string{unitfile.ServiceSuffix, unitfile.TimerSuffix} {
 		file, _ := unitfile.File(root, name+suffix)
 		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), crontab.Written) {
 			return true
@@ -159,10 +157,13 @@ func hides(job *crontab.Job) bool {
 // shown tells whether the variable called name holds no secret: those of cron itself and of the locale.
 func shown(name string) bool {
 	return strings.HasPrefix(name, "LC_") || slices.Contains([]string{
-		shellVariable, homeVariable, "PATH", "MAILTO", "MAILFROM", "LANG", "TZ", "CRON_TZ", "RANDOM_DELAY",
-		"CRON_MAIL_SUCCESS", "CONTENT_TYPE", "CONTENT_TRANSFER_ENCODING",
+		crontab.ShellVariable, crontab.HomeVariable, "PATH", crontab.MailVariable, "MAILFROM", "LANG", "TZ",
+		crontab.ZoneVariable, crontab.DelayVariable, "CRON_MAIL_SUCCESS", "CONTENT_TYPE", "CONTENT_TRANSFER_ENCODING",
 	}, name)
 }
+
+// unit is the name of the unit of the timer.
+func (t *timer) unit() string { return t.name + unitfile.TimerSuffix }
 
 // file is the path of a unit of the timer with the suffix.
 func (t *timer) file(suffix string) string { return path.Join(initsys.Units, t.name+suffix) }
@@ -187,10 +188,7 @@ func (t *timer) service(mails bool) string {
 		lines = append(lines, "OnSuccess=cron-mail@%n:Success:nonempty.service")
 	}
 
-	home := t.Variables[homeVariable]
-	if home == "" {
-		home = "~"
-	}
+	home := cmp.Or(t.Variables[crontab.HomeVariable], "~")
 
 	lines = append(lines, "", "[Service]", "Type=oneshot", "User="+t.User,
 		"WorkingDirectory=-"+unitfile.Specifiers(home), "KillMode=process", "IgnoreSIGPIPE=false")
@@ -201,7 +199,7 @@ func (t *timer) service(mails bool) string {
 
 	for _, name := range slices.Sorted(maps.Keys(t.Variables)) {
 		// These two are the times of the timer.
-		if shown(name) && name != "CRON_TZ" && name != "RANDOM_DELAY" {
+		if shown(name) && name != crontab.ZoneVariable && name != crontab.DelayVariable {
 			lines = append(lines, "Environment="+unitfile.Quoted(name+"="+t.Variables[name]))
 		}
 	}
@@ -211,12 +209,9 @@ func (t *timer) service(mails bool) string {
 			"StandardInputData="+base64.StdEncoding.EncodeToString([]byte(t.Input)))
 	}
 
-	shell := t.Variables[shellVariable]
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-
+	shell := cmp.Or(t.Variables[crontab.ShellVariable], crontab.PlainShell)
 	start := "ExecStart=" + unitfile.CommandLine([]string{shell, "-c"}) + " "
+
 	if t.hidden {
 		lines = append(lines, "EnvironmentFile="+t.file(envSuffix), start+"${"+commandVariable+"}")
 	} else {
@@ -301,6 +296,5 @@ func (t *timer) words() string {
 		}
 	}
 
-	return t.name + timerSuffix + ", for " + t.Where() + ": " + strings.Join(t.triggers(), " ") + ", as " + t.User +
-		": " + text
+	return t.unit() + ", for " + t.Where() + ": " + strings.Join(t.triggers(), " ") + ", as " + t.User + ": " + text
 }

@@ -112,7 +112,7 @@ func parse(args []string) (*options, error) {
 
 // timerName is the name of the unit of a timer, whose suffix may be missing.
 func timerName(word string) (string, error) {
-	name := strings.TrimSuffix(word, timerSuffix) + timerSuffix
+	name := strings.TrimSuffix(word, unitfile.TimerSuffix) + unitfile.TimerSuffix
 	if !unitfile.Name.MatchString(name) {
 		return name, fmt.Errorf("%q %w", word, errTimer)
 	}

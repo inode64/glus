@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/unitfile"
 )
 
@@ -35,7 +36,7 @@ func (r *reading) commands() {
 	switch {
 	case len(lines) != 1 || strings.HasPrefix(r.command, "{ "):
 		r.shell, r.script = "", ""
-	case r.shell == plainShell && r.unwrapped:
+	case r.shell == crontab.PlainShell && r.unwrapped:
 		r.command = r.script
 	}
 
@@ -50,7 +51,7 @@ func (r *reading) shellLine(key string, words []string) string {
 	prefixes := strings.TrimSuffix(words[0], program)
 	literal := strings.Contains(prefixes, ":")
 
-	if strings.ContainsAny(prefixes, "@|") || r.user != administrator && strings.ContainsAny(prefixes, "+!") {
+	if strings.ContainsAny(prefixes, "@|") || r.user != crontab.Administrator && strings.ContainsAny(prefixes, "+!") {
 		r.refuse(key + "=" + prefixes + " runs its program in a way that cron cannot")
 	}
 

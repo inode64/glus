@@ -12,13 +12,11 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/crontab"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
 	written = "# Written by glus systemd2cron"
-	// longestDelay is that of RANDOM_DELAY in cronie, and longestJitter that of fcron.
-	longestDelay  = 24 * time.Hour
-	longestJitter = 255 * time.Second
 	// longestLine is what fcron, the cron of Debian and dcron take of a line, but for a few bytes.
 	longestLine = 990
 )
@@ -57,7 +55,7 @@ func tableOf(cron string) *table {
 
 // name is the name of the file for a timer.
 func (t *table) name(timer string) string {
-	name := tableName.ReplaceAllString(strings.TrimSuffix(timer, timerSuffix), "-")
+	name := tableName.ReplaceAllString(strings.TrimSuffix(timer, unitfile.TimerSuffix), "-")
 	if t.cron == crontab.SystemdCron {
 		// It takes a table with the name of a timer for the job of that timer.
 		name += "-cron"
@@ -100,7 +98,7 @@ func (t *table) assignments(job *task, variables map[string]string) []string {
 	for _, name := range slices.Sorted(maps.Keys(variables)) {
 		if value := variables[name]; plainValue.MatchString(value) {
 			// The shell of the table runs the script of the job alone.
-			if name != shellVariable || t.ownShell(job) {
+			if name != crontab.ShellVariable || t.ownShell(job) {
 				set(name, value)
 			}
 
@@ -109,11 +107,11 @@ func (t *table) assignments(job *task, variables map[string]string) []string {
 	}
 
 	if zone := job.schedules[0].Zone; zone != "" && t.cron != crontab.Vixie {
-		set("CRON_TZ", zone)
+		set(crontab.ZoneVariable, zone)
 	}
 
 	if t.waits(job) {
-		set("RANDOM_DELAY", strconv.Itoa(int(job.delay/time.Minute)))
+		set(crontab.DelayVariable, strconv.Itoa(int(job.delay/time.Minute)))
 	}
 
 	if t.cron == crontab.SystemdCron {
@@ -131,7 +129,7 @@ func (t *table) assignments(job *task, variables map[string]string) []string {
 
 // ownShell tells whether the shell of the variables of the job runs its script, as cron does.
 func (t *table) ownShell(job *task) bool {
-	return t.variables && job.shell != "" && job.shell == job.variables[shellVariable]
+	return t.variables && job.shell != "" && job.shell == job.variables[crontab.ShellVariable]
 }
 
 // waits tells whether the cron itself waits for the random delay of the job, before its command.
@@ -142,9 +140,9 @@ func (t *table) waits(job *task) bool {
 
 	switch t.cron {
 	case crontab.Fcron:
-		return job.delay <= longestJitter && job.delay%time.Second == 0
+		return job.delay <= crontab.LongestJitter && job.delay%time.Second == 0
 	case crontab.Cronie, crontab.SystemdCron:
-		return job.delay <= longestDelay && job.delay%time.Minute == 0 && !t.tests(job.schedules[0])
+		return job.delay <= crontab.LongestDelay && job.delay%time.Minute == 0 && !t.tests(job.schedules[0])
 	default:
 		return false
 	}
@@ -169,8 +167,8 @@ func (t *table) line(job *task, schedule crontab.Schedule, variables map[string]
 	}
 
 	switch {
-	case t.cron == crontab.Dcron && job.user != administrator:
-		return when + " su -s " + plainShell + " -c " + cli.ShellWord(text) + " " + job.user, nil
+	case t.cron == crontab.Dcron && job.user != crontab.Administrator:
+		return when + " su -s " + crontab.PlainShell + " -c " + cli.ShellWord(text) + " " + job.user, nil
 	case t.cron == crontab.Dcron:
 		return when + " " + text, nil
 	case t.cron == crontab.Cronie && job.mail == crontab.MailFailure:
@@ -248,7 +246,7 @@ func (t *table) fcron(job *task, schedule crontab.Schedule) string {
 	case crontab.MailOutput:
 	}
 
-	if address := job.variables[mailTo]; address != "" {
+	if address := job.variables[crontab.MailVariable]; address != "" {
 		options = append(options, "mailto("+address+")")
 	}
 
@@ -306,7 +304,7 @@ func (t *table) command(job *task, schedule crontab.Schedule, variables map[stri
 	steps = append(steps, job.before...)
 
 	// fcron starts in the home that any table of the system sets.
-	if start := job.variables[homeVariable]; t.cron == crontab.Fcron ||
+	if start := job.variables[crontab.HomeVariable]; t.cron == crontab.Fcron ||
 		job.dir != start && (start != "" || job.dir != job.home) {
 		steps = append(steps, "cd "+cli.ShellWord(job.dir)+job.unlessThere)
 	}
@@ -334,11 +332,11 @@ func dayTest(schedule crontab.Schedule) string {
 // exports sets the variables that the table does not.
 func (t *table) exports(job *task, variables map[string]string) []string {
 	variables = maps.Clone(variables)
-	delete(variables, mailTo)
-	delete(variables, shellVariable)
+	delete(variables, crontab.MailVariable)
+	delete(variables, crontab.ShellVariable)
 
-	if t.cron == crontab.Fcron && variables[homeVariable] == "" {
-		variables[homeVariable] = job.home
+	if t.cron == crontab.Fcron && variables[crontab.HomeVariable] == "" {
+		variables[crontab.HomeVariable] = job.home
 	}
 
 	if len(variables) == 0 {

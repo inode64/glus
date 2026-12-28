@@ -17,13 +17,7 @@ import (
 )
 
 const (
-	timerSuffix   = ".timer"
-	administrator = "root"
-	plainShell    = "/bin/sh"
-	homeVariable  = "HOME"
-	pathVariable  = "PATH"
-	mailTo        = "MAILTO"
-	shellVariable = "SHELL"
+	pathVariable = "PATH"
 	// servicePath is the PATH that systemd gives to the services, and that of the crons is shorter.
 	servicePath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	yes         = "yes"
@@ -90,7 +84,7 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 		task: &task{
 			timer:       timer.Name,
 			file:        "",
-			user:        administrator,
+			user:        crontab.Administrator,
 			home:        "/root",
 			shell:       "",
 			script:      "",
@@ -110,7 +104,7 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 		},
 	}
 
-	work.name = strings.TrimSuffix(timer.Name, timerSuffix) + unitfile.ServiceSuffix
+	work.name = strings.TrimSuffix(timer.Name, unitfile.TimerSuffix) + unitfile.ServiceSuffix
 	if other := work.timer.Last("Timer.Unit"); other != "" {
 		work.name = other
 	}
@@ -357,7 +351,7 @@ func span(text string) (time.Duration, error) {
 func (r *reading) account() {
 	r.user = r.specifiers("User", r.service.Last("Service.User"))
 	if r.user == "" {
-		r.user = administrator
+		r.user = crontab.Administrator
 	}
 
 	r.home = homeOf(r.root, r.user)
@@ -418,7 +412,7 @@ func (r *reading) environment() {
 		}
 	}
 
-	if value, set := r.variables[mailTo]; set && value == "" {
+	if value, set := r.variables[crontab.MailVariable]; set && value == "" {
 		r.mail = crontab.MailNever
 	}
 
@@ -447,7 +441,7 @@ func (r *reading) shellReads(file string, optional bool) error {
 	}
 
 	const others = 0o004
-	if r.user != administrator && info.Mode().Perm()&others == 0 {
+	if r.user != crontab.Administrator && info.Mode().Perm()&others == 0 {
 		return fmt.Errorf("may be out of the reach of %s: %w", r.user, errVariables)
 	}
 
@@ -473,7 +467,7 @@ func (r *reading) priorities() {
 		nice, err := strconv.Atoi(value)
 		r.nice = nice
 
-		if err != nil || nice < -highest || nice > highest || nice < 0 && r.user != administrator {
+		if err != nil || nice < -highest || nice > highest || nice < 0 && r.user != crontab.Administrator {
 			r.refuse("Nice=" + value + " is no priority that " + r.user + " may set")
 		}
 	}
@@ -517,7 +511,7 @@ func (r *reading) output() {
 		return
 	}
 
-	if (strings.Contains(output, "/") || strings.Contains(failures, "/")) && r.user != administrator &&
+	if (strings.Contains(output, "/") || strings.Contains(failures, "/")) && r.user != crontab.Administrator &&
 		strings.TrimLeft(output+failures, "2> ") != "/dev/null2>&1" {
 		r.refuse("StandardOutput= or StandardError= is a file that " + r.user + " may not write")
 	}

@@ -164,7 +164,7 @@ func (c *conversion) units() ([]unitfile.Unit, []string, []string) {
 		unit, found := unitfile.Find(c.root, name)
 
 		switch {
-		case !found || path.Ext(name) != timerSuffix || c.opts.skip[name]:
+		case !found || path.Ext(name) != unitfile.TimerSuffix || c.opts.skip[name]:
 		case slices.ContainsFunc(units, func(item unitfile.Unit) bool { return item.Name == unit.Name }):
 		case len(c.opts.timers) == 0 && path.Dir(unit.File) == initsys.Units:
 			units = append(units, unit)

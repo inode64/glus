@@ -15,6 +15,8 @@ import (
 const (
 	// ServiceSuffix ends the name of a service.
 	ServiceSuffix = ".service"
+	// TimerSuffix ends the name of a timer.
+	TimerSuffix = ".timer"
 	// Masked is what the link of a unit that must not start leads to.
 	Masked = "/dev/null"
 	// Limit bounds how much of a unit is read.

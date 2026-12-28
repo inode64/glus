@@ -175,11 +175,11 @@ func (c *conversion) notes(todo *plan, skipped map[string]bool) []migration.Rema
 		}
 
 		if !todo.mails && item.Mail != crontab.MailNever {
-			mailed = append(mailed, item.name+timerSuffix)
+			mailed = append(mailed, item.unit())
 		}
 
 		if item.Schedule.Every >= day {
-			long = append(long, item.name+timerSuffix)
+			long = append(long, item.unit())
 		}
 	}
 
@@ -221,7 +221,7 @@ func (c *conversion) notes(todo *plan, skipped map[string]bool) []migration.Rema
 func (c *conversion) leftovers(todo *plan) []string {
 	return slices.DeleteFunc(unitfile.Enabled(c.root), func(name string) bool {
 		return !strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), crontab.Written) ||
-			slices.ContainsFunc(todo.timers, func(item timer) bool { return item.name+timerSuffix == name })
+			slices.ContainsFunc(todo.timers, func(item timer) bool { return item.unit() == name })
 	})
 }
 
@@ -290,7 +290,7 @@ func (c *conversion) write(todo *plan) error {
 	for _, item := range todo.timers {
 		err = c.writeUnits(&item, todo.mails)
 		if err != nil {
-			return fmt.Errorf("write %s: %w", item.name+timerSuffix, err)
+			return fmt.Errorf("write %s: %w", item.unit(), err)
 		}
 	}
 
@@ -315,14 +315,14 @@ func (c *conversion) writeUnits(item *timer, mails bool) error {
 	}
 
 	if err == nil {
-		err = migration.WriteFile(c.root, item.file(timerSuffix), item.timer(), "")
+		err = migration.WriteFile(c.root, item.file(unitfile.TimerSuffix), item.timer(), "")
 	}
 
 	if err != nil {
 		return err
 	}
 
-	return migration.Relink(c.root, path.Join(timersWants, item.name+timerSuffix), item.file(timerSuffix))
+	return migration.Relink(c.root, path.Join(timersWants, item.unit()), item.file(unitfile.TimerSuffix))
 }
 
 // start has systemd read the units, start the timers and stop the cron, in this order: a job may run twice if its time
@@ -333,7 +333,7 @@ func (c *conversion) start(ctx context.Context, todo *plan) error {
 
 	for _, item := range todo.timers {
 		if !item.Schedule.Boot {
-			names = append(names, item.name+timerSuffix)
+			names = append(names, item.unit())
 		}
 	}
 

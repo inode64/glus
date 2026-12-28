@@ -25,10 +25,31 @@ const (
 	// Users holds a table for each user, called as the user.
 	Users = "/var/spool/cron/crontabs"
 
-	administrator = "root"
-	mailTo        = "MAILTO"
+	// Administrator is the owner of the tables of the system.
+	Administrator = "root"
+	// PlainShell runs the jobs of a table that sets no other.
+	PlainShell = "/bin/sh"
+
 	// readable is the bit of the mode of a file that everyone may read.
 	readable = 0o004
+)
+
+// The variables of a table that tell the crons how to run its jobs.
+const (
+	ShellVariable = "SHELL"
+	HomeVariable  = "HOME"
+	// MailVariable is who gets the output of the jobs, nobody when it is empty.
+	MailVariable = "MAILTO"
+	// ZoneVariable is the time zone of the schedules.
+	ZoneVariable = "CRON_TZ"
+	// DelayVariable is the longest random wait before each job, in minutes.
+	DelayVariable = "RANDOM_DELAY"
+)
+
+// The longest random waits before a job: that of RANDOM_DELAY in cronie, and that of the jitter of fcron.
+const (
+	LongestDelay  = 24 * time.Hour
+	LongestJitter = 255 * time.Second
 )
 
 var (
@@ -37,7 +58,7 @@ var (
 	errWeek     = errors.New("dcron takes both days as a week of the month, as in the second Monday")
 	errDcron    = errors.New("sets AFTER= or FREQ=, which only dcron has")
 	errVariable = errors.New("sets a variable, which dcron does not take")
-	errNumber   = errors.New("RANDOM_DELAY is no number of minutes")
+	errNumber   = errors.New(DelayVariable + " is no number of minutes")
 )
 
 // assignment matches a line that sets a variable.
@@ -131,7 +152,7 @@ func Read(root *fsroot.Root, name string) ([]Job, []Problem, error) {
 
 	for _, file := range shared {
 		if reads(name, file) {
-			tables = append(tables, table{name: path.Join(Dir, file), user: administrator, named: name != Dcron})
+			tables = append(tables, table{name: path.Join(Dir, file), user: Administrator, named: name != Dcron})
 		}
 	}
 
@@ -158,7 +179,7 @@ func Read(root *fsroot.Root, name string) ([]Job, []Problem, error) {
 
 // accounts are the users of the system.
 func accounts(root *fsroot.Root) map[string]bool {
-	names := map[string]bool{administrator: true}
+	names := map[string]bool{Administrator: true}
 
 	content, err := root.ReadFile("/etc/passwd")
 	if err != nil {
@@ -258,7 +279,7 @@ func (r *reader) table(from table) error {
 
 		item := Job{
 			Variables: maps.Clone(variables), Table: from.name, User: from.user, Command: "", Input: "", Lost: nil,
-			Schedule: Schedule{Times: nil, Zone: variables["CRON_TZ"], Every: 0, First: 0, Boot: false}, Delay: 0,
+			Schedule: Schedule{Times: nil, Zone: variables[ZoneVariable], Every: 0, First: 0, Boot: false}, Delay: 0,
 			Line: number, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private, Common: true,
 		}
 
@@ -355,7 +376,7 @@ func (r *reader) line(item *Job, line string, named bool) error {
 		return errCommand
 	}
 
-	if value, set := item.Variables[mailTo]; set && value == "" {
+	if value, set := item.Variables[MailVariable]; set && value == "" {
 		item.Mail = MailNever
 	}
 
@@ -441,16 +462,13 @@ func input(text string) (string, string) {
 
 // delay reads the random wait that cronie and systemd-cron give to the jobs of a table.
 func (r *reader) delay(item *Job) error {
-	// longestDelay is a day, as in cronie.
-	const longestDelay = 24 * 60
-
 	if r.cron != Cronie && r.cron != SystemdCron {
 		return nil
 	}
 
-	minutes, err := strconv.Atoi(cmp.Or(item.Variables["RANDOM_DELAY"], "0"))
-	if err != nil || minutes < 0 || minutes > longestDelay {
-		return fmt.Errorf("%w: %s", errNumber, item.Variables["RANDOM_DELAY"])
+	minutes, err := strconv.Atoi(cmp.Or(item.Variables[DelayVariable], "0"))
+	if err != nil || minutes < 0 || minutes > int(LongestDelay/time.Minute) {
+		return fmt.Errorf("%w: %s", errNumber, item.Variables[DelayVariable])
 	}
 
 	item.Delay = time.Duration(minutes) * time.Minute
