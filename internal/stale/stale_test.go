@@ -70,6 +70,9 @@ func fakeProc(t *testing.T, root string, self int, processes []process) {
 	}
 }
 
+// noService is the control group of a process outside the services.
+const noService = "0::/\n"
+
 func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 	t.Parallel()
 
@@ -95,7 +98,7 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 		},
 		// Only data was replaced.
 		{
-			pid: 150, session: 150, exe: "/usr/bin/gedit", cgroup: "0::/\n",
+			pid: 150, session: 150, exe: "/usr/bin/gedit", cgroup: noService,
 			maps: []string{
 				"/tmp/x.so (deleted)",
 				"/usr/share/icons/hicolor/icon-theme.cache (deleted)",
@@ -104,8 +107,10 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 				"/usr/lib/locale/locale-archive (deleted)",
 			},
 		},
+		// A program that ran from memory, as a restart would run it again.
+		{pid: 160, session: 160, exe: "/memfd:runc (deleted)", cgroup: noService, maps: nil},
 		// A kernel thread.
-		{pid: 2, session: 0, exe: "", cgroup: "0::/\n", maps: nil},
+		{pid: 2, session: 0, exe: "", cgroup: noService, maps: nil},
 		// The run and the shell of its cron job.
 		{pid: 900, session: 899, exe: "/usr/bin/glus (deleted)", cgroup: "0::/openrc.cronie\n", maps: nil},
 		{

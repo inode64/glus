@@ -17,6 +17,9 @@ import (
 	"github.com/inode64/glus/internal/kernels"
 )
 
+// unnamed begins the name of a file that is only in memory, and always counts as deleted.
+const unnamed = "/memfd:"
+
 // Deleted is what the kernel appends to the name of a file that was removed or replaced while it was mapped, or
 // while it ran as the program of a process.
 const Deleted = " (deleted)"
@@ -126,7 +129,7 @@ func stat(dir string) (string, int) {
 func replaced(dir string) bool {
 	// A kernel thread has no program.
 	program, err := os.Readlink(filepath.Join(dir, "exe"))
-	if err == nil && strings.HasSuffix(program, Deleted) {
+	if err == nil && strings.HasSuffix(program, Deleted) && !strings.HasPrefix(program, unnamed) {
 		return true
 	}
 
@@ -158,7 +161,7 @@ func replaced(dir string) bool {
 // library tells a shared object of the system, which code runs from: data that a process maps, such as caches,
 // fonts and shared memory, does not keep old code.
 func library(name string) bool {
-	for _, volatile := range []string{"/tmp/", "/dev/", "/run/", "/var/", "/memfd:"} {
+	for _, volatile := range []string{"/tmp/", "/dev/", "/run/", "/var/", unnamed} {
 		if strings.HasPrefix(name, volatile) {
 			return false
 		}
