@@ -18,6 +18,7 @@ import (
 const (
 	kept     = "app-misc/kept"
 	keywords = "KEYWORDS"
+	stable   = "amd64"
 	selected = "# selected packages\napp-misc/kept\napp-misc/gone\napp-misc/masked\n" +
 		"app-misc/uninstalled\nnot-an-atom\n"
 )
@@ -29,7 +30,7 @@ func fixture(t *testing.T) *portagetest.Tree {
 	tree.Installed(kept+"-1", "0", nil)
 	tree.Installed("app-misc/gone-1", "0", nil)
 	tree.Installed("app-misc/masked-1", "0", nil)
-	tree.Ebuild(portagetest.Main, kept+"-1", map[string]string{keywords: "amd64"})
+	tree.Ebuild(portagetest.Main, kept+"-1", map[string]string{keywords: stable})
 	tree.Ebuild(portagetest.Main, "app-misc/masked-1", map[string]string{keywords: "~amd64"})
 	tree.File(config.WorldFile, selected)
 	tree.File(config.WorldSetsFile, "@custom\n")
@@ -92,7 +93,7 @@ func TestSelectionsMatchVersionSlotAndRepository(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.Installed(kept+"-1-r1", "0/1", nil)
-	tree.Ebuild(portagetest.Main, kept+"-1-r1", map[string]string{"SLOT": "0/1", keywords: "amd64"})
+	tree.Ebuild(portagetest.Main, kept+"-1-r1", map[string]string{"SLOT": "0/1", keywords: stable})
 	want := "=" + kept + "-1-r1:0/1::gentoo\n"
 	tree.File(config.WorldFile, want+">="+kept+"-2\n"+kept+":1\n"+kept+"::other\n")
 
@@ -226,4 +227,39 @@ func TestRepairRespectsLocksCancellationAndSymlinks(t *testing.T) {
 	}
 
 	assertFile(t, tree, selected)
+}
+
+// TestRepairKeepsAnEntryWithANote has lines of world with words after the atom. Portage takes the first word of each
+// line for the entry and leaves the rest aside, so the packages are selected: their lines are valid, and a repair
+// that takes them away lets emerge --depclean remove the packages. The sets read their lines alike.
+func TestRepairKeepsAnEntryWithANote(t *testing.T) {
+	t.Parallel()
+
+	const selection = kept + " needed by hand\n" + kept + ":0\t; note\n@custom of ours\n"
+
+	tree := portagetest.New(t)
+	tree.Installed(kept+"-1", "0", nil)
+	tree.Ebuild(portagetest.Main, kept+"-1", map[string]string{keywords: stable})
+	tree.File(config.WorldFile, selection)
+	tree.File(config.WorldSetsFile, "@custom of ours\n")
+	tree.File("/etc/portage/sets/custom", kept+" and why\n")
+
+	report, err := world.Review(t.Context(), tree.Root(), true)
+	if err != nil || len(report.Problems) != 0 || len(report.Findings) != 0 {
+		t.Errorf("repair: %+v, %v; want no findings", report, err)
+	}
+
+	assertFile(t, tree, selection)
+
+	cfg, err := config.Load(tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, set := range []string{config.SetSelected, "custom"} {
+		deps, setErr := cfg.Set(set)
+		if setErr != nil || len(deps) == 0 || deps[0].Text != kept {
+			t.Errorf("@%s = %v, %v; want %s", set, deps, setErr, kept)
+		}
+	}
 }

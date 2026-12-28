@@ -162,11 +162,11 @@ func readWorld(root *fsroot.Root, name string) ([]string, error) {
 	return slices.Collect(strings.Lines(string(content))), nil
 }
 
-// withoutComment is the entry of a line of world or of world_sets, or empty.
-func withoutComment(line string) string {
-	text, _, _ := strings.Cut(line, "#")
+// entryOf is the entry of a line of world or of world_sets, or empty: its first word, as Portage takes it.
+func entryOf(line string) string {
+	entry, _, _ := strings.Cut(config.WithoutComment(line), " ")
 
-	return strings.TrimSpace(text)
+	return entry
 }
 
 func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
@@ -178,7 +178,7 @@ func (c *checker) checkLines(ctx context.Context, name string, lines []string) {
 			return
 		}
 
-		text := withoutComment(line)
+		text := entryOf(line)
 		if text == "" {
 			continue
 		}

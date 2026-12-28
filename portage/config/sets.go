@@ -161,7 +161,13 @@ func readSetFile(root *fsroot.Root, name string) ([]line, error) {
 		return nil, fmt.Errorf("read package set: %w", err)
 	}
 
-	return readLines(root, name), nil
+	lines := readLines(root, name)
+	for index := range lines {
+		// Portage takes the first word of a line for the entry, and leaves the rest aside.
+		lines[index].text, _, _ = strings.Cut(lines[index].text, " ")
+	}
+
+	return lines, nil
 }
 
 // Selected are the atoms and set names that the file name of root lists, as WorldFile and WorldSetsFile do, read
