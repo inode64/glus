@@ -1,6 +1,7 @@
 package systemd2croncmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -99,35 +100,53 @@ func (t *table) text(job *task) (string, error) {
 func (t *table) assignments(job *task, variables map[string]string) []string {
 	var lines []string
 
-	set := func(name, value string) { lines = append(lines, name+`="`+value+`"`) }
+	// cronie does not run a job that cannot start in its HOME.
+	away := t.cron == crontab.Cronie && job.homeless
+	if away {
+		variables[crontab.HomeVariable] = cmp.Or(variables[crontab.HomeVariable], job.home)
+
+		lines = append(lines, setting(crontab.HomeVariable, "/"))
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		if away && name == crontab.HomeVariable {
+			continue
+		}
+
 		if value := variables[name]; plainValue.MatchString(value) {
 			// The shell of the table runs the script of the job alone.
 			if name != crontab.ShellVariable || t.ownShell(job) {
-				set(name, value)
+				lines = append(lines, setting(name, value))
 			}
 
 			delete(variables, name)
 		}
 	}
 
+	return append(lines, t.options(job)...)
+}
+
+// setting is the line of a table that sets a variable.
+func setting(name, value string) string { return name + `="` + value + `"` }
+
+// options are the lines that set the variables with which the table tells when and how the job runs.
+func (t *table) options(job *task) []string {
+	var lines []string
+
 	if zone := job.schedules[0].Zone; zone != "" && t.cron != crontab.Vixie {
-		set(crontab.ZoneVariable, zone)
+		lines = append(lines, setting(crontab.ZoneVariable, zone))
 	}
 
 	if t.waits(job) {
-		set(crontab.DelayVariable, strconv.Itoa(int(job.delay/time.Minute)))
+		lines = append(lines, setting(crontab.DelayVariable, strconv.Itoa(int(job.delay/time.Minute))))
 	}
 
-	if t.cron == crontab.SystemdCron {
-		if job.catchUp {
-			set("PERSISTENT", yes)
-		}
+	if t.cron == crontab.SystemdCron && job.catchUp {
+		lines = append(lines, setting("PERSISTENT", yes))
+	}
 
-		if job.mail == crontab.MailFailure {
-			set("CRON_MAIL_SUCCESS", "never")
-		}
+	if t.cron == crontab.SystemdCron && job.mail == crontab.MailFailure {
+		lines = append(lines, setting("CRON_MAIL_SUCCESS", "never"))
 	}
 
 	return lines
@@ -321,14 +340,14 @@ func (t *table) command(job *task, schedule crontab.Schedule, variables map[stri
 		steps = append(steps, "renice -n "+strconv.Itoa(job.nice)+" -p $$ > /dev/null")
 	}
 
+	if t.cron == crontab.Fcron && schedule.Zone != "" && job.variables["TZ"] == "" {
+		// fcron gives the zone of the times to the job.
+		steps = append(steps, "unset TZ")
+	}
+
 	steps = append(steps, t.exports(job, variables)...)
 	steps = append(steps, job.before...)
-
-	// fcron starts in the home that any table of the system sets.
-	if start := job.variables[crontab.HomeVariable]; t.cron == crontab.Fcron ||
-		job.dir != start && (start != "" || job.dir != job.home) {
-		steps = append(steps, "cd "+cli.ShellWord(job.dir)+job.unlessThere)
-	}
+	steps = append(steps, t.enter(job)...)
 
 	text := job.command
 	if t.ownShell(job) {
@@ -336,6 +355,17 @@ func (t *table) command(job *task, schedule crontab.Schedule, variables map[stri
 	}
 
 	return strings.Join(append(steps, text), "; ")
+}
+
+// enter takes the job to its directory, unless the cron starts it there: fcron starts it in the home that any table of
+// the system sets, and dcron in that of root.
+func (t *table) enter(job *task) []string {
+	home := cmp.Or(job.variables[crontab.HomeVariable], job.home)
+	if t.variables && !job.homeless && job.dir == home {
+		return nil
+	}
+
+	return []string{"cd " + cli.ShellWord(job.dir) + job.unlessThere}
 }
 
 // dayTest ends the command on the other days of the week.

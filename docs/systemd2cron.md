@@ -82,10 +82,11 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
 * for cronie, a command with a backslash before a `%`, where it would end;
 * a service that would not be the same without systemd, as with `DynamicUser=`,
   `LoadCredential=`, `StateDirectory=`, `ExecStopPost=`, an input, or a condition
-  other than `ConditionPathExists=`;
+  other than `ConditionPathExists=`, or one with a `|`;
 * a group that is not the one of the user, and files that the user of the job may
   not read or write, since systemd opens them as root;
-* a file of `EnvironmentFile=` that a shell reads in another way;
+* a file of `EnvironmentFile=` that a shell reads in another way, or a pattern of
+  several;
 * a table of `/etc/cron.d` with the name of the timer that glus did not write;
 * a timer that a package starts with a link in `/usr/lib/systemd/system`, as those
   of `timers.target.wants`: link the same name to `/dev/null` in `/etc/systemd/system`;

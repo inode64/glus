@@ -61,8 +61,12 @@ func newFixture(t *testing.T, cron, timer, service string) *fixture {
 		},
 	}
 
-	vdbtest.Dir(t, dir, initsys.SystemdBooted)
+	for _, name := range []string{initsys.SystemdBooted, "/root", "/srv/web"} {
+		vdbtest.Dir(t, dir, name)
+	}
+
 	vdbtest.File(t, dir, "/etc/passwd", "root:x:0:0::/root:/bin/sh\nweb:x:80:80::/srv/web:/bin/false\n")
+	vdbtest.File(t, dir, "/etc/group", "root:x:0:\nweb:x:80:\n")
 
 	suffix := ".service"
 	if cron == crontab.SystemdCron {
@@ -156,7 +160,7 @@ func TestTableOfEachCron(t *testing.T) {
 		crontab.Vixie: variables + `10 2 * * * web sleep "$(shuf -n 1 -i 0-120)"; renice -n 5 -p $$ > /dev/null; ` +
 			escaped + "\n",
 		crontab.Dcron: "10 2 * * * su -s /bin/sh -c " + cli.ShellWord(`sleep "$(shuf -n 1 -i 0-120)"; `+
-			"renice -n 5 -p $$ > /dev/null; "+steps+runs) + " web\n",
+			"renice -n 5 -p $$ > /dev/null; "+steps+"cd /srv/web || exit; "+runs) + " web\n",
 		crontab.SystemdCron: variables + "RANDOM_DELAY=\"2\"\nPERSISTENT=\"yes\"\nCRON_MAIL_SUCCESS=\"never\"\n" +
 			"10 2 * * * web renice -n 5 -p $$ > /dev/null; " + escaped + "\n",
 	} {
@@ -288,7 +292,7 @@ func TestCommandOfTheService(t *testing.T) {
 	for service, want := range map[string]string{
 		plain:                              start + "/opt/backup.sh",
 		"WorkingDirectory=/srv\n" + plain:  "cd /srv || exit; /opt/backup.sh",
-		"WorkingDirectory=-/srv\n" + plain: "cd /srv; /opt/backup.sh",
+		"WorkingDirectory=-/srv\n" + plain: "cd /srv 2> /dev/null || cd /; /opt/backup.sh",
 		"WorkingDirectory=~\n" + plain:     "/opt/backup.sh",
 		"WorkingDirectory=-/srv\nEnvironment=HOME=/srv\n" + plain:         "/opt/backup.sh",
 		"WorkingDirectory=~\nEnvironment=HOME=/srv\n" + plain:             "cd /root || exit; /opt/backup.sh",
@@ -899,4 +903,137 @@ func readBack(t *testing.T, fix *fixture, cron string) []crontab.Schedule {
 	}
 
 	return schedules
+}
+
+// cronie ends a job without a word to its user when it cannot enter its HOME.
+func TestHomeThatIsNotThere(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, outOfWay+"\n"+plain)
+	vdbtest.File(t, fix.dir, "/etc/passwd", "root:x:0:0::/root:/bin/sh\nweb:x:80:80::/dev/null:/bin/false\n")
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup), "\nHOME=\"/\"\n", " export HOME=/dev/null; cd / || exit; /opt/backup.sh\n")
+}
+
+// dcron starts the jobs of every user in the home of root.
+func TestDirectoryOfDcron(t *testing.T) {
+	t.Parallel()
+
+	for service, want := range map[string]string{
+		"User=web\nWorkingDirectory=~\n" + plain:                 "cd /srv/web || exit; /opt/backup.sh",
+		"Environment=HOME=/srv\nWorkingDirectory=/srv\n" + plain: "cd /srv || exit; /opt/backup.sh",
+	} {
+		fix := newFixture(t, crontab.Dcron, nightly, service)
+		fix.convert(t, cli.ExitOK)
+		contains(t, fix.text(t, backup), want)
+	}
+}
+
+// The errors go where the output goes, unless the service sends them elsewhere.
+func TestErrorsWithTheOutput(t *testing.T) {
+	t.Parallel()
+
+	for service, want := range map[string]string{
+		"StandardOutput=append:/a\nStandardError=inherit\n":       "exec >> /a 2>&1; ",
+		"StandardOutput=null\nStandardError=inherit\n":            "exec > /dev/null 2>&1; ",
+		"StandardOutput=file:/a\nStandardError=file:/a\n":         "exec > /a 2>&1; ",
+		"StandardOutput=truncate:/a\nStandardError=truncate:/a\n": "exec > /a 2>&1; ",
+	} {
+		fix := newFixture(t, crontab.Vixie, nightly, service+plain)
+		fix.convert(t, cli.ExitOK)
+		contains(t, fix.text(t, backup), want)
+	}
+}
+
+// The specifiers of the user are those of the manager.
+func TestSpecifiersOfTheManager(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Vixie, nightly, outOfWay+"\nExecStart=/bin/a %u %h")
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup), "; /bin/a root /root\n")
+}
+
+// A condition with a "|" is no path.
+func TestTriggeringCondition(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Vixie, nightly, plain+"\n[Unit]\nConditionPathExists=|/a\nConditionPathExists=|!/b")
+	contains(t, fix.convert(t, migration.ExitBlocked), "ConditionPathExists=|/a ")
+}
+
+// systemd takes the quotes of a variable that it splits in words, and does not look for files.
+func TestVariableWithQuotes(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Vixie, nightly, `Environment="OPTS=--name 'a b' *.tmp"`+"\nExecStart=/bin/a $OPTS")
+	contains(t, fix.convert(t, migration.ExitBlocked), "OPTS")
+}
+
+// The group that cron gives is the one of the user in passwd.
+func TestGroupOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	for group, want := range map[string]int{"nogroup": cli.ExitOK, "33": cli.ExitOK, "web": migration.ExitBlocked} {
+		fix := newFixture(t, crontab.Vixie, nightly, outOfWay+"\nGroup="+group+"\n"+plain)
+		vdbtest.File(t, fix.dir, "/etc/passwd", "web:x:80:33::/srv/web:/bin/false\n")
+		vdbtest.File(t, fix.dir, "/etc/group", "nogroup:x:33:\nweb:x:80:\n")
+		fix.convert(t, want)
+	}
+}
+
+// An invalid name ends the shell of the job.
+func TestNameThatIsNoVariable(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Dcron, nightly, "Environment=A-B=1 C=2\n"+plain)
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup), "10 2 * * * export C=2 PATH=")
+}
+
+// Files of variables that glus does not find or that the job cannot reach.
+func TestVariablesOutOfReach(t *testing.T) {
+	t.Parallel()
+
+	for _, service := range []string{
+		"EnvironmentFile=-/etc/vars.d/*.env\n",
+		outOfWay + "\nEnvironmentFile=-/etc/private/vars\n",
+	} {
+		fix := newFixture(t, crontab.Vixie, nightly, service+plain)
+		vdbtest.File(t, fix.dir, "/etc/vars.d/a.env", "A=1\n")
+
+		err := os.Mkdir(filepath.Join(fix.dir, "etc", "private"), 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.File(t, fix.dir, "/etc/private/vars", "A=1\n")
+
+		contains(t, fix.convert(t, migration.ExitBlocked), "EnvironmentFile=")
+	}
+}
+
+// fcron gives the time zone of the times to the job.
+func TestZoneOfTheJob(t *testing.T) {
+	t.Parallel()
+
+	for service, want := range map[string]string{
+		plain:                                    "root unset TZ; export HOME=/root PATH=",
+		"Environment=TZ=Europe/Madrid\n" + plain: "root export HOME=/root PATH=" + servicePath + " TZ=Europe/Madrid; ",
+	} {
+		fix := newFixture(t, crontab.Fcron, "OnCalendar=03:00 UTC", service)
+		fix.convert(t, cli.ExitOK)
+		contains(t, fix.text(t, backup), want)
+	}
+}
+
+// systemd looks at the conditions before anything else of the job.
+func TestConditionsGoFirst(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Vixie, nightly, "EnvironmentFile=/etc/vars\nStandardOutput=truncate:/a\n"+plain+
+		"\n[Unit]\nConditionPathExists=/etc/vars")
+	vdbtest.File(t, fix.dir, "/etc/vars", "A=1\n")
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup), "root [ -e /etc/vars ] || exit 0; set -a; . /etc/vars; set +a; exec > /a 2>&1; ")
 }

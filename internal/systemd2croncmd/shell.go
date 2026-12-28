@@ -60,6 +60,13 @@ func (r *reading) shellLine(key string, words []string) string {
 
 	for index, text := range texts {
 		texts[index] = r.specifiers(key, text)
+
+		// The shell splits a variable at its blanks alone, and looks for the files that it names.
+		if !literal && wholeVariable.MatchString(texts[index]) &&
+			strings.ContainsAny(r.known(texts[index][1:]), "\"'\\*?[") {
+			r.fail(key, texts[index], errVariables)
+		}
+
 		line = append(line, shellWord(texts[index], literal))
 	}
 
@@ -192,10 +199,11 @@ func (r *reading) specifier(letter byte) (string, bool) {
 		return prefix, true
 	case 'i':
 		return instance, true
+	// Those of the user that runs systemd, whatever User= says.
 	case 'u':
-		return r.user, true
+		return crontab.Administrator, true
 	case 'h':
-		return r.home, r.home != ""
+		return "/root", true
 	case 't':
 		return "/run", true
 	case 'S':

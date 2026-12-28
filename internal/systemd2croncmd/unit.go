@@ -1,6 +1,7 @@
 package systemd2croncmd
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path"
@@ -27,6 +28,7 @@ var (
 	errSpan      = errors.New("is no time that glus can follow")
 	errSpecifier = errors.New("has a % that glus does not know")
 	errVariables = errors.New("holds what a shell reads in another way than systemd")
+	errPattern   = errors.New("may be several files")
 
 	// timeSpan matches a number of a time, with its unit.
 	timeSpan = regexp.MustCompile(`^\s*(\d+)\s*([a-zA-Z]*)`)
@@ -36,9 +38,11 @@ var (
 	quotable = regexp.MustCompile(`\$\$|\$\{\w+\}|["\\$` + "`" + `]`)
 	// wholeVariable matches a word that is a variable, which systemd replaces with several words.
 	wholeVariable = regexp.MustCompile(`^\$[A-Za-z_]\w*$`)
+	// variableName matches the names that systemd takes.
+	variableName = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 	// assignmentLine matches the lines of a file of variables that a shell and systemd read alike.
 	assignmentLine = regexp.MustCompile(
-		`^\s*(#.*|[A-Za-z_]\w*=([\w@%+=:,./-]*|'[^']*'|"([^"\\$` + "`" + `]|\\["\\$` + "`" + `])*")\s*)?$`,
+		`^[ \t]*(#.*|[A-Za-z_]\w*=([\w@%+=:,./-]*|'[^']*'|"([^"\\$` + "`" + `]|\\["\\$` + "`" + `])*")[ \t]*)?$`,
 	)
 )
 
@@ -63,6 +67,8 @@ type task struct {
 	nice          int
 	mail          crontab.Mail
 	catchUp       bool
+	// homeless tells that the directory of HOME is not there.
+	homeless bool
 }
 
 // reading makes a task out of the units of a timer.
@@ -99,6 +105,7 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 			nice:        0,
 			mail:        crontab.MailFailure,
 			catchUp:     false,
+			homeless:    false,
 			lost:        nil,
 			problems:    nil,
 		},
@@ -121,10 +128,11 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 	work.classify()
 	work.times()
 	work.account()
+	// systemd looks at the conditions before it reads any file.
+	work.conditions()
 	work.environment()
 	work.priorities()
 	work.output()
-	work.conditions()
 	work.commands()
 
 	slices.Sort(work.lost)
@@ -368,20 +376,37 @@ func (r *reading) account() {
 		r.user = crontab.Administrator
 	}
 
-	r.home = homeOf(r.root, r.user)
-	if r.home == "" {
+	const (
+		idField    = 2
+		groupField = 3
+		homeField  = 5
+	)
+
+	user := accountOf(r.root, "/etc/passwd", r.user)
+	if len(user) > homeField {
+		r.home = user[homeField]
+	} else {
+		r.home, user = "", make([]string, homeField)
 		r.refuse("runs as " + r.user + ", which is no name of a user of the system")
 	}
 
-	if group := r.service.Last("Service.Group"); group != "" && group != r.user {
-		r.refuse("Group=" + group + " is not the group that cron gives to " + r.user)
+	if group := r.service.Last("Service.Group"); group != "" {
+		number := group
+		if fields := accountOf(r.root, "/etc/group", group); len(fields) > idField {
+			number = fields[idField]
+		}
+
+		if number != user[groupField] {
+			r.refuse("Group=" + group + " is not the group that cron gives to " + r.user)
+		}
 	}
 
 	dir, optional := strings.CutPrefix(r.service.Last("Service.WorkingDirectory"), "-")
 	r.dir = r.specifiers("WorkingDirectory", dir)
 
-	if !optional {
-		r.unlessThere = " || exit"
+	r.unlessThere = " || exit"
+	if optional {
+		r.unlessThere = " 2> /dev/null || cd /"
 	}
 
 	switch r.dir {
@@ -392,23 +417,21 @@ func (r *reading) account() {
 	}
 }
 
-// homeOf is the home of the user, or empty when the system does not have that user.
-func homeOf(root *fsroot.Root, user string) string {
-	const homeField = 5
-
-	content, err := root.ReadFile("/etc/passwd")
+// accountOf holds the fields of name in the file, which is /etc/passwd or /etc/group, or none.
+func accountOf(root *fsroot.Root, file, name string) []string {
+	content, err := root.ReadFile(file)
 	if err != nil {
-		return ""
+		return nil
 	}
 
 	for line := range strings.Lines(string(content)) {
 		fields := strings.Split(line, ":")
-		if fields[0] == user && len(fields) > homeField {
-			return fields[homeField]
+		if fields[0] == name {
+			return fields
 		}
 	}
 
-	return ""
+	return nil
 }
 
 // environment reads the variables of the service, and the files that hold more of them, which a shell reads when the
@@ -421,9 +444,17 @@ func (r *reading) environment() {
 		r.fail("Environment", value, err)
 
 		for _, word := range slices.Concat(commands...) {
-			name, text, _ := strings.Cut(r.specifiers("Environment", word), "=")
-			r.variables[name] = text
+			// systemd ignores any other one, and a shell ends at it.
+			name, text, sets := strings.Cut(r.specifiers("Environment", word), "=")
+			if sets && variableName.MatchString(name) {
+				r.variables[name] = text
+			}
 		}
+	}
+
+	info, err := r.root.Stat(cmp.Or(r.variables[crontab.HomeVariable], r.home, "/"))
+	if err != nil || !info.IsDir() {
+		r.homeless = true
 	}
 
 	if value, set := r.variables[crontab.MailVariable]; set && value == "" {
@@ -445,6 +476,14 @@ func (r *reading) environment() {
 
 // shellReads tells whether a shell of the user of the job reads the file of variables as systemd does.
 func (r *reading) shellReads(file string, optional bool) error {
+	if strings.ContainsAny(file, "*?[") {
+		return errPattern
+	}
+
+	if !r.reaches(file) {
+		return fmt.Errorf("may be out of the reach of %s: %w", r.user, errVariables)
+	}
+
 	info, err := r.root.Stat(file)
 	if err != nil {
 		if optional {
@@ -471,6 +510,22 @@ func (r *reading) shellReads(file string, optional bool) error {
 	}
 
 	return nil
+}
+
+// reaches tells whether everyone may enter the directories above the file, as the user of the job has to.
+func (r *reading) reaches(file string) bool {
+	const others = 0o001
+
+	for dir := file; r.user != crontab.Administrator && dir != "/" && dir != "."; {
+		dir = path.Dir(dir)
+
+		info, err := r.root.Stat(dir)
+		if err == nil && info.Mode().Perm()&others == 0 {
+			return false
+		}
+	}
+
+	return true
 }
 
 // priorities reads those of the service, and the permissions of the files that it makes.
@@ -517,7 +572,8 @@ func (r *reading) output() {
 	output, known := r.redirection("StandardOutput", ">")
 	failures, alsoKnown := r.redirection("StandardError", "2>")
 
-	if output != "" && r.service.Last("Service.StandardError") == "" {
+	sent := r.service.Last("Service.StandardError")
+	if output != "" && slices.Contains([]string{"", "inherit", r.service.Last("Service.StandardOutput")}, sent) {
 		failures = "2>&1"
 	}
 
@@ -525,8 +581,7 @@ func (r *reading) output() {
 		return
 	}
 
-	if (strings.Contains(output, "/") || strings.Contains(failures, "/")) && r.user != crontab.Administrator &&
-		strings.TrimLeft(output+failures, "2> ") != "/dev/null2>&1" {
+	if strings.Contains(strings.ReplaceAll(output+failures, " /dev/null", ""), "/") && r.user != crontab.Administrator {
 		r.refuse("StandardOutput= or StandardError= is a file that " + r.user + " may not write")
 	}
 
@@ -560,12 +615,7 @@ func (r *reading) redirection(name, operator string) (string, bool) {
 func (r *reading) conditions() {
 	for _, settings := range []unitfile.Settings{r.timer, r.service} {
 		for _, value := range settings["Unit.ConditionPathExists"] {
-			file, absent := strings.CutPrefix(r.specifiers("ConditionPathExists", value), "!")
-			if absent {
-				r.before = append(r.before, "[ ! -e "+cli.ShellWord(file)+" ] || exit 0")
-			} else {
-				r.before = append(r.before, "[ -e "+cli.ShellWord(file)+" ] || exit 0")
-			}
+			r.pathExists(value)
 		}
 
 		for key := range settings {
@@ -580,4 +630,23 @@ func (r *reading) conditions() {
 			}
 		}
 	}
+}
+
+// pathExists turns the condition of value on a path into a test.
+func (r *reading) pathExists(value string) {
+	if strings.HasPrefix(value, "|") {
+		r.refuse("ConditionPathExists=" + value + " is one of several conditions, of which one is enough")
+	}
+
+	file, absent := strings.CutPrefix(r.specifiers("ConditionPathExists", value), "!")
+	if !r.reaches(file) {
+		r.refuse("ConditionPathExists=" + value + " is out of the reach of " + r.user)
+	}
+
+	test := "[ -e "
+	if absent {
+		test = "[ ! -e "
+	}
+
+	r.before = append(r.before, test+cli.ShellWord(file)+" ] || exit 0")
 }
