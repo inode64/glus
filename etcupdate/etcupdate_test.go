@@ -673,3 +673,30 @@ func TestReplaceThroughDanglingLink(t *testing.T) {
 		t.Errorf("the target of the link holds %q, %v", content, err)
 	}
 }
+
+// A package went from ucf to a conffile of dpkg, or an old update was never reviewed: the newest update is the one
+// with the latest time, and not the last by name, as the names of Portage are numbered and those of dpkg and ucf not.
+func TestTheNewestUpdateOfDpkgIsTheLatest(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, aConf, aLine)
+
+	written := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	for index, name := range []string{aConf + ".ucf-dist", aConf + ".dpkg-dist"} {
+		vdbtest.File(t, dir, name, newLine)
+
+		at := written.AddDate(index, 0, 0)
+
+		err := os.Chtimes(filepath.Join(dir, name), at, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	update := find(t, etcupdate.NewDpkg(vdbtest.Root(t, dir), nil))[aConf]
+	if update.New != aConf+".dpkg-dist" || !slices.Equal(update.Older, []string{aConf + ".ucf-dist"}) {
+		t.Errorf("the newest is %s, and %q go with it", update.New, update.Older)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
@@ -37,7 +38,7 @@ type Update struct {
 	NewInfo fs.FileInfo
 	// Live is the current file, within the tree.
 	Live string
-	// New is the newest update next to Live: ._cfgNNNN_NAME, or the last by name of those of dpkg and ucf.
+	// New is the newest update next to Live: the last ._cfgNNNN_NAME, or the latest of those of dpkg and ucf.
 	New string
 	// Older are the updates that New supersedes, which go with it.
 	Older []string
@@ -51,11 +52,13 @@ type Updater struct {
 	updates func(name string) (string, bool)
 	protect []string
 	mask    []string
+	// dated tells that the times of the updates of a file order them, and not their names.
+	dated bool
 }
 
 // New returns an Updater for the tree at root, whose CONFIG_PROTECT and CONFIG_PROTECT_MASK are protect and mask.
 func New(root *fsroot.Root, protect, mask []string) *Updater {
-	return &Updater{root: root, updates: liveName, protect: protect, mask: mask}
+	return &Updater{root: root, updates: liveName, protect: protect, mask: mask, dated: false}
 }
 
 // NewDpkg returns an Updater for the tree at root of Debian or Ubuntu, whose packages are those that dpkg knows of.
@@ -67,7 +70,7 @@ func NewDpkg(root *fsroot.Root, packages []dpkg.Package) *Updater {
 	unpacked := !slices.ContainsFunc(packages, dpkg.Package.Unfinished)
 
 	return &Updater{
-		root: root, protect: []string{"/etc"}, mask: nil,
+		root: root, protect: []string{"/etc"}, mask: nil, dated: true,
 		updates: func(name string) (string, bool) {
 			if !rules.PendingDpkgUpdate(name) || !unpacked && strings.HasSuffix(name, dpkgUnpacked) {
 				return "", false
@@ -186,8 +189,15 @@ func (u *Updater) walk(ctx context.Context, dir string, pending map[string][]str
 	}
 }
 
-// describe makes the Update of live from its updates, sorted from the oldest.
+// describe makes the Update of live from its updates, sorted by name.
 func (u *Updater) describe(live string, updates []string) (Update, error) {
+	if u.dated {
+		err := u.sortByTime(updates)
+		if err != nil {
+			return Update{}, err
+		}
+	}
+
 	newest := updates[len(updates)-1]
 
 	newInfo, err := u.root.Lstat(newest)
@@ -212,6 +222,24 @@ func (u *Updater) describe(live string, updates []string) (Update, error) {
 		LiveInfo: liveInfo, NewInfo: newInfo, Live: live, New: newest, Older: updates[:len(updates)-1],
 		Masked: u.masked(live),
 	}, nil
+}
+
+// sortByTime sorts updates from the oldest.
+func (u *Updater) sortByTime(updates []string) error {
+	times := map[string]time.Time{}
+
+	for _, name := range updates {
+		info, err := u.root.Lstat(name)
+		if err != nil {
+			return err
+		}
+
+		times[name] = info.ModTime()
+	}
+
+	slices.SortStableFunc(updates, func(left, right string) int { return times[left].Compare(times[right]) })
+
+	return nil
 }
 
 // masked tells whether CONFIG_PROTECT_MASK covers name at least as closely as CONFIG_PROTECT, as Portage decides.

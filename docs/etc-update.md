@@ -111,7 +111,9 @@ the review tells what each side is, and `a` or `d` decides.
   `/dev/null` to keep a file out, is left alone with its update: discard it, or
   change the link first.
 * When a file has several updates, the newest counts and the older ones go with
-  it once it is accepted, merged or discarded, as in `dispatch-conf`.
+  it once it is accepted, merged or discarded, as in `dispatch-conf`. Portage
+  numbers its updates; of those of dpkg and ucf, it is the one with the latest
+  modification time.
 
 ## What is searched
 
