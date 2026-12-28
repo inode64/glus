@@ -76,7 +76,7 @@ func Estimate(root *fsroot.Root, versions []atom.CPV) (Forecast, error) {
 		}
 	}
 
-	return forecast(log.Actions, targets), nil
+	return Total(queueOf(log.Actions, targets)), nil
 }
 
 // Follow tells what emerge does for a command that began at since, from the emerge log of root and the builds that
@@ -149,25 +149,6 @@ func left(listed []Merge, running map[string]runningReport, begun map[string]boo
 	}
 
 	return append(merging, waiting...), Total(waiting)
-}
-
-// forecast adds up how long merging each of targets is expected to take, from actions.
-func forecast(actions []emergelog.Action, targets []target) Forecast {
-	total := Forecast{Total: 0, Known: 0, Packages: len(targets)}
-	if len(targets) == 0 {
-		return total
-	}
-
-	merges := mergesOf(actions, targets)
-
-	for _, wanted := range targets {
-		if predicted := predict(merges[wanted.dep.CP()], wanted); predicted.missing == "" {
-			total.Total += predicted.estimate.typical
-			total.Known++
-		}
-	}
-
-	return total
 }
 
 // mergesOf are the merges of the package of each of targets, by its name, in the order of actions. The callers use
