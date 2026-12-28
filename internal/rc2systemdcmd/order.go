@@ -16,6 +16,9 @@ const (
 	orderWants    = "Wants="
 	// needKey and provideKey are what OpenRC calls the services that one needs, and the names that it answers to.
 	needKey    = "need"
+	wantKey    = "want"
+	useKey     = "use"
+	afterKey   = "after"
 	provideKey = "provide"
 	beforeKey  = "before"
 )
@@ -132,9 +135,9 @@ func (s *system) orderLines(key, name string) []string {
 	switch key {
 	case needKey:
 		return []string{orderRequires + unit, orderAfter + unit}
-	case "want", "use":
+	case wantKey, useKey:
 		return []string{orderWants + unit, orderAfter + unit}
-	case "after":
+	case afterKey:
 		return []string{orderAfter + unit}
 	case beforeKey:
 		return []string{orderBefore + unit}

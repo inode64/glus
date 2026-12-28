@@ -545,3 +545,62 @@ func TestTheClockFollowsOpenRC(t *testing.T) {
 		}
 	}
 }
+
+// OpenRC starts what a service wants, in a runlevel or not.
+func TestAServiceThatAnotherWantsIsEnabled(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.install(t, "net-misc/queue-1.0", "", initsys.Scripts+"/queue", unitsDir+"queue.service")
+	fix.tree.File(openRCStarted+"/queue", "")
+	fix.tree.File(openRCTree, "depinfo_1_service='broker'\ndepinfo_2_service='bridge'\n"+
+		"depinfo_2_ineed_0='broker'\ndepinfo_2_iwant_0='queue'\ndepinfo_3_service='queue'\n")
+
+	status, stdout, stderr := fix.run(t)
+	if status != 0 {
+		t.Fatalf("status %d\n%s\n%s", status, stdout, stderr)
+	}
+
+	_, err := fix.tree.Root().Lstat(wants + "queue.service")
+	if err != nil {
+		t.Errorf("queue, which bridge wants, does not start: %v\n%s", err, stdout)
+	}
+}
+
+// The order of a bridge comes from depend_br0, or from the old name of the setting, which OpenRC still reads.
+func TestABridgeWaitsForItsPorts(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/net.br0", "net.lo")
+	fix.start(t, "default", "net.br0")
+	fix.tree.File("/etc/conf.d/net", "bridge_br0=\"eth0\"\nrc_need_br0=\"net.eth0\"\n")
+	fix.tree.File(openRCTree, "depinfo_1_service='net.eth0'\ndepinfo_1_iprovide_0='net'\n"+
+		"depinfo_2_service='net.br0'\ndepinfo_2_ineed_0='net.eth0'\ndepinfo_2_iprovide_0='net'\n")
+
+	got := fix.settings(t)["/etc/systemd/system/net@br0.service.d/openrc.conf"].content
+	if !strings.Contains(got, "After=net@eth0.service") {
+		t.Errorf("the bridge does not wait for its port:\n%s", got)
+	}
+}
+
+// Nothing orders the bridge in OpenRC, where udev has found every device by then.
+func TestABridgeWaitsForTheDevicesOfItsPorts(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	vdbtest.Link(t, fix.tree.Dir, initsys.Scripts+"/net.br0", "net.lo")
+	fix.start(t, "default", "net.br0")
+	fix.tree.File("/etc/conf.d/net", "bridge_br0=\"eth0\"\n")
+	vdbtest.Dir(t, fix.tree.Dir, "/sys/devices/pci0/net/eth0")
+	vdbtest.Dir(t, fix.tree.Dir, "/sys/devices/pci0/net/eth0/device")
+	vdbtest.Link(t, fix.tree.Dir, "/sys/class/net/eth0", "/sys/devices/pci0/net/eth0")
+	vdbtest.Dir(t, fix.tree.Dir, "/sys/devices/virtual/net/br0")
+	vdbtest.Link(t, fix.tree.Dir, "/sys/devices/virtual/net/br0/lower_eth0", "/sys/devices/pci0/net/eth0")
+	vdbtest.Link(t, fix.tree.Dir, "/sys/class/net/br0", "/sys/devices/virtual/net/br0")
+
+	got := fix.settings(t)["/etc/systemd/system/net@br0.service.d/openrc.conf"].content
+	if !strings.Contains(got, "sys-subsystem-net-devices-eth0.device") {
+		t.Errorf("the bridge does not wait for the device of its port:\n%s", got)
+	}
+}

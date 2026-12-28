@@ -292,7 +292,7 @@ func (s *system) arrangeByScript(order *graph, item *service) {
 		return
 	}
 
-	for _, key := range []string{needKey, "want", "use", "after", beforeKey} {
+	for _, key := range []string{needKey, wantKey, useKey, afterKey, beforeKey} {
 		for _, other := range s.tree.related[item.name][key] {
 			// OpenRC tells the order of two services on both of them.
 			if key == beforeKey && s.isArranged(other) {

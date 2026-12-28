@@ -193,7 +193,8 @@ func needed(root *fsroot.Root, enabled []string, related tree) map[string]string
 	found := map[string]string{}
 
 	for pending := slices.Clone(enabled); len(pending) > 0; pending = pending[1:] {
-		for _, need := range related.related[pending[0]][needKey] {
+		wanted := related.related[pending[0]]
+		for _, need := range slices.Concat(wanted[needKey], wanted[wantKey]) {
 			for _, name := range append([]string{need}, related.providers[need]...) {
 				if found[name] == "" && slices.Contains(active, name) && !slices.Contains(enabled, name) {
 					found[name] = pending[0]

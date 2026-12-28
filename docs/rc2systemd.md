@@ -40,7 +40,7 @@ or of the BMC: the system may start without its network.
    them.
 2. Enables the units of the services that OpenRC starts: those in the runlevels
    `sysinit`, `boot` and `default`, with the runlevels stacked on them, and
-   those that run because one of them needs them. It makes the links of the
+   those that run because one of them needs or wants them. It makes the links of the
    `[Install]` section of each unit, as `systemctl enable` does.
    For a service without a unit, glus writes one from its script, as told
    [below](#units-that-glus-writes).
@@ -60,7 +60,9 @@ or of the BMC: the system may start without its network.
 
 The interfaces of `netifrc` stay with it: `net.eth0` becomes `net@eth0.service`
 and still reads `/etc/conf.d/net`. A drop-in, `openrc.conf`, gives each one the
-order that OpenRC gave it, with its `rc_net_*_need` and the like.
+order that OpenRC gave it, with its `rc_net_*_need`, its `depend_*` functions and
+the like. Each one also waits for its device, and a bridge, a bond or a VLAN for
+those of the interfaces below it.
 
 For `go2rtc`, the OpenRC script uses the service name when it has no instance
 suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use

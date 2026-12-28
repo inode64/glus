@@ -485,18 +485,12 @@ func (s *system) interfaces() ([]setting, error) {
 
 // interfaceOrder is the drop-in of the unit of the interface called name.
 func (s *system) interfaceOrder(name string) string {
-	lines := []string{
+	lines := append([]string{
 		written + ", from " + path.Join(initsys.Settings, netifrc) + ".",
 		"[Unit]",
 		"After=network-pre.target",
-	}
+	}, s.interfacesBelow(name)...)
 	network := []string{"Wants=network.target", "Before=network.target network-online.target"}
-
-	_, err := s.root.Lstat(path.Join("/sys/class/net", name, "device"))
-	if err == nil {
-		device := "sys-subsystem-net-devices-" + unitfile.Escaped(name) + ".device"
-		lines = append(lines, "Wants="+device, "After="+device)
-	}
 
 	for _, match := range s.ordering(netPrefix + name) {
 		if match.key == provideKey && strings.Contains(match.names, "!net") {
@@ -506,9 +500,62 @@ func (s *system) interfaceOrder(name string) string {
 		}
 
 		for word := range strings.FieldsSeq(match.names) {
-			lines = append(lines, s.orderLines(match.key, word)...)
+			for _, line := range s.orderLines(match.key, word) {
+				if !slices.Contains(lines, line) {
+					lines = append(lines, line)
+				}
+			}
 		}
 	}
 
 	return strings.Join(slices.Concat(lines, network), "\n") + "\n"
+}
+
+// interfacesBelow order the interface called name after its devices and after the interfaces that OpenRC starts before
+// it. The settings may tell them by a function too, as depend_br0, which only OpenRC follows.
+func (s *system) interfacesBelow(name string) []string {
+	var lines []string
+
+	for _, below := range s.devices(name) {
+		device := "sys-subsystem-net-devices-" + unitfile.Escaped(below) + ".device"
+		lines = append(lines, "Wants="+device, "After="+device)
+	}
+
+	for _, key := range []string{needKey, wantKey, useKey, afterKey} {
+		for _, other := range s.tree.related[netPrefix+name][key] {
+			if strings.HasPrefix(other, netPrefix) {
+				lines = append(lines, s.orderLines(key, other)...)
+			}
+		}
+	}
+
+	return lines
+}
+
+// devices are those that the interface called name needs: its own, or those of the interfaces below a bridge, a bond
+// or a VLAN. OpenRC starts the network once udev has found them all.
+func (s *system) devices(name string) []string {
+	const below = "lower_"
+
+	dir := path.Join("/sys/class/net", name)
+
+	_, err := s.root.Lstat(path.Join(dir, "device"))
+	if err == nil {
+		return []string{name}
+	}
+
+	entries, err := s.root.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+
+	var found []string
+
+	for _, entry := range entries {
+		if lower, isBelow := strings.CutPrefix(entry.Name(), below); isBelow {
+			found = append(found, s.devices(lower)...)
+		}
+	}
+
+	return found
 }
