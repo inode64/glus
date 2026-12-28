@@ -28,7 +28,7 @@ const (
 	erpDir       = "/var/www/erp/htdocs"
 	pretendArg   = "--pretend"
 	configDirArg = "--config-dir"
-	occUpgrade   = "php occ upgrade"
+	occUpgrade   = "php occ upgrade || [ $? -eq 2 ]"
 	// maintenanceOff ends the maintenance mode that occ upgrade keeps when it found it on.
 	maintenanceOff = "php occ maintenance:mode --off"
 	stopCmd        = "rc-service listmonk stop"
@@ -247,7 +247,7 @@ func TestAFailedCommandStopsItsCopy(t *testing.T) {
 	}
 
 	for _, line := range []string{
-		"failed: nextcloud 31.0.9 in " + cloudDir + " → 32.0.6: php occ upgrade exited with 1\n",
+		"failed: nextcloud 31.0.9 in " + cloudDir + " → 32.0.6: " + occUpgrade + " exited with 1\n",
 		"failed: www-apps/listmonk-bin-6.2.0: emerge --ask=n --config =www-apps/listmonk-bin-6.2.0 exited with 1\n",
 	} {
 		if !strings.Contains(got.stdout, line) {
@@ -306,7 +306,7 @@ func TestAFailedUpgradeIsFinishedByTheNextRun(t *testing.T) {
 	got = runFixture(t.Context(), t, dir, failing, "nextcloud")
 
 	if got.status != cli.ExitFound || len(got.ran) != 1 || !strings.HasPrefix(got.ran[0], occUpgrade) ||
-		!strings.Contains(got.stdout, "failed: nextcloud 31.0.9 in "+cloudDir+" → 32.0.6: php occ upgrade exited") {
+		!strings.Contains(got.stdout, "failed: nextcloud 31.0.9 in "+cloudDir+" → 32.0.6: "+occUpgrade+" exited") {
 		t.Errorf("status %d, ran %v:\n%s", got.status, got.ran, got.stdout)
 	}
 }

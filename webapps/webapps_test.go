@@ -2,6 +2,7 @@ package webapps_test
 
 import (
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 	"github.com/inode64/glus/webapps"
 )
@@ -103,6 +105,40 @@ func TestShippedCommands(t *testing.T) {
 		if !slices.Equal(got.Commands, []string{want.command}) || got.Config || got.IfExists != want.ifExists ||
 			!slices.Equal(got.Services, want.services) {
 			t.Errorf("%s = %+v", want.pkg, got)
+		}
+	}
+}
+
+// occ upgrade exits with 2 when nothing needs an upgrade and the maintenance mode is on, which the definition turned
+// on: a revision of the package would leave the site in maintenance, in every run.
+func TestNextcloudWithNothingToUpgradeIsNoFailure(t *testing.T) {
+	t.Parallel()
+
+	definitions, err := webapps.Load(webapps.LoadOptions{Defaults: nil, ConfigDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	index := slices.IndexFunc(definitions, func(d webapps.Definition) bool { return d.Package == nextcloudPkg })
+	if index < 0 || len(definitions[index].After) == 0 {
+		t.Fatalf("no commands of %s after the upgrade", nextcloudPkg)
+	}
+
+	for status, want := range map[string]bool{"0": true, "2": true, "1": false, "5": false} {
+		dir := t.TempDir()
+		fakeprogram.Write(t, dir, "php", "exit "+status)
+
+		upgrade := exec.CommandContext(t.Context(), "/bin/sh")
+		upgrade.Env, upgrade.Stdin = []string{"PATH=" + dir}, strings.NewReader(definitions[index].After[0])
+
+		if got := upgrade.Run() == nil; got != want {
+			t.Errorf(
+				"occ upgrade that exits with %s: %q succeeds %t, want %t",
+				status,
+				definitions[index].After[0],
+				got,
+				want,
+			)
 		}
 	}
 }

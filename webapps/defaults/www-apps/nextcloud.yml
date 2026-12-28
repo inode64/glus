@@ -2,14 +2,16 @@
 # occ runs as the owner of config/config.php, as it demands. Maintenance mode
 # holds the requests while webapp-config replaces the files. occ upgrade leaves
 # on a maintenance mode that it found on: it is turned off once the upgrade
-# succeeds, and a failed upgrade stops the commands with it still on. The
-# database checks then add what the new version expects.
+# succeeds, and a failed upgrade stops the commands with it still on. With
+# nothing to upgrade, as after a revision of the package, occ upgrade exits
+# with 2 for the maintenance mode alone, which is no failure. The database
+# checks then add what the new version expects.
 step: major
 run_as_owner_of: config/config.php
 before:
   - php occ maintenance:mode --on
 after:
-  - php occ upgrade
+  - php occ upgrade || [ $? -eq 2 ]
   - php occ maintenance:mode --off
   - php occ db:add-missing-columns
   - php occ db:add-missing-indices

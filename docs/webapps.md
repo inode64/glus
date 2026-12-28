@@ -115,7 +115,7 @@ run_as_owner_of: config/config.php
 before:
   - php occ maintenance:mode --on
 after:
-  - php occ upgrade
+  - php occ upgrade || [ $? -eq 2 ]
   - php occ maintenance:mode --off
 ```
 
