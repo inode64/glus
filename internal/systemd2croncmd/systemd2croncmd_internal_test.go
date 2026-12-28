@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -1078,4 +1079,26 @@ func TestBlanksOfSystemdCron(t *testing.T) {
 	fix = newFixture(t, crontab.SystemdCron, nightly, "Environment=F=%%Y \"B= b\"\n"+plain)
 	fix.convert(t, cli.ExitOK)
 	contains(t, fix.text(t, backup+"-cron"), `root export B=' b' F=\%Y; cd / || exit; /opt/backup.sh`+"\n")
+}
+
+// TestFilesInTheHomeOfTheUser converts the timer of a user whose files are below a home that only that user may
+// enter, as those of Debian are.
+func TestFilesInTheHomeOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	const service = "User=web\nEnvironmentFile=/srv/web/env\n" + plain
+
+	fix := newFixture(t, crontab.Cronie, nightly+"\n[Unit]\nConditionPathExists=/srv/web/env", service)
+	vdbtest.File(t, fix.dir, "/etc/passwd",
+		"root:x:0:0::/root:/bin/sh\nweb:x:"+strconv.Itoa(os.Getuid())+":80::/srv/web:/bin/sh\n")
+	vdbtest.File(t, fix.dir, "/srv/web/env", "A=1\n")
+
+	for name, mode := range map[string]os.FileMode{"/srv/web/env": 0o644, "/srv/web": 0o700} {
+		err := os.Chmod(filepath.Join(fix.dir, name), mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fix.convert(t, cli.ExitOK)
 }

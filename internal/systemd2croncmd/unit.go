@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/inode64/glus/fsroot"
@@ -79,6 +81,8 @@ type reading struct {
 	timer, service unitfile.Settings
 	// name is that of the service, for its specifiers.
 	name string
+	// uid and gid are the numbers of the user of the job and of its group.
+	uid, gid string
 	// unwrapped tells that the shell of cron can run the script of the job, instead of another shell.
 	unwrapped bool
 }
@@ -86,7 +90,8 @@ type reading struct {
 // read makes a task of the timer.
 func read(root *fsroot.Root, timer unitfile.Unit) *task {
 	work := &reading{
-		root: root, timer: unitfile.ReadSettings(root, timer), service: nil, name: "", unwrapped: false,
+		root: root, timer: unitfile.ReadSettings(root, timer), service: nil, name: "",
+		uid: "", gid: "", unwrapped: false,
 		task: &task{
 			timer:       timer.Name,
 			file:        "",
@@ -390,13 +395,15 @@ func (r *reading) account() {
 		r.refuse("runs as " + r.user + ", which is no name of a user of the system")
 	}
 
+	r.uid, r.gid = user[idField], user[groupField]
+
 	if group := r.service.Last("Service.Group"); group != "" {
 		number := group
 		if fields := accountOf(r.root, "/etc/group", group); len(fields) > idField {
 			number = fields[idField]
 		}
 
-		if number != user[groupField] {
+		if number != r.gid {
 			r.refuse("Group=" + group + " is not the group that cron gives to " + r.user)
 		}
 	}
@@ -493,8 +500,8 @@ func (r *reading) shellReads(file string, optional bool) error {
 		return err
 	}
 
-	const others = 0o004
-	if r.user != crontab.Administrator && info.Mode().Perm()&others == 0 {
+	const read = 0o004
+	if !r.allows(info, read) {
 		return fmt.Errorf("may be out of the reach of %s: %w", r.user, errVariables)
 	}
 
@@ -512,20 +519,39 @@ func (r *reading) shellReads(file string, optional bool) error {
 	return nil
 }
 
-// reaches tells whether everyone may enter the directories above the file, as the user of the job has to.
+// reaches tells whether the user of the job may enter the directories above the file.
 func (r *reading) reaches(file string) bool {
-	const others = 0o001
+	const enter = 0o001
 
-	for dir := file; r.user != crontab.Administrator && dir != "/" && dir != "."; {
+	for dir := file; dir != "/" && dir != "."; {
 		dir = path.Dir(dir)
 
 		info, err := r.root.Stat(dir)
-		if err == nil && info.Mode().Perm()&others == 0 {
+		if err == nil && !r.allows(info, enter) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// allows tells whether the mode of a file gives the user of the job what the bit, one of the others, stands for. The
+// groups that only /etc/group tells of the user do not count.
+func (r *reading) allows(info fs.FileInfo, bit fs.FileMode) bool {
+	const ownerShift, groupShift = 6, 3
+
+	stat, isStat := info.Sys().(*syscall.Stat_t)
+
+	switch {
+	case r.user == crontab.Administrator:
+		return true
+	case isStat && strconv.FormatUint(uint64(stat.Uid), 10) == r.uid:
+		bit <<= ownerShift
+	case isStat && strconv.FormatUint(uint64(stat.Gid), 10) == r.gid:
+		bit <<= groupShift
+	}
+
+	return info.Mode().Perm()&bit != 0
 }
 
 // priorities reads those of the service, and the permissions of the files that it makes.
