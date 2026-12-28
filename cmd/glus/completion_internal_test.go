@@ -48,6 +48,8 @@ func TestCompletionReadsTheHelp(t *testing.T) {
 		{"completion ", "bash"},
 		{"completion bash ", "--help"},
 		{"mcp ", "--client --help --sudo"},
+		// Its help lists what it checks in lines that begin with a dash.
+		{"audit ", "--help --json --quick"},
 		{"update --col", "--color"},
 		{"update --color ", "auto false true"},
 		{"update --color=a", "--color=auto"},

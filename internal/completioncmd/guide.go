@@ -85,7 +85,7 @@ func readGuide(name, help string) *guide {
 
 		if synopsis, found := usageLine(text, name); found {
 			read.addUsage(strings.Fields(synopsis))
-		} else if trimmed != text && strings.HasPrefix(trimmed, "-") {
+		} else if trimmed != text && strings.HasPrefix(trimmed, "-") && !strings.HasPrefix(trimmed, "- ") {
 			// Two spaces come before what the option does.
 			signature, _, _ := strings.Cut(trimmed, "  ")
 			read.addOptions(strings.Fields(signature))
