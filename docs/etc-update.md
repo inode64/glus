@@ -30,8 +30,9 @@ merged /etc/ssh/sshd_config without review: only comments and blank lines change
   differ only in comments, blank lines and blanks at the end of lines. A
   comment is a line whose first character after blanks is `#`. A change of
   indentation, or of a comment at the end of a line, needs a review, and so
-  does a change of mode or owner: a file whose permissions were tightened by
-  hand is not opened up again without asking.
+  does a change of mode or owner, or an access control list (`setfacl`) that
+  the update does not have: a file whose permissions were changed by hand does
+  not lose them without asking.
 
 `--no-automerge` leaves them on the list, marked "needs no review", and
 `--preen` merges them and quits without a terminal, as `etc-update --preen`.
@@ -98,7 +99,8 @@ the review tells what each side is, and `a` or `d` decides.
   and a new run shows the new state.
 * An accepted update is renamed over the file, so it keeps the mode, owner and
   group that Portage gave it. A merged file keeps those of the current file, as
-  in `etc-update`, and the question says so when they differ.
+  in `etc-update`, and the question says so when they differ, and its access
+  control list.
 * Writes go through a new file renamed over the old one, so no reader sees a
   file half written.
 * Ctrl-C or a SIGTERM while the updates that need no review are merged leaves

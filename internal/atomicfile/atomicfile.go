@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // DefaultMode is the mode of a file written without a model, as Portage's own configuration files have.
@@ -17,8 +19,33 @@ const DefaultMode = 0o644
 // modeBits are the bits of a mode that chmod sets.
 const modeBits = fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky
 
+// accessList is the extended attribute where Linux keeps the access control list of a file.
+const accessList = "system.posix_acl_access"
+
+// AccessList is the access control list of the file name, as the kernel keeps it, or empty when it has none beyond its
+// mode. The mode of a file with a list shows, as the permissions of its group, the most that the list gives to anyone
+// but the owner and the others.
+func AccessList(name string) (string, error) {
+	size, err := unix.Lgetxattr(name, accessList, nil)
+
+	list := make([]byte, max(size, 0))
+	if err == nil && size > 0 {
+		size, err = unix.Lgetxattr(name, accessList, list)
+	}
+
+	switch {
+	case errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("read the access control list of %s: %w", name, err)
+	default:
+		return string(list[:size]), nil
+	}
+}
+
 // Write writes content to name through a new file of its directory renamed over it. The file gets the mode, owner
-// and group of like, or DefaultMode and those of the caller when like is nil.
+// and group of like, or DefaultMode and those of the caller when like is nil. When like is the file that it replaces,
+// it keeps the access control list too, without which the mode would give the group what the list gives to others.
 func Write(name string, content []byte, like fs.FileInfo) error {
 	mode, owner := fs.FileMode(DefaultMode), (*syscall.Stat_t)(nil)
 
@@ -44,6 +71,10 @@ func Write(name string, content []byte, like fs.FileInfo) error {
 	}
 
 	if err == nil {
+		err = keepAccessList(temp, name, like)
+	}
+
+	if err == nil {
 		err = temp.Chmod(mode)
 	}
 
@@ -58,6 +89,32 @@ func Write(name string, content []byte, like fs.FileInfo) error {
 
 	if err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
+	}
+
+	return nil
+}
+
+// keepAccessList gives temp the access control list of name, when like describes that file.
+func keepAccessList(temp *os.File, name string, like fs.FileInfo) error {
+	info, err := os.Lstat(name)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("keep the access control list: %w", err)
+	case !os.SameFile(info, like):
+		return nil
+	}
+
+	list, err := AccessList(name)
+	if err != nil || list == "" {
+		return err
+	}
+
+	err = unix.Fsetxattr(int(temp.Fd()), accessList, []byte(list), 0)
+	if err != nil {
+		return fmt.Errorf("keep the access control list: %w", err)
 	}
 
 	return nil

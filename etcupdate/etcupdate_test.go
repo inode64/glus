@@ -4,12 +4,15 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/etcupdate"
@@ -557,5 +560,94 @@ func TestFindTheUpdatesOfDpkg(t *testing.T) {
 		if update := updates[aConf]; update.New != aConf+".dpkg-dist" || update.Masked || update.LiveInfo == nil {
 			t.Errorf("update of %s = %+v", aConf, update)
 		}
+	}
+}
+
+// aclName is the extended attribute that holds the access control list of a file.
+const aclName = "system.posix_acl_access"
+
+// readers is the list that setfacl -m u:4242:r gives a file of mode 0600: the owner reads and writes, the user 4242
+// reads, the group and the others do nothing, and the mask, which the mode shows in place of the group, is r--.
+const readers = "\x02\x00\x00\x00" +
+	"\x01\x00\x06\x00\xff\xff\xff\xff" +
+	"\x02\x00\x04\x00\x92\x10\x00\x00" +
+	"\x04\x00\x00\x00\xff\xff\xff\xff" +
+	"\x10\x00\x04\x00\xff\xff\xff\xff" +
+	"\x20\x00\x00\x00\xff\xff\xff\xff"
+
+// shared is a tree whose /etc/a.conf holds live and lets another user read it by a list, with update pending, whose
+// mode is the one that the list shows.
+func shared(t *testing.T, live, update string) (string, *etcupdate.Updater) {
+	t.Helper()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, aConf, live)
+	vdbtest.File(t, dir, aOlder, update)
+
+	name := filepath.Join(dir, aConf)
+
+	err := unix.Setxattr(name, aclName, []byte(readers), 0)
+	if errors.Is(err, unix.ENOTSUP) {
+		t.Skip("the file system of the test takes no access control lists")
+	}
+
+	err = errors.Join(err, unix.Chmod(filepath.Join(dir, aOlder), 0o640))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return dir, etcupdate.New(vdbtest.Root(t, dir), []string{path.Dir(aConf)}, nil)
+}
+
+// list is the access control list of the file name of the tree at dir, or empty.
+func list(t *testing.T, dir, name string) string {
+	t.Helper()
+
+	buffer := make([]byte, 1024)
+
+	size, err := unix.Getxattr(filepath.Join(dir, name), aclName, buffer)
+	if errors.Is(err, unix.ENODATA) {
+		return ""
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(buffer[:size])
+}
+
+// The current file has an access control list, whose mask the mode shows as that of the group: a merge that copied
+// the mode alone would let the group read a file that it could not, and keep out the user of the list.
+func TestMergeKeepsAccessControlList(t *testing.T) {
+	t.Parallel()
+
+	dir, updater := shared(t, "a=1\nb=1\n", "a=2\nb=1\n")
+
+	change, err := updater.Read(find(t, updater)[aConf])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = updater.Merge(change, []bool{true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := list(t, dir, aConf); got != readers {
+		t.Errorf("the merged file has the list %q, not that of the file, %q", got, readers)
+	}
+}
+
+// The current file has an access control list and the update changes comments alone, with the mode that the list
+// shows: to replace it without a review would drop the permissions that the administrator set.
+func TestAccessControlListNeedsReview(t *testing.T) {
+	t.Parallel()
+
+	_, updater := shared(t, "a=1\n", "# comment\na=1\n")
+
+	reason, err := updater.Automatic(find(t, updater)[aConf])
+	if err != nil || reason != "" {
+		t.Errorf("got %q, %v; want a review", reason, err)
 	}
 }

@@ -46,7 +46,7 @@ type Change struct {
 
 // Automatic tells why update can replace the current file without a review, or is empty when it needs one, as
 // etc-update merges updates on its own: those that CONFIG_PROTECT_MASK covers, links to the same target, and files
-// with the same mode, owner and group whose lines differ only in comments and blanks (Trivial).
+// with the same mode, owner, group and access control list whose lines differ only in comments and blanks (Trivial).
 func (u *Updater) Automatic(update Update) (string, error) {
 	if update.Masked {
 		return ReasonMasked, nil
@@ -72,17 +72,27 @@ func (u *Updater) Automatic(update Update) (string, error) {
 
 		return ReasonSameLink, nil
 	case liveMode.IsRegular() && newMode.IsRegular() && sameOwnership(update.LiveInfo, update.NewInfo):
-		// A binary file leaves Diff empty, which Trivial would take for two equal files.
-		change, err := u.Read(update)
-		if err != nil || change.Binary ||
-			!Trivial([]byte(strings.Join(change.Diff.Old, "")), []byte(strings.Join(change.Diff.New, ""))) {
-			return "", err
-		}
-
-		return ReasonTrivial, nil
+		return u.trivial(update)
 	default:
 		return "", nil
 	}
+}
+
+// trivial is ReasonTrivial when update, a file with the mode, owner and group of the current one, needs no review.
+func (u *Updater) trivial(update Update) (string, error) {
+	same, err := u.sameAccessList(update)
+	if err != nil || !same {
+		return "", err
+	}
+
+	// A binary file leaves Diff empty, which Trivial would take for two equal files.
+	change, err := u.Read(update)
+	if err != nil || change.Binary ||
+		!Trivial([]byte(strings.Join(change.Diff.Old, "")), []byte(strings.Join(change.Diff.New, ""))) {
+		return "", err
+	}
+
+	return ReasonTrivial, nil
 }
 
 // Automerge merges update when it needs no review, and tells why; it does nothing and returns "" when it needs one.
@@ -300,6 +310,19 @@ func (u *Updater) removeOlder(update Update) error {
 func same(info, seen fs.FileInfo) bool {
 	return os.SameFile(info, seen) && info.Mode() == seen.Mode() && info.Size() == seen.Size() &&
 		info.ModTime().Equal(seen.ModTime())
+}
+
+// sameAccessList tells whether the current file and the update have the same access control list, which their modes do
+// not tell.
+func (u *Updater) sameAccessList(update Update) (bool, error) {
+	current, err := atomicfile.AccessList(u.root.Host(update.Live))
+	if err != nil {
+		return false, err
+	}
+
+	updated, err := atomicfile.AccessList(u.root.Host(update.New))
+
+	return current == updated, err
 }
 
 // sameOwnership tells whether two files have the same mode, owner and group.

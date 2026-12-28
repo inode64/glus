@@ -29,9 +29,9 @@ full-screen list, each update can be compared with the current file and accepted
 discarded. With paths, absolute ones, it looks below them instead of CONFIG_PROTECT.
 
 Before the list, the updates that need no review replace their files, as etc-update merges them on its own: those
-below CONFIG_PROTECT_MASK, links to the same target, and files with the same mode, owner and group that change
-only comments, blank lines and blanks at the end of lines. When a file has several updates, the newest counts and
-the older ones go with it.
+below CONFIG_PROTECT_MASK, links to the same target, and files with the same mode, owner, group and access control
+list that change only comments, blank lines and blanks at the end of lines. When a file has several updates, the
+newest counts and the older ones go with it.
 
 Options:
   --root DIR         work on the system mounted at DIR instead of /
