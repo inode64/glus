@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,13 @@ const (
 	// HintKernelBuild marks a kernel source tree that no installed kernel uses: the lost path stands for the
 	// build outputs inside it, which "make clean" or removing the sources package would delete.
 	HintKernelBuild = "kernel_build_outputs"
+)
+
+var (
+	// imageName matches the name of an image in /boot, with a release or without one.
+	imageName = regexp.MustCompile(`^(vmlinuz|vmlinux|kernel|bzImage)\w*([.-].*)?$`)
+	// versionNumbers are the first two numbers of the release of a kernel.
+	versionNumbers = regexp.MustCompile(`\d\.\d`)
 )
 
 // noteKernels prunes the modules and the build trees of the kernels the system can boot: the running one and
@@ -116,26 +124,18 @@ func (s *Scanner) runningRelease() string {
 }
 
 // bootImages lists the kernel images in /boot, the entries of the boot loader and the kernels that the firmware boots,
-// and tells whether they are all that may boot. They are not when /boot cannot be read; when an entry names none of
-// releases, those with modules, since an entry need not tell its release; nor when /boot has no image, or there are
-// entries, and some directory of entries cannot be read: more kernels are then likely there. A tree without /boot has
-// no images.
+// and tells whether they are all that may boot. They are not when /boot cannot be read, or holds an image whose name
+// tells no release; when an entry names none of releases, those with modules, since an entry need not tell its release;
+// nor when /boot has no image, or there are entries, and some directory of entries cannot be read: more kernels are
+// then likely there. A tree without /boot has no images.
 func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	if s.unread(bootfiles.Dir) {
 		return nil, false
 	}
 
-	files, err := s.cfg.Root.ReadDir(bootfiles.Dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	images, told := s.namedImages()
+	if !told {
 		return nil, false
-	}
-
-	var images []string
-
-	for _, file := range files {
-		if !file.IsDir() && bootfiles.IsImage(file.Name()) {
-			images = append(images, file.Name())
-		}
 	}
 
 	dirs := bootfiles.EntryDirs()
@@ -163,10 +163,34 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 	}
 }
 
+// namedImages lists the kernel images in /boot, and tells whether it could be read and the name of each tells its
+// release. The vmlinuz that "make install" writes without installkernel, or a bzImage copied by hand, boots any of
+// them.
+func (s *Scanner) namedImages() ([]string, bool) {
+	files, err := s.cfg.Root.ReadDir(bootfiles.Dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false
+	}
+
+	var images []string
+
+	for _, file := range files {
+		if file.Type().IsRegular() && imageName.MatchString(file.Name()) && !versionNumbers.MatchString(file.Name()) {
+			return nil, false
+		}
+
+		if !file.IsDir() && bootfiles.IsImage(file.Name()) {
+			images = append(images, file.Name())
+		}
+	}
+
+	return images, true
+}
+
 // unread tells whether dir lies on a file system that is not there to read: one that a scan would not enter, as an
-// automount point, or one that fstab mounts on demand and that is not mounted, whose empty directory tells nothing.
+// automount point, or one of fstab that is not mounted, whose empty directory tells nothing.
 func (s *Scanner) unread(dir string) bool {
-	if fsroot.WithinAny(dir, s.unmounted...) {
+	if fsroot.WithinAny(dir, s.absent...) {
 		return true
 	}
 

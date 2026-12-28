@@ -261,7 +261,9 @@ type Scanner struct {
 	// unmounted are the mount points of fstab that the system mounts on demand and that are not mounted, below
 	// which a scan cannot tell what a link leads to.
 	unmounted []string
-	pruned    map[string]string
+	// absent are the mount points of fstab that are not mounted, on demand or not.
+	absent []string
+	pruned map[string]string
 	// unusedSources are recorded kernel source trees that no installed kernel builds from.
 	unusedSources map[string]struct{}
 	// unreadable are the files and the directories of the system's configuration that exist but could not be read:
@@ -303,6 +305,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		set:           nil,
 		mounts:        nil,
 		unmounted:     nil,
+		absent:        nil,
 		pruned:        map[string]string{},
 		unusedSources: map[string]struct{}{},
 		unreadable:    nil,
@@ -632,15 +635,16 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 	return mountPoints(root, mounts), known
 }
 
-// noteUnmounted notes the file systems that fstab mounts on demand and that are not mounted. Their mount points are
-// expected: removing the empty directory of one would make its next mount fail.
+// noteUnmounted notes the file systems of fstab that are not mounted, and those that the system mounts on demand among
+// them. Their mount points are expected: removing the empty directory of one would make its next mount fail.
 func (s *Scanner) noteUnmounted() {
 	_, err := readFstab(s.cfg.Root, false)
 	s.noteUnreadable(FstabFile, err)
 
-	s.unmounted = unmountedOnDemand(s.cfg.Root, s.mounts)
+	s.unmounted = notMounted(s.cfg.Root, s.mounts, OnDemand(s.cfg.Root))
+	s.absent = notMounted(s.cfg.Root, s.mounts, fstabPoints(s.cfg.Root, func(FstabEntry) bool { return true }))
 
-	for _, point := range s.unmounted {
+	for _, point := range s.absent {
 		s.noteExpected(point, "mount point of /etc/fstab, not mounted")
 	}
 }
@@ -653,20 +657,20 @@ func (s *Scanner) noteUnreadable(name string, err error) {
 	}
 }
 
-// unmountedOnDemand are the mount points that the fstab of root mounts on demand and that mounts, the mount table
-// within the tree, lacks; without a mount table, none of them counts as mounted. They are told with their links
-// resolved, as the mount table tells them: mount follows a point written through a link.
-func unmountedOnDemand(root *fsroot.Root, mounts map[string]string) []string {
-	var points []string
+// notMounted are the points, mount points of the fstab of root, that mounts, the mount table within the tree, lacks;
+// without a mount table, none of them counts as mounted. They are told with their links resolved, as the mount table
+// tells them: mount follows a point written through a link.
+func notMounted(root *fsroot.Root, mounts map[string]string, points []string) []string {
+	var absent []string
 
-	for _, point := range OnDemand(root) {
+	for _, point := range points {
 		point = root.RealDir(point)
 		if _, mounted := mounts[point]; !mounted {
-			points = append(points, point)
+			absent = append(absent, point)
 		}
 	}
 
-	return points
+	return absent
 }
 
 // mountPoints are the file system types of the mounts within the tree, by where they are mounted in it.

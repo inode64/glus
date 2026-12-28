@@ -301,6 +301,11 @@ func parseFstab(table string, strict bool) ([]Mount, error) {
 // only when something asks, as a /usr/portage shared over NFS that glus update mounts while it runs. They are
 // sorted, a parent before the mounts within it; an fstab that cannot be read gives none.
 func OnDemand(root *fsroot.Root) []string {
+	return fstabPoints(root, func(entry FstabEntry) bool { return entry.OnDemand })
+}
+
+// fstabPoints are the mount points, sorted, of the entries of the fstab of root that wanted takes.
+func fstabPoints(root *fsroot.Root, wanted func(FstabEntry) bool) []string {
 	var points []string
 
 	for _, entry := range Fstab(root) {
@@ -308,7 +313,7 @@ func OnDemand(root *fsroot.Root) []string {
 		point, err := unescapeMount(entry.Point)
 
 		// The root is the system itself.
-		if entry.OnDemand && err == nil && point != "/" {
+		if wanted(entry) && err == nil && point != "/" {
 			points = append(points, point)
 		}
 	}

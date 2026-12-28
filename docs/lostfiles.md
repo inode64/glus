@@ -80,8 +80,9 @@ Nor is a link into a file system that `/etc/fstab` of the tree mounts on
 demand, with the option `noauto`, while it is not mounted: what it leads to
 cannot be told, as for `/etc/portage/make.profile` into a `/usr/portage`
 shared over NFS that [`glus update`](update.md) mounts while it runs. The
-mount point itself, an empty directory while it is not mounted, is not
-reported either: removing it would make the next mount fail.
+mount point of any entry of that `/etc/fstab`, an empty directory while it is
+not mounted, is not reported either: removing it would make the next mount
+fail.
 
 ### Mounts
 
@@ -207,8 +208,9 @@ These hide paths that are expected but that no rule could describe in general.
 * **Kernels** (`--no-kernels`): the modules in `/lib/modules/<release>` of the
   running kernel and of every kernel with an image in `/boot`, and the source
   trees they were built from, are not reported. When `/boot` cannot be read,
-  as when fstab mounts it on demand and it is not mounted, none of the kernels
-  is reported. The entries of the boot loader and the unified kernel images, in
+  as when it is in fstab and not mounted, or holds an image whose name tells no
+  release, such as the `vmlinuz` of a `make install` without `installkernel`,
+  none of the kernels is reported. The entries of the boot loader and the unified kernel images, in
   `loader/entries` under `/boot`, `/efi` or `/boot/efi`, or in `EFI/Linux` under
   these or `/boot/EFI`, count as images when their names end with the release,
   as those of `kernel-install` do, and so do the kernels that the firmware boots

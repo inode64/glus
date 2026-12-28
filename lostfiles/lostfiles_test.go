@@ -993,3 +993,69 @@ func TestScanTellsAPathThatItCannotReach(t *testing.T) {
 		t.Errorf("scan of a missing path: incomplete %q; want nothing", summary.Incomplete)
 	}
 }
+
+// Trigger: fstab mounts /boot without noauto, but it is not mounted: the root file system of another machine mounted
+// for --root without its /boot, or a /boot unmounted by hand. The empty directory tells nothing of the kernels.
+func TestScanKeepsEveryKernelWhenTheBootOfFstabIsNotMounted(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	vdbtest.File(t, tree.root.Dir(), "/etc/fstab", "/dev/sda1 /boot ext4 noatime 1 2\n")
+
+	err := os.Remove(tree.root.Host("/boot/kernel-6.6.1-gentoo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	events, _ := scan(t, tree.config(t), "/usr/lib/modules")
+	if len(events.lost) != 0 {
+		t.Errorf("lost %q; want nothing", events.lost)
+	}
+}
+
+// Trigger: /boot holds an image without a release in its name, as the vmlinuz that "make install" writes without
+// installkernel, or a bzImage copied by hand: any of the kernels with modules may be the one that it boots.
+func TestScanKeepsEveryKernelWithAnImageThatTellsNoRelease(t *testing.T) {
+	t.Parallel()
+
+	for _, image := range []string{"vmlinuz", "bzImage", "kernel.old", "vmlinuz-custom2", "kernel8.img"} {
+		tree := newFixture(t)
+		vdbtest.File(t, tree.root.Dir(), "/boot/"+image, "")
+
+		events, _ := scan(t, tree.config(t), "/usr/lib/modules")
+		if len(events.lost) != 0 {
+			t.Errorf("/boot/%s: lost %q; want nothing", image, events.lost)
+		}
+	}
+
+	// The image of a kernel whose modules are gone, a link and a configuration tell of no other kernel.
+	tree := newFixture(t)
+	vdbtest.File(t, tree.root.Dir(), "/boot/vmlinuz-5.4.1-gentoo", "")
+	vdbtest.File(t, tree.root.Dir(), "/boot/config-custom", "")
+	vdbtest.Link(t, tree.root.Dir(), "/boot/vmlinuz", "kernel-6.6.1-gentoo")
+
+	events, _ := scan(t, tree.config(t), "/usr/lib/modules")
+	if want := []string{"dir /usr/lib/modules/5.0.0-old"}; !slices.Equal(events.lost, want) {
+		t.Errorf("lost %q; want %q", events.lost, want)
+	}
+}
+
+// Trigger: a file system that fstab mounts at boot is not mounted, as the disk of a nofail entry that is missing, or
+// any of the tree of --root: its mount point, an empty directory that no package records, read as lost.
+func TestScanKeepsTheMountPointsThatFstabMountsAtBoot(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.File(t, dir, "/etc/fstab", "/dev/sdb1 /var/vmail ext4 nofail 0 2\n/dev/sdb2 /data xfs defaults 0 0\n")
+	vdbtest.Dir(t, dir, "/var/vmail")
+	vdbtest.Dir(t, dir, "/data")
+
+	events, _ := scan(t, tree.config(t))
+	for _, line := range events.lost {
+		if strings.HasSuffix(line, "/var/vmail") || strings.HasSuffix(line, "/data") {
+			t.Errorf("%q is a mount point of fstab", line)
+		}
+	}
+}
