@@ -59,13 +59,24 @@ var (
 	errDcron    = errors.New("sets AFTER= or FREQ=, which only dcron has")
 	errVariable = errors.New("sets a variable, which dcron does not take")
 	errNumber   = errors.New(DelayVariable + " is no number of minutes")
+	errSixth    = errors.New("has a * after the five fields of the times")
+	errDash     = errors.New("begins its command with an option that cronie does not have")
+	errName     = errors.New("needs ID= for dcron to run it")
+	errLast     = errors.New("is the last line and has no end of line, so cron ignores it")
+	errOwner    = errors.New("is in a table whose user is not in /etc/passwd")
+	errMode     = errors.New("is in a table that cron ignores for its mode")
 )
 
-// assignment matches a line that sets a variable.
-var assignment = regexp.MustCompile(`^("[^"]*"|'[^']*'|[^\s=]+)\s*=\s*(.*?)\s*$`)
+// assignment matches a line that sets a variable. The quotes of a value hold it whole: cron takes no other.
+var assignment = regexp.MustCompile(
+	`^("[^"]*"|'[^']*'|[^\s=]+)\s*=\s*("[^"]*"|'[^']*'|[^"'\s].*?|)\s*$`,
+)
 
 // debianName matches the files of /etc/cron.d that the cron of Debian reads.
 var debianName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// cronieBackup matches the files that cronie takes for backups.
+var cronieBackup = regexp.MustCompile(`^#|~$|\.rpm(save|orig|new)$`)
 
 // escapes match what a backslash keeps in a command, and the "%" that ends it.
 var escapes = regexp.MustCompile(`\\.|%`)
@@ -163,7 +174,7 @@ func Read(root *fsroot.Root, name string) ([]Job, []Problem, error) {
 	}
 
 	for _, file := range own {
-		if !strings.Contains(file, ".") {
+		if work.owned(file) {
 			tables = append(tables, table{name: path.Join(Users, file), user: file, named: false})
 		}
 	}
@@ -176,6 +187,30 @@ func Read(root *fsroot.Root, name string) ([]Job, []Problem, error) {
 	}
 
 	return work.jobs, work.problems, nil
+}
+
+// owned tells whether the cron reads the file of Users, which is called as its user.
+func (r *reader) owned(file string) bool {
+	// No user is called as the backup of a table.
+	if cronieBackup.MatchString(file) {
+		return false
+	}
+
+	if !strings.Contains(file, ".") {
+		return true
+	}
+
+	// dcron and systemd-cron pass over a ".", and crontab may leave there a table that it did not finish.
+	if r.cron != Cronie && r.cron != Vixie || strings.HasPrefix(file, "tmp.") {
+		return false
+	}
+
+	if !r.accounts[file] {
+		// It may be a copy of a table, which cron ignores, or that of a user of the network.
+		r.problems = append(r.problems, Problem{Where: path.Join(Users, file) + ":1", Text: errOwner.Error()})
+	}
+
+	return r.accounts[file]
 }
 
 // accounts are the users of the system.
@@ -202,12 +237,16 @@ func reads(name, file string) bool {
 		return debianName.MatchString(file)
 	case Dcron:
 		return !strings.Contains(file, ".")
+	case Cronie:
+		return !cronieBackup.MatchString(file)
+	case Fcron:
+		return !strings.HasSuffix(file, "~")
 	default:
-		return true
+		return !strings.Contains(file, "~") && !strings.Contains(file, ".rpm") && !strings.Contains(file, ".dpkg-")
 	}
 }
 
-// list are the files of dir that are no backup, sorted. A directory that is not there has none.
+// list are the files of dir that are not hidden, sorted. A directory that is not there has none.
 func (r *reader) list(dir string) ([]string, error) {
 	entries, err := r.root.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -224,12 +263,13 @@ func (r *reader) list(dir string) ([]string, error) {
 		name := entry.Name()
 
 		info, err := r.root.Stat(path.Join(dir, name))
-		if err != nil || !info.Mode().IsRegular() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "#") ||
-			strings.HasSuffix(name, "~") || strings.Contains(name, ".rpm") || strings.Contains(name, ".dpkg-") {
-			continue
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
 		}
 
-		names = append(names, name)
+		if err == nil && info.Mode().IsRegular() && !strings.HasPrefix(name, ".") {
+			names = append(names, name)
+		}
 	}
 
 	return names, nil
@@ -267,39 +307,113 @@ func (r *reader) table(from table) error {
 	}
 
 	variables := map[string]string{}
-	number := 0
+	number, before, told := 0, len(r.jobs), len(r.problems)
 
-	for line := range strings.Lines(content) {
+	for text := range strings.Lines(content) {
 		number++
 
-		line = strings.Trim(line, " \t\n")
+		line := strings.Trim(text, " \t\n")
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 
-		if name, value, sets := assign(line); sets && r.cron != Dcron {
-			variables[name] = value
-
-			continue
-		}
-
+		sets := r.sets(variables, line)
 		item := Job{
 			Variables: maps.Clone(variables), Table: from.name, User: from.user, Command: "", Input: "", Lost: nil,
-			Schedule: Schedule{Times: nil, Zone: variables[ZoneVariable], Every: 0, First: 0, Boot: false}, Delay: 0,
+			Schedule: Schedule{Times: nil, Zone: r.zone(variables), Every: 0, First: 0, Boot: false}, Delay: 0,
 			Line: number, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private,
 		}
 
-		err = r.line(&item, line, from.named)
-		if err != nil {
-			r.problems = append(r.problems, Problem{Where: item.Where(), Text: err.Error()})
-
-			continue
+		if !sets {
+			err = r.line(&item, line, from.named)
 		}
 
-		r.jobs = append(r.jobs, item)
+		if err == nil && !strings.HasSuffix(text, "\n") && (r.cron == Vixie || r.cron == Cronie && !sets) {
+			err = errLast
+		}
+
+		switch {
+		case err != nil:
+			r.problems = append(r.problems, Problem{Where: item.Where(), Text: err.Error()})
+			err = nil
+		case !sets:
+			r.jobs = append(r.jobs, item)
+		}
+	}
+
+	return r.ignore(from, before, told)
+}
+
+// ignore drops the jobs of the table from, which are those from the number before on, when its cron takes none of it:
+// that of Debian after a wrong line, as the problems from the number told on, and most of them for its mode.
+func (r *reader) ignore(from table, before, told int) error {
+	if r.cron == Vixie && len(r.problems) > told {
+		r.jobs = r.jobs[:before]
+
+		for index := range r.problems[told:] {
+			r.problems[told+index].Text += ": cron ignores the whole table"
+		}
+	}
+
+	if len(r.jobs) == before {
+		return nil
+	}
+
+	info, err := r.root.Stat(from.name)
+	if err != nil {
+		return err
+	}
+
+	if r.refuses(info.Mode().Perm(), path.Dir(from.name) == Users) {
+		r.jobs = r.jobs[:before]
+		r.problems = append(r.problems, Problem{Where: from.name + ":1", Text: errMode.Error()})
 	}
 
 	return nil
+}
+
+// refuses tells whether the cron ignores a table with the mode, that of a user or one of the system.
+func (r *reader) refuses(mode fs.FileMode, own bool) bool {
+	const (
+		private  = 0o600
+		others   = 0o022
+		readOnly = 0o400
+		// besides are the bits that cronie looks at.
+		besides = 0o533
+	)
+
+	switch {
+	case r.cron == Cronie:
+		return mode&besides != readOnly
+	case r.cron == Vixie && own:
+		return mode != private
+	default:
+		return r.cron == Vixie && mode&others != 0
+	}
+}
+
+// sets takes a line that sets a variable, which dcron does not have, and tells whether it is one.
+func (r *reader) sets(variables map[string]string, line string) bool {
+	name, value, sets := assign(line)
+	if !sets || r.cron == Dcron {
+		return false
+	}
+
+	// cron gives these two to a job by itself.
+	if name != "LOGNAME" && name != "USER" {
+		variables[name] = value
+	}
+
+	return true
+}
+
+// zone is the time zone of the times, which the cron of Debian does not take from the table.
+func (r *reader) zone(variables map[string]string) string {
+	if r.cron == Vixie {
+		return ""
+	}
+
+	return variables[ZoneVariable]
 }
 
 // assign reads a line that sets a variable.
@@ -347,7 +461,7 @@ func cutTimes(line string) ([]string, string) {
 
 // line reads a line with a job.
 func (r *reader) line(item *Job, line string, named bool) error {
-	if r.cron == Cronie {
+	if r.cron == Cronie && (named || item.User == Administrator) {
 		// It asks for no line in the log.
 		line = strings.TrimPrefix(line, "-")
 	}
@@ -357,20 +471,17 @@ func (r *reader) line(item *Job, line string, named bool) error {
 		return err
 	}
 
+	if (r.cron == Cronie || r.cron == Vixie) && strings.HasPrefix(rest, "*") {
+		return errSixth
+	}
+
 	if named {
 		item.User, rest = cut(rest)
 	}
 
-	switch r.cron {
-	case Cronie:
-		if short, found := strings.CutPrefix(rest, "-n "); found {
-			rest, item.Mail = strings.TrimLeft(short, " \t"), MailFailure
-		}
-	case Dcron:
-		rest, err = dcronTags(rest)
-		if err != nil {
-			return err
-		}
+	rest, err = r.options(item, rest)
+	if err != nil {
+		return err
 	}
 
 	item.Command = rest
@@ -389,22 +500,53 @@ func (r *reader) line(item *Job, line string, named bool) error {
 	return r.delay(item)
 }
 
+// options takes what the cron reads between the times and the command.
+func (r *reader) options(item *Job, rest string) (string, error) {
+	switch r.cron {
+	case Cronie:
+		word, command := cut(rest)
+		if word == "-n" {
+			rest, item.Mail = command, MailFailure
+		}
+
+		if strings.HasPrefix(rest, "-") {
+			return "", errDash
+		}
+	case Dcron:
+		if item.CatchUp && !strings.HasPrefix(rest, "ID=") {
+			return "", errName
+		}
+
+		return dcronTags(rest)
+	}
+
+	return rest, nil
+}
+
+// word reads a line that begins with a word as @daily, and returns the rest of the line.
+func (r *reader) word(item *Job, line string) (string, error) {
+	word, rest := cut(line)
+	if r.cron == SystemdCron {
+		word = strings.ToLower(word)
+	}
+
+	schedule, known := shortcut(word)
+	if !known || r.cron == Dcron && (word == "@midnight" || word == "@annually") {
+		return "", errShort
+	}
+
+	schedule.Zone = item.Schedule.Zone
+	item.Schedule = schedule
+	// dcron keeps when it last ran such a job, and runs it as soon as it can.
+	item.CatchUp = r.cron == Dcron && !schedule.Boot
+
+	return rest, nil
+}
+
 // schedule reads when the job of line runs, and returns the rest of the line.
 func (r *reader) schedule(item *Job, line string) (string, error) {
 	if strings.HasPrefix(line, "@") {
-		word, rest := cut(line)
-
-		schedule, known := shortcut(word)
-		if !known {
-			return "", errShort
-		}
-
-		schedule.Zone = item.Schedule.Zone
-		item.Schedule = schedule
-		// dcron keeps when it last ran such a job, and runs it as soon as it can.
-		item.CatchUp = r.cron == Dcron && !schedule.Boot
-
-		return rest, nil
+		return r.word(item, line)
 	}
 
 	words, rest := cutTimes(line)
@@ -490,7 +632,10 @@ func (r *reader) delay(item *Job) error {
 		return fmt.Errorf("%w: %s", errNumber, item.Variables[DelayVariable])
 	}
 
-	item.Delay = time.Duration(minutes) * time.Minute
+	// A job for the start of the system does not wait.
+	if !item.Schedule.Boot {
+		item.Delay = time.Duration(minutes) * time.Minute
+	}
 
 	return nil
 }

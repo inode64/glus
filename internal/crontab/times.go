@@ -102,7 +102,7 @@ func shortcut(word string) (Schedule, bool) {
 	}
 	allDays, allMonths := dayField().all(), monthField().all()
 
-	switch strings.ToLower(word) {
+	switch word {
 	case "@reboot":
 		return Schedule{Times: nil, Zone: "", Every: 0, First: 0, Boot: true}, true
 	case "@yearly", "@annually":

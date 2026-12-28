@@ -200,8 +200,11 @@ func (r *reader) systemTables() ([]string, error) {
 	}
 
 	tables := []string{Main}
+
 	for _, file := range shared {
-		tables = append(tables, path.Join(Dir, file))
+		if reads(Fcron, file) {
+			tables = append(tables, path.Join(Dir, file))
+		}
 	}
 
 	// It leaves out the first and the last ones when they are links.

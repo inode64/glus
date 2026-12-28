@@ -213,7 +213,7 @@ func TestTablesOfCronie(t *testing.T) {
 		"/etc/crontab:5, web, [/bin/a  b], *-*-* 02:10:00, mail nothing, private, MAILTO=, PATH=/bin:/sbin",
 		"/etc/cron.d/office:3, root, [date +%F], *-*-* 00:00:00, zone Europe/Madrid, input \"one\\ntwo\\n\", "+
 			"delay 30m0s, mail failures, private",
-		"/etc/cron.d/office:5, root, [/bin/true], at the start, zone Europe/Madrid, delay 30m0s, private, MAILTO=boss",
+		"/etc/cron.d/office:5, root, [/bin/true], at the start, zone Europe/Madrid, private, MAILTO=boss",
 		"/var/spool/cron/crontabs/web:1, web, [/srv/run], *-*-* 01:00:00, private",
 	)
 

@@ -670,3 +670,48 @@ func TestVariableOfAPrivateTable(t *testing.T) {
 			fix.text(t, secrets))
 	}
 }
+
+// TestTablesThatCronRefuses starts no job of a table that cron passes over for its mode.
+func TestTablesThatCronRefuses(t *testing.T) {
+	t.Parallel()
+
+	const (
+		shared = crontab.Dir + "/a"
+		own    = crontab.Users + "/root"
+	)
+
+	for _, test := range []struct {
+		cron, table string
+		mode        os.FileMode
+	}{
+		{crontab.Cronie, shared, 0o664},
+		{crontab.Cronie, shared, 0o755},
+		{crontab.Vixie, shared, 0o664},
+		{crontab.Vixie, own, 0o644},
+	} {
+		fix := newFixture(t, "")
+		fix.install(t, test.cron)
+		fix.opts.cron = test.cron
+		fix.table(t, test.table, "0 1 * * * root /opt/a\n", test.mode)
+
+		if got := fix.convert(t, migration.ExitBlocked); !strings.Contains(got, "\n  "+test.table+":1: ") {
+			t.Errorf("%s: run() with %s of mode %o =\n%s", test.cron, test.table, test.mode, got)
+		}
+	}
+}
+
+// TestUserWithADotAndSystemdCron writes the timers of a table that cronie reads and systemd-cron does not.
+func TestUserWithADotAndSystemdCron(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.install(t, crontab.Cronie)
+	fix.systemdCron(t)
+	fix.opts.cron = crontab.Cronie
+	vdbtest.File(t, fix.dir, "/etc/passwd", "root:x:0:0::/root:/bin/sh\njohn.doe:x:1000:1000::/home/john:/bin/sh\n")
+	fix.table(t, crontab.Users+"/john.doe", nightly, 0o600)
+
+	if got := fix.convert(t, cli.ExitOK); !strings.Contains(got, "backup.timer, for "+crontab.Users+"/john.doe:1:") {
+		t.Errorf("run() =\n%s", got)
+	}
+}

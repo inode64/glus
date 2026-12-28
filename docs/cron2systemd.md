@@ -99,6 +99,8 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   one that no timer does the same as: `%daily` of fcron, which runs once in a
   period, `runfreq` and `runonce`, `AFTER=` of dcron, or a random time as `0~30` of
   cronie. Correct it, or leave it out with `--skip` and write its timer;
+* a table that the cron ignores: for its mode or for a name that no user has, told
+  as its line 1, or, with the cron of Debian, for a single wrong line;
 * a job with an input, after a `%`, in a table that not everyone may read: systemd
   would show it;
 * jobs that the cron runs now, under systemd. Wait for them.
