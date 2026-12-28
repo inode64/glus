@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/portage/portagetest"
@@ -408,6 +409,12 @@ func TestLoadTakesTheRepositoriesOfPortage(t *testing.T) {
 		"an alias":        {repoName: overlay, layout: layout + "aliases = other\n", conf: otherConf, want: overlay},
 		"alias in conf":   {repoName: overlay, layout: layout, conf: otherConf + "aliases = other\n", want: overlay},
 		"masters in conf": {repoName: other, layout: layout, conf: otherConf + "masters = third\n", want: other},
+		"alias of all": {
+			repoName: overlay, layout: layout, conf: "[DEFAULT]\naliases = other\n" + otherConf, want: overlay,
+		},
+		"masters of all": {
+			repoName: other, layout: layout, conf: "[DEFAULT]\nmasters = third\n" + otherConf, want: other,
+		},
 		"key in capitals": {
 			repoName: other, layout: layout, conf: "[other]\nLocation = " + overlayLocation, want: other,
 		},
@@ -434,7 +441,7 @@ func TestLoadTakesTheRepositoriesOfPortage(t *testing.T) {
 			t.Errorf("%s: repositories %q; want %q", name, got, want)
 		}
 
-		if name != "masters in conf" {
+		if !strings.HasPrefix(name, "masters") {
 			continue
 		}
 

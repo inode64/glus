@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -90,6 +91,13 @@ func readSections(root *fsroot.Root, vars map[string]string) (reposConf, error) 
 
 	if defaults, found := read.sections[defaultSect]; found {
 		read.mainSection = defaults.values["main-repo"]
+
+		// As Python's ConfigParser, with which Portage reads the files, does.
+		for _, sect := range read.sections {
+			values := maps.Clone(defaults.values)
+			maps.Copy(values, sect.values)
+			sect.values = values
+		}
 	}
 
 	addLegacy(root, vars, read.mainSection, read.sections, &read.order)
