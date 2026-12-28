@@ -108,11 +108,20 @@ func keepAccessList(temp *os.File, name string, like fs.FileInfo) error {
 	}
 
 	list, err := AccessList(name)
-	if err != nil || list == "" {
+	if err != nil {
 		return err
 	}
 
-	err = unix.Fsetxattr(int(temp.Fd()), accessList, []byte(list), 0)
+	if list == "" {
+		// The default list of the directory gave temp one that name does not have.
+		err = unix.Fremovexattr(int(temp.Fd()), accessList)
+		if errors.Is(err, unix.ENODATA) || errors.Is(err, unix.ENOTSUP) {
+			return nil
+		}
+	} else {
+		err = unix.Fsetxattr(int(temp.Fd()), accessList, []byte(list), 0)
+	}
+
 	if err != nil {
 		return fmt.Errorf("keep the access control list: %w", err)
 	}

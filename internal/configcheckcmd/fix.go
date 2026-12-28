@@ -324,7 +324,8 @@ func replace(files []fixedFile, out *fixReport) error {
 // takeBack writes files as they were before the fix; the report tells those that keep it.
 func takeBack(files []fixedFile, out *fixReport) {
 	for _, file := range files {
-		err := atomicfile.Write(file.host, []byte(file.item.Before), file.info)
+		// The fix put another file there, with the mode, the owner and the access control list of the one before.
+		err := atomicfile.Replace(file.host, []byte(file.item.Before))
 		if err != nil {
 			out.Problems = append(
 				out.Problems,

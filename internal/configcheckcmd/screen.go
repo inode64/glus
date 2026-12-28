@@ -205,7 +205,7 @@ func (s *screen) edit() {
 		return
 	}
 
-	content, info, host, err := readFile(s.root, found.File)
+	content, _, host, err := readFile(s.root, found.File)
 	if err != nil {
 		s.status = "not read: " + err.Error()
 
@@ -214,7 +214,8 @@ func (s *screen) edit() {
 
 	name := cli.Quote(found.File)
 	save := func(text string) error {
-		err := atomicfile.Write(host, []byte(text), info)
+		// Each save puts another file there, so what the first read of it tells is not that of the next ones.
+		err := atomicfile.Replace(host, []byte(text))
 		if err != nil {
 			return err
 		}

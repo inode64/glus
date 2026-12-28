@@ -1,10 +1,13 @@
 package atomicfile_test
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/inode64/glus/internal/atomicfile"
 )
@@ -105,5 +108,46 @@ func TestWriteTakesTheModeOfAModel(t *testing.T) {
 	err = atomicfile.Write(filepath.Join(dir, "missing", "conf"), nil, nil)
 	if err == nil {
 		t.Error("Write() into a missing directory succeeded")
+	}
+}
+
+// Trigger: a file without an access control list in a directory with a default one, as "setfacl -d -m u:4242:rw" gives
+// it: the new file took that list, which let the other account read and write what the file before did not.
+func TestReplaceTakesNoListFromTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	// The owner reads and writes, the user 4242 too, and the group and the others do nothing.
+	const list = "\x02\x00\x00\x00" +
+		"\x01\x00\x06\x00\xff\xff\xff\xff" +
+		"\x02\x00\x06\x00\x92\x10\x00\x00" +
+		"\x04\x00\x00\x00\xff\xff\xff\xff" +
+		"\x10\x00\x06\x00\xff\xff\xff\xff" +
+		"\x20\x00\x00\x00\xff\xff\xff\xff"
+
+	dir := t.TempDir()
+	name := filepath.Join(dir, "conf")
+
+	err := os.WriteFile(name, []byte("one\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = unix.Setxattr(dir, "system.posix_acl_default", []byte(list), 0)
+	if errors.Is(err, unix.ENOTSUP) {
+		t.Skip("the file system of the test takes no access control lists")
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = atomicfile.Replace(name, []byte("two\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := atomicfile.AccessList(name)
+	if err != nil || got != "" {
+		t.Errorf("the file has the list %q, %v; want none, as before", got, err)
 	}
 }

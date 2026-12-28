@@ -2,6 +2,7 @@ package configcheckcmd
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,7 +11,11 @@ import (
 	"syscall"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -27,6 +32,13 @@ const (
 	fixArg  = "--fix"
 	// sharedUse is a directory of package.use.
 	sharedUse = "/etc/portage/package.use/10_shared"
+	// readers is the access control list that setfacl -m u:4242:r gives a file of mode 0600.
+	readers = "\x02\x00\x00\x00" +
+		"\x01\x00\x06\x00\xff\xff\xff\xff" +
+		"\x02\x00\x04\x00\x92\x10\x00\x00" +
+		"\x04\x00\x00\x00\xff\xff\xff\xff" +
+		"\x10\x00\x04\x00\xff\xff\xff\xff" +
+		"\x20\x00\x00\x00\xff\xff\xff\xff"
 )
 
 // TestDiffThenFix holds --diff and --fix to a package.use to fix: --diff shows the change and why, and changes
@@ -413,4 +425,82 @@ func TestFixKeepsWhatAnAbsentRepositoryMayUse(t *testing.T) {
 				cli.ExitIncomplete)
 		}
 	}
+}
+
+// openToOne gives the file name the list readers, or skips the test where the file system takes none.
+func openToOne(t *testing.T, name string) {
+	t.Helper()
+
+	err := unix.Setxattr(name, "system.posix_acl_access", []byte(readers), 0)
+	if errors.Is(err, unix.ENOTSUP) {
+		t.Skip("the file system of the test takes no access control lists")
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkList checks that the file name has the list readers.
+func checkList(t *testing.T, name string) {
+	t.Helper()
+
+	list, err := atomicfile.AccessList(name)
+	if err != nil || list != readers {
+		t.Errorf("%s has the list %q, %v; want the one that it had", name, list, err)
+	}
+}
+
+// Trigger: a file with an access control list that is saved twice in the editor. The first save puts a new file in
+// its place, which the second did not take for the one opened: it dropped the list and kept the mode, which shows as
+// the permissions of the group what the list gives to another account.
+func TestTheSecondSaveKeepsTheAccessControlList(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	name := filepath.Join(tree.Dir, accepted)
+	openToOne(t, name)
+
+	list := screenOf(t, tree)
+	press(t, list, tui.KeyEnter, "#", tui.KeySave)
+	checkList(t, name)
+
+	press(t, list, "#", tui.KeySave)
+	checkList(t, name)
+}
+
+// Trigger: --fix writes a file with an access control list and cannot write the next one, so it takes the first back.
+func TestTakingBackAFixKeepsTheAccessControlList(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(useFile, "before\n")
+
+	name := filepath.Join(tree.Dir, useFile)
+	openToOne(t, name)
+
+	info, err := os.Lstat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var (
+		out          fixReport
+		fixed, wrong fixedFile
+	)
+
+	out.Files = make([]fileFix, 2)
+	fixed.item.Before, fixed.item.After, fixed.info, fixed.host = "before\n", "after\n", info, name
+	wrong.info, wrong.host, wrong.index = info, filepath.Join(name, "gone"), 1
+
+	err = replace([]fixedFile{fixed, wrong}, &out)
+	if err == nil {
+		t.Fatal("replace() wrote a file below another one")
+	}
+
+	if content := read(t, tree, useFile); content != "before\n" {
+		t.Errorf("the file holds %q; want it as it was", content)
+	}
+
+	checkList(t, name)
 }
