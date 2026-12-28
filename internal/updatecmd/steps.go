@@ -103,7 +103,9 @@ type job struct {
 	notes   []string
 	mounted []string
 	// clientMounts are what a signal left mounted on the clients.
-	clientMounts  []clientMount
+	clientMounts []clientMount
+	// cutMount is the tree whose mount a signal stopped, which may be mounted all the same, or nil.
+	cutMount      *clientMount
 	unmountFailed []string
 	// oomKilled are the processes that the OOM killer killed during the builds.
 	oomKilled  []oomKill

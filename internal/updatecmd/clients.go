@@ -251,7 +251,7 @@ func (j *job) mountClient(host machine) ([]string, bool, bool) {
 	return mounted, sermo, done
 }
 
-// clientMount are trees mounted on a client.
+// clientMount are trees mounted on a client, or on this system for the cutMount of a job.
 type clientMount struct {
 	host    machine
 	mounted []string

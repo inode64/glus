@@ -2,10 +2,13 @@ package updatecmd
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -330,4 +333,92 @@ func TestBinaryPackagesNeedAnIndex(t *testing.T) {
 	assertStatus(t, got, 0)
 	assertLacks(t, got.stdout, " -K ")
 	assertContains(t, got.stderr, "Unable to locate the gentoo repository; GLUS_SYNC=auto keeps the sync")
+}
+
+// signalled runs the command of fix, sends it SIGTERM once a fake wrote child.pid, and returns how it ended.
+func signalled(t *testing.T, fix *fixture, args ...string) outcome {
+	t.Helper()
+
+	signals := make(chan os.Signal, 1)
+	done := make(chan outcome, 1)
+
+	go func() { done <- fix.runWith(t, signals, args...) }()
+
+	waitForChild(t, fix)
+
+	signals <- syscall.SIGTERM
+
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run did not stop")
+	}
+
+	return outcome{}
+}
+
+// A signal stops mount, or sermoctl, once the tree is mounted and before the program ends: the end of the run left the
+// tree mounted, and told nothing.
+func TestASignalDuringAMountLeavesNothingMounted(t *testing.T) {
+	t.Parallel()
+
+	const mounting = `printf '40 1 0:42 / %s rw - nfs share rw\n' "$1" >>"$FAKES/mountinfo"
+sleep 60 & echo "$!" >"$FAKES/child.pid"; wait`
+
+	fix := sharedTree(t, "", nfsTree())
+	fix.behave(t, mountFn, mounting)
+
+	assertStatus(t, signalled(t, fix, colorOff), 143)
+
+	want := []string{"mount " + portageTree, "umount " + portageTree}
+	if calls := mounts(t, fix); !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+
+	fix = sharedTree(t, "", sermoTree(nil, 0))
+	fix.behave(t, sermoctlFn, `case "$1 $2" in
+'mount /'*) shift; `+mounting+` ;;
+esac`)
+
+	assertStatus(t, signalled(t, fix, colorOff), 143)
+
+	want = []string{"sermoctl mount " + portageTree, "sermoctl umount " + portageTree}
+	if calls := mounts(t, fix); !slices.Equal(calls, want) {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+// The signal stops the mount before the tree is mounted: there is nothing to unmount, nor to tell.
+func TestASignalBeforeAMountUnmountsNothing(t *testing.T) {
+	t.Parallel()
+
+	fix := sharedTree(t, "", nfsTree())
+	fix.behave(t, mountFn, `sleep 60 & echo "$!" >"$FAKES/child.pid"; wait`)
+
+	got := signalled(t, fix, colorOff)
+	assertStatus(t, got, 143)
+	assertLacks(t, got.stdout, "Still mounted")
+
+	if calls := mounts(t, fix); !slices.Equal(calls, []string{"mount " + portageTree}) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The signal stops the ssh that mounts a tree of a client, where the mount goes on.
+func TestASignalDuringTheMountOfAClientLeavesNothingMounted(t *testing.T) {
+	t.Parallel()
+
+	fix := clientsFixture(t, clientsCommand, twoClients)
+	fix.write(t, "client.sh", `case "$*" in
+"mount /usr/portage") : >"$FAKES/theirs"; sleep 60 & echo "$!" >"$FAKES/child.pid"; wait ;;
+"mountpoint "*) [ -e "$FAKES/theirs" ] || exit 32; exit 0 ;;
+esac`)
+
+	assertStatus(t, signalled(t, fix, colorOff), 143)
+
+	commands := remote(t, fix, vm1)
+	if last := "umount " + portageTree; len(commands) == 0 || commands[len(commands)-1] != last {
+		t.Errorf("%s ran\n%s\nwant the tree unmounted last", vm1, strings.Join(commands, "\n"))
+	}
 }

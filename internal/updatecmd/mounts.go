@@ -99,6 +99,7 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 		status := j.run.pretendCommand(args)
 		if status != 0 {
 			j.run.error("Unable to mount " + target + where(host))
+			j.noteCut(active, clientMount{host: host, mounted: []string{target}, sermo: sermo})
 
 			return mounted, false
 		}
@@ -112,10 +113,40 @@ func (j *job) mountOn(host machine, targets []string, sermo bool) ([]string, boo
 	return mounted, true
 }
 
+// noteCut keeps for the end of the run a mount that failed because a signal stopped it: the program may end once the
+// tree is mounted, and on a client it goes on without ssh. One that was active before is left to who made it.
+func (j *job) noteCut(active bool, cut clientMount) {
+	if !active && j.run.isStopped() {
+		j.cutMount = &cut
+	}
+}
+
+// keepCut adds the mount that noteCut kept to those that the run made, when it is mounted.
+func (j *job) keepCut() {
+	if j.cutMount == nil {
+		return
+	}
+
+	cut := *j.cutMount
+	j.cutMount = nil
+
+	active, _ := j.mountState(cut.host, cut.mounted[0])
+
+	switch {
+	case !active:
+	case cut.host.destination == "":
+		j.mounted = append(j.mounted, cut.mounted...)
+	default:
+		j.clientMounts = append(j.clientMounts, cut)
+	}
+}
+
 // releaseMounts unmounts what the run mounted, the other way round, and tells whether all of it went: first what
 // a signal left mounted on a client, then here. With Sermo, the mount stays while other users hold it.
 func (j *job) releaseMounts() bool {
 	var failed []string
+
+	j.keepCut()
 
 	for _, client := range j.clientMounts {
 		for _, target := range j.releaseOn(client.host, client.mounted, client.sermo) {
