@@ -94,9 +94,9 @@ source extra.conf
 
 	vars := load(t, tree).Vars
 	want := map[string]string{
-		featuresKey: "a b", "QUOTED": "single $ARCH", "EXPANDED": `arch=amd64 a b "q" $x`,
+		featuresKey: "a b", "QUOTED": "single amd64", "EXPANDED": `arch=amd64 a b "q" $x`,
 		"JOINED": "onetwothree", "CONTINUED": "line next", "SOURCED": "yes", "ARCH": "amd64",
-		"ESCAPED": `a b$c\`, "HASH": "a#b", "SPACED": "x y", "TABBED": "z",
+		"ESCAPED": `a b$c\`, "HASH": "a", "SPACED": "x y", "TABBED": "z",
 	}
 
 	for name, value := range want {
@@ -891,5 +891,35 @@ func TestRepositoryUnmasksItsPackages(t *testing.T) {
 		if got := masks(t, cfg, "app-misc/foo-1", portagetest.Main); got == "" {
 			t.Errorf("%q: the package of the main repository is not masked", formats)
 		}
+	}
+}
+
+// TestVarsReadAsPortage holds make.conf to what Portage's getconfig reads where a shell reads another thing: a #
+// after a closing quote starts a comment, as in USE="ssl"#doc, and the variables within single quotes expand.
+func TestVarsReadAsPortage(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(makeConf, "QUOTED=\"ssl\"#doc\nLIST='${QUOTED} \\$x \\\"y\\\\ \\\nz'\nPLAIN=a#b\n")
+
+	vars := load(t, tree).Vars
+	for name, want := range map[string]string{"QUOTED": "ssl", "LIST": `ssl $x \"y\ z`, "PLAIN": "a"} {
+		if vars[name] != want {
+			t.Errorf("%s = %q; want %q", name, vars[name], want)
+		}
+	}
+}
+
+// TestVarsNeedTheFilesTheySource has a make.conf that sources a file that is not there, as one below a directory that
+// is not mounted: Portage fails, and the USE and the licenses that the file sets are unknown, not empty.
+func TestVarsNeedTheFilesTheySource(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(makeConf, "source /srv/shared/make.conf\nUSE=\"${USE} ssl\"\n")
+
+	_, err := config.Load(tree.Root())
+	if !errors.Is(err, config.ErrSyntax) || !strings.Contains(err.Error(), "/srv/shared/make.conf") {
+		t.Errorf("Load: %v; want the error of the file that is not there", err)
 	}
 }

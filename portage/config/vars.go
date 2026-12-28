@@ -212,18 +212,25 @@ func (p *varParser) source(from, name string) error {
 		name = path.Join(path.Dir(from), name)
 	}
 
+	// Portage fails without the file, whose variables are then unknown; a shell goes on.
+	_, err := p.root.Stat(name)
+	if err != nil && !p.shell {
+		return fmt.Errorf("%w: source: %w", ErrSyntax, err)
+	}
+
 	p.depth++
-	err := p.readPath(name)
+	err = p.readPath(name)
 	p.depth--
 
 	return err
 }
 
-// readValue reads a word: unquoted text, '…' and "…" parts up to unquoted space or the end of the text.
+// readValue reads a word: unquoted text, '…' and "…" parts up to unquoted space or the end of the text. For Portage,
+// though not for a shell, an unquoted # ends it too, and starts a comment.
 func (p *varParser) readValue(text []rune, position int) (string, int, error) {
 	var value []rune
 
-	for position < len(text) && !unicode.IsSpace(text[position]) {
+	for position < len(text) && !unicode.IsSpace(text[position]) && (p.shell || text[position] != '#') {
 		var (
 			part []rune
 			err  error
@@ -249,7 +256,9 @@ func (p *varParser) readPart(text []rune, position int) ([]rune, int, error) {
 			return nil, 0, fmt.Errorf("%w: unterminated '", ErrSyntax)
 		}
 
-		return text[position+1 : end], end + 1, nil
+		value, err := p.expandSingleQuoted(text[position+1 : end])
+
+		return value, end + 1, err
 	case char == '"':
 		return p.readDoubleQuoted(text, position+1)
 	case char == '\\' && position+1 < len(text):
@@ -265,6 +274,35 @@ func (p *varParser) readPart(text []rune, position int) ([]rune, int, error) {
 	default:
 		return text[position : position+1], position + 1, nil
 	}
+}
+
+// expandSingleQuoted is what text stands for within single quotes: itself for a shell, but Portage takes every quote
+// away before it expands the variables.
+func (p *varParser) expandSingleQuoted(text []rune) ([]rune, error) {
+	if p.shell {
+		return text, nil
+	}
+
+	var value []rune
+
+	for position := 0; position < len(text); {
+		switch {
+		case text[position] == '$':
+			expanded, end, err := p.expandAt(text, position)
+			if err != nil {
+				return nil, err
+			}
+
+			value, position = append(value, []rune(expanded)...), end
+		case text[position] == '\\' && position+1 < len(text) && strings.ContainsRune("$\\\n", text[position+1]):
+			value = append(value, unescape(text[position+1])...)
+			position += escapeLength
+		default:
+			value, position = append(value, text[position]), position+1
+		}
+	}
+
+	return value, nil
 }
 
 func (p *varParser) readDoubleQuoted(text []rune, position int) ([]rune, int, error) {
