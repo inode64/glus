@@ -252,3 +252,23 @@ func TestHistoryKeepsRevisions(t *testing.T) {
 		t.Fatalf("history --last = %d, stdout %q, stderr %q; want %q", status, stdout, stderr, want)
 	}
 }
+
+// A machine that emerged with its clock years ahead, before the clock was put right, has a run later than all the
+// ones that follow: --last told it for years, whatever emerge did since.
+func TestTheLastRunIsTheLastOfTheLogAfterTheClockWentBack(t *testing.T) {
+	t.Parallel()
+
+	const ahead = `2085000000:  *** emerge --oneshot app-misc/bar
+2085000001:  >>> emerge (1 of 1) app-misc/bar-1 to /
+2085000010:  ::: completed emerge (1 of 1) app-misc/bar-1 to /
+2085000011:  *** terminating.
+`
+
+	tree := portagetest.New(t)
+	tree.File(logFile, ahead+log)
+
+	status, stdout, stderr := runAt(t, rootFlag, tree.Dir, lastFlag)
+	if status != cli.ExitOK || stdout != fooLast || stderr != "" {
+		t.Errorf("history --last = %d, %q, %q; want %q", status, stdout, stderr, fooLast)
+	}
+}

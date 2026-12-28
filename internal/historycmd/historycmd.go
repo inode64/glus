@@ -97,16 +97,18 @@ const (
 // options are the options and arguments of the command.
 type options struct {
 	since, until time.Time
-	root, log    string
-	packages     []atom.Dep
-	names        []string
-	limit        int
-	reverse      bool
-	last         bool
-	autoclean    bool
-	average      bool
-	running      bool
-	predict      bool
+	// lastRun is when the last run of the log began, the one that last asks for.
+	lastRun   time.Time
+	root, log string
+	packages  []atom.Dep
+	names     []string
+	limit     int
+	reverse   bool
+	last      bool
+	autoclean bool
+	average   bool
+	running   bool
+	predict   bool
 	// pretend reads the packages that emerge --pretend lists from the standard input.
 	pretend bool
 	asJSON  bool
@@ -195,6 +197,8 @@ func run(ctx context.Context, args []string, sys host, stdout, stderr io.Writer)
 	if err != nil {
 		return cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
+
+	opts.lastRun = log.LastRun
 
 	switch {
 	case opts.running:
@@ -295,7 +299,7 @@ func parse(args []string, now time.Time) (options, error) {
 	opts := options{
 		root: *root, log: *log, last: *last, autoclean: *autoclean, average: *average, running: *running,
 		predict: *predict, asJSON: *asJSON, names: flags.Args(), since: time.Time{}, until: time.Time{},
-		packages: nil, pretend: false,
+		lastRun: time.Time{}, packages: nil, pretend: false,
 		limit: *limit, reverse: *reverse,
 	}
 
@@ -428,20 +432,11 @@ func window(actions []emergelog.Action, opts options) []emergelog.Action {
 // within returns a private slice so callers can filter and reorder it without changing the log.
 // times gives the start of the run and of the action itself.
 func (opts *options) within[A any](actions []A, times func(A) (time.Time, time.Time)) []A {
-	since := opts.since
-
-	if opts.last {
-		for _, action := range actions {
-			if run, _ := times(action); run.After(since) {
-				since = run
-			}
-		}
-	}
-
 	return slices.DeleteFunc(slices.Clone(actions), func(action A) bool {
-		_, started := times(action)
+		run, started := times(action)
 
-		return started.Before(since) || !opts.until.IsZero() && !started.Before(opts.until)
+		return opts.last && !run.Equal(opts.lastRun) || started.Before(opts.since) ||
+			!opts.until.IsZero() && !started.Before(opts.until)
 	})
 }
 

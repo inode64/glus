@@ -80,6 +80,9 @@ type Log struct {
 	// Updated is when the last run that updated world or the system, and ended well, began: the zero time without
 	// one. The log does not tell whose end a line is, so that a run that began while another was open is left out.
 	Updated time.Time
+	// LastRun is when the last run that finished an action began. It is the last in the order of the log: after the
+	// clock went back, another one has a later time.
+	LastRun time.Time
 	// Actions are the merges and unmerges that finished, in the order they finished.
 	Actions []Action
 	// Unfinished are those that began and have not finished, in the order they began: those that emerge is running,
@@ -119,6 +122,9 @@ type reader struct {
 	run                int64
 	// A log that begins within a run ends it at its first termination.
 	open, begun int
+	// newest is the order of the action that began last of those that finished, and lastRun when its run began.
+	newest  int
+	lastRun int64
 	// runs counts those that began since the last termination, updating is when the only one of them did, if it
 	// updates the system, and updated when the last that ended well did.
 	runs              int
@@ -138,7 +144,7 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 		merges: map[string][]started{}, unmerges: map[string][]started{}, versions: map[string]atom.CPV{},
 		mergeKeys: map[string][]string{},
 		binary:    map[string]bool{}, installing: map[string]bool{}, actions: nil, run: 0, open: 0, begun: 0, boot: 0,
-		runs: 0, updating: 0, updated: 0,
+		runs: 0, updating: 0, updated: 0, newest: 0, lastRun: 0,
 	}
 
 	if !booted.IsZero() {
@@ -154,13 +160,16 @@ func Read(log io.Reader, booted time.Time) (Log, error) {
 
 	err := scanner.Err()
 	if err != nil {
-		return Log{Actions: nil, Unfinished: nil, Updated: time.Time{}}, fmt.Errorf("read emerge.log: %w", err)
+		return Log{}, fmt.Errorf("read emerge.log: %w", err)
 	}
 
 	// The log ends before the boot: every run open at its end went down with the system.
 	state.rebooted(math.MaxInt64)
 
-	result := Log{Actions: state.actions, Unfinished: state.unfinished(), Updated: time.Time{}}
+	result := Log{
+		Actions: state.actions, Unfinished: state.unfinished(), Updated: time.Time{},
+		LastRun: time.Unix(state.lastRun, 0),
+	}
 	if state.updated != 0 {
 		result.Updated = time.Unix(state.updated, 0)
 	}
@@ -265,7 +274,7 @@ func (r *reader) settle() {
 	clear(r.unmerges)
 	clear(r.binary)
 	clear(r.installing)
-	r.run, r.begun = 0, 0
+	r.run = 0
 }
 
 // beginMerge records the merge that key, "emerge (1 of 2) cat/pkg-1 to /", begins.
@@ -433,6 +442,10 @@ func (r *reader) finish(begun started, end int64) {
 	action.Elapsed = time.Duration(elapsed) * time.Second
 
 	r.actions = append(r.actions, action)
+	if begun.order > r.newest {
+		r.newest, r.lastRun = begun.order, begun.run
+	}
+
 	if begun.kind == Autoclean {
 		r.replaced(begun)
 	}

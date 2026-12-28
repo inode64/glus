@@ -67,6 +67,11 @@ func readDpkg(root *fsroot.Root, name string, location *time.Location) (dpkglog.
 // chooseDpkg keeps the actions that the options ask for, and returns the indexes of the packages that none matches.
 func chooseDpkg(actions []dpkglog.Action, opts options) ([]dpkglog.Action, []int, error) {
 	matched := make([]bool, len(opts.names))
+
+	if len(actions) > 0 {
+		opts.lastRun = actions[len(actions)-1].Run
+	}
+
 	actions = opts.within(actions, func(action dpkglog.Action) (time.Time, time.Time) {
 		return action.Run, action.When
 	})
