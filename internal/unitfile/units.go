@@ -156,6 +156,8 @@ func ReadInstall(content, instance string) Installation {
 		case LinkKind(key) != "":
 			// An empty assignment drops the earlier ones.
 			delete(result.wanted, LinkKind(key))
+		case key == "Alias" && len(names) == 0:
+			result.alias = nil
 		case key == "Alias":
 			result.alias = append(result.alias, names...)
 		case key == "Also":

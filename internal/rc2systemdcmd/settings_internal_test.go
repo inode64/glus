@@ -309,8 +309,8 @@ func TestEnablingFollowsTheInstallSection(t *testing.T) {
 	fix.tree.File(
 		unitsDir+"cups.service",
 		static+"[Install]\nWantedBy=gone.target\nWantedBy=\nWantedBy=printer.target \\\n"+
-			" multi-user.target\n# RequiredBy=x.target\nRequiredBy=lpd.service\nAlias=print.service\n"+
-			"Also=cups.socket cups.service\n",
+			" multi-user.target\n# RequiredBy=x.target\nRequiredBy=lpd.service\nAlias=gone.service\nAlias=\n"+
+			"Alias=print.service\nAlso=cups.socket cups.service\n",
 	)
 	fix.tree.File(unitsDir+"cups.socket", "[Install]\nWantedBy=sockets.target\nUpheldBy=cups.service\n")
 	fix.tree.File(unitsDir+"vpn@.service", "[Install]\nWantedBy=site-%i.target\nAlias=tunnel@.service\n")
