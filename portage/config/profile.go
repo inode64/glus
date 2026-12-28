@@ -208,7 +208,14 @@ func (l *profileLoader) add(dir string, heir *repo.Repo, depth int) error {
 		node.eapi = eapi
 	}
 
-	for _, parent := range readLines(l.root, path.Join(dir, "parent")) {
+	parents := path.Join(dir, "parent")
+
+	_, err := l.root.ReadFile(parents)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %w", ErrProfile, err)
+	}
+
+	for _, parent := range readLines(l.root, parents) {
 		parentDir, err := l.resolveParent(dir, parent.text, owner, node.formats)
 		if err != nil {
 			return err

@@ -923,3 +923,27 @@ func TestVarsNeedTheFilesTheySource(t *testing.T) {
 		t.Errorf("Load: %v; want the error of the file that is not there", err)
 	}
 }
+
+// TestAProfileWhoseParentsCannotBeReadIsNotWhole has a profile whose file of parents is there and cannot be read, as
+// one that a damaged file system holds. What its parents set is unknown: the answers without them are those of another
+// profile, with which a fix of config-check takes away flags that change something.
+func TestAProfileWhoseParentsCannotBeReadIsNotWhole(t *testing.T) {
+	t.Parallel()
+
+	const dir = portagetest.MainLocation + "/profiles/leaf"
+
+	tree := portagetest.New(t)
+	tree.File(dir+"/make.defaults", "USE=\"leaf\"\n")
+	tree.SetProfile(dir)
+
+	// The link leads to itself, which no user can read.
+	err := os.Symlink("parent", filepath.Join(tree.Dir, dir, "parent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = config.Load(tree.Root())
+	if !errors.Is(err, config.ErrProfile) {
+		t.Errorf("Load = %v; want %v", err, config.ErrProfile)
+	}
+}
