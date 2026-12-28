@@ -293,3 +293,29 @@ func TestARunStopsWithoutTheGlusYMLOfADanglingLink(t *testing.T) {
 		t.Errorf("emerge ran: %q", calls)
 	}
 }
+
+// A system that still has a glus.conf, which is a link to a file that is gone: the run told that glus.conf is
+// deprecated, and went on with the defaults, as it did with a glus.yml like that.
+func TestARunStopsWithoutTheGlusConfOfADanglingLink(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	dir := filepath.Join(fix.dir, "etc", "portage")
+
+	err := os.Remove(filepath.Join(dir, confFile))
+	if err == nil {
+		err = os.Symlink(filepath.Join(fix.dir, "gone.conf"), filepath.Join(dir, legacyConfFile))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.run(t, noSync, noSec, colorOff)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "[ERROR] ", legacyConfFile)
+
+	if calls := fix.calls(t, emergeFn); len(calls) > 0 {
+		t.Errorf("emerge ran: %q", calls)
+	}
+}

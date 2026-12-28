@@ -430,6 +430,12 @@ func shellName(name string) bool {
 
 // readConf reads glus.conf without running it: assignments, "export" and "source".
 func readConf(name string, vars map[string]string) (map[string]string, error) {
+	// ReadVars takes a file that is not there, as the target of a link, for one that sets nothing.
+	_, err := os.Stat(name)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+
 	root, err := fsroot.New("/")
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
