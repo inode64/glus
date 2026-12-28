@@ -175,3 +175,23 @@ func TestGatherDoesNotWaitForAPartThatHangs(t *testing.T) {
 		t.Errorf("gather() = %v, %q", metrics, problems)
 	}
 }
+
+// Somebody updated world with emerge, and the next glus update failed: glus_last_system_update went back to the glus
+// update that succeeded before both, as if nothing had updated the system since.
+func TestAFailedRunKeepsTheUpdateThatEmergeDidBefore(t *testing.T) {
+	t.Parallel()
+
+	const metric = "\nglus_last_system_update_timestamp_seconds "
+
+	fix, tree := doctorFixture(t, "")
+	tree.File(emergeLog, "1767409200:  *** emerge --update --deep world\n1767409260:  *** exiting successfully.\n")
+	endedRun(t, fix, "run-20260101T030000Z-1", "", successfulUpdate)
+	assertContains(t, fix.metrics(t).stdout, metric+"1767409200\n")
+
+	endedRun(t, fix, "run-20260105T030000Z-2", "", failedUpdate)
+	assertContains(t, fix.metrics(t).stdout, metric+"1767409200\n")
+
+	// The update of world of a run that failed later counts as the run.
+	endedRun(t, fix, "run-20260103T025000Z-3", "", failedUpdate)
+	assertContains(t, fix.metrics(t).stdout, metric+"1767236400\n")
+}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 )
 
 const metricsUsage = `usage: glus metrics [--log-dir DIR]
@@ -212,23 +213,35 @@ func (d *doctor) runMetrics(context.Context) reading {
 	return reading{metrics: metrics, err: err}
 }
 
-// lastUpdated is when the last update of the system that ended well started, as glus doctor tells it: the zero time
-// without one.
+// lastUpdated is when the last update of the system that ended well started, with glus update or with emerge, whatever
+// failed since: the zero time without one.
 func (d *doctor) lastUpdated(runs []runRecord) (time.Time, error) {
-	last, success := lastRuns(runs, updateCommand)
+	var latest time.Time
 
-	if !d.debian {
-		updated, err := updatedByEmerge(d.root, last)
-		if err != nil || !updated.IsZero() {
-			return updated, err
-		}
+	_, success := lastRuns(runs, updateCommand)
+	if success != nil {
+		latest = success.started
 	}
 
-	if success == nil {
-		return time.Time{}, nil
+	if d.debian {
+		return latest, nil
 	}
 
-	return success.started, nil
+	updated, err := historycmd.LastUpdate(d.root)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	// What emerge did for a run counts as the run ended.
+	ofRun := slices.ContainsFunc(runs, func(run runRecord) bool {
+		return run.command == updateCommand && run.state != stateRunning && !updated.Before(run.started) &&
+			!updated.After(run.ended())
+	})
+	if ofRun || updated.Before(latest) {
+		return latest, nil
+	}
+
+	return updated, nil
 }
 
 // treeMetrics tell how old the repositories are: nothing where nothing dates them, or without the tree that holds

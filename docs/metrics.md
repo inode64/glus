@@ -38,7 +38,8 @@ The only label is `command`: `update`, `sync`, `clean`, `maintain` or
 `clients`, for those with runs in the log directory. As in `glus doctor`, runs
 marked as `(partial)` by [glus logs](update.md#following-the-runs) do not count, and
 the last update of the system is that of `glus update` or, on Gentoo, a later
-`emerge --update` of world or of the system, from `emerge.log`.
+`emerge --update` of world or of the system, from `emerge.log`, also when a
+`glus update` failed after it.
 
 On Debian and Ubuntu, `glus_tree_timestamp_seconds` tells when the newest package
 list of apt was published.
