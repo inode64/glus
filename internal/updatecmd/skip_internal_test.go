@@ -162,6 +162,18 @@ exit 1`)
 	assertLacks(t, summary, "\n  "+slowBuild+": ")
 }
 
+// With --autounmask-continue, emerge tells the changes that it needs, makes them and goes on: nothing failed.
+func TestChangesThatEmergeMakesDoNotFailTheRun(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, strings.Replace(listsThree, "echo '[ebuild     U",
+		"echo 'The following USE changes are necessary to proceed:'\necho '[ebuild     U", 1)+stopsSlow+buildsTheRest+
+		"list; exit 1")
+
+	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 0)
+}
+
 // The list of failed packages gives the version of a binary package with its BUILD_ID, and nothing else does.
 func TestADroppedBinaryPackageDoesNotFailTheRun(t *testing.T) {
 	t.Parallel()

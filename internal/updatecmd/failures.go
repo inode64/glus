@@ -203,12 +203,12 @@ func (f *failure) same(other failure) bool {
 // readFailures reads the failures that the log of a command tells, line by line: the log of a build can be large.
 func readFailures(command commandRecord) ([]failure, error) {
 	parser := failureParser{
-		found: nil, recent: nil, fetchLines: nil, dropped: nil, cutName: "", causes: resolverCauses(), current: -1,
-		listed: -1, inDie: false,
+		found: nil, stopped: nil, recent: nil, fetchLines: nil, dropped: nil, cutName: "", causes: resolverCauses(),
+		current: -1, listed: -1, inDie: false,
 	}
 	err := eachLine(command, parser.read)
 
-	return parser.found, err
+	return append(parser.found, parser.stopped...), err
 }
 
 // eachLine hands read each line of the log of command, as a terminal leaves it, reading line by line, as the log
@@ -258,7 +258,8 @@ func plainLine(line string) string {
 
 // failureParser reads the output of emerge line by line.
 type failureParser struct {
-	found []failure
+	// found are the packages that failed, and stopped why emerge itself did.
+	found, stopped []failure
 	// recent are the last lines read, which hold the errors of a build that emerge showed.
 	recent []string
 	// fetchLines are the lines of a download that failed, until emerge names its package.
@@ -295,6 +296,11 @@ func (p *failureParser) read(line string) {
 
 	if match := buildLogLine.FindStringSubmatch(line); match != nil && p.current >= 0 {
 		p.found[p.current].log = match[1]
+	}
+
+	// What emerge told before it went on did not stop it, as the changes that --autounmask-continue makes.
+	if buildStarted.MatchString(line) {
+		p.stopped = nil
 	}
 
 	p.drop(line)
@@ -458,8 +464,8 @@ func (p *failureParser) resolver(line string) {
 			continue
 		}
 
-		if !slices.ContainsFunc(p.found, func(item failure) bool { return item.cause == known.cause }) {
-			p.found = append(p.found, failure{
+		if !slices.ContainsFunc(p.stopped, func(item failure) bool { return item.cause == known.cause }) {
+			p.stopped = append(p.stopped, failure{
 				pkg: "", program: "", phase: "", cause: known.cause, log: "", lines: []string{line}, context: nil,
 			})
 		}
