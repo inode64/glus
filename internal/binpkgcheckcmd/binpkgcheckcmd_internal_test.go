@@ -109,7 +109,8 @@ func TestBinpkgCheckAsJSON(t *testing.T) {
 	t.Parallel()
 
 	tree := system(t, "foo")
-	tree.File(path.Join(pkgdir, "app-misc/bar-1.tbz2"), "bar")
+	tree.File(path.Join(pkgdir, "app-misc/bar-1.tbz2"),
+		string(ecleantest.Xpak(map[string]string{"CATEGORY": "app-misc", "PF": "bar-1"})))
 
 	status, stdout, _ := run(t, rootFlag, tree.Dir, "--json")
 	if status != cli.ExitFound || stdout != `{"pkgdir":"`+pkgdir+`","problems":[{"path":"app-misc/bar-1.tbz2",`+

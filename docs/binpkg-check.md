@@ -25,6 +25,9 @@ glus binpkg-check: emaint binhost --fix brings the index up to date
 * `missing`: an entry of the index whose binary package is gone, as when
   someone removed the file by hand;
 * `unindexed`: a binary package that the index does not describe;
+* `invalid`: a binary package that the index does not describe and that is not
+  whole, as one that a full disk cut: Portage does not index it. One of the
+  gpkg format is told as `unindexed`, as glus does not read it;
 * `outdated`: a binary package that the index describes with another size or
   time: the file changed after Portage wrote the index;
 * `checksum`, with `--checksums`: a binary package whose MD5, SHA1, SHA256 or
@@ -52,7 +55,7 @@ The kind is in the JSON answer; the text tells the reason alone.
 packages; it compares the size and the time of each package alone. A package whose
 checksum fails is to be built again, as with `emerge --buildpkg --oneshot`.
 The stray files, the misplaced packages and the nested trees are to be moved
-or removed by hand.
+or removed by hand. `glus eclean packages` removes the invalid ones.
 
 A package and its entry go together when the entry has the path of the package,
 as `PATH`, or its version followed by `.tbz2` without it; the size and time are

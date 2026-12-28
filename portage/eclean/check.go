@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/inode64/glus/portage/atom"
 )
 
 // The problems that CheckPackages tells.
@@ -28,6 +30,9 @@ const (
 	// ProblemMisplaced is a binary package that the index does not describe, where Portage does not look for it:
 	// emaint does not index it.
 	ProblemMisplaced = "misplaced"
+	// ProblemInvalid is a binary package that the index does not describe and that is not whole, such as one that a
+	// full disk cut: emaint does not index it either.
+	ProblemInvalid = "invalid"
 	// ProblemOutdated is a binary package that the index describes with another size or time.
 	ProblemOutdated = "outdated"
 	// ProblemChecksum is a binary package whose checksum is not that of the index.
@@ -208,8 +213,13 @@ func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []ma
 		problem := Problem{Name: file.name, Kind: ProblemUnindexed, Reason: "the index does not describe it"}
 
 		_, err := s.describe(check.Dir, file, nil)
-		if errors.Is(err, errMisplaced) {
+
+		switch {
+		case errors.Is(err, errMisplaced):
 			problem.Kind, problem.Reason = ProblemMisplaced, err.Error()
+		case errors.Is(err, errXpak), errors.Is(err, atom.ErrInvalid):
+			problem.Kind = ProblemInvalid
+			problem.Reason = "not a valid binary package, which Portage does not index: " + err.Error()
 		}
 
 		check.Problems = append(check.Problems, problem)
