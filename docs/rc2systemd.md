@@ -103,7 +103,7 @@ has. glus carries them over in a drop-in of the unit,
 * the order that OpenRC takes from the scripts, in `/run/openrc/deptree`, where
   the units do not have it already: a web server that waits for the database, or
   a daemon that needs the network and whose unit does not tell it;
-* the limits of `rc_ulimit`, the umask and the priorities of `SSD_NICELEVEL`,
+* the limits of `rc_ulimit` and the priorities of `SSD_NICELEVEL`,
   `SSD_IONICELEVEL` and `SSD_OOM_SCORE_ADJ`;
 * the variables that the settings export.
 
@@ -158,8 +158,9 @@ so: the package only has the unit of `php8.4`.
 
 A script that does something else cannot be followed: one that reads what a
 program tells, as `$(java-config …)`, takes the files that a directory such as
-`/var/lib` has now, starts several daemons, or runs something after them. The
-service is then in the way, and the plan tells why.
+`/var/lib` has now, gives an input to a program, or a directory, a umask or
+variables to one that is not the daemon, starts several daemons, or runs
+something after them. The service is then in the way, and the plan tells why.
 
 ## What is in the way
 

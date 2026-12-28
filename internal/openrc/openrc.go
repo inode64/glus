@@ -169,7 +169,7 @@ func Settings(ctx context.Context, root *fsroot.Root, name string) (*Daemon, err
 	}
 
 	result := empty()
-	follower.settle(runner, result)
+	follower.settle(runner, exported(maps.All(runner.Vars)), result)
 
 	result.Variables = map[string]string{}
 
@@ -186,7 +186,8 @@ func Settings(ctx context.Context, root *fsroot.Root, name string) (*Daemon, err
 // it has one.
 func open(ctx context.Context, root *fsroot.Root, name, script string) (*follower, *interp.Runner, error) {
 	result := &follower{
-		root: root, umask: "", private: "", complaint: "", refused: "", calls: nil, limits: nil, failing: 0,
+		root: root, umask: "", private: "", complaint: "", refused: "", calls: nil, exports: nil, limits: nil,
+		failing: 0,
 	}
 
 	runner, err := result.runner(name, script)
@@ -285,7 +286,12 @@ func (f *follower) run(ctx context.Context, runner *interp.Runner, text string) 
 		return [][]string{}, fmt.Errorf("follow the script: %w", err)
 	}
 
-	f.calls, f.refused = [][]string{}, ""
+	f.calls, f.exports, f.refused = [][]string{}, nil, ""
+
+	if text != load {
+		// Each step begins with the umask of the settings, and not with that of the step before it.
+		defer func(umask string) { f.umask = umask }(f.umask)
+	}
 
 	func() {
 		// The interpreter panics with some tests that a shell only complains of.
@@ -326,6 +332,11 @@ func (f *follower) daemon(ctx context.Context, runner *interp.Runner) (*Daemon, 
 		return nil, err
 	}
 
+	given, err := variables(result.Prepare, f.exports)
+	if err != nil {
+		return nil, err
+	}
+
 	for index := range result.Prepare {
 		result.Prepare[index].Ignored, err = f.ignores(ctx, before.Subshell(), calls, index)
 		if err != nil {
@@ -338,7 +349,7 @@ func (f *follower) daemon(ctx context.Context, runner *interp.Runner) (*Daemon, 
 		return nil, err
 	}
 
-	stopping, err := f.run(ctx, runner.Subshell(), stopSteps)
+	stopping, err := f.run(ctx, before.Subshell(), stopSteps)
 	if err != nil {
 		return nil, err
 	}
@@ -350,15 +361,32 @@ func (f *follower) daemon(ctx context.Context, runner *interp.Runner) (*Daemon, 
 
 	// What a reload runs matters only when it is a signal to the daemon.
 	if runner.Funcs["reload"] != nil {
-		calls, err = f.run(ctx, runner.Subshell(), "reload")
+		calls, err = f.run(ctx, before.Subshell(), "reload")
 		if err == nil {
 			result.reloading(calls)
 		}
 	}
 
-	f.settle(runner, result)
+	f.settle(runner, given, result)
 
 	return result, nil
+}
+
+// variables are those of the daemon, the last of the programs that get exports. A unit gives them to its commands
+// too, and none to one of them alone.
+func variables(commands []Command, exports []map[string]string) (map[string]string, error) {
+	given := exports[len(exports)-1]
+
+	for index, command := range commands {
+		for name, value := range exports[index] {
+			other, found := given[name]
+			if path.IsAbs(command.Args[0]) && !reserved(name) && (!found || other != value) {
+				return nil, scriptError("gives " + name + " to " + command.Args[0] + " alone")
+			}
+		}
+	}
+
+	return given, nil
 }
 
 // ignores tells whether the script goes on all the same when the call at index fails. One that does something else
@@ -380,13 +408,13 @@ func (f *follower) ignores(ctx context.Context, runner *interp.Runner, calls [][
 	}
 }
 
-// settle adds what the variables of the script tell.
-func (f *follower) settle(runner *interp.Runner, result *Daemon) {
+// settle adds what the variables of the script tell, and those that it gives to the daemon.
+func (f *follower) settle(runner *interp.Runner, given map[string]string, result *Daemon) {
 	initial := base()
 
-	for name, value := range runner.Vars {
-		if value.Exported && !reserved(name) && initial[name] != value.String() {
-			result.Environment[name] = value.String()
+	for name, value := range given {
+		if before, found := initial[name]; !reserved(name) && (!found || before != value) {
+			result.Environment[name] = value
 		}
 	}
 
@@ -395,18 +423,10 @@ func (f *follower) settle(runner *interp.Runner, result *Daemon) {
 	result.Description = strings.Join(strings.Fields(text("description")), " ")
 	result.Private = f.private
 
-	// start-stop-daemon takes these from its environment.
-	exported := func(name string) string {
-		if !runner.Vars[name].Exported {
-			return ""
-		}
-
-		return text(name)
-	}
-
+	// start-stop-daemon takes these from its environment, and never the umask of the shell.
 	for option, value := range map[string]string{
-		"nicelevel": exported("SSD_NICELEVEL"), "ionice": exported("SSD_IONICELEVEL"),
-		"oom-score-adj": exported("SSD_OOM_SCORE_ADJ"), "umask": f.umask,
+		"nicelevel": given["SSD_NICELEVEL"], "ionice": given["SSD_IONICELEVEL"],
+		"oom-score-adj": given["SSD_OOM_SCORE_ADJ"],
 	} {
 		result.Options[option] = cmp.Or(result.Options[option], value)
 	}

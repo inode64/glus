@@ -136,7 +136,7 @@ stop() {
 		Environment: map[string]string{"MODE": "quick"}, Variables: nil,
 		Options: map[string]string{
 			start: start, "background": "background", "make-pidfile": "make-pidfile", "pidfile": "/run/worker.pid",
-			"user": "nobody", "exec": program, umask: "027", "retry": "60", "signal": "INT",
+			"user": "nobody", "exec": program, "retry": "60", "signal": "INT",
 		},
 		Description: "", Reload: "", Checks: nil, Private: "", Command: []string{program, "-v", "a b"},
 		Prepare: nil,
@@ -233,7 +233,7 @@ func TestSettingsTellWhatTheFilesGiveWithoutTheScript(t *testing.T) {
 	}
 
 	if !reflect.DeepEqual(got.Environment, map[string]string{"TOKEN": "x"}) ||
-		!reflect.DeepEqual(got.Options, map[string]string{"nicelevel": "5", umask: "027"}) ||
+		!reflect.DeepEqual(got.Options, map[string]string{"nicelevel": "5"}) ||
 		!reflect.DeepEqual(got.Limits, [][2]string{{"-n", "1024"}}) || got.Variables["opts"] != "-a worker" ||
 		got.Variables["unicode"] != "YES" || got.Command != nil {
 		t.Errorf("Settings() = %+v", got)
@@ -377,5 +377,105 @@ func TestReadTakesTheSettingsOfTheRunlevel(t *testing.T) {
 
 	if !reflect.DeepEqual(got.Command, []string{program, "--quick"}) {
 		t.Errorf("Read() starts %q; want --quick", got.Command)
+	}
+}
+
+// As net-analyzer/zabbix does in zabbix-jmx-proxy.
+func TestReadKeepsTheDirectoryOfTheScript(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + "start() {\ncd /opt/worker\n" +
+			"start-stop-daemon --start -bmp /run/worker.pid --exec /usr/bin/java -- -cp lib Worker\n}\n",
+		"/opt/worker/lib/worker.jar": "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Options["chdir"] != "/opt/worker" {
+		t.Errorf("Read() starts the daemon in %q; want /opt/worker", got.Options["chdir"])
+	}
+}
+
+func TestReadKeepsTheVariablesOfTheCall(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		"start() { MODE=quick start-stop-daemon --start --exec /usr/bin/worker; }\n",
+		"start() { local MODE=quick; export MODE; start-stop-daemon --start --exec /usr/bin/worker; }\n",
+		"start() { ( export MODE=quick; start-stop-daemon --start --exec /usr/bin/worker ); }\n",
+		"start() { MODE=quick default_start; }\n",
+	} {
+		got, err := read(t, service, map[string]string{initsys.Scripts + "/worker": shebang + command + text})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got.Environment["MODE"] != "quick" {
+			t.Errorf("with %q, Environment = %v; want MODE=quick", text, got.Environment)
+		}
+	}
+}
+
+// As net-vpn/openconnect does with the password of its settings.
+func TestReadRefusesADaemonThatReadsFromTheScript(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{
+		"start() { default_start <<EOF\n${password}\nEOF\n}\n",
+		"start() { default_start </etc/worker.password; }\n",
+		"start() { echo \"${password}\" | default_start; }\n",
+		"start_pre() { echo \"${password}\" | /usr/bin/worker login; }\n",
+	} {
+		got, err := read(t, service, map[string]string{
+			initsys.Scripts + "/worker":  shebang + command + text,
+			initsys.Settings + "/worker": "password=x\n",
+			"/etc/worker.password":       "x\n",
+		})
+		if err == nil {
+			t.Errorf("Read(%q) = %+v; want an error", text, got)
+		}
+	}
+}
+
+func TestReadLeavesTheUmaskOfTheShellOutOfTheDaemon(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "start_pre() { umask 077; checkpath -d /run/worker; }\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Options["umask"] != "" {
+		t.Errorf("Read() gives the daemon the umask %s; start-stop-daemon gives it 022", got.Options["umask"])
+	}
+
+	// The command gets that umask, and the daemon does not: a unit has one for both.
+	got, err = read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "start_pre() { umask 077; /usr/bin/worker keys; }\n",
+	})
+	if err == nil {
+		t.Errorf("Read() = %+v; want an error", got)
+	}
+}
+
+// The umask of a step is not that of the next one.
+func TestReadStartsEachStepWithTheUmaskOfTheSettings(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang + command + "check() { /usr/bin/worker -t || return 1; }\n" +
+			"start_pre() { check || return 1; umask 077; }\n" +
+			"reload() { check && start-stop-daemon --signal HUP --exec /usr/bin/worker; }\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Prepare) != 1 || !reflect.DeepEqual(got.Checks, [][]string{{program, "-t"}}) {
+		t.Errorf("Read() = %+v; want a command before the daemon and another one before its signal", got)
 	}
 }
