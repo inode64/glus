@@ -364,14 +364,16 @@ func (c *Config) loadLicenseGroups() {
 }
 
 // loadMasks stacks the masks as Portage's MaskManager: each repository's profiles/package.mask, joined with its
-// masters' and restricted to its own packages, then the profile's, then /etc/portage/package.mask.
+// masters' and restricted to its own packages, then the profile's, then /etc/portage/package.mask. Its unmasks are
+// those of each repository, of the profile and of /etc/portage.
 func (c *Config) loadMasks(nodes []profileNode) {
-	perRepo := make([][]line, 0, len(c.repos.Repos()))
-	for _, item := range c.repos.Repos() {
-		perRepo = append(perRepo, c.repoMasks(item))
-	}
+	repos := c.repos.Repos()
+	repoMasks, repoUnmasks := make([]line, 0, len(repos)), make([]line, 0, len(repos))
 
-	repoMasks := slices.Concat(perRepo...)
+	for _, item := range repos {
+		repoMasks = append(repoMasks, c.repoMasks(item)...)
+		repoUnmasks = append(repoUnmasks, c.repoUnmasks(item)...)
+	}
 
 	profileMasks := make([][]line, 0, len(nodes))
 	profileUnmasks := make([][]line, 0, len(nodes))
@@ -385,7 +387,7 @@ func (c *Config) loadMasks(nodes []profileNode) {
 	userUnmasks := c.userLines(unmaskFile)
 
 	masks := stackMasks([][]line{repoMasks, stackMasks(profileMasks, false), userMasks}, true)
-	unmasks := stackMasks([][]line{stackMasks(profileUnmasks, false), userUnmasks}, true)
+	unmasks := stackMasks([][]line{repoUnmasks, stackMasks(profileUnmasks, false), userUnmasks}, true)
 
 	// Portage takes the build of a binary package in the masks of a profile only when the layout.conf of its
 	// repository says so; a profile hardly names a build, and these are read as /etc/portage/package.mask is.
@@ -411,14 +413,34 @@ func (c *Config) repoMasks(item *repo.Repo) []line {
 		lists = [][]line{stackMasks([][]line{own}, false)}
 	}
 
-	masks := stack(lists, false)
-	for position, mask := range masks {
-		if !strings.HasPrefix(mask.text, "-") && !strings.Contains(mask.text, "::") {
-			masks[position].text += "::" + item.Name
+	return ofRepo(stack(lists, false), item.Name)
+}
+
+// repoUnmasks are the lines of the profiles/package.unmask of a repository, restricted to its own packages. The PMS
+// has no such file: Portage reads it when the repository has a format of Portage's, or names none, or its EAPI lets
+// its files be directories.
+func (c *Config) repoUnmasks(item *repo.Repo) []line {
+	dir := path.Join(item.Location, profilesDir)
+	if len(item.ProfileFormats) > 0 && !eapiAtLeast(firstWord(c.root, path.Join(dir, "eapi")), minEAPIProfileDirs) &&
+		!slices.ContainsFunc(
+			item.ProfileFormats,
+			func(name string) bool { return strings.HasPrefix(name, "portage-") },
+		) {
+		return nil
+	}
+
+	return ofRepo(stackMasks([][]line{readLines(c.root, path.Join(dir, unmaskFile))}, false), item.Name)
+}
+
+// ofRepo restricts the atoms of lines, which it changes, to the packages of the repository name.
+func ofRepo(lines []line, name string) []line {
+	for position, item := range lines {
+		if !strings.HasPrefix(item.text, "-") && !strings.Contains(item.text, "::") {
+			lines[position].text += "::" + name
 		}
 	}
 
-	return masks
+	return lines
 }
 
 func (c *Config) loadPackageFiles(nodes []profileNode) {

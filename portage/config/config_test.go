@@ -864,3 +864,32 @@ func TestExpandShellExpandsAsDoubleQuotes(t *testing.T) {
 		}
 	}
 }
+
+// TestRepositoryUnmasksItsPackages has an overlay that takes the masks of its master and unmasks one of its own
+// packages in its profiles/package.unmask, as portage(5) offers to a repository of Portage's format: Portage accepts
+// the package of the overlay, and that of the master stays masked. An overlay in the format of the PMS, which has no
+// such file, unmasks nothing.
+func TestRepositoryUnmasksItsPackages(t *testing.T) {
+	t.Parallel()
+
+	for formats, masked := range map[string]bool{
+		"": false, "profile-formats = portage-2\n": false, "profile-formats = pms\n": true,
+	} {
+		tree := portagetest.New(t)
+		tree.Repo(overlay, overlayLocation, portagetest.Main)
+		tree.File(overlayLocation+"/metadata/layout.conf", "masters = gentoo\n"+formats)
+		tree.File(portagetest.MainLocation+"/profiles/package.mask", "app-misc/foo\n")
+		tree.File(overlayLocation+"/profiles/package.unmask", "app-misc/foo\n")
+		tree.Ebuild(overlay, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+		tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywordsVar: stableKeywords})
+
+		cfg := load(t, tree)
+		if got := masks(t, cfg, "app-misc/foo-1", overlay); (got != "") != masked {
+			t.Errorf("%q: masks of the overlay's package %q; want masked %v", formats, got, masked)
+		}
+
+		if got := masks(t, cfg, "app-misc/foo-1", portagetest.Main); got == "" {
+			t.Errorf("%q: the package of the main repository is not masked", formats)
+		}
+	}
+}
