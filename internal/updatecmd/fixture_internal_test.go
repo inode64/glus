@@ -153,6 +153,7 @@ func fakeSystem(dir, bin string, client *http.Client) *system {
 		dpkg:      filepath.Join(bin, dpkgFn),
 		aptConfig: filepath.Join(bin, aptConfigFn),
 		owner:     fileOwner,
+		show:      nil,
 		// No file has capabilities but those that a test gives.
 		capability: func(string) ([]byte, error) { return nil, nil },
 		// The builds have room, whatever the disk of the tests has.

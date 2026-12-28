@@ -91,6 +91,8 @@ type settings struct {
 	compiler, compilerPackages, includeUnknown string
 	// deep and withBdeps are explicit dependency options for this update, not persisted defaults.
 	deep, withBdeps string
+	// interactive shows what each emerge would build on a full-screen list first; glus.yml does not set it.
+	interactive string
 	// clients are the SSH destinations of the clients that install the binary packages of this system.
 	clients, clientsClean, clientsEtc, clientsEtcExclude string
 	// selection names the clients that glus clients updates; chosen are those it chooses, every one without it.
@@ -138,7 +140,7 @@ func newSettings(vars map[string]string) *settings {
 		healthchecks: vars[healthchecksVariable(updateCommand)], webapps: get("GLUS_WEBAPPS", yes),
 		compiler: "", compilerPackages: "", includeUnknown: no,
 		categories: "", packagesOnly: false, rebuild: false, dryRun: false,
-		deep: no, withBdeps: "",
+		deep: no, withBdeps: "", interactive: no,
 		clients: get("GLUS_CLIENTS", ""), clientsClean: get("GLUS_CLIENTS_CLEAN", no),
 		clientsEtc: get("GLUS_CLIENTS_ETC", yes), clientsEtcExclude: get("GLUS_CLIENTS_ETC_EXCLUDE", ""),
 		selection: nil, chosen: nil, removals: nil, debian: false,
@@ -383,7 +385,7 @@ func gentooOptions() []string {
 		"--go", "--no-go", "-m", "--modules", "--no-modules", "-l", "--live", "--no-live", "-s", "--security",
 		"--no-security", "--system", "--no-system", "--world", "--full", "-D", deepOption, "--no-deep", "--with-bdeps",
 		"--rebuild", "--rebuild-compiler", "--rebuild-packages", "--include-unknown", "--webapps", "--no-webapps",
-		"--clients-clean", "--no-clients-clean",
+		"--clients-clean", "--no-clients-clean", "-i", "--interactive",
 	}
 }
 
@@ -413,6 +415,7 @@ func (s *settings) switches() []namedSetting {
 		{&s.full, []string{"--full"}, updateOnly},
 		{&s.deep, []string{"-D", deepOption, "--no-deep"}, updateOnly},
 		{&s.fetch, []string{"-f", "--fetch", "--no-fetch"}, updateOnly},
+		{&s.interactive, []string{"-i", "--interactive"}, updateOnly},
 		{&s.debug, []string{"--debug", "--no-debug"}, runGroup},
 		{&s.quiet, []string{"-q", "--quiet", "--no-quiet"}, runGroup},
 	}

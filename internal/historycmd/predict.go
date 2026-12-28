@@ -2,6 +2,7 @@ package historycmd
 
 import (
 	"bufio"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -27,9 +28,9 @@ const halves = 2
 // the package that failed and those that need it.
 const resumed = "*** Resuming merge..."
 
-// pretendLine is a package that emerge --pretend lists to merge, built or binary:
-// "[ebuild  N    ] cat/pkg-1:0::gentoo  USE=...".
-var pretendLine = regexp.MustCompile(`^\[(ebuild|binary)[^\]]*\]\s+([^\s:]+)`)
+// pretendLine is a package that emerge --pretend lists to merge, built or binary, with its slot unless it is 0:
+// "[ebuild  N    ] cat/pkg-1:2/2.4::gentoo  USE=...".
+var pretendLine = regexp.MustCompile(`^(\[(ebuild|binary)[^\]]*\])\s+([^\s:]+)(?::([^\s:/]+))?`)
 
 // build is how a package is to be merged.
 type build uint8
@@ -44,6 +45,8 @@ const (
 // target is a package whose merge is predicted.
 type target struct {
 	label string
+	// shown is how emerge shows what the merge is, and slot the slot it goes to, of a merge that emerge lists.
+	shown, slot string
 	// version is the version to merge, without its revision, or empty for any.
 	version string
 	// dep chooses the merges of the package, whatever their version, and versions, when its Op is not OpNone, the
@@ -102,7 +105,7 @@ func predictTargets(opts options, stdin io.Reader) ([]target, error) {
 
 		targets = append(targets, target{
 			dep: anyVersion, versions: versions, label: strings.TrimLeft(opts.names[index], "<>=~"), version: version,
-			build: asLast,
+			shown: "", slot: "", build: asLast,
 		})
 	}
 
@@ -158,28 +161,35 @@ func listedMerge(line string) (target, bool) {
 		return target{}, false
 	}
 
+	shown, kind, name, slot := parts[1], parts[2], parts[3], parts[4]
+
 	how := fromEbuild
-	if parts[1] == "binary" {
+	if kind == "binary" {
 		how = fromBinary
 	}
 
-	cpv, err := atom.ParseCPV(parts[2])
+	cpv, err := atom.ParseCPV(name)
 	if err != nil && how == fromBinary {
-		cpv, err = atom.ParseCPV(atom.WithoutBuildID(parts[2]))
+		cpv, err = atom.ParseCPV(atom.WithoutBuildID(name))
 	}
 
 	if err != nil {
 		return target{}, false
 	}
 
-	return mergeOf(cpv, how)
+	wanted, valid := mergeOf(cpv, how)
+	wanted.shown, wanted.slot = shown, cmp.Or(slot, "0")
+
+	return wanted, valid
 }
 
 // mergeOf is the merge of cpv to predict, and whether its name is one of a package.
 func mergeOf(cpv atom.CPV, how build) (target, bool) {
 	dep, err := atom.ParseDep(cpv.CP(), atom.DepOptions{Wildcards: false, Blockers: false})
 
-	return target{dep: dep, versions: atom.Dep{}, label: cpv.String(), version: cpv.Version, build: how}, err == nil
+	return target{
+		dep: dep, versions: atom.Dep{}, label: cpv.String(), version: cpv.Version, shown: "", slot: "", build: how,
+	}, err == nil
 }
 
 // showPredictions writes how long merging each target is expected to take, from actions.

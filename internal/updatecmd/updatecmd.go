@@ -49,7 +49,24 @@ func Run(ctx context.Context, command string, args []string, stdout, stderr io.W
 
 	defer signal.Stop(signals)
 
-	return run(ctx, command, args, os.Environ(), stdout, stderr, signals, defaultSystem())
+	sys := defaultSystem()
+	if tui.IsTerminal(stdout) {
+		sys.show = screen(ctx, tui.Opener())
+	}
+
+	return run(ctx, command, args, os.Environ(), stdout, stderr, signals, sys)
+}
+
+// screen shows full-screen lists on the terminal that open gives.
+func screen(ctx context.Context, open func() (tui.Console, error)) func(list tui.Model) error {
+	return func(list tui.Model) error {
+		term, err := open()
+		if err != nil {
+			return err
+		}
+
+		return tui.Session(ctx, list, term)
+	}
 }
 
 // run is Run with the environment, the signals and the system as arguments, for tests.
@@ -132,6 +149,10 @@ func configure(command string, args, env []string, stdout, stderr io.Writer, sys
 	search := searchPath(env)
 
 	problems := set.validate(func(name string) bool { return commandExists(name, search) })
+	if set.interactive == yes && !set.dryRun && sys.show == nil {
+		problems = append(problems, "-i needs a terminal: nothing is built")
+	}
+
 	if len(problems) > 0 {
 		return nil, nil, cli.Write(stderr, "[ERROR] "+strings.Join(problems, "\n[ERROR] ")+"\n", cli.ExitUsage)
 	}

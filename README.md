@@ -20,7 +20,9 @@ Debian and Ubuntu:
 
 * `glus update`, the maintenance run described below, ported from the
   `glus.sh` script with the same options, settings and steps. Installed as
-  `glus.sh` too, it runs `glus update` under that name. See
+  `glus.sh` too, it runs `glus update` under that name. With `-i`, what each
+  build would merge shows first on a full-screen list, with how long it is
+  expected to take, where packages can be left out of the run. See
   [docs/update.md](docs/update.md);
 * `glus sync`, `glus clean` and `glus maintain`, which run parts of
   `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
@@ -734,6 +736,11 @@ source <(glus completion bash)
      -e, -X, --exclude <EXCLUDE>, ${GLUS_EXCLUDE}
         Exclude packages.
         (default: "")
+
+     -i, --interactive
+        Before each build, show on a full-screen list what emerge would build,
+        with how long each package is expected to take, and leave out of the run
+        the packages left out there.
 
      -P --[no-]pretend, ${GLUS_PRETEND}
         Instead of actually performing the merge, simply display what *would* have

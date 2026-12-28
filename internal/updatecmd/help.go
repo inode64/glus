@@ -32,6 +32,11 @@ const (
         Exclude packages.
         (default: "{exclude}")
 
+     -i, --interactive
+        Before each build, show on a full-screen list what emerge would build,
+        with how long each package is expected to take, and leave out of the run
+        the packages left out there.
+
      -P --[no-]pretend, ${GLUS_PRETEND}
         Instead of actually performing the merge, simply display what *would* have
         been installed if --pretend weren't used.

@@ -527,11 +527,16 @@ func (j *job) compile(args ...string) int {
 		return refused
 	}
 
+	status := j.chooseBuilds(emerge, args)
+	if status != 0 {
+		return status
+	}
+
 	flags := concat([]string{"--keep-going", "--fail-clean", "y"}, j.emergeArgs())
 	options := concat(flags, args)
 
 	if set.pretend != yes {
-		status := j.fetch(emerge, options, args)
+		status = j.fetch(emerge, options, args)
 		if status != 0 {
 			return status
 		}
@@ -546,7 +551,7 @@ func (j *job) compile(args ...string) int {
 		return j.run.pretendCommand(concat([]string{emerge, "-v", "-1"}, flags, extra, args))
 	}
 
-	status := j.buildWatchingOOM(options, build)
+	status = j.buildWatchingOOM(options, build)
 	if status != 0 || set.selective() {
 		return status
 	}
@@ -742,8 +747,10 @@ func (j *job) updateSystem() int {
 		j.run.info("Conditional fallback: retry with basic system update (-u system) if the full update fails")
 	}
 
-	if j.compile("-uDN", "system") == 0 {
-		return 0
+	status := j.compile("-uDN", "system")
+	// Whoever closed the list of -i wants no system update, not even the basic one.
+	if status == 0 || status == interruptStatus {
+		return status
 	}
 
 	j.run.warn("Full system update failed, trying basic system update")

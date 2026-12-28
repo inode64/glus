@@ -15,6 +15,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/lostfiles"
 )
 
@@ -38,6 +39,8 @@ type system struct {
 	freeSpace func(path string) (float64, error)
 	// owner tells the user and group IDs that own a file: tests, which cannot give files to other users, fake them.
 	owner func(info fs.FileInfo) (uid, gid uint32)
+	// show shows a full-screen list until a key closes it or the run is cancelled; without a terminal it is nil.
+	show func(list tui.Model) error
 	// capability reads the file capabilities of a file, or none: tests, which cannot set them, fake them.
 	capability     func(path string) ([]byte, error)
 	pythonExec     string
@@ -117,6 +120,7 @@ func defaultSystem() *system {
 		sshd:           "/usr/sbin/sshd",
 		mountInfo:      lostfiles.DefaultMountInfo,
 		owner:          fileOwner,
+		show:           nil,
 		capability:     fileCapability,
 		freeSpace:      freeSpace,
 	}

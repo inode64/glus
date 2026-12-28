@@ -20,6 +20,7 @@ glus update --world --binary only --notify always
 glus update --packages-only dev-lang/rust-bin
 glus update --packages-only app-backup/restic --deep --with-bdeps=y
 glus update --rebuild "dev-ruby dev-python"   # rebuild every package of these categories
+glus update --world -i                       # choose on a full-screen list what is built
 glus update --help
 ```
 
@@ -56,6 +57,37 @@ set without `--deep` can leave Go and the applications unchanged, even when
 the compiler has a new sub-slot. `--world` and `--full` already include deep
 build dependencies. An explicit `--with-bdeps=n` overrides the build
 dependency default of these three modes.
+
+## Choosing what is built
+
+With `-i` (`--interactive`), each build of the run first shows on a full-screen
+list what emerge would merge, in its order: how emerge shows each merge, the
+version, and how long it is expected to take by the last merges like it. The
+first line tells the time of all those that stay in the build:
+
+```text
+glus update  about 3h22m10s for 41 of 43 packages, merged one after another
+build     [ebuild     U  ] dev-lang/rust-1.92.0     about 48m12s
+excluded  [ebuild     U  ] net-libs/webkit-gtk-2.52.1  about 1h31m5s
+build     [ebuild  N     ] dev-libs/new-1.0         time unknown
+```
+
+Space or `x` leaves the package under the cursor out, or takes it in again, and
+`e` builds. `q` or Ctrl-C builds nothing and ends the run with exit status 130:
+of the steps that follow, only those that run after any failure do. When
+something was left out, emerge calculates the build again and
+the list comes back with the result, as a package left out may bring others in
+or out; `e` on a list without changes starts the build. If emerge cannot do the
+rest without a package left out, because another one needs it, the list comes
+back as it was and says which.
+
+What is left out is so for the rest of the run, as with `--exclude`, and is not
+downloaded either: a list of a later step does not show it again. A build with
+nothing to merge shows no list. The mode works with any selection, such as
+`--packages-only`, `--rebuild` or `--rebuild-compiler`, and with `--pretend` and
+`--fetch`; `--plan` shows no list. It needs a terminal: without one, the run
+does not start. The steps that repair the system after the updates, such as
+`@preserved-rebuild`, show no list.
 
 ## Configuration
 
