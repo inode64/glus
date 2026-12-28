@@ -265,7 +265,14 @@ func (c *Checker) targets(args []string) ([]target, error) {
 		}
 
 		greedy := !strings.HasPrefix(arg, "@")
+
 		for position := range deps {
+			if c.cfg.Provided(deps[position]) {
+				c.Warnings = append(c.Warnings, deps[position].String()+" is not checked: package.provided lists it")
+
+				continue
+			}
+
 			targets = append(targets, target{dep: &deps[position], installed: nil, deep: false, greedy: greedy})
 		}
 	}

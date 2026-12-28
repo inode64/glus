@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/repo"
 )
 
@@ -72,6 +73,8 @@ type Config struct {
 	systemSet                  []line
 	profileSet                 []line
 	profileDirs                []string
+	// provided are the versions that package.provided lists as installed by hand.
+	provided []atom.CPV
 	// userDefaultKeywords are what a package.accept_keywords line of /etc/portage without keywords accepts.
 	userDefaultKeywords []string
 	configProtect       []string
@@ -116,6 +119,7 @@ func Load(root *fsroot.Root) (*Config, error) {
 		root: root, repos: repos, Vars: nil, licenseGroups: map[string][]string{}, masks: nil, unmasks: nil,
 		acceptKeywords: nil, profileAcceptKeywords: nil, packageLicense: nil, Arch: "", Warnings: nil,
 		keywords: nil, acceptLicense: nil, confLicense: nil, systemSet: nil, profileSet: nil, profileDirs: nil,
+		provided:            nil,
 		userDefaultKeywords: nil, configProtect: nil, configProtectMask: nil, iuseImplicit: nil, useExpandImplicit: nil,
 		useExpandUnprefixed: nil, layers: varLayers{envD: nil, globals: nil, conf: nil, nodes: nil}, use: nil,
 		overrides: nil, twins: nil, nodes: nodes,
@@ -130,6 +134,7 @@ func Load(root *fsroot.Root) (*Config, error) {
 	cfg.loadMasks(nodes)
 	cfg.loadPackageFiles(nodes)
 	cfg.loadSets(nodes)
+	cfg.loadProvided(nodes)
 	cfg.loadUse(nodes)
 
 	return cfg, nil

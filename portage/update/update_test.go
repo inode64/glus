@@ -674,3 +674,43 @@ func TestCheckDeepTakesTheNewSlotOfADependency(t *testing.T) {
 		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestCheckLeavesWhatTheProfileProvides has a package of world, and a dependency, that package.provided lists: the
+// administrator installs them by hand. emerge does not merge them, and says so for the one of world, so neither is
+// something to install. A version that is not provided still is, and so is all that a profile of EAPI 7, which has no
+// such file, would provide.
+func TestCheckLeavesWhatTheProfileProvides(t *testing.T) {
+	t.Parallel()
+
+	const provided = "/etc/portage/profile/package.provided"
+
+	tree := portagetest.New(t)
+	tree.Installed(top+"-1", "0", map[string]string{rdepend: "app-misc/lib"})
+	tree.Installed("app-misc/lib-1", "0", nil)
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+
+	for _, cp := range []string{"app-misc/hand", "app-misc/lib", "app-misc/newer"} {
+		tree.Ebuild(portagetest.Main, cp+"-2", map[string]string{keywordsVar: stable})
+	}
+
+	tree.File(provided, "app-misc/hand-2\napp-misc/newer-1\napp-misc/gone-1\n-app-misc/gone-1\napp-misc/lib-2\n")
+	tree.File("/var/lib/portage/world", top+"\napp-misc/hand:0\n>=app-misc/newer-2\n")
+
+	checker, results := check(t, tree, true, world)
+
+	want := []string{"N app-misc/newer:0 -> 2::gentoo @world", topCurrent + " @world"}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	if warnings := strings.Join(checker.Warnings, "\n"); !strings.Contains(warnings, "app-misc/hand:0") {
+		t.Errorf("warnings %q; want the package of world that is not checked", warnings)
+	}
+
+	tree.File("/etc/portage/profile/eapi", "7\n")
+
+	_, results = check(t, tree, false, "app-misc/hand")
+	if got := describeAll(results); !slices.Equal(got, []string{"N app-misc/hand:0 -> 2::gentoo @world"}) {
+		t.Errorf("with a profile of EAPI 7: %q; want app-misc/hand new", got)
+	}
+}

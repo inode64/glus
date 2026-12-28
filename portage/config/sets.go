@@ -65,6 +65,38 @@ func (c *Config) loadSets(nodes []profileNode) {
 	}
 }
 
+// loadProvided stacks the package.provided files of the profile, which EAPI 7 takes away from it.
+func (c *Config) loadProvided(nodes []profileNode) {
+	var lists [][]line
+
+	for _, node := range nodes {
+		if !eapiAtLeast(node.eapi, minEAPINoProvided) {
+			lists = append(lists, readLines(c.root, path.Join(node.dir, providedFile)))
+		}
+	}
+
+	for _, item := range stack(lists, false) {
+		cpv, err := atom.ParseCPV(item.text)
+		if err != nil {
+			c.warn(item, err)
+
+			continue
+		}
+
+		c.provided = append(c.provided, cpv)
+	}
+}
+
+// Provided reports whether package.provided lists a version that dep matches, which emerge takes for installed: it
+// merges nothing for dep. The file tells neither a slot nor a repository, so those of dep do not count.
+func (c *Config) Provided(dep atom.Dep) bool {
+	dep.Slot, dep.SubSlot, dep.Repo = "", "", ""
+
+	return slices.ContainsFunc(c.provided, func(cpv atom.CPV) bool {
+		return dep.Matches(atom.Match{Slot: atom.Slot{Main: "", Sub: ""}, Repo: "", CPV: cpv})
+	})
+}
+
 // Set lists the atoms of a package set, the sets it names resolved. Its name has no leading "@".
 func (c *Config) Set(name string) ([]atom.Dep, error) {
 	return c.resolveSet(name, 0)

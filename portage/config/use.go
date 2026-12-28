@@ -39,6 +39,7 @@ const (
 	minEAPIStableMasks          = 5
 	minEAPIUseStable            = 9
 	minEAPIProfileDirs          = 7
+	minEAPINoProvided           = 7
 	minEAPIIUSEEffective        = 5
 	layerEnvD, layerRepo        = "env.d", "repo"
 	layerFeatures, layerDefault = "features", "defaults"

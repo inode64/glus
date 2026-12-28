@@ -135,6 +135,11 @@ mask them, but `package.mask`, licenses and an unsupported EAPI do. One whose ow
 ebuild is gone, or is masked by its keywords, stays until another version is
 visible, which then replaces it even when it is older.
 
+A package that a `package.provided` of the profile lists, such as that of
+`/etc/portage/profile`, is installed by hand: as emerge, `glus emerge` leaves out
+an argument or an entry of a set that one of its versions satisfies, with a
+warning, and does not follow such a dependency.
+
 ### What it does not do
 
 `glus emerge` chooses versions, not a full dependency graph:

@@ -189,14 +189,14 @@ func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
 }
 
 // A blocker pulls in no package, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers out of
-// its choice.
+// its choice. An atom that package.provided satisfies pulls in none either.
 func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 	dep, err := parseLeaf(text)
 	if err != nil {
 		return nil, false
 	}
 
-	if dep.Blocker {
+	if dep.Blocker || c.cfg.Provided(dep) {
 		return nil, true
 	}
 
