@@ -225,7 +225,7 @@ func exclude(checker *update.Checker, packages []vdb.Package, words []string) ([
 
 		excluded = append(excluded, deps...)
 
-		if len(deps) == 1 && deps[0].Op == atom.OpNone && deps[0].Repo == "" && !strings.HasPrefix(word, "@") {
+		if len(deps) == 1 && deps[0].Op == atom.OpNone && deps[0].Repo == "" && !strings.ContainsAny(word, "@[") {
 			names = append(names, word)
 
 			continue

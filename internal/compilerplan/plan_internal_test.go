@@ -873,3 +873,41 @@ func withoutContent(t *testing.T, program []byte, matches func(*elf.Section) boo
 
 	return program
 }
+
+// emerge --exclude refuses a USE dependency too, and with it the whole command.
+func TestExclusionWithAUseDependencyIsToldAsItsSlot(t *testing.T) {
+	t.Parallel()
+
+	opts := gccOptions()
+	opts.Exclude = []string{"app-misc/llvm-example[ssl]"}
+
+	plan, err := Build(t.Context(), compilerTree(t).Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"app-misc/llvm-example:0"}; !slices.Equal(plan.Excludes, want) {
+		t.Errorf("exclusions for emerge %q; want %q", plan.Excludes, want)
+	}
+}
+
+// A record of its dependencies that cannot be read does not tell that a package uses no Rust.
+func TestUnreadableDependenciesAreAProblem(t *testing.T) {
+	t.Parallel()
+
+	tree := compilerTree(t)
+	// Read as a file, a directory fails as a damaged one does.
+	tree.File("/var/db/pkg/app-misc/stripped-1/BDEPEND/damaged", "")
+
+	opts := gccOptions()
+	opts.Compilers = rustFamily
+
+	plan, err := Build(t.Context(), tree.Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(plan.Problems) == 0 {
+		t.Error("the unreadable BDEPEND of app-misc/stripped-1 is not told")
+	}
+}

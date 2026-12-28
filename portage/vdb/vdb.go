@@ -220,14 +220,25 @@ func (db *DB) Flags(pkg Package) []Flag {
 
 // Dependencies yields each metadata file in which pkg records its dependencies, with them as a tree reduced to the
 // USE flags that pkg was built with. Portage records them with the conditions on USE flags resolved but the
-// "|| ( )" groups kept. A file that does not parse goes to problem instead.
+// "|| ( )" groups kept. A file that cannot be read, or does not parse, goes to problem instead.
 func (db *DB) Dependencies(pkg Package, problem func(key string, err error)) iter.Seq2[string, atom.Node] {
 	return func(yield func(string, atom.Node) bool) {
 		use := strings.Fields(db.Var(pkg, "USE"))
 		enabled := func(flag string) bool { return slices.Contains(use, flag) }
 
 		for _, key := range []string{"DEPEND", "RDEPEND", "PDEPEND", "BDEPEND", "IDEPEND"} {
-			tree, err := atom.ParseDepString(db.Var(pkg, key))
+			name := path.Join(db.dir, pkg.CPV.Category, pkg.CPV.PF(), key)
+
+			text, err := db.root.ReadFileLimit(name, maxVarSize)
+			if errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+
+			var tree atom.Node
+			if err == nil {
+				tree, err = atom.ParseDepString(string(text))
+			}
+
 			if err != nil {
 				problem(key, err)
 
