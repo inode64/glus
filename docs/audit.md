@@ -244,8 +244,8 @@ them in `pkg_postinst`, with `fcaps`, and records none: a file of a package
 whose capabilities someone changed since does not show. The kernel ignores them
 on a file system mounted `nosuid`, and those are only counted.
 
-When a path could not be read, the checks of the walk say how many, and those
-that found nothing are `unknown`.
+When a path, a home, the passwords or a setting of the kernel could not be read,
+the check that needs it says so, and is `unknown` if it found nothing.
 
 ## Debian and Ubuntu
 

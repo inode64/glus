@@ -156,7 +156,8 @@ nor the hooks get them.
 
 ### glus.conf
 
-Without `glus.yml`, `glus` reads `/etc/portage/glus.conf`, the shell file that
+Without `glus.yml`, and not when it is a link to a file that is gone, which
+stops the run, `glus` reads `/etc/portage/glus.conf`, the shell file that
 `glus.sh` sourced, and warns that it is deprecated; with both, it reads
 `glus.yml` and warns that `glus.conf` is not read. `glus.conf` is read, not run:
 it may hold `VAR=value` lines, quotes, `$VAR` and `${VAR}`, `export` and

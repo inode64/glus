@@ -12,7 +12,8 @@ glus world --fix --redundant --keep '^app-admin/'
 glus world --root /mnt/system
 ```
 
-Entries can include versions, slots, subslots and repositories. Static package
+Entries can include versions, slots, subslots and repositories. As for Portage,
+an entry is the first word of its line, and what follows is a note. Static package
 sets and the built-in sets are recognized. An unknown set, including a dynamic
 set that requires Python, makes the check incomplete and prevents repairs.
 
