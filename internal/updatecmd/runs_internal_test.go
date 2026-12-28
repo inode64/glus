@@ -2,6 +2,8 @@ package updatecmd
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -197,6 +199,65 @@ func TestStatusFindsTheRunInProgressWithoutTakingTheLock(t *testing.T) {
 	)
 	assertContains(t, fix.show(t, showLogs).stdout, "  running  ")
 	assertContains(t, fix.show(t, showLogs, "running", "1").stdout, "(running)\nBuilding\n")
+}
+
+func TestALockThatOneReadLeavesOutIsFound(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path, locks, later := filepath.Join(dir, "lock"), filepath.Join(dir, "locks"), filepath.Join(dir, "later")
+
+	err := os.WriteFile(path, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var info syscall.Stat_t
+
+	err = syscall.Stat(path, &info)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const others = "1: FLOCK  ADVISORY  WRITE 11 00:00:1 0 EOF\n"
+
+	major, minor := deviceNumbers(info.Dev)
+	held := fmt.Sprintf("%s2: FLOCK  ADVISORY  WRITE 4242 %02x:%02x:%d 0 EOF\n", others, major, minor, info.Ino)
+
+	err = errors.Join(os.WriteFile(later, []byte(held), 0o600), syscall.Mkfifo(locks, 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	written := make(chan error, 1)
+
+	go func() {
+		// The open waits for the first read, which gets the pipe: the next one finds the file in its place.
+		pipe, openErr := root.OpenFile("locks", os.O_WRONLY, 0)
+		if openErr != nil {
+			written <- openErr
+
+			return
+		}
+
+		_, writeErr := pipe.WriteString(others)
+		written <- errors.Join(os.Rename(later, locks), writeErr, pipe.Close())
+	}()
+
+	holder, err := lockHolder(locks, path)
+	if holder != 4242 || err != nil {
+		t.Errorf("holder = %d, %v; want 4242", holder, err)
+	}
+
+	err = errors.Join(<-written, root.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestStatusNamesTheShellWhoseFlockTookTheLock(t *testing.T) {

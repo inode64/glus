@@ -64,6 +64,9 @@ const (
 	lockKindField = 1
 	lockPIDField  = 4
 	lockFileField = 5
+	// lockReads is how many times the locks are read before none is taken to hold a file: the kernel gives them in
+	// parts, and a lock released between two parts makes it leave out another one that is still held.
+	lockReads = 10
 	// A device number splits into its major and minor numbers as glibc's major() and minor() split it.
 	minorLowBits  = 0xff
 	majorLowBits  = 0xfff
@@ -301,15 +304,28 @@ func lockHolder(locks, path string) (int, error) {
 		return 0, fmt.Errorf("stat %s: %w", path, err)
 	}
 
-	content, err := os.ReadFile(locks) //nolint:gosec // The locks of the system.
-	if err != nil {
-		return 0, fmt.Errorf("read the locks: %w", err)
-	}
-
 	major, minor := deviceNumbers(info.Dev)
 	file := fmt.Sprintf("%02x:%02x:%d", major, minor, info.Ino)
 
-	for line := range strings.Lines(string(content)) {
+	for range lockReads {
+		content, err := os.ReadFile(locks) //nolint:gosec // The locks of the system.
+		if err != nil {
+			return 0, fmt.Errorf("read the locks: %w", err)
+		}
+
+		pid := holderIn(string(content), file)
+		if pid != 0 {
+			return pid, nil
+		}
+	}
+
+	return 0, nil
+}
+
+// holderIn is the process that holds the lock of file, its device and inode, in locks, the lines of /proc/locks: 0 for
+// none, and -1 for one without a number.
+func holderIn(locks, file string) int {
+	for line := range strings.Lines(locks) {
 		// A process that waits for a lock has "->" after the number, and then the fields of the lock it waits for.
 		fields := strings.Fields(line)
 		if len(fields) <= lockFileField || fields[lockKindField] != "FLOCK" || fields[lockFileField] != file {
@@ -319,13 +335,13 @@ func lockHolder(locks, path string) (int, error) {
 		// Outside the first PID namespace, a process that is gone has no number.
 		pid, err := strconv.Atoi(fields[lockPIDField])
 		if err != nil || pid <= 0 {
-			return -1, nil
+			return -1
 		}
 
-		return pid, nil
+		return pid
 	}
 
-	return 0, nil
+	return 0
 }
 
 // lockOwner is the process that holds the lock at path that taker took: taker while it keeps the file open, and
