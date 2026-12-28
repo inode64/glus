@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
@@ -157,9 +158,26 @@ func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, e
 	return others, kept, nil
 }
 
+// refusal tells why systemd would not load the units of the timer, or is empty.
+func (c *conversion) refusal(item *timer) string {
+	const zones = "/usr/share/zoneinfo"
+
+	zone := item.Schedule.Zone
+	info, err := c.root.Stat(path.Join(zones, zone))
+
+	switch {
+	case zone != "" && zone != "UTC" && (err != nil || !info.Mode().IsRegular()):
+		return "the time zone " + zone + " is not in " + zones
+	case !utf8.ValidString(item.service(false) + item.secrets()):
+		return "it has characters that are not in UTF-8"
+	default:
+		return ""
+	}
+}
+
 // blockers are what keeps the conversion from starting.
 func (c *conversion) blockers(todo *plan, problems []crontab.Problem) []migration.Remark {
-	var inputs, busy []string
+	var inputs, busy, refused []string
 
 	unread := make([]string, 0, len(problems))
 	for _, item := range problems {
@@ -169,6 +187,10 @@ func (c *conversion) blockers(todo *plan, problems []crontab.Problem) []migratio
 	for _, item := range todo.timers {
 		if item.hidden && item.Input != "" {
 			inputs = append(inputs, item.Where())
+		}
+
+		if text := c.refusal(&item); text != "" {
+			refused = append(refused, item.Where()+": "+text)
 		}
 	}
 
@@ -181,6 +203,7 @@ func (c *conversion) blockers(todo *plan, problems []crontab.Problem) []migratio
 			Text:  "Lines that glus cannot follow: write their timers, or leave them without one with --skip",
 			Items: unread,
 		},
+		migration.Remark{Text: "Jobs that systemd cannot run: change them, or use --skip", Items: refused},
 		migration.Remark{
 			Text:  "Jobs that read what follows a % and that not every user may see: put it in a file, or use --skip",
 			Items: inputs,

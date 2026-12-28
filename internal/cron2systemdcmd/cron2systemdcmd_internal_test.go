@@ -715,3 +715,42 @@ func TestUserWithADotAndSystemdCron(t *testing.T) {
 		t.Errorf("run() =\n%s", got)
 	}
 }
+
+// TestWhatSystemdRefuses blocks the jobs whose units systemd would not load.
+func TestWhatSystemdRefuses(t *testing.T) {
+	t.Parallel()
+
+	for _, table := range []string{
+		"CRON_TZ=UTC0\n0 1 * * * root /opt/a\n",
+		"CRON_TZ=CET-1CEST\n0 1 * * * root /opt/a\n",
+		"CRON_TZ=:Europe/Madrid\n0 1 * * * root /opt/a\n",
+		"CRON_TZ=Nowhere/City\n0 1 * * * root /opt/a\n",
+		"0 1 * * * root /opt/a /srv/espa\xf1a\n",
+		"DIR=/srv/espa\xf1a\n0 1 * * * root /opt/a\n",
+	} {
+		fix := newFixture(t, "")
+		fix.install(t, crontab.Cronie)
+		fix.opts.cron = crontab.Cronie
+		vdbtest.File(t, fix.dir, "/usr/share/zoneinfo/Europe/Madrid", "TZif")
+		fix.table(t, crontab.Main, table, 0o644)
+
+		got := fix.convert(t, migration.ExitBlocked)
+		if !strings.Contains(got, "In the way: Jobs that systemd cannot run") {
+			t.Errorf("run() of %q =\n%s", table, got)
+		}
+	}
+}
+
+// TestZonesThatSystemdTakes lets through the zones of the system.
+func TestZonesThatSystemdTakes(t *testing.T) {
+	t.Parallel()
+
+	for _, zone := range []string{"Europe/Madrid", "UTC"} {
+		fix := newFixture(t, "")
+		fix.install(t, crontab.Cronie)
+		fix.opts.cron = crontab.Cronie
+		vdbtest.File(t, fix.dir, "/usr/share/zoneinfo/Europe/Madrid", "TZif")
+		fix.table(t, crontab.Main, "CRON_TZ="+zone+"\n0 1 * * * root /opt/a\n", 0o644)
+		fix.convert(t, cli.ExitOK)
+	}
+}
