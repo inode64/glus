@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -421,4 +422,59 @@ esac`)
 	if last := "umount " + portageTree; len(commands) == 0 || commands[len(commands)-1] != last {
 		t.Errorf("%s ran\n%s\nwant the tree unmounted last", vm1, strings.Join(commands, "\n"))
 	}
+}
+
+// hungUp is a terminal whose writes fail once it is gone, as the kernel does with EIO.
+type hungUp struct {
+	gone atomic.Bool
+}
+
+func (h *hungUp) Write(text []byte) (int, error) {
+	if h.gone.Load() {
+		return 0, syscall.EIO
+	}
+
+	return len(text), nil
+}
+
+// The terminal of the run goes away, as when its ssh session drops, and sends SIGHUP: a command of the end of the run
+// that tells what it does, as sermoctl, failed for its output, and ended on a closed pipe before it unmounted the tree.
+func TestAHangupStillUnmountsTheTrees(t *testing.T) {
+	t.Parallel()
+
+	fix := sharedTree(t, "", sermoTree(nil, 0))
+	fix.behave(t, emergeFn, `sleep 60 & echo "$!" >"$FAKES/child.pid"; wait`)
+	fix.behave(t, sermoctlFn, `case "$1 $2" in
+'mount /'*) printf '40 1 0:42 / %s rw - nfs share rw\n' "$2" >>"$FAKES/mountinfo" ;;
+'umount '*) echo "Unmounting $2"; sleep 0.3; echo "of Sermo"; echo "$2" >>"$FAKES/unmounted" ;;
+esac`)
+
+	terminal := new(hungUp)
+	signals := make(chan os.Signal, 1)
+	done := make(chan int, 1)
+
+	go func() {
+		done <- run(t.Context(), updateCommand, []string{noSec, colorOff}, fix.env, terminal, terminal, signals, fix.sys)
+	}()
+
+	waitForChild(t, fix)
+	terminal.gone.Store(true)
+
+	signals <- syscall.SIGHUP
+
+	select {
+	case status := <-done:
+		if status != hangupStatus {
+			t.Errorf("status %d", status)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the run did not stop")
+	}
+
+	want := portageTree + "/packages\n" + portageTree + "\n"
+	if got := fix.read(t, "unmounted"); got != want {
+		t.Errorf("unmounted %q, want %q", got, want)
+	}
+
+	assertLacks(t, fix.runFile(t, summaryTx), "Still mounted")
 }

@@ -416,11 +416,25 @@ func (r *runner) stop(grace time.Duration) {
 	signalGroup(group, syscall.SIGKILL)
 }
 
-// resume lets the commands of the end of a cancelled run start: unmounts and notifications.
+// resume lets the commands of the end of a cancelled run start: unmounts and notifications. The terminal may be gone,
+// as SIGHUP tells, and the output that it cannot take does not end them.
 func (r *runner) resume() {
 	r.mu.Lock()
 	r.stopped = false
 	r.mu.Unlock()
+
+	r.out, r.errOut = lossy{out: r.out}, lossy{out: r.errOut}
+}
+
+// lossy writes to out, and loses what cannot be written.
+type lossy struct {
+	out io.Writer
+}
+
+func (l lossy) Write(text []byte) (int, error) {
+	say(l.out, string(text))
+
+	return len(text), nil
 }
 
 func (r *runner) isStopped() bool {
