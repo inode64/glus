@@ -42,7 +42,7 @@ sys-devel/gcc-16.2.1_p20260926::gentoo: 3 lines removed, 4 added
 -    eapply_user
  }
 glus ebuild-diff: 1 of 1 ebuild changed in the repositories since the merge
-glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --keep-going =sys-devel/gcc-16.2.1_p20260926::gentoo
+glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --usepkg=n --getbinpkg=n --keep-going =sys-devel/gcc-16.2.1_p20260926::gentoo
 ```
 
 A change told is worth a look, not always a rebuild: here the patches moved
@@ -70,7 +70,7 @@ the command that rebuilds them:
 
 ```text
 glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge; 2 left out of the rebuild
-glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps --keep-going =dev-libs/glib-2.88.4-r1::gentoo
+glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps --usepkg=n --getbinpkg=n --keep-going =dev-libs/glib-2.88.4-r1::gentoo
 ```
 
 | Key | On the list | On the changes |
@@ -121,7 +121,7 @@ $ glus ebuild-diff --no-interactive --list -t
 binary 8s  media-video/pipewire-1.6.12::gentoo: keyword ~amd64 -> amd64
   1h40m0s  sys-devel/gcc-16.2.1_p20260926::gentoo: 3 lines removed, 4 added
 glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge
-glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --keep-going ...
+glus ebuild-diff: to rebuild them: emerge --oneshot --nodeps --usepkg=n --getbinpkg=n --keep-going ...
 glus ebuild-diff: build time: about 1h42m38s
 ```
 
@@ -185,11 +185,13 @@ the packages that changed, each from its repository and without their
 dependencies, but for those left out on the full-screen list:
 
 ```sh
-emerge --oneshot --nodeps --keep-going =sys-devel/gcc-16.2.1_p20260926::gentoo
+emerge --oneshot --nodeps --usepkg=n --getbinpkg=n --keep-going =sys-devel/gcc-16.2.1_p20260926::gentoo
 ```
 
 `--oneshot` leaves the world file as it was, and `--keep-going` goes on with
-the other packages when one fails to build.
+the other packages when one fails to build. `--usepkg=n` and `--getbinpkg=n` build
+them from source even when `EMERGE_DEFAULT_OPTS` prefers binary packages: the one
+of the same version may come from the ebuild before the change.
 
 On the full-screen list, `e` runs that command itself, at once, as the list
 already shows what it builds: the list gives the terminal back, the summary
@@ -198,7 +200,7 @@ output on the terminal:
 
 ```text
 glus ebuild-diff: 3 of 120 ebuilds changed in the repositories since the merge; 2 left out of the rebuild
-emerge --ask=n --oneshot --nodeps --keep-going -- =dev-libs/glib-2.88.4-r1::gentoo
+emerge --ask=n --oneshot --nodeps --usepkg=n --getbinpkg=n --keep-going -- =dev-libs/glib-2.88.4-r1::gentoo
 ```
 
 glus runs `emerge` as the `PATH` finds it, as `glus revdep` does: `glus emerge`
