@@ -291,6 +291,7 @@ func sick(t *testing.T, fix *fixture, root *portagetest.Tree) {
 	root.File("/etc/foo.conf", "old\n")
 	root.File("/etc/._cfg0000_foo.conf", "new\n")
 	root.File(preservedLibs, `{"dev-libs/old:0": ["dev-libs/old-1", "12", ["/usr/lib64/libold.so.1"]]}`)
+	root.File("/usr/lib64/libold.so.1", "")
 	root.Installed("app-misc/gone-1", "0", nil)
 	root.Ebuild(portagetest.Main, "app-misc/other-2", keywordsStable)
 	root.Installed("app-misc/other-2", "0", nil)
@@ -963,4 +964,20 @@ func TestAnOldSlotIsUnknownWithDependenciesThatCannotBeRead(t *testing.T) {
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  unknown    old-slots: 1 older slot that nothing seems to need: RDEPEND of "+
 		"app-misc/kept-1: ")
+}
+
+// Portage's registry of preserved libraries is the empty file that its lock leaves, or names libraries that someone
+// removed since: Portage counts neither, and preserved-libs told "unknown" and "1 file kept".
+func TestPreservedLibsCountsWhatPortageCounts(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+
+	for _, registry := range []string{"", `{"dev-libs/old:0": ["dev-libs/old-1", "12", ["/usr/lib64/libold.so.1"]]}`} {
+		tree.File(preservedLibs, registry)
+
+		got := fix.doctor(t)
+		assertStatus(t, got, cli.ExitOK)
+		assertContains(t, got.stdout, "\n  ok         preserved-libs: none\n")
+	}
 }

@@ -319,7 +319,8 @@ func (d *doctor) preservedLibs() finding {
 	// Each package as "category/name:slot", with its version, its counter and the files kept.
 	var registry map[string][]json.RawMessage
 
-	if err == nil {
+	// Portage takes an empty file, which its lock leaves, for a registry without entries.
+	if err == nil && len(content) > 0 {
 		err = json.Unmarshal(content, &registry)
 	}
 
@@ -340,7 +341,11 @@ func (d *doctor) preservedLibs() finding {
 		}
 
 		for _, file := range files {
-			items = append(items, file+" ("+cpv+")")
+			// Portage forgets a file that is gone the next time that it reads the registry.
+			_, err := d.root.Stat(file)
+			if !absent(err) {
+				items = append(items, file+" ("+cpv+")")
+			}
 		}
 	}
 
