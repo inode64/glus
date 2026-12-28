@@ -219,6 +219,27 @@ func Missing(root *fsroot.Root, links []Link) []Link {
 	})
 }
 
+// Links are the links of /etc/systemd/system that start the unit called name.
+func Links(root *fsroot.Root, name string) []string {
+	entries, err := root.ReadDir(initsys.Units)
+	if err != nil {
+		return nil
+	}
+
+	var found []string
+
+	for _, entry := range entries {
+		link := path.Join(initsys.Units, entry.Name(), name)
+
+		_, err := root.Lstat(link)
+		if err == nil && initsys.StartsUnits(entry.Name()) {
+			found = append(found, link)
+		}
+	}
+
+	return found
+}
+
 // Enabled are the units that the links of /etc/systemd/system start, sorted.
 func Enabled(root *fsroot.Root) []string {
 	var names []string

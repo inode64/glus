@@ -124,8 +124,16 @@ func (c *conversion) plan() (*plan, error) {
 
 	_, mails := unitfile.Find(c.root, strings.Replace(mailer, "@", "@job", 1))
 	todo := &plan{
-		timers: timers(c.root, jobs), kept: kept, links: c.links(), mails: mails, running: c.running(), blockers: nil,
-		notes: nil,
+		timers: timers(
+			c.root,
+			jobs,
+		),
+		kept:     kept,
+		links:    unitfile.Links(c.root, c.cron+unitfile.ServiceSuffix),
+		mails:    mails,
+		running:  c.running(),
+		blockers: nil,
+		notes:    nil,
 	}
 
 	todo.blockers = c.blockers(todo, problems)
@@ -227,27 +235,6 @@ func (c *conversion) leftovers(todo *plan) []string {
 		return !strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), written) ||
 			slices.ContainsFunc(todo.timers, func(item timer) bool { return item.name+timerSuffix == name })
 	})
-}
-
-// links are the links that start the cron with systemd.
-func (c *conversion) links() []string {
-	entries, err := c.root.ReadDir(initsys.Units)
-	if err != nil {
-		return nil
-	}
-
-	var found []string
-
-	for _, entry := range entries {
-		link := path.Join(initsys.Units, entry.Name(), c.cron+unitfile.ServiceSuffix)
-
-		_, err := c.root.Lstat(link)
-		if err == nil && initsys.StartsUnits(entry.Name()) {
-			found = append(found, link)
-		}
-	}
-
-	return found
 }
 
 // running are the processes in the service of the cron, each with its number and its command.
@@ -371,21 +358,7 @@ func (c *conversion) start(ctx context.Context, todo *plan) error {
 		steps = append(steps, []string{"stop", c.cron + unitfile.ServiceSuffix})
 	}
 
-	for _, args := range steps {
-		cmd, err := cli.Program(ctx, c.opts.systemctl, args...)
-		if err != nil {
-			return err
-		}
-
-		cmd.Stdout, cmd.Stderr = c.stderr, c.stderr
-
-		err = cmd.Run()
-		if err != nil {
-			return fmt.Errorf("systemctl %s: %w; look at it and run %s again", args[0], err, command)
-		}
-	}
-
-	return nil
+	return migration.Systemctl(ctx, c.opts.systemctl, c.stderr, steps...)
 }
 
 // disable keeps systemd from starting the cron.

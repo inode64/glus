@@ -130,7 +130,7 @@ func Read(root *fsroot.Root, name string) ([]Job, []Problem, error) {
 	}
 
 	for _, file := range shared {
-		if name != Vixie || debianName.MatchString(file) {
+		if reads(name, file) {
 			tables = append(tables, table{name: path.Join(Dir, file), user: administrator, named: name != Dcron})
 		}
 	}
@@ -171,6 +171,18 @@ func accounts(root *fsroot.Root) map[string]bool {
 	}
 
 	return names
+}
+
+// reads tells whether the cron called name reads the file of /etc/cron.d.
+func reads(name, file string) bool {
+	switch name {
+	case Vixie:
+		return debianName.MatchString(file)
+	case Dcron:
+		return !strings.Contains(file, ".")
+	default:
+		return true
+	}
 }
 
 // list are the files of dir that are no backup, sorted. A directory that is not there has none.

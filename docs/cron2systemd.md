@@ -2,7 +2,8 @@
 
 `glus cron2systemd` converts the jobs of cron to timers of systemd. It first
 tells every timer it would write and what is in the way, and with anything in
-the way it changes nothing.
+the way it changes nothing. [`glus systemd2cron`](systemd2cron.md) goes the other
+way.
 
 ```sh
 glus cron2systemd --dry-run                     # show the timers and change nothing

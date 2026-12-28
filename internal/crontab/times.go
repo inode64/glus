@@ -310,7 +310,7 @@ func list(set uint64, item field) string {
 		}
 	}
 
-	return ranges(values, number)
+	return ranges(values, "..", number)
 }
 
 // valuesOf are the values of set, in order.
@@ -323,8 +323,8 @@ func valuesOf(set uint64) []int {
 	return values
 }
 
-// ranges writes values, in order, with three or more in a row as a range.
-func ranges(values []int, word func(int) string) string {
+// ranges writes values, in order, with three or more in a row as a range, whose ends between separates.
+func ranges(values []int, between string, word func(int) string) string {
 	var parts []string
 
 	for start := 0; start < len(values); {
@@ -334,7 +334,7 @@ func ranges(values []int, word func(int) string) string {
 		}
 
 		if end-start > 1 {
-			parts = append(parts, word(values[start])+".."+word(values[end]))
+			parts = append(parts, word(values[start])+between+word(values[end]))
 		} else {
 			for _, value := range values[start : end+1] {
 				parts = append(parts, word(value))
@@ -351,5 +351,5 @@ func ranges(values []int, word func(int) string) string {
 func weekdayList(set uint64) string {
 	names := []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
-	return ranges(valuesOf(set>>1|set&1<<(weekdays-1)), func(value int) string { return names[value] })
+	return ranges(valuesOf(set>>1|set&1<<(weekdays-1)), "..", func(value int) string { return names[value] })
 }

@@ -1,0 +1,448 @@
+package systemd2croncmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/crontab"
+	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
+	"github.com/inode64/glus/internal/unitfile"
+)
+
+const (
+	blockedText = "Nothing changed: solve what is in the way first\n"
+	pretendText = "Nothing changed: --pretend only tells\n"
+)
+
+// conversion is a run of glus systemd2cron.
+type conversion struct {
+	root           *fsroot.Root
+	opts           *options
+	stdout, stderr io.Writer
+	cron           crontab.Cron
+}
+
+// plan is what the conversion does, and what is in its way.
+type plan struct {
+	// texts are the tables to write, by their file, and tasks their jobs.
+	texts map[string]string
+	tasks []*task
+	// ready are the timers whose job is in the tables of the cron already.
+	ready []string
+	// links have the cron start with the system.
+	links           []unitfile.Link
+	blockers, notes []migration.Remark
+}
+
+func (c *conversion) run(ctx context.Context) int {
+	todo, err := c.plan()
+	if err != nil {
+		return cli.Fail(c.stderr, command, err, cli.ExitIncomplete)
+	}
+
+	status := cli.Write(c.stdout, c.words(todo), cli.ExitOK)
+
+	switch {
+	case status != cli.ExitOK:
+		return status
+	case len(todo.blockers) > 0 && c.opts.pretend:
+		return cli.Write(c.stdout, pretendText, exitBlocked)
+	case len(todo.blockers) > 0:
+		return cli.Write(c.stdout, blockedText, exitBlocked)
+	case len(todo.timers()) == 0:
+		return cli.Write(c.stdout, "Nothing to convert\n", cli.ExitOK)
+	case c.opts.pretend:
+		return cli.Write(c.stdout, pretendText, cli.ExitOK)
+	}
+
+	err = c.write(todo)
+	if err == nil && initsys.Systemd(c.root) {
+		err = c.start(ctx, todo)
+	}
+
+	if err == nil {
+		err = c.disable(todo)
+	}
+
+	if err != nil {
+		return cli.Fail(c.stderr, command, err, exitBlocked)
+	}
+
+	return cli.Write(c.stdout, c.ending(todo), cli.ExitOK)
+}
+
+// timers are those that the conversion disables.
+func (p *plan) timers() []string {
+	names := slices.Clone(p.ready)
+	for _, item := range p.tasks {
+		names = append(names, item.timer)
+	}
+
+	return names
+}
+
+// plan reads the timers and tells what the conversion does.
+func (c *conversion) plan() (*plan, error) {
+	units, unknown, packaged := c.units()
+
+	jobs, _, err := crontab.Read(c.root, c.cron.Name)
+	if err != nil {
+		return nil, fmt.Errorf("read the tables of %s: %w", c.cron.Name, err)
+	}
+
+	todo := &plan{texts: map[string]string{}, tasks: nil, ready: nil, links: c.links(), blockers: nil, notes: nil}
+	writer := tableOf(c.cron.Name)
+
+	var problems, foreign []string
+
+	for _, unit := range units {
+		item := read(c.root, unit)
+
+		others := slices.DeleteFunc(slices.Clone(jobs), item.isJob)
+		if len(item.schedules) > 0 && len(jobs)-len(others) >= len(item.schedules) {
+			jobs = others
+
+			todo.ready = append(todo.ready, item.timer)
+
+			continue
+		}
+
+		text := ""
+
+		if len(item.problems) == 0 {
+			text, err = writer.text(item)
+			if err != nil {
+				item.refuse(err.Error())
+			}
+		}
+
+		for _, problem := range item.problems {
+			problems = append(problems, item.timer+": "+problem)
+		}
+
+		item.file = path.Join(crontab.Dir, writer.name(item.timer))
+		if _, taken := todo.texts[item.file]; taken || c.foreign(item.file) {
+			foreign = append(foreign, item.file+", for "+item.timer)
+		}
+
+		todo.texts[item.file] = text
+		todo.tasks = append(todo.tasks, item)
+	}
+
+	todo.blockers = c.blockers(todo, unknown, problems, foreign)
+	todo.notes = c.notes(todo, writer, jobs, packaged)
+
+	return todo, nil
+}
+
+func (t *task) refuse(text string) { t.problems = append(t.problems, text) }
+
+// isJob tells whether the job of a table is the one of the timer.
+func (t *task) isJob(job crontab.Job) bool {
+	return job.User == t.user && (job.Command == t.script || job.Command == t.command) &&
+		slices.ContainsFunc(t.schedules, func(schedule crontab.Schedule) bool {
+			return reflect.DeepEqual(schedule, job.Schedule)
+		})
+}
+
+// units are the timers to convert, the names of those that the system does not have, and the enabled ones of packages,
+// which stay with systemd unless they are named.
+func (c *conversion) units() ([]unitfile.Unit, []string, []string) {
+	var (
+		units             []unitfile.Unit
+		unknown, packaged []string
+	)
+
+	for _, name := range c.opts.timers {
+		unit, found := unitfile.Find(c.root, name)
+		if found {
+			units = append(units, unit)
+		} else {
+			unknown = append(unknown, name)
+		}
+	}
+
+	for _, name := range unitfile.Enabled(c.root) {
+		unit, found := unitfile.Find(c.root, name)
+
+		switch {
+		case !found || path.Ext(name) != timerSuffix || c.opts.skip[name]:
+		case slices.ContainsFunc(units, func(item unitfile.Unit) bool { return item.Name == unit.Name }):
+		case len(c.opts.timers) == 0 && path.Dir(unit.File) == initsys.Units:
+			units = append(units, unit)
+		default:
+			packaged = append(packaged, name)
+		}
+	}
+
+	return units, unknown, packaged
+}
+
+// foreign tells whether the table is there and glus did not write it.
+func (c *conversion) foreign(file string) bool {
+	content, err := c.root.ReadFileLimit(file, unitfile.Limit)
+
+	return !errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(string(content), written)
+}
+
+// links are those that have the cron start with the system, when it does not yet.
+func (c *conversion) links() []unitfile.Link {
+	runlevels, err := c.root.Stat(initsys.Runlevels + "/default")
+
+	switch {
+	case c.cron.Starts:
+		return nil
+	case err == nil && runlevels.IsDir() && !initsys.Systemd(c.root):
+		return []unitfile.Link{{
+			Name:   path.Join(initsys.Runlevels, "default", c.cron.Name),
+			Target: path.Join(initsys.Scripts, c.cron.Name),
+		}}
+	}
+
+	unit, found := unitfile.Find(c.root, c.cron.Service())
+	if !found {
+		return nil
+	}
+
+	return unitfile.Missing(c.root, unitfile.Enabling(c.root, unit, map[string]bool{}))
+}
+
+// blockers are what keeps the conversion from starting.
+func (c *conversion) blockers(todo *plan, unknown, problems, foreign []string) []migration.Remark {
+	var unread, still []string
+
+	if c.cron.Name == crontab.Fcron && len(todo.tasks) > 0 {
+		name, there := crontab.Systab(c.root)
+		if !there {
+			unread = append(unread, name)
+		}
+	}
+
+	if !c.cron.Starts && len(todo.links) == 0 {
+		still = append(still, c.cron.Service())
+	}
+
+	return migration.Remarks(
+		migration.Remark{Text: "Timers that the system does not have", Items: unknown},
+		migration.Remark{
+			Text:  "Timers that " + c.cron.Name + " cannot do the same as: change them, or leave them to systemd with --skip",
+			Items: problems,
+		},
+		migration.Remark{
+			Text:  "Tables that glus did not write: remove them, or leave their timers to systemd with --skip",
+			Items: foreign,
+		},
+		migration.Remark{
+			Text: "fcron only reads /etc/cron.d when check_system_crontabs makes a table of it, which is not there: " +
+				"run it, from the table of root too",
+			Items: unread,
+		},
+		migration.Remark{Text: "A cron without a unit that starts it", Items: still},
+	)
+}
+
+// notes tell what differs between the timers and their jobs. others are the jobs in the tables of the cron that
+// no timer of the conversion has.
+func (c *conversion) notes(
+	todo *plan, writer *table, others []crontab.Job, packaged []string,
+) []migration.Remark {
+	var lost, missed, mailed, clock, begun []string
+
+	for _, item := range todo.tasks {
+		if len(item.lost) > 0 {
+			lost = append(lost, item.timer+": "+strings.Join(item.lost, ", "))
+		}
+
+		if item.catchUp && !writer.catchesUp() {
+			missed = append(missed, item.timer)
+		}
+
+		if item.mail == crontab.MailFailure && !writer.mailsFailures() {
+			mailed = append(mailed, item.timer)
+		}
+
+		if c.cron.Name != crontab.Fcron &&
+			slices.ContainsFunc(item.schedules, func(when crontab.Schedule) bool { return when.Every > 0 }) {
+			clock = append(clock, item.timer)
+		}
+	}
+
+	if !c.cron.Starts {
+		for index := range others {
+			begun = append(begun, others[index].Where())
+		}
+	}
+
+	return migration.Remarks(
+		migration.Remark{
+			Text: "Settings that " + c.cron.Name + " does not have, and are lost", Items: lost,
+		},
+		migration.Remark{
+			Text:  "Timers that ran a job later when the system was off at its time, and " + c.cron.Name + " does not",
+			Items: missed,
+		},
+		migration.Remark{
+			Text:  "Jobs whose output " + c.cron.Name + " mails even when they end well",
+			Items: mailed,
+		},
+		migration.Remark{
+			Text:  "Timers that counted the time since the last run, and now run at the times of a clock",
+			Items: clock,
+		},
+		migration.Remark{
+			Text:  "Other jobs in the tables of " + c.cron.Name + ", which it runs from now on",
+			Items: begun,
+		},
+		migration.Remark{
+			Text: "Enabled timers that stay with systemd: name them to convert them", Items: packaged,
+		},
+	)
+}
+
+// words tell the plan.
+func (c *conversion) words(todo *plan) string {
+	lines := []string{"Cron: " + c.cron.Name}
+
+	writes := slices.DeleteFunc(slices.Clone(todo.tasks), func(item *task) bool { return todo.texts[item.file] == "" })
+	if len(writes) > 0 {
+		lines = append(lines, "Tables to write in "+crontab.Dir+":")
+	}
+
+	for _, item := range writes {
+		lines = append(
+			lines,
+			"  "+cli.Quote(path.Base(item.file)+", for "+item.timer+": "+tableOf(c.cron.Name).words(item)),
+		)
+	}
+
+	if len(todo.ready) > 0 {
+		lines = append(lines, "Timers whose job is in the tables of "+c.cron.Name+" already:")
+		for _, name := range todo.ready {
+			lines = append(lines, "  "+cli.Quote(name))
+		}
+	}
+
+	lines = append(lines, migration.Lines("In the way: ", todo.blockers)...)
+	lines = append(lines, migration.Lines("Note: ", todo.notes)...)
+
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// write writes the tables, and the links that have the cron start.
+func (c *conversion) write(todo *plan) error {
+	if len(todo.texts) > 0 {
+		err := migration.MakeDir(c.root, crontab.Dir)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, item := range todo.tasks {
+		err := migration.WriteFile(c.root, item.file, todo.texts[item.file], "")
+		if err == nil && c.cron.Name == crontab.Dcron {
+			err = c.tell(path.Base(item.file))
+		}
+
+		if err != nil {
+			return fmt.Errorf("write %s: %w", item.file, err)
+		}
+	}
+
+	for _, link := range todo.links {
+		err := migration.MakeDir(c.root, path.Dir(link.Name))
+		if err == nil {
+			err = migration.Relink(c.root, link.Name, link.Target)
+		}
+
+		if err != nil {
+			return fmt.Errorf("enable %s: %w", c.cron.Name, err)
+		}
+	}
+
+	return nil
+}
+
+// tell has dcron read a table again, whose name it looks for in a file.
+func (c *conversion) tell(name string) error {
+	const mode = 0o600
+
+	file, err := os.OpenFile(
+		c.root.Host(path.Join(crontab.Dir, "cron.update")),
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+		mode,
+	)
+	if err != nil {
+		return fmt.Errorf("tell dcron: %w", err)
+	}
+
+	_, err = file.WriteString(name + "\n")
+
+	return errors.Join(err, file.Close())
+}
+
+// start starts the cron and stops the timers, in this order: a job may run twice if its time comes in between, and
+// never be lost.
+func (c *conversion) start(ctx context.Context, todo *plan) error {
+	err := migration.Systemctl(
+		ctx,
+		c.opts.systemctl,
+		c.stderr,
+		[]string{"daemon-reload"},
+		[]string{"start", c.cron.Service()},
+	)
+	if err != nil {
+		return err
+	}
+
+	if c.cron.Name == crontab.Fcron && len(todo.tasks) > 0 {
+		cmd, err := cli.Program(ctx, c.opts.builder, "-i")
+		if err != nil {
+			return err
+		}
+
+		cmd.Stdout, cmd.Stderr = c.stderr, c.stderr
+
+		err = cmd.Run()
+		if err != nil {
+			return fmt.Errorf("have fcron read %s: %w", crontab.Dir, err)
+		}
+	}
+
+	return migration.Systemctl(ctx, c.opts.systemctl, c.stderr, append([]string{"stop"}, todo.timers()...))
+}
+
+// disable keeps systemd from starting the timers.
+func (c *conversion) disable(todo *plan) error {
+	for _, name := range todo.timers() {
+		for _, link := range unitfile.Links(c.root, name) {
+			err := os.Remove(c.root.Host(link))
+			if err != nil {
+				return fmt.Errorf("disable %s: %w", name, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// ending tells who runs the jobs from now on.
+func (c *conversion) ending(todo *plan) string {
+	text := c.cron.Name + " runs " + cli.Plural(len(todo.timers()), "job", "jobs") + " of timers"
+
+	if initsys.Systemd(c.root) || c.cron.Starts {
+		return text + " now, and systemd does not start them\n"
+	}
+
+	return text + " once it starts: rc-service " + c.cron.Name + " start, or the next start of the system\n"
+}

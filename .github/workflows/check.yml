@@ -210,6 +210,10 @@ jobs:
             target: FuzzRequestCommand
           - package: ./internal/crontab
             target: FuzzRead
+          - package: ./internal/crontab
+            target: FuzzCalendars
+          - package: ./internal/unitfile
+            target: FuzzCommands
     env:
       GOMAXPROCS: '2'
       FUZZ_PACKAGE: ${{ matrix.package }}

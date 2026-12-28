@@ -20,6 +20,10 @@ const (
 	everyDay   = "*-*-* "
 	bothDays   = "0 3 1 * mon"
 	eitherDay  = "Mon *-*-* 03:00:00 | *-*-01 03:00:00"
+	always     = "* * * * *"
+	nightly    = "10 2 * * *"
+	frequently = "*/10 * * * *"
+	noCalendar = "is no calendar that glus can follow"
 	noCommand  = "has no command"
 	noSchedule = "is no schedule with a command, nor sets a variable"
 )
@@ -59,9 +63,9 @@ func TestTimesAsCalendars(t *testing.T) {
 	t.Parallel()
 
 	for _, test := range []struct{ cron, times, want string }{
-		{crontab.Cronie, "10 2 * * *", everyDay + "02:10:00"},
-		{crontab.Cronie, "* * * * *", everyDay + "*:*:00"},
-		{crontab.Cronie, "*/10 * * * *", everyDay + "*:00/10:00"},
+		{crontab.Cronie, nightly, everyDay + "02:10:00"},
+		{crontab.Cronie, always, everyDay + "*:*:00"},
+		{crontab.Cronie, frequently, everyDay + "*:00/10:00"},
 		{crontab.Cronie, "5-55/10 8-18 * * 1-5", "Mon..Fri " + everyDay + "08..18:05/10:00"},
 		{crontab.Cronie, "*/9223372036854775807 0 * * *", everyDay + "00:00:00"},
 		{crontab.Cronie, "1,15 */12 * * *", everyDay + "00,12:01,15:00"},
@@ -237,7 +241,8 @@ func TestTablesOfDcron(t *testing.T) {
 	t.Parallel()
 
 	problems := check(t, crontab.Dcron, map[string]string{
-		crontab.Main: "0 1 * * * root /bin/main\n",
+		crontab.Main:                 "0 1 * * * root /bin/main\n",
+		crontab.Dir + "/cron.update": "package\n",
 		crontab.Dir + "/package": "0 2 * * * ID=night 50% off\n@weekly ID=week /bin/week\n" +
 			"0 2 1 * 1 /bin/second\n0 2 * * * AFTER=night /bin/after\nPATH=/bin\nA='b c d e f'\n",
 	},

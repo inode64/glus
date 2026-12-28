@@ -12,12 +12,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
 	fcronConf = "/etc/fcron/fcron.conf"
-	// Systab is the table that fcron builds from those of the system.
-	Systab     = "systab"
+	// systab is the table that fcron builds from those of the system.
+	systab     = "systab"
 	fcronTable = "/etc/fcron/fcrontab"
 	fcronSpool = "/var/spool/fcron"
 	// original ends the name of the text of a table of fcron, which keeps it next to the one that it reads.
@@ -90,14 +93,19 @@ type fcronState struct {
 	options fcronOptions
 }
 
-// fcron reads the tables of fcron: the texts of its spool, and for that of the system those that it is made from.
-func (r *reader) fcron() error {
-	spool, shell := fcronSpool, plainShell
+// Systab is the table that fcron makes of those of the system, and whether it is there: without it, fcron reads none of
+// /etc/cron.d.
+func Systab(root *fsroot.Root) (string, bool) {
+	spool, _ := fcronSettings(unitfile.Text(root, fcronConf))
+	name := path.Join(spool, systab+original)
+	_, err := root.Stat(name)
 
-	content, _, err := r.content(fcronConf)
-	if err != nil {
-		return err
-	}
+	return name, err == nil
+}
+
+// fcronSettings are the directory of the tables and the shell of the jobs in content, that of fcron.conf.
+func fcronSettings(content string) (string, string) {
+	spool, shell := fcronSpool, plainShell
 
 	for _, match := range fcronSetting.FindAllStringSubmatch(content, -1) {
 		switch match[1] {
@@ -107,6 +115,18 @@ func (r *reader) fcron() error {
 			shell = match[2]
 		}
 	}
+
+	return spool, shell
+}
+
+// fcron reads the tables of fcron: the texts of its spool, and for that of the system those that it is made from.
+func (r *reader) fcron() error {
+	content, _, err := r.content(fcronConf)
+	if err != nil {
+		return err
+	}
+
+	spool, shell := fcronSettings(content)
 
 	files, err := r.list(spool)
 	if err != nil {
@@ -135,7 +155,7 @@ func (r *reader) fcron() error {
 
 // fcronTables reads the table of a user, or those that make that of the system.
 func (r *reader) fcronTables(state *fcronState, name string) error {
-	if state.owner != Systab {
+	if state.owner != systab {
 		return r.fcronTable(state, name)
 	}
 

@@ -151,6 +151,9 @@ Debian and Ubuntu:
 * `glus cron2systemd`, which converts the jobs of fcron, cronie, Debian's cron or
   dcron, each read as that cron does, to timers of systemd. See
   [docs/cron2systemd.md](docs/cron2systemd.md);
+* `glus systemd2cron`, which converts timers of systemd to jobs of cron. It finds
+  which cron the system uses, and writes them as that one reads them. See
+  [docs/systemd2cron.md](docs/systemd2cron.md);
 * `glus etc-update`, which merges the configuration updates that Portage sets
   aside, as `etc-update` does, on a full-screen list: compare each one with the
   current file, accept it whole or block by block, or discard it. Updates that
@@ -275,7 +278,7 @@ in containers of Debian 13 and Ubuntu 24.04 and 18.04.
 | `etc-update` | The `.dpkg-dist`, `.dpkg-new`, `.ucf-dist` and `.ucf-new` files that dpkg and ucf set aside |
 | `history` | What dpkg installed, upgraded and removed, from `dpkg.log`, without durations |
 | `inventory` | The release, the architecture, and each package with its version, whether asked for and whether held |
-| `status`, `logs`, `metrics`, `mcp`, `completion`, `cron2systemd` | As on Gentoo |
+| `status`, `logs`, `metrics`, `mcp`, `completion`, `cron2systemd`, `systemd2cron` | As on Gentoo |
 
 The commands that serve Portage alone, `binpkg-check`, `clients`,
 `config-check`, `ebuild-diff`, `eclean`, `emerge`, `perl-cleaner`, `rc2systemd`,
@@ -999,9 +1002,8 @@ The `glus` command in `cmd/glus` runs `glus update` and its parts, `glus sync`,
 `glus eclean`, `glus emerge`, `glus etc-update`, `glus history`,
 `glus inventory`, `glus kernel`, `glus lostfiles`, `glus mcp`,
 `glus perl-cleaner`, `glus qcheck`, `glus query`, `glus rc2systemd`,
-`glus revdep`, `glus security`, `glus webapps` and `glus world`. Build it with
-`make build`;
-it lands in `bin/glus`.
+`glus revdep`, `glus security`, `glus systemd2cron`, `glus webapps` and
+`glus world`. Build it with `make build`; it lands in `bin/glus`.
 
 The MCP frontend is in `internal/mcpcmd`. `internal/mcpbridge` validates the
 allowed requests independently of the frontend and runs the single-request
