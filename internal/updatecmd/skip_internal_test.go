@@ -106,6 +106,21 @@ func (f *fixture) copies(t *testing.T) {
 	f.link(t, "bin/cp", path)
 }
 
+// Without the sandbox, as in many containers, Portage runs a phase with "bash -c", and bash runs ebuild.sh in its own
+// place: the command line loses the name of the package.
+func TestAPackageBuiltWithoutTheSandboxIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.write(t, "ebuild.sh", "sleep 4 &\nwait $!\n")
+	fix.behave(t, emergeFn, listsThree+strings.Replace(stopsSlow, "build dev-lang/slow-3.1 compile 60",
+		`PORTAGE_BUILDDIR=/var/tmp/portage/dev-lang/slow-3.1 \
+	bash -c 'exec -a "[dev-lang/slow-3.1] bash" bash -c "bash $FAKES/ebuild.sh compile"'`, 1)+buildsTheRest+"list; exit 1")
+
+	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 0)
+	assertContains(t, fix.runFile(t, "summary.txt"), "\nSkipped with glus queue: "+slowBuild+"\n")
+}
+
 func TestAPackageThatFailsByItselfFailsTheRunBesideASkippedOne(t *testing.T) {
 	t.Parallel()
 

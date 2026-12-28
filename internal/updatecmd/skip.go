@@ -27,9 +27,12 @@ const (
 )
 
 var (
-	// buildPhase ends the command line of a process that builds a package, in the phases before its files reach the
-	// system: a merge is never stopped.
-	buildPhase = regexp.MustCompile(`/ebuild\.sh (?:unpack|prepare|configure|compile|test|install)$`)
+	// buildPhase is the command line of a process that builds a package, in the phases before its files reach the
+	// system: a merge is never stopped. Portage puts the package before the sandbox, as in "[cat/pkg-1] sandbox
+	// /usr/lib/portage/python3.14/ebuild.sh compile". Without the sandbox, bash runs ebuild.sh in its own place.
+	buildPhase = regexp.MustCompile(
+		`^(?:\[(\S+)\] .*|\S*bash \S*)/ebuild\.sh (?:unpack|prepare|configure|compile|test|install)$`,
+	)
 	// droppedPackage is what emerge tells of a package that it does not build because it needs one that failed.
 	droppedPackage = regexp.MustCompile(`^ \* emerge --keep-going: ([^\s:]+) dropped because`)
 )
@@ -227,17 +230,27 @@ func descendants(children map[int][]int, pid int) []int {
 	return found
 }
 
-// buildsPackage tells whether process pid runs a phase of the build of the package name, which Portage puts before
-// the command, as in "[cat/pkg-1] sandbox /usr/lib/portage/python3.14/ebuild.sh compile".
+// buildsPackage tells whether process pid runs a phase of the build of the package name.
 func buildsPackage(pid int, name string) bool {
 	content, err := os.ReadFile(processFile(pid, "cmdline"))
 	if err != nil {
 		return false
 	}
 
-	line := strings.TrimSpace(strings.ReplaceAll(string(content), "\x00", " "))
+	phase := buildPhase.FindStringSubmatch(strings.TrimSpace(strings.ReplaceAll(string(content), "\x00", " ")))
+	if len(phase) == 0 {
+		return false
+	}
 
-	return strings.HasPrefix(line, "["+name+"] ") && buildPhase.MatchString(line)
+	if phase[1] != "" {
+		return phase[1] == name
+	}
+
+	content, err = os.ReadFile(processFile(pid, "environ"))
+
+	return err == nil && slices.ContainsFunc(strings.Split(string(content), "\x00"), func(variable string) bool {
+		return strings.HasPrefix(variable, "PORTAGE_BUILDDIR=") && strings.HasSuffix(variable, "/"+name)
+	})
 }
 
 // readSkips are the versions of the file name, a line each.
