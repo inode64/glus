@@ -155,3 +155,25 @@ func TestDelayAtTheStart(t *testing.T) {
 		t.Errorf("Read() = %+v", jobs)
 	}
 }
+
+// TestJobsOfAnAccountThatIsGone tells the table of an account that is gone, and a line that names no user of the
+// system: cron ignores them, that of Debian with the rest of the table, and their timers would fail each time.
+func TestJobsOfAnAccountThatIsGone(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{crontab.Cronie, crontab.Vixie} {
+		want := 1
+		if name == crontab.Vixie {
+			want = 0
+		}
+
+		jobs, problems := read(t, name, map[string]string{
+			crontab.Main:              "0 1 * * * web /opt/a\n0 2 * * * gone /opt/b\n",
+			crontab.Users + "/former": "0 3 * * * /opt/c\n",
+		})
+		if len(jobs) != want || len(problems) != 2 || problems[1].Where != crontab.Main+":2" ||
+			problems[0].Where != crontab.Users+"/former:1" {
+			t.Errorf("%s: Read() = %+v, %+v", name, jobs, problems)
+		}
+	}
+}

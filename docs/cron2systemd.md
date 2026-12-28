@@ -100,8 +100,11 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   period, `runfreq`, `runonce` without `runatreboot`, `AFTER=` of dcron, or a
   random time as `0~30` of cronie. Correct it, or leave it out with `--skip` and
   write its timer;
-* a table that the cron ignores: for its mode or for a name that no user has, told
-  as its line 1, or, with the cron of Debian, for a single wrong line;
+* a table that the cron ignores: for its mode, told as its line 1, or, with the cron
+  of Debian, for a single wrong line;
+* a table or a line of a user who is not in `/etc/passwd`: the cron ignores those of
+  an account that is gone. glus does not know the users of the network, as those of
+  LDAP: leave their lines out with `--skip` and write their timers;
 * a job with an input, after a `%`, in a table that not everyone may read: systemd
   would show it;
 * a time zone that is not in `/usr/share/zoneinfo`, or characters that are not in

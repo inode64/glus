@@ -322,6 +322,7 @@ func TestATableThatCannotBeReadIsAnError(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/passwd", "web:x:80:80::/srv:/bin/false\n")
 	vdbtest.File(t, dir, crontab.Users+"/web", "")
 	root := vdbtest.Root(t, dir)
 

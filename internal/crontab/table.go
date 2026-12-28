@@ -64,6 +64,7 @@ var (
 	errName     = errors.New("needs ID= for dcron to run it")
 	errLast     = errors.New("is the last line and has no end of line, so cron ignores it")
 	errOwner    = errors.New("is in a table whose user is not in /etc/passwd")
+	errUser     = errors.New("runs its command as a user who is not in /etc/passwd")
 	errMode     = errors.New("is in a table that cron ignores for its mode")
 )
 
@@ -196,17 +197,14 @@ func (r *reader) owned(file string) bool {
 		return false
 	}
 
-	if !strings.Contains(file, ".") {
-		return true
-	}
-
 	// dcron and systemd-cron pass over a ".", and crontab may leave there a table that it did not finish.
-	if r.cron != Cronie && r.cron != Vixie || strings.HasPrefix(file, "tmp.") {
+	if strings.Contains(file, ".") && (r.cron != Cronie && r.cron != Vixie || strings.HasPrefix(file, "tmp.")) {
 		return false
 	}
 
 	if !r.accounts[file] {
-		// It may be a copy of a table, which cron ignores, or that of a user of the network.
+		// It may be a copy of a table or that of an account that is gone, which cron ignores, or that of a user of the
+		// network.
 		r.problems = append(r.problems, Problem{Where: path.Join(Users, file) + ":1", Text: errOwner.Error()})
 	}
 
@@ -477,6 +475,9 @@ func (r *reader) line(item *Job, line string, named bool) error {
 
 	if named {
 		item.User, rest = cut(rest)
+		if !r.accounts[item.User] {
+			return errUser
+		}
 	}
 
 	rest, err = r.options(item, rest)
