@@ -223,7 +223,8 @@ These hide paths that are expected but that no rule could describe in general.
   thousands of object files.
 * **tmpfiles.d** (`--no-tmpfiles`): what the `tmpfiles.d` entries of installed
   packages create (types `d`, `D`, `v`, `q`, `Q`, `f`, `F`, `L`, `p`, `c`, `b`
-  and `C`), and the directories above it, count as recorded. The files read are
+  and `C`, with what the directory that a `C` copies holds), and the directories
+  above it, count as recorded. The files read are
   those that `systemd-tmpfiles` reads for the names that packages record in
   `/usr/lib/tmpfiles.d`: a file of the same name in `/etc/tmpfiles.d` or
   `/usr/local/lib/tmpfiles.d` replaces the package's, and a link to `/dev/null`
@@ -242,7 +243,8 @@ These hide paths that are expected but that no rule could describe in general.
   `CacheDirectory=` below `/var/cache` and `LogsDirectory=` below `/var/log`,
   as `/etc/colord` and `/var/cache/colord` for `colord.service`. With
   `DynamicUser=` the last three go below `private/` of their directory, and
-  their names are links to them; `dir:link` also expects the link. The units
+  their names are links to them; `dir:link` also expects the link, with or
+  without flags after it, as in `dir:link:ro`. The units
   read are found as the `tmpfiles.d` files are, in `/etc/systemd/system`,
   `/usr/local/lib/systemd/system`, `/usr/lib/systemd/system` and
   `/lib/systemd/system`; drop-ins are not read, and words with specifiers,

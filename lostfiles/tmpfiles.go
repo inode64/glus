@@ -16,6 +16,9 @@ const (
 	noPackage = pkgdb.SeveralPackages - 1
 	// tmpfilesFields are the type and the path, the leading fields of a tmpfiles.d line.
 	tmpfilesFields = 2
+	// tmpfilesArgument is the last field, which may hold spaces, and factoryDir what a line without it copies from.
+	tmpfilesArgument = 7
+	factoryDir       = "/usr/share/factory"
 	// parentPrefix starts the reason of a directory that is only expected above an entry.
 	parentPrefix = "parent of "
 )
@@ -30,8 +33,10 @@ type packageConfig struct {
 // tmpfilesEntry is a path that a line of a tmpfiles.d file creates.
 type tmpfilesEntry struct {
 	name string
-	line int
-	kind byte
+	// source is what a line of type C copies to name, or empty.
+	source string
+	line   int
+	kind   byte
 }
 
 // tmpfilesDir is a directory that tmpfiles.d entries create.
@@ -151,7 +156,9 @@ func readTmpfiles(root *fsroot.Root, name string) ([]tmpfilesEntry, error) {
 	err := eachLine(root, name, func(number int, text string) {
 		kind, created, creates := parseTmpfilesLine(text)
 		if creates {
-			entries = append(entries, tmpfilesEntry{name: created, line: number, kind: kind})
+			entries = append(entries, tmpfilesEntry{
+				name: created, source: copiedFrom(kind, text, created), line: number, kind: kind,
+			})
 		}
 	})
 	if err != nil {
@@ -164,7 +171,12 @@ func readTmpfiles(root *fsroot.Root, name string) ([]tmpfilesEntry, error) {
 // noteTmpfilesEntry expects what an entry of the package pkg creates, and collects the directories it creates.
 func (s *Scanner) noteTmpfilesEntry(entry tmpfilesEntry, pkg int, reason string, dirs map[string]*tmpfilesDir) {
 	if !isTmpfilesDir(entry.kind) {
-		s.noteExpected(pkgdb.Canonical(s.cfg.Root, entry.name), reason)
+		created := pkgdb.Canonical(s.cfg.Root, entry.name)
+		s.noteExpected(created, reason)
+
+		if entry.source != "" {
+			s.noteCopied(entry.source, created, reason)
+		}
 
 		return
 	}
@@ -177,6 +189,21 @@ func (s *Scanner) noteTmpfilesEntry(entry tmpfilesEntry, pkg int, reason string,
 		dirs[dir] = &tmpfilesDir{reason: reason, pkg: pkg, shared: false}
 	} else if fact.pkg != pkg {
 		fact.shared = true
+	}
+}
+
+// noteCopied expects below created what the directory source holds, which a line of type C copies whole.
+func (s *Scanner) noteCopied(source, created, reason string) {
+	entries, err := readDirPresent(s.cfg.Root, source)
+	s.noteUnreadable(source, err)
+
+	for _, entry := range entries {
+		name := path.Join(created, entry.Name())
+		s.noteExpected(name, reason)
+
+		if entry.IsDir() {
+			s.noteCopied(path.Join(source, entry.Name()), name, reason)
+		}
 	}
 }
 
@@ -215,6 +242,26 @@ func parseTmpfilesLine(line string) (byte, string, bool) {
 	}
 
 	return kind, path.Clean(name), true
+}
+
+// copiedFrom is what a line of type C copies to name: its argument, or else the factory settings for name. It is empty
+// for the other types and for an argument that is quoted or that has specifiers of the running machine.
+func copiedFrom(kind byte, line, name string) string {
+	if kind != 'C' {
+		return ""
+	}
+
+	fields := strings.Fields(line)
+	if len(fields) < tmpfilesArgument || fields[tmpfilesArgument-1] == "-" {
+		return factoryDir + name
+	}
+
+	source, expanded := expandSpecifiers(strings.Join(fields[tmpfilesArgument-1:], " "))
+	if !expanded || !strings.HasPrefix(source, "/") {
+		return ""
+	}
+
+	return source
 }
 
 func isTmpfilesDir(kind byte) bool {

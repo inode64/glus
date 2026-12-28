@@ -74,8 +74,7 @@ func readUnitDirectories(root *fsroot.Root, name string) ([]tmpfilesEntry, error
 	settings := map[string][]unitSetting{}
 	dynamic, inService := false, false
 
-	err := eachLine(root, name, func(number int, text string) {
-		line := strings.TrimSpace(text)
+	err := eachUnitLine(root, name, func(number int, line string) {
 		if strings.HasPrefix(line, "[") {
 			inService = line == serviceSection
 
@@ -112,30 +111,62 @@ func readUnitDirectories(root *fsroot.Root, name string) ([]tmpfilesEntry, error
 	return entries, nil
 }
 
+// eachUnitLine calls visit with each setting or header of the unit name and the number of its first line, as eachLine.
+// A backslash at the end of a line goes on in the next one that is not a comment.
+func eachUnitLine(root *fsroot.Root, name string, visit func(number int, line string)) error {
+	continued, first := "", 0
+
+	return eachLine(root, name, func(number int, text string) {
+		text = strings.TrimSpace(text)
+		if strings.HasPrefix(text, "#") || strings.HasPrefix(text, ";") {
+			return
+		}
+
+		if continued == "" {
+			first = number
+		}
+
+		line, more := strings.CutSuffix(continued+text, `\`)
+		continued = ""
+
+		if more {
+			continued = line + " "
+
+			return
+		}
+
+		visit(first, line)
+	})
+}
+
 // unitEntries are what a directory setting makes systemd create: each word is a directory below the base of the
-// setting, and "dir:link" also makes link a link to dir. In private, as with DynamicUser=, the directory goes below
-// private/ of the base, and its name is a link to it.
+// setting, and "dir:link" also makes link a link to dir; flags, such as ro, may follow a second colon. In private, as
+// with DynamicUser=, the directory goes below private/ of the base, and its name is a link to it.
 func unitEntries(key string, setting unitSetting, private bool) []tmpfilesEntry {
 	base := unitDirectoryBase(key)
 
 	var entries []tmpfilesEntry
 
 	for word := range strings.FieldsSeq(setting.value) {
-		dir, link, linked := strings.Cut(word, ":")
-		if !unitPath(dir) || linked && !unitPath(link) {
+		dir, rest, _ := strings.Cut(word, ":")
+		link, _, _ := strings.Cut(rest, ":")
+
+		if !unitPath(dir) || link != "" && !unitPath(link) {
 			continue
 		}
 
 		created := path.Join(base, dir)
 		if private {
-			entries = append(entries, tmpfilesEntry{name: created, line: setting.line, kind: 'L'})
+			entries = append(entries, tmpfilesEntry{name: created, source: "", line: setting.line, kind: 'L'})
 			created = path.Join(base, privateDir, dir)
 		}
 
-		entries = append(entries, tmpfilesEntry{name: created, line: setting.line, kind: 'd'})
+		entries = append(entries, tmpfilesEntry{name: created, source: "", line: setting.line, kind: 'd'})
 
-		if linked {
-			entries = append(entries, tmpfilesEntry{name: path.Join(base, link), line: setting.line, kind: 'L'})
+		if link != "" {
+			entries = append(entries, tmpfilesEntry{
+				name: path.Join(base, link), source: "", line: setting.line, kind: 'L',
+			})
 		}
 	}
 

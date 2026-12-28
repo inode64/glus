@@ -1059,3 +1059,33 @@ func TestScanKeepsTheMountPointsThatFstabMountsAtBoot(t *testing.T) {
 		}
 	}
 }
+
+// Trigger: a line of type C of tmpfiles.d copies a directory, from its argument or from /usr/share/factory:
+// systemd-tmpfiles creates everything that it holds, and only the directory itself was expected. What was put there
+// besides is still lost.
+func TestScanExpectsWhatTmpfilesCopies(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Install(t, dir, "app-misc/copy-1", "0", "obj /usr/lib/tmpfiles.d/copy.conf 0 1",
+		"obj /usr/share/copy/skel dir/sub/file 0 1", "obj /usr/share/factory/etc/copy/file 0 1")
+
+	for name, content := range map[string]string{
+		"/usr/lib/tmpfiles.d/copy.conf": "C /etc/copied 0755 - - - /usr/share/copy/skel dir\nC! /etc/copy - - - -\n" +
+			"C /etc/copied.conf - - - - /usr/share/copy/missing\n",
+		"/usr/share/copy/skel dir/sub/file": "", "/usr/share/factory/etc/copy/file": "",
+		"/etc/copied/sub/file": "", "/etc/copied/sub/own": "", "/etc/copy/file": "", "/etc/copied.conf": "",
+	} {
+		vdbtest.File(t, dir, name, content)
+	}
+
+	vdbtest.Link(t, dir, "/usr/share/copy/skel dir/link", "/usr/bin/bash")
+	vdbtest.Link(t, dir, "/etc/copied/link", "/usr/bin/bash")
+
+	events, _ := scan(t, tree.config(t), "/etc")
+	if want := []string{"file /etc/copied/sub/own", "special /etc/fifo"}; !slices.Equal(events.lost, want) {
+		t.Errorf("lost %q; want %q", events.lost, want)
+	}
+}

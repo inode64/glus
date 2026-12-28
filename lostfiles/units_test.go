@@ -107,3 +107,30 @@ func TestUnitDirectoriesOfPackagesAreExpectedUnderSystemd(t *testing.T) {
 		}
 	}
 }
+
+// Trigger: a unit whose directory settings have the flags of systemd 257, "dir:link:ro" and "dir::ro", or go on in the
+// next line after a backslash, with a comment in between: the link, and what the next lines name, read as lost.
+func TestScanReadsTheFlagsAndTheContinuedLinesOfUnits(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Install(t, dir, "app-misc/unit-1", "0", "obj /usr/lib/systemd/system/unit.service 0 1")
+	vdbtest.File(t, dir, "/usr/lib/systemd/system/unit.service",
+		"[Service]\nStateDirectory=flag:flag-link:ro other::ro \\\n# a comment\n  third\nLogsDirectory=unit\n")
+
+	for _, name := range []string{"/var/lib/flag/x", "/var/lib/other/x", "/var/lib/third/x", "/var/log/unit/x"} {
+		vdbtest.File(t, dir, name, "")
+	}
+
+	vdbtest.Link(t, dir, "/var/lib/flag-link", "flag")
+
+	cfg := tree.config(t)
+	cfg.Init = systemdInit
+
+	events, _ := scan(t, cfg, "/var/lib", "/var/log")
+	if len(events.lost) > 0 {
+		t.Errorf("lost %q; want nothing", events.lost)
+	}
+}
