@@ -210,7 +210,8 @@ func (t *timer) service(mails bool) string {
 
 	home := cmp.Or(t.Variables[crontab.HomeVariable], "~")
 
-	lines = append(lines, "", "[Service]", "Type=oneshot", "User="+t.User,
+	// cron-mail@.service only takes for output of a job what the journal has from cron.
+	lines = append(lines, "", "[Service]", "Type=oneshot", "User="+t.User, "SyslogFacility=cron",
 		"WorkingDirectory=-"+unitfile.Specifiers(home), "KillMode=process", "IgnoreSIGPIPE=false")
 
 	if t.Nice != 0 {

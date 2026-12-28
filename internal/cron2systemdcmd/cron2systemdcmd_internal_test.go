@@ -130,8 +130,8 @@ func TestConvertWritesAServiceAndATimer(t *testing.T) {
 	const (
 		heading = "# Written by glus cron2systemd from " + rootTable + ":1 of fcron\n[Unit]\n" +
 			"Description=Job of cron in " + rootTable + ":1\n\n"
-		service = heading + "[Service]\nType=oneshot\nUser=root\nWorkingDirectory=-~\nKillMode=process\n" +
-			"IgnoreSIGPIPE=false\nExecStart=/bin/sh -c /opt/backup.sh\n"
+		service = heading + "[Service]\nType=oneshot\nUser=root\nSyslogFacility=cron\n" +
+			"WorkingDirectory=-~\nKillMode=process\nIgnoreSIGPIPE=false\nExecStart=/bin/sh -c /opt/backup.sh\n"
 		timer = heading + "[Timer]\nOnCalendar=*-*-* 02:10:00\n\n[Install]\nWantedBy=timers.target\n"
 	)
 
@@ -802,5 +802,19 @@ func TestSecretsOutOfTheNames(t *testing.T) {
 		if got := fix.convert(t, cli.ExitOK); strings.Contains(got, "s3cret") {
 			t.Errorf("run() of %q =\n%s", command, got)
 		}
+	}
+}
+
+// TestOutputToMail logs the output of a job as that of cron, which is all that cron-mail@.service mails when the job
+// ends well.
+func TestOutputToMail(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	vdbtest.File(t, fix.dir, unitsDir+"cron-mail@.service", "")
+	fix.convert(t, cli.ExitOK)
+
+	if text := fix.text(t, backup+".service"); !strings.Contains(text, "\nSyslogFacility=cron\n") {
+		t.Errorf("the service =\n%s", text)
 	}
 }
