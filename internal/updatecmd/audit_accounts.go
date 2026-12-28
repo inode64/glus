@@ -36,7 +36,6 @@ const (
 // account is a line of /etc/passwd.
 type account struct {
 	name, password, gecos, home, shell string
-	line                               int
 	uid, gid                           uint32
 }
 
@@ -44,7 +43,6 @@ type account struct {
 type group struct {
 	name, password string
 	members        []string
-	line           int
 	gid            uint32
 }
 
@@ -172,8 +170,8 @@ func parsePasswd(content string, malformed func(int, string)) []account {
 		}
 
 		list = append(list, account{
-			name: parts[0], password: parts[1], gecos: parts[4], home: parts[5], shell: parts[6], line: number,
-			uid: uid, gid: gid,
+			name: parts[0], password: parts[1], gecos: parts[4], home: parts[5], shell: parts[6], uid: uid,
+			gid: gid,
 		})
 	}
 
@@ -199,7 +197,7 @@ func parseGroups(content string, malformed func(int, string)) []group {
 			}
 		}
 
-		list = append(list, group{name: parts[0], password: parts[1], members: members, line: number, gid: gid})
+		list = append(list, group{name: parts[0], password: parts[1], members: members, gid: gid})
 	}
 
 	return list
