@@ -44,6 +44,7 @@ install stays whatever the keys.
 | Enter, → | tell the advisory | |
 | n, p | | show the next or the previous one |
 | Space, x | leave the package out of the upgrade, under each of its advisories, or take it back | the same |
+| t | show or hide [how long each upgrade takes to build](ebuild-diff.md#build-times) | |
 | e | upgrade the packages not left out, at once | the same |
 | q, Esc | quit | go back to the list |
 | Ctrl-C | quit | quit |

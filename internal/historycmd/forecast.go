@@ -131,8 +131,22 @@ func forecast(actions []emergelog.Action, targets []target) Forecast {
 		return total
 	}
 
-	// Both callers use mergeOf, so each target names one package, including its category.
-	// Keep its merges in log order without scanning the entire log for every target.
+	merges := mergesOf(actions, targets)
+
+	for _, wanted := range targets {
+		if predicted := predict(merges[wanted.dep.CP()], wanted); predicted.missing == "" {
+			total.Total += predicted.estimate.typical
+			total.Known++
+		}
+	}
+
+	return total
+}
+
+// mergesOf are the merges of the package of each of targets, by its name, in the order of actions. The callers use
+// mergeOf, so each target names one package, including its category: its merges are found without scanning the
+// entire log for every target.
+func mergesOf(actions []emergelog.Action, targets []target) map[string][]emergelog.Action {
 	merges := make(map[string][]emergelog.Action, len(targets))
 	for _, wanted := range targets {
 		merges[wanted.dep.CP()] = nil
@@ -145,14 +159,7 @@ func forecast(actions []emergelog.Action, targets []target) Forecast {
 		}
 	}
 
-	for _, wanted := range targets {
-		if predicted := predict(merges[wanted.dep.CP()], wanted); predicted.missing == "" {
-			total.Total += predicted.estimate.typical
-			total.Known++
-		}
-	}
-
-	return total
+	return merges
 }
 
 // describeProgress tells an action that runs, as "Merge of sys-devel/gcc-14.3.0 (1 of 3), for 10m0s: about 20m0s

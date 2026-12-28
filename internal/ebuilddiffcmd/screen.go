@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 )
 
@@ -12,7 +13,10 @@ import (
 // another system, elsewhere. The ebuilds that could not be read show on its status line.
 func newScreen(out report, root, elsewhere string) *tui.Picker {
 	choices := make([]tui.Choice, 0, len(out.Changes))
+	versions := make([]string, 0, len(out.Changes))
+
 	for _, found := range out.Changes {
+		versions = append(versions, found.Package)
 		choices = append(choices, tui.Choice{
 			Name: found.Package, Row: found.Package + "::" + found.Repository + "  " + summary(found), Locked: "",
 			Why: "", Out: false,
@@ -23,9 +27,11 @@ func newScreen(out report, root, elsewhere string) *tui.Picker {
 	list.Opens, list.Elsewhere = "changes", elsewhere
 	list.Details = func(index int) []tui.Line { return changeLines(out.Changes[index]) }
 
+	times := historycmd.AddBuildTimes(list, root, versions)
+
 	list.Header = func() string {
-		header := fmt.Sprintf("glus ebuild-diff  %d of %s changed  %d to rebuild  root %s", len(out.Changes),
-			cli.Plural(out.Compared, "ebuild", "ebuilds"), len(list.Chosen()), root)
+		header := fmt.Sprintf("glus ebuild-diff  %d of %s changed  %d to rebuild%s  root %s", len(out.Changes),
+			cli.Plural(out.Compared, "ebuild", "ebuilds"), len(list.Chosen()), times(), root)
 		if out.WithoutEbuild > 0 {
 			header += "  " + cli.Plural(out.WithoutEbuild, "package", "packages") + " without an ebuild"
 		}

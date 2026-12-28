@@ -51,7 +51,8 @@ tells the packages compared and the emerge command that rebuilds those that chan
 list.
 
 Keys of the list: ↑↓ PgUp PgDn Home End move, Enter shows the changes of the package, Space or x leaves it out of
-the rebuild or takes it back, e rebuilds the packages not left out at once, q quits.
+the rebuild or takes it back, t shows or hides how long building each package takes, by the emerge log, e rebuilds the
+packages not left out at once, q quits.
 Keys of the changes: ↑↓ PgUp PgDn Home End scroll, n and p go to the next and previous package, Space, x and e as on
 the list, q goes back.
 With e, the list closes and emerge --oneshot --nodeps --keep-going builds the packages again, each version from its

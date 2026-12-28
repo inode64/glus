@@ -106,7 +106,8 @@ Debian and Ubuntu:
   completed operations. It accepts genlop-style `--date`, `-t` and `-c`;
   with `--average`, how long a package takes to build; with `--running`, what
   `emerge` merges now and how long is left; with `--predict`, how long merging some packages, or what
-  `emerge --pretend` lists, would take. See [docs/history.md](docs/history.md);
+  `emerge --pretend` lists, would take. The key `t` tells the same of each package on the full-screen lists of
+  `glus ebuild-diff`, `glus revdep` and `glus security`. See [docs/history.md](docs/history.md);
 * `glus revdep`, which finds the programs and libraries that need a library
   the system no longer has, as `revdep-rebuild` does, and builds their packages
   again; with `-i`, those chosen on a full-screen list. See

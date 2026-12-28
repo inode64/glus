@@ -182,3 +182,23 @@ func TestWrapSplitsBetweenWords(t *testing.T) {
 		t.Fatalf("wrap = %q", got)
 	}
 }
+
+func TestTTellsHowLongEachUpgradeTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/foo-1 to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n")
+
+	got := interactiveOn(t, tree, "0", false, "t", "q")
+	for _, text := range []string{
+		"  1 package to upgrade, about 1m30s  root ",
+		"upgrade   1m30s  202601-01  app-misc/foo-1  app-misc/foo: Multiple vulnerabilities; upgrade to app-misc/foo-2",
+		// What no version fixes is not built.
+		"no fix           202601-02  app-misc/bar-1  app-misc/bar: Multiple vulnerabilities; no version is fixed",
+	} {
+		if !strings.Contains(got.screen, text) {
+			t.Errorf("the screen lacks %q", text)
+		}
+	}
+}

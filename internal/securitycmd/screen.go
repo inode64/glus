@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 )
 
@@ -77,6 +78,7 @@ func browse(ctx context.Context, opts options, checked report, status int, stdou
 // others stay.
 func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 	choices := make([]tui.Choice, 0, len(rows))
+	versions := make([]string, 0, len(rows))
 
 	for _, row := range rows {
 		choice := tui.Choice{
@@ -85,17 +87,21 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 			Locked: "", Why: "", Out: false,
 		}
 
-		if row.pkg.Unfixed || row.pkg.Upgrade == "" {
-			choice.Locked, choice.Why = "no fix", remedy(row.pkg)
+		version := row.pkg.Upgrade
+		if row.pkg.Unfixed || version == "" {
+			choice.Locked, choice.Why, version = "no fix", remedy(row.pkg), ""
 		}
 
 		choices = append(choices, choice)
+		versions = append(versions, version)
 	}
 
 	// A package under several advisories goes in and out of the upgrade as one, as emerge upgrades it once.
 	list := tui.NewEmerge(choices, "upgrade")
 	list.Opens, list.Elsewhere, list.Linked = "advisory", opts.elsewhere, true
 	list.Details = func(index int) []tui.Line { return details(rows[index]) }
+
+	times := historycmd.AddBuildTimes(list, opts.root, versions)
 
 	list.Header = func() string {
 		packages := map[string]bool{}
@@ -104,7 +110,7 @@ func newScreen(opts options, checked report, rows []affected) *tui.Picker {
 		}
 
 		return "glus security  " + affecting(checked) + "  " + cli.Plural(len(packages), "package", "packages") +
-			" to upgrade  root " + opts.root
+			" to upgrade" + times() + "  root " + opts.root
 	}
 
 	// e runs at once, as glus ebuild-diff rebuilds: the list shows what each package is upgraded to.

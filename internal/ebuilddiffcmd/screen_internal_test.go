@@ -350,3 +350,21 @@ func TestInteractiveRebuildsNoOtherRoot(t *testing.T) {
 		t.Fatalf("run = %d, stderr %q", status, stderr.String())
 	}
 }
+
+func TestTTellsHowLongEachPackageTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	tree := changed(t)
+	tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) app-misc/foo-1 to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) app-misc/foo-1 to /\n")
+
+	list, _ := screenOf(t, tree)
+	press(t, list, "t")
+	screen := list.View(rows, columns)
+
+	if !strings.Contains(plain(screen[0]), "  2 to rebuild, at least 1m30s  root ") ||
+		plain(screen[1]) != "rebuild   unknown  app-misc/baz-3::gentoo  3 lines removed" ||
+		plain(screen[2]) != "rebuild     1m30s  app-misc/foo-1::gentoo  1 line added; keyword ~amd64 -> amd64" {
+		t.Fatalf("screen %q", screen)
+	}
+}

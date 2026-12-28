@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/portage/revdep"
 	"github.com/inode64/glus/portage/vdb"
@@ -24,8 +25,10 @@ const (
 // item is a row of the list: the slot of a package, cat/pkg:slot as emerge takes it, or a file of no package, with
 // its broken files.
 type item struct {
-	name  string
-	files []revdep.Broken
+	name string
+	// installed is the version of the slot that emerge builds again, or empty for what it does not build.
+	installed string
+	files     []revdep.Broken
 }
 
 // browse shows the slots of the packages of the broken files on the full-screen list, and builds again those that
@@ -84,27 +87,29 @@ func browse(ctx context.Context, opts *options, root *fsroot.Root, broken []revd
 // no package.
 func slotItems(broken []revdep.Broken, owners map[string][]vdb.Package, targets []string) []item {
 	bySlot := map[string][]revdep.Broken{}
+	installed := map[string]string{}
 	stray := make([]item, 0, len(broken))
 
 	for _, file := range broken {
 		if len(owners[file.Path]) == 0 {
-			stray = append(stray, item{name: file.Path, files: []revdep.Broken{file}})
+			stray = append(stray, item{name: file.Path, installed: "", files: []revdep.Broken{file}})
 		}
 
 		for _, pkg := range owners[file.Path] {
 			slot := pkg.CPV.CP() + ":" + pkg.Slot.Main
 			bySlot[slot] = append(bySlot[slot], file)
+			installed[slot] = pkg.CPV.String()
 		}
 	}
 
 	items := make([]item, 0, len(bySlot)+len(stray))
 	for _, slot := range targets {
-		items = append(items, item{name: slot, files: bySlot[slot]})
+		items = append(items, item{name: slot, installed: installed[slot], files: bySlot[slot]})
 	}
 
 	for _, slot := range slices.Sorted(maps.Keys(bySlot)) {
 		if !slices.Contains(targets, slot) {
-			items = append(items, item{name: slot, files: bySlot[slot]})
+			items = append(items, item{name: slot, installed: "", files: bySlot[slot]})
 		}
 	}
 
@@ -114,6 +119,7 @@ func slotItems(broken []revdep.Broken, owners map[string][]vdb.Package, targets 
 // newScreen is the list of items, the targets in the rebuild and the rest left.
 func newScreen(opts *options, items []item, targets []string, broken int) *tui.Picker {
 	choices := make([]tui.Choice, 0, len(items))
+	versions := make([]string, 0, len(items))
 
 	for _, entry := range items {
 		choice := tui.Choice{
@@ -130,6 +136,7 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 		}
 
 		choices = append(choices, choice)
+		versions = append(versions, entry.installed)
 	}
 
 	list := tui.NewEmerge(choices, "rebuild")
@@ -137,9 +144,10 @@ func newScreen(opts *options, items []item, targets []string, broken int) *tui.P
 	list.Details = func(index int) []tui.Line { return details(items[index].files) }
 
 	root := cmp.Or(opts.root, "/")
+	times := historycmd.AddBuildTimes(list, opts.root, versions)
 	list.Header = func() string {
 		return "glus revdep  " + cli.Plural(broken, "broken file", "broken files") + "  " +
-			cli.Plural(len(list.Chosen()), "package", "packages") + " to rebuild  root " + root
+			cli.Plural(len(list.Chosen()), "package", "packages") + " to rebuild" + times() + "  root " + root
 	}
 
 	// e runs at once, as glus revdep does without -i: emerge builds each slot again.

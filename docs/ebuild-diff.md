@@ -78,6 +78,7 @@ glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps --keep-going 
 | Enter, → | show the changes of the package | |
 | n, p | | show the next or the previous package |
 | Space, x | leave the package out of the rebuild, or take it back | the same |
+| t | show or hide [how long each package takes to build](#build-times) | |
 | e | rebuild the packages not left out, at once | the same |
 | q, Esc | quit | go back to the list |
 | Ctrl-C | quit | quit |
@@ -85,6 +86,29 @@ glus ebuild-diff: to rebuild the others: emerge --oneshot --nodeps --keep-going 
 Through a pipe, from cron or from a script, and with `--no-interactive`,
 `--list` or `--json`, glus writes the changes, as above. When no ebuild changed
 it shows no list either, only the summary.
+
+### Build times
+
+`t` shows a column with how long building each package takes, and on the header
+how long those in the rebuild take one after another, which follows what is left
+out; `t` again hides it. It also works on the lists of `glus revdep -i` and
+`glus security`:
+
+```text
+glus ebuild-diff  3 of 120 ebuilds changed  2 to rebuild, about 1h42m30s  root /
+rebuild       2m30s  dev-libs/glib-2.88.4-r1::gentoo  1 line added
+excluded  binary 8s  media-video/pipewire-1.6.12::gentoo  keyword ~amd64 -> amd64
+rebuild     1h40m0s  sys-devel/gcc-16.2.1_p20260926::gentoo  3 lines removed, 4 added
+```
+
+The time is the median of the last three builds of the package that the
+`emerge.log` of the system keeps, of the same version when there are some, or
+else of older ones, as [`glus history --predict`](history.md) goes by. A package
+that this system never built tells how long merging its binary package took, after
+`binary`, and one that never merged is `unknown`: the header then says `at least`.
+Several builds at once, as with `emerge --jobs`, take less in all. Only root and
+the group `portage` read `emerge.log`; for the others, the status line says that
+it could not be read.
 
 ## What it leaves out
 

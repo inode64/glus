@@ -35,8 +35,8 @@ dependency_libs. SEARCH_DIRS, SEARCH_DIRS_MASK and LD_LIBRARY_MASK in the enviro
 /etc/revdep-rebuild.
 
 With -i, the packages to build again show on a full-screen list: Enter tells their broken files, Space leaves one
-out, and e builds the others at once, on the running system alone. Without a terminal, -i builds nothing and lists
-the broken files, as --list does.
+out, t shows or hides how long building each one takes, by the emerge log, and e builds the others at once, on the
+running system alone. Without a terminal, -i builds nothing and lists the broken files, as --list does.
 
 Options:
   -p, --pretend      show what emerge would build again, with emerge --pretend

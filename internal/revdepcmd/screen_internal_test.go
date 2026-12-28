@@ -109,3 +109,24 @@ func TestInteractiveWithoutATerminalBuildsNothing(t *testing.T) {
 		t.Fatalf("status %d, emerge %q, stdout %q, stderr %q", status, fix.emerged(t), stdout, stderr)
 	}
 }
+
+func TestTTellsHowLongEachPackageTakesToBuild(t *testing.T) {
+	t.Parallel()
+
+	fix, console := interactive(t, "t", "q")
+	fix.tree.File("/var/log/emerge.log", "1700000000:  >>> emerge (1 of 1) "+brokenP+" to /\n"+
+		"1700000090:  ::: completed emerge (1 of 1) "+brokenP+" to /\n")
+	fix.run(t)
+
+	screen := console.Screen.String()
+	for _, text := range []string{
+		"  1 package to rebuild, about 1m30s  root ",
+		"rebuild   1m30s  app-misc/broken:0  1 broken file",
+		// emerge builds neither what no repository has nor a file of no package.
+		"left             app-misc/other:0  1 broken file", "left             " + stray + "  needs " + gone,
+	} {
+		if !strings.Contains(screen, text) {
+			t.Errorf("the screen lacks %q", text)
+		}
+	}
+}

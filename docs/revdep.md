@@ -80,6 +80,7 @@ left      /usr/local/bin/tool  needs libbar.so.1
 | Enter, → | show the broken files of the slot, and what they need | |
 | n, p | | show the next or the previous slot |
 | Space, x | leave the slot out of the rebuild, or take it back | the same |
+| t | show or hide [how long each slot takes to build](ebuild-diff.md#build-times) | |
 | e | build the slots not left out again, at once | the same |
 | q, Esc | quit, and build nothing | go back to the list |
 | Ctrl-C | quit, and build nothing | quit |
