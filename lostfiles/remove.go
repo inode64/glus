@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/inode64/glus/lostfiles/rules"
@@ -241,19 +242,20 @@ func (s *Scanner) checkBelow(ctx context.Context, parent *os.Root, dir string, i
 		cursor, _, _ = cursor.Child(component, true)
 	}
 
-	err = s.checkDir(ctx, tree.FS(), ".", dir, cursor, device(info))
+	err = s.checkDir(ctx, tree, ".", dir, cursor, device(info))
 
 	return errors.Join(err, closeRoot(tree, dir))
 }
 
 // checkDir checks the entries of the directory rel of a lost directory, at name within the tree.
-func (s *Scanner) checkDir(ctx context.Context, tree fs.FS, rel, name string, cursor rules.Cursor, dev uint64) error {
+func (s *Scanner) checkDir(ctx context.Context, tree *os.Root, rel, name string, cursor rules.Cursor, dev uint64,
+) error {
 	err := ctx.Err()
 	if err != nil {
 		return fmt.Errorf("check %s: %w", name, err)
 	}
 
-	entries, err := fs.ReadDir(tree, rel)
+	entries, err := readDirIn(tree, rel)
 	if err != nil {
 		return fmt.Errorf("check %s: %w", name, err)
 	}
@@ -280,6 +282,26 @@ func (s *Scanner) checkDir(ctx context.Context, tree fs.FS, rel, name string, cu
 	}
 
 	return nil
+}
+
+// readDirIn lists the directory rel of tree, sorted by name, as fs.ReadDir would tree.FS(), which takes no name that is
+// not UTF-8.
+func readDirIn(tree *os.Root, rel string) ([]fs.DirEntry, error) {
+	dir, err := tree.Open(rel)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	entries, err := dir.ReadDir(-1)
+
+	err = errors.Join(err, dir.Close())
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+
+	return entries, nil
 }
 
 // childReason tells why a scan would not take child, below a lost directory, as lost, or is empty when it would.

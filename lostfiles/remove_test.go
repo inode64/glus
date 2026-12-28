@@ -481,3 +481,19 @@ func TestRemoveRefusesDatabaseChanges(t *testing.T) {
 		t.Errorf("Remove() after a merge = %v; want ErrChanged", err)
 	}
 }
+
+// Trigger: a lost directory holds a directory whose name is not UTF-8, as "caf\xe9" from an old backup. io/fs takes
+// such a name for invalid, so the check of what is below failed and the directory could never be deleted.
+func TestRemoveDeletesADirectoryWithNamesThatAreNotUTF8(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	vdbtest.File(t, tree.root.Dir(), leftover+"/caf\xe9/menu", "x")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	_, err := scanner.Remove(t.Context(), leftover, seen[leftover])
+	if err != nil || exists(t, tree.root, leftover) {
+		t.Errorf("Remove(%s) = %v; want it gone", leftover, err)
+	}
+}
