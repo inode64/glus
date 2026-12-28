@@ -97,8 +97,13 @@ func resolverCauses() []resolverCause {
 	return []resolverCause{
 		{regexp.MustCompile(`^!!! Multiple package instances within a single package slot`), "slot conflict"},
 		{regexp.MustCompile(`packages which cannot be installed at the same time`), "blocked packages"},
-		{regexp.MustCompile(`^!!! All ebuilds that could satisfy .* have been masked`), "masked packages"},
+		// With --usepkgonly, emerge names the binary packages.
+		{
+			regexp.MustCompile(`^!!! All (ebuilds|binary packages) that could satisfy .* have been masked`),
+			"masked packages",
+		},
 		{regexp.MustCompile(`^emerge: there are no ebuilds (built with USE flags )?to satisfy`), "no ebuild"},
+		{regexp.MustCompile(`^emerge: there are no binary packages to satisfy`), "no binary package"},
 		{regexp.MustCompile(`^!!! The ebuild selected to satisfy .* has unmet requirements`), "unmet REQUIRED_USE"},
 		{
 			regexp.MustCompile(`^The following (USE|keyword|license|mask) changes are necessary to proceed`),

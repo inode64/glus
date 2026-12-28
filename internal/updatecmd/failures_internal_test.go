@@ -232,3 +232,28 @@ func TestPlainLineIsWhatTheTerminalShows(t *testing.T) {
 		}
 	}
 }
+
+// emerge -K, as on the clients and with binary: only, finds no binary package, or only masked ones, and names binary
+// packages in place of ebuilds: the summary told no cause.
+func TestFailuresTellWhyABinaryOnlyEmergeStopped(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"\nemerge: there are no binary packages to satisfy \"dev-libs/gone\".\n":                    "no binary package",
+		"\n!!! All binary packages that could satisfy \"dev-libs/gone\" have been masked.\n!!! One": "masked packages",
+	} {
+		log := filepath.Join(t.TempDir(), "log")
+
+		err := os.WriteFile(log, []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found, err := readFailures(
+			commandRecord{label: emergeFn, log: log, step: "0", seconds: 1, status: 1, remote: true},
+		)
+		if err != nil || len(found) != 1 || found[0].cause != want {
+			t.Errorf("%q: got %+v (%v), want the cause %q", text, found, err, want)
+		}
+	}
+}
