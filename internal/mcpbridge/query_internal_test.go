@@ -58,3 +58,28 @@ func TestQueryRejectsInvalidCLIOptionsAndAuthority(t *testing.T) {
 		}
 	}
 }
+
+// The wildcards of the shell are "?" and "[...]" too, which glus query takes for the packages of Debian.
+func TestDebianPackagesTakeEveryWildcard(t *testing.T) {
+	t.Parallel()
+
+	debian := debianTree(t)
+
+	for _, raw := range []string{
+		`{"question":"list","packages":"libssl? linux-image-[67]*:amd64"}`, `{"question":"size","target":"passw?"}`,
+	} {
+		_, err := ParseArguments(queryTool, json.RawMessage(raw), debian)
+		if err != nil {
+			t.Errorf("%s: %v", raw, err)
+		}
+	}
+
+	_, err := ParseArguments(
+		queryTool,
+		json.RawMessage(`{"question":"list","target":"sys-apps/portag?"}`),
+		gentooTree(t),
+	)
+	if err == nil {
+		t.Error("took a wildcard that no atom has")
+	}
+}

@@ -48,7 +48,7 @@ var (
 	errRequest       = errors.New("invalid diagnostic request")
 	runReference     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 	stepReference    = regexp.MustCompile(`^(standalone|\d{1,6})$`)
-	packageReference = regexp.MustCompile(`^[A-Za-z0-9_+./:=*<>~-]+$`)
+	packageReference = regexp.MustCompile(`^[A-Za-z0-9_+./:=*?!^<>~\[\]-]+$`)
 )
 
 // Request names a diagnostic, never a program, environment or command line.
