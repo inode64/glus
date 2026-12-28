@@ -68,6 +68,13 @@ suffix. If `/etc/go2rtc/go2rtc.yaml` exists and has content, glus can use
 such as `go2rtc.front-door` keeps the dash in `front-door.yaml` when the unit
 uses `%i` for the file name.
 
+### Cron
+
+A cron of OpenRC, as fcron, cronie or dcron, goes on with its jobs under systemd:
+glus enables its unit. When [`glus cron2systemd`](cron2systemd.md) has made timers
+of its jobs, before or after, systemd runs them, and glus leaves the cron without
+starting, so that no job runs twice.
+
 ### OpenVPN
 
 A service such as `openvpn.office` gets the unit of the package for its role:

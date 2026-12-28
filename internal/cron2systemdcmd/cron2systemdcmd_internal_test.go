@@ -127,7 +127,7 @@ func TestConvertWritesAServiceAndATimer(t *testing.T) {
 	got := fix.convert(t, cli.ExitOK)
 
 	const (
-		heading = "# Written by glus cron2systemd from " + rootTable + ":1\n[Unit]\n" +
+		heading = "# Written by glus cron2systemd from " + rootTable + ":1 of fcron\n[Unit]\n" +
 			"Description=Job of cron in " + rootTable + ":1\n\n"
 		service = heading + "[Service]\nType=oneshot\nUser=root\nWorkingDirectory=-~\nKillMode=process\n" +
 			"IgnoreSIGPIPE=false\nExecStart=/bin/sh -c /opt/backup.sh\n"

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
 	"github.com/inode64/glus/internal/unitfile"
@@ -38,7 +39,7 @@ const (
 type kind uint8
 
 const (
-	// native is a service whose work systemd does itself.
+	// native is a service whose work systemd does itself, as that of a cron whose jobs are timers.
 	native kind = iota
 	// converted is a service with units to enable.
 	converted
@@ -324,7 +325,8 @@ func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 		s.takeGiven(&item, given)
 	case name == localService && len(localScripts(s.root)) > 0:
 		item.kind, item.units = converted, []unitfile.Unit{{Name: localUnit, File: path.Join(initsys.Units, localUnit)}}
-	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings():
+	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings(),
+		crontab.Converted(s.root, name):
 		item.kind = native
 	default:
 		s.match(ctx, &item)

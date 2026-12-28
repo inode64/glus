@@ -124,10 +124,7 @@ func (c *conversion) plan() (*plan, error) {
 
 	_, mails := unitfile.Find(c.root, strings.Replace(mailer, "@", "@job", 1))
 	todo := &plan{
-		timers: timers(
-			c.root,
-			jobs,
-		),
+		timers:   timers(c.root, c.cron, jobs),
 		kept:     kept,
 		links:    unitfile.Links(c.root, c.cron+unitfile.ServiceSuffix),
 		mails:    mails,
@@ -232,7 +229,7 @@ func (c *conversion) notes(todo *plan, skipped map[string]bool) []migration.Rema
 // leftovers are the enabled timers of an earlier conversion that this one does not write.
 func (c *conversion) leftovers(todo *plan) []string {
 	return slices.DeleteFunc(unitfile.Enabled(c.root), func(name string) bool {
-		return !strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), written) ||
+		return !strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), crontab.Written) ||
 			slices.ContainsFunc(todo.timers, func(item timer) bool { return item.name+timerSuffix == name })
 	})
 }

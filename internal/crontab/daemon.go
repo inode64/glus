@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/initsys"
@@ -23,6 +24,24 @@ const (
 	// Target starts the timers of systemd-cron.
 	Target = "cron.target"
 )
+
+// Written begins the units that glus cron2systemd writes. Their first line ends with ofCron and the name of the cron.
+const (
+	Written = "# Written by glus cron2systemd"
+	ofCron  = " of "
+)
+
+// Heading is the first line of the units for a job of the cron called name.
+func (j *Job) Heading(name string) string { return Written + " from " + j.Where() + ofCron + name }
+
+// Converted tells whether systemd starts timers that glus cron2systemd wrote for the jobs of the cron called name.
+func Converted(root *fsroot.Root, name string) bool {
+	return slices.ContainsFunc(unitfile.Enabled(root), func(unit string) bool {
+		first, _, _ := strings.Cut(unitfile.Text(root, path.Join(initsys.Units, unit)), "\n")
+
+		return strings.HasPrefix(first, Written) && strings.HasSuffix(first, ofCron+name)
+	})
+}
 
 // Names are the crons that glus knows.
 func Names() []string { return []string{Fcron, Cronie, Vixie, Dcron, SystemdCron} }

@@ -49,8 +49,8 @@ there is nothing to convert, and glus tells which other crons are installed.
 3. When systemd runs the system, starts the timers and stops the cron. A job at
    the start of the system waits for the next one. Under OpenRC, the timers wait
    until systemd starts the system, and the cron goes on until then.
-4. Disables the cron in systemd. Its runlevel in OpenRC stays, so that the
-   system can go back.
+4. Disables the cron in systemd, and `glus rc2systemd` does not enable it again.
+   Its runlevel in OpenRC stays, so that the system can go back.
 
 The tables stay as they are. systemd does not read them: when one changes, run
 `glus cron2systemd --cron NAME` again. It writes its timers again, and names those

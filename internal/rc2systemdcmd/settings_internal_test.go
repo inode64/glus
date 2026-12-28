@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/internal/crontab"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/unitfile"
@@ -489,5 +490,40 @@ func TestLoopbackKeepsItsServiceOnlyWithSettings(t *testing.T) {
 	_, stdout, _ = fix.run(t)
 	if !strings.Contains(stdout, line) {
 		t.Errorf("run() with settings of lo\n%s", stdout)
+	}
+}
+
+func TestCronWhoseJobsAreTimersDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		timer = initsys.Units + "/backup.timer"
+		job   = " from /etc/crontab:3 of "
+	)
+
+	fix := newFixture(t)
+	fix.opts.pretend = true
+
+	for _, cron := range []string{crontab.Fcron, crontab.Cronie} {
+		fix.install(t, "sys-process/"+cron+"-3", "", initsys.Scripts+"/"+cron, unitsDir+cron+".service")
+		fix.start(t, "default", cron)
+	}
+
+	fix.tree.File(timer, crontab.Written+job+crontab.Fcron+"\n[Timer]\nOnCalendar=daily\n")
+
+	// Nothing starts the timer yet, so the cron still has its jobs.
+	const both = "\n  cronie: cronie.service\n  fcron: fcron.service\n"
+
+	_, stdout, _ := fix.run(t)
+	if !strings.Contains(stdout, both) {
+		t.Errorf("run() stdout\n%s\nwant %q", stdout, both)
+	}
+
+	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/timers.target.wants/backup.timer", timer)
+
+	_, stdout, _ = fix.run(t)
+	if strings.Contains(stdout, "fcron.service") || !strings.Contains(stdout, "\n  cronie: cronie.service\n") ||
+		!strings.Contains(stdout, "systemd does the work of: fcron hostname hwclock local\n") {
+		t.Errorf("run() with the jobs of fcron as timers, stdout\n%s", stdout)
 	}
 }

@@ -19,7 +19,6 @@ import (
 const (
 	timerSuffix = ".timer"
 	envSuffix   = unitfile.ServiceSuffix + ".env"
-	written     = "# Written by glus cron2systemd"
 	// commandVariable holds the command of a job that not every user may read.
 	commandVariable = "CRON_COMMAND"
 	shellVariable   = "SHELL"
@@ -51,6 +50,8 @@ type timer struct {
 
 	// name is that of its units, without their suffixes.
 	name string
+	// cron is the name of the cron whose job it is.
+	cron string
 	// hidden tells that its command and its variables go to a file that not every user may read.
 	hidden bool
 }
@@ -105,15 +106,16 @@ func runsOthers(program string) bool {
 	}, program)
 }
 
-// timers name the units of jobs. Those that something else wrote keep their names, and so do the others of the list.
-func timers(root *fsroot.Root, jobs []crontab.Job) []timer {
+// timers name the units of the jobs of the cron. The units that something else wrote keep their names, and so do the
+// others of the list.
+func timers(root *fsroot.Root, cron string, jobs []crontab.Job) []timer {
 	taken := map[string]bool{}
 	list := make([]timer, 0, len(jobs))
 
 	for index := range jobs {
 		job := &jobs[index]
 		base := name(job)
-		item := timer{Job: job, name: base, hidden: hides(job)}
+		item := timer{Job: job, name: base, cron: cron, hidden: hides(job)}
 
 		for number := 2; taken[item.name] || foreign(root, item.name); number++ {
 			item.name = base + "-" + strconv.Itoa(number)
@@ -131,7 +133,7 @@ func timers(root *fsroot.Root, jobs []crontab.Job) []timer {
 func foreign(root *fsroot.Root, name string) bool {
 	for _, suffix := range []string{unitfile.ServiceSuffix, timerSuffix} {
 		file, _ := unitfile.File(root, name+suffix)
-		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), written) {
+		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), crontab.Written) {
 			return true
 		}
 	}
@@ -168,7 +170,7 @@ func (t *timer) file(suffix string) string { return path.Join(initsys.Units, t.n
 // heading are the first lines of the units of the timer.
 func (t *timer) heading() []string {
 	return []string{
-		written + " from " + t.Where(), "[Unit]", "Description=Job of cron in " + unitfile.Specifiers(t.Where()),
+		t.Heading(t.cron), "[Unit]", "Description=Job of cron in " + unitfile.Specifiers(t.Where()),
 	}
 }
 
