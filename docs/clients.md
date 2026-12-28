@@ -123,7 +123,8 @@ then looks on that system for:
 
 * the services enabled at boot: the links of the runlevels of OpenRC, with the
   slot of PHP-FPM that the link of `eselect php` names, and the units that
-  systemd's `.wants`, `.requires` and `.upholds` directories enable;
+  systemd's `.wants`, `.requires` and `.upholds` directories enable, or a link of
+  `/etc/systemd/system` itself, as that of a display manager;
 * the files that processes run or map, from `/proc/PID/exe` and
   `/proc/PID/maps`, deleted ones included, through the real directories of the
   files, as `/lib64` is a link on merged-usr.

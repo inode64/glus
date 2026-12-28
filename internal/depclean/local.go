@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/inode64/glus/fsroot"
+	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/pkgdb"
@@ -173,7 +175,7 @@ func (s System) boot(root *fsroot.Root) error {
 		s.kernel[resolved] = release
 	}
 
-	for _, base := range []string{"/etc/runlevels", "/etc/systemd/system"} {
+	for _, base := range []string{initsys.Runlevels, initsys.Units} {
 		err := s.services(root, base)
 		if err != nil {
 			return err
@@ -181,6 +183,16 @@ func (s System) boot(root *fsroot.Root) error {
 	}
 
 	return nil
+}
+
+// holdsLinks tells whether the entry of base is a directory with a link for each thing that starts: a runlevel, or the
+// units that another one wants.
+func holdsLinks(base string, entry fs.DirEntry) bool {
+	if base == initsys.Runlevels {
+		return entry.IsDir()
+	}
+
+	return slices.Contains([]string{".wants", ".requires", ".upholds"}, path.Ext(entry.Name()))
 }
 
 func (s System) services(root *fsroot.Root, base string) error {
@@ -194,15 +206,16 @@ func (s System) services(root *fsroot.Root, base string) error {
 	}
 
 	for _, dir := range dirs {
-		if base == "/etc/runlevels" {
-			if !dir.IsDir() {
-				continue
+		level := path.Join(base, dir.Name())
+
+		if !holdsLinks(base, dir) {
+			// The Alias= of a unit is a link beside them, and all that enables a display manager.
+			if base != initsys.Runlevels && dir.Type() == fs.ModeSymlink {
+				s.enable(level, root.RealDir(level))
 			}
-		} else if ext := path.Ext(dir.Name()); ext != ".wants" && ext != ".requires" && ext != ".upholds" {
+
 			continue
 		}
-
-		level := path.Join(base, dir.Name())
 
 		entries, err := root.ReadDir(level)
 		if err != nil {

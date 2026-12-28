@@ -311,3 +311,33 @@ func TestScriptRunsInOtherShells(t *testing.T) {
 		t.Skip("neither dash nor busybox to run the script with")
 	}
 }
+
+// systemctl enable gives a display manager, whose unit has only an Alias=, a link in no directory of a target.
+func TestAUnitEnabledByItsAliasIsUsed(t *testing.T) {
+	t.Parallel()
+
+	const (
+		managerCPV = "gnome-base/gdm-50"
+		unit       = "/usr/lib/systemd/system/gdm.service"
+	)
+
+	dir := system(t)
+	vdbtest.Install(t, dir, managerCPV, "0", "obj "+unit+sum)
+	vdbtest.File(t, dir, unit, "[Install]\nAlias=display-manager.service\n")
+	vdbtest.Link(t, dir, "/etc/systemd/system/display-manager.service", unit)
+
+	want := []string{"unit display-manager.service enabled"}
+
+	local, err := depclean.Local(dir, []string{managerCPV})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := local.Blockers()[managerCPV]; !slices.Equal(got, want) {
+		t.Errorf("local blockers %q; want %q", got, want)
+	}
+
+	if got := gather(t, dir, managerCPV).Blockers()[managerCPV]; !slices.Equal(got, want) {
+		t.Errorf("remote blockers %q; want %q", got, want)
+	}
+}

@@ -73,8 +73,9 @@ for p in "$r"/proc/[0-9]*; do
 	}' "$p/maps" 2>/dev/null
 done | awk -F '\t' '$1 == "U" && !($2 in seen) { seen[$2]; print }'
 u=$r/etc/systemd/system
-for l in "$r"/etc/runlevels/*/* "$u"/*.wants/* "$u"/*.requires/* "$u"/*.upholds/*; do
+for l in "$r"/etc/runlevels/*/* "$u"/* "$u"/*.wants/* "$u"/*.requires/* "$u"/*.upholds/*; do
 	[ -L "$l" ] || [ -e "$l" ] || continue
+	[ -L "$l" ] || [ "${l%/*}" != "$u" ] || continue
 	l=${l#"$r"}
 	printf 'S\t%s\t%s\n' "$l" "$(real "$l")"
 done
