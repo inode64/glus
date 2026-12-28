@@ -179,3 +179,25 @@ func TestPackagesNamedAsCredentialsAreKept(t *testing.T) {
 		t.Errorf("got %s, %v; want %s", encoded, err, output)
 	}
 }
+
+// On Debian, query depends gives the packages that a dependency names as NAME=VERSION too, in a list: the version of
+// passwd was hidden there, as if it were a password, and not in the field package next to it.
+func TestTheMatchesOfADependencyAreKept(t *testing.T) {
+	t.Parallel()
+
+	stdout := &limitedBuffer{buffer: bytes.Buffer{}, limit: defaultOutput, exceeded: false}
+	stderr := &limitedBuffer{buffer: bytes.Buffer{}, limit: defaultOutput, exceeded: false}
+
+	const output = `{"dependents":[{"dependencies":[{"any_of":false,"atom":"passwd",` +
+		`"matches":["passwd=1:4.17.4-2"],"variable":"Depends"}],"package":"adduser=3.152"}]}`
+
+	_, err := stdout.Write([]byte(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(testPolicy().result(0, stdout, stderr).Data)
+	if err != nil || string(encoded) != output {
+		t.Errorf("got %s, %v; want %s", encoded, err, output)
+	}
+}

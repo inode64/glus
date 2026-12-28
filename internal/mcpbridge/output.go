@@ -125,15 +125,11 @@ func (p Policy) scrubValue(value any) any {
 		delete(item, "host")
 
 		for key, field := range item {
-			name, named := field.(string)
-
 			switch {
 			case credentialKey(key):
 				item[key] = redacted
-			case named && (key == "package" || key == "atom"):
-				// NAME=VERSION of Debian and NAME:SLOT of Portage are no assignments, though the name of the package
-				// may hold the word of a credential, as passwd does.
-				item[key] = p.redact(name)
+			case key == "package" || key == "atom" || key == "matches":
+				item[key] = p.scrubNames(field)
 			default:
 				item[key] = p.scrubValue(field)
 			}
@@ -141,6 +137,23 @@ func (p Policy) scrubValue(value any) any {
 	}
 
 	return value
+}
+
+// scrubNames scrubs a field that names a package, or several. NAME=VERSION of Debian and NAME:SLOT of Portage are no
+// assignments, though the name of the package may hold the word of a credential, as passwd does.
+func (p Policy) scrubNames(value any) any {
+	switch item := value.(type) {
+	case string:
+		return p.redact(item)
+	case []any:
+		for index := range item {
+			item[index] = p.scrubNames(item[index])
+		}
+
+		return item
+	default:
+		return p.scrubValue(value)
+	}
 }
 
 // credentialKey tells whether a field names a credential, as password, db_password or SMTP-Token do.
