@@ -10,8 +10,8 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"syscall"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 )
 
@@ -231,7 +231,7 @@ func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, 
 	info, err := a.root.Lstat(name)
 
 	switch {
-	case absent(err):
+	case fsroot.Absent(err):
 		return "", false, nil
 	case err != nil:
 		return "", false, err
@@ -250,11 +250,6 @@ func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, 
 	return a.misfit(name, info, rule), true, nil
 }
 
-// absent tells whether err is that of a path that does not exist, or that lies below a file, which holds nothing.
-func absent(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
-}
-
 // matches are the paths of pattern: the path itself, or when its last name is a pattern of path.Match, the names of
 // its directory that it matches. A directory that cannot be read is an error.
 func (a *audit) matches(pattern string) ([]string, error) {
@@ -266,7 +261,7 @@ func (a *audit) matches(pattern string) ([]string, error) {
 	entries, err := a.root.ReadDir(dir)
 
 	switch {
-	case absent(err):
+	case fsroot.Absent(err):
 		return nil, nil
 	case err != nil:
 		return nil, err

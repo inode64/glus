@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
@@ -214,7 +213,7 @@ func (i *Install) PendingConfig(root *fsroot.Root, version string) []string {
 // or what kept it from being read.
 func (i *Install) read(root *fsroot.Root) (string, error) {
 	_, err := root.Lstat(i.Dir)
-	if gone(err) {
+	if fsroot.Absent(err) {
 		return "the directory is gone", nil
 	}
 
@@ -223,7 +222,7 @@ func (i *Install) read(root *fsroot.Root) (string, error) {
 	}
 
 	content, err := root.ReadFile(path.Join(i.Dir, dotWebapp))
-	if gone(err) {
+	if fsroot.Absent(err) {
 		return "the directory has no " + dotWebapp, nil
 	}
 
@@ -239,11 +238,6 @@ func (i *Install) read(root *fsroot.Root) (string, error) {
 	i.Host, i.InstallDir, i.Owner = vars["WEB_HOSTNAME"], vars["WEB_INSTALLDIR"], vars["WEB_INSTALLEDFOR"]
 
 	return "", nil
-}
-
-// gone tells whether err reports that a path is not there, or that a directory of it is something else now.
-func gone(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
 func isDigits(text string) bool {

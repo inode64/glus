@@ -395,7 +395,7 @@ func readPresent(root *fsroot.Root, name string, limit int64) ([]byte, error) {
 // readDirPresent lists the directory name as readPresent reads a file.
 func readDirPresent(root *fsroot.Root, name string) ([]fs.DirEntry, error) {
 	entries, err := root.ReadDir(name)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENOTDIR) {
+	if fsroot.Absent(err) {
 		return nil, nil
 	}
 

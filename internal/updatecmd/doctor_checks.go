@@ -15,6 +15,7 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/kernels"
@@ -345,7 +346,7 @@ func (d *doctor) preservedLibs() finding {
 		for _, file := range files {
 			// Portage forgets a file that is gone the next time that it reads the registry.
 			_, err := d.root.Stat(file)
-			if !absent(err) {
+			if !fsroot.Absent(err) {
 				items = append(items, file+" ("+cpv+")")
 			}
 		}

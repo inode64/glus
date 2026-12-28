@@ -26,6 +26,12 @@ const maxLinks = 40
 // ErrLoop reports a path that needs more than 40 symbolic links to resolve.
 var ErrLoop = errors.New("too many levels of symbolic links")
 
+// Absent tells whether err is that of a path that does not exist, or that lies below a file, which holds nothing. Any
+// other error leaves unknown whether the path is there.
+func Absent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 // Root is a system tree mounted at a directory of the running system, "/" for the running system itself.
 // Its methods are safe for concurrent use.
 type Root struct {

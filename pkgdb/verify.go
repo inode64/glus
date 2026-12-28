@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/parallel"
@@ -208,7 +207,7 @@ func (v *Verifier) verifyEntry(entry Entry, opts VerifyOptions) (Difference, boo
 
 	switch {
 	// A file where a directory of the path was recorded leaves nothing at the path either.
-	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+	case fsroot.Absent(err):
 		return Difference{Found: "", Entry: entry, Below: 0, Change: Missing}, true
 	case err != nil:
 		return Difference{Found: err.Error(), Entry: entry, Below: 0, Change: Unreadable}, true

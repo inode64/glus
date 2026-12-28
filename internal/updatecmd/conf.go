@@ -183,7 +183,7 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 // it fails, where the defaults would take its place without a word.
 func inPlace(name string) (bool, error) {
 	_, err := os.Lstat(name)
-	if absent(err) {
+	if fsroot.Absent(err) {
 		return false, nil
 	}
 

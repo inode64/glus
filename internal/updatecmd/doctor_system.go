@@ -151,7 +151,7 @@ func (d *doctor) eapi(ctx context.Context) finding {
 	if len(banned)+len(deprecated) == 0 {
 		// Layout has no keys either for a file that it cannot read.
 		_, err := d.root.ReadFile(path.Join(d.main.Location, "metadata", "layout.conf"))
-		if err != nil && !absent(err) {
+		if err != nil && !fsroot.Absent(err) {
 			return unknown(name, err)
 		}
 

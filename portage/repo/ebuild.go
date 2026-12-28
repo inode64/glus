@@ -10,7 +10,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
@@ -145,7 +144,7 @@ func (s *Set) versions(repo *Repo, category, name string) ([]atom.CPV, error) {
 // error, as of a network file system, leaves unknown what it holds.
 func (s *Set) readDir(repo *Repo, name ...string) ([]fs.DirEntry, error) {
 	entries, err := s.root.ReadDir(path.Join(append([]string{repo.Location}, name...)...))
-	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	if err == nil || fsroot.Absent(err) {
 		return entries, nil
 	}
 

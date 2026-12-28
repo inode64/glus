@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/vdb"
@@ -78,7 +79,7 @@ func (a *audit) homeProblem(user account) (string, error) {
 
 	info, err := a.statFollowed(user.home)
 	if err != nil {
-		if !absent(err) {
+		if !fsroot.Absent(err) {
 			return "", err
 		}
 
@@ -183,7 +184,7 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 
 	switch {
 	// A home that is a file holds nothing.
-	case absent(err):
+	case fsroot.Absent(err):
 		return nil, nil
 	case err != nil:
 		return nil, err
@@ -370,7 +371,7 @@ func (a *audit) packagedHome(index *pkgdb.Index, position int, user account, pkg
 	info, err := a.root.Lstat(user.home)
 
 	switch {
-	case absent(err):
+	case fsroot.Absent(err):
 		return []string{user.name + ": its home " + user.home + " does not exist, though " + pkg.CPV.String() +
 			" installs it"}, nil
 	case err != nil:
