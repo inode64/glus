@@ -14,6 +14,12 @@ const (
 	local    = "/etc/systemd/system/job@"
 )
 
+// The directories of units, that of the packages and that of the system.
+const (
+	unitsOfPackages = "/usr/lib/systemd/system/"
+	unitsOfHost     = "/etc/systemd/system/"
+)
+
 func TestReadSettings(t *testing.T) {
 	t.Parallel()
 
@@ -103,4 +109,58 @@ func FuzzCommands(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A drop-in can be a link, one to /dev/null hides that of a package, and a directory serves several units.
+func TestDropInsOfSystemd(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, unitsOfPackages+"job-a.service", "[Service]\nUser=web\n")
+	vdbtest.File(t, dir, unitsOfPackages+"job-a.service.d/10-user.conf", "[Service]\nUser=hidden\n")
+	vdbtest.Link(t, dir, unitsOfHost+"job-a.service.d/10-user.conf", "/dev/null")
+	vdbtest.File(t, dir, "/srv/conf/nice.conf", "[Service]\nNice=5\n")
+	vdbtest.Link(t, dir, unitsOfHost+"job-a.service.d/20-nice.conf", "/srv/conf/nice.conf")
+	vdbtest.File(t, dir, unitsOfHost+"job-a.service.d/old/30-user.conf", "[Service]\nUser=old\n")
+	vdbtest.File(t, dir, unitsOfHost+"job-.service.d/40-umask.conf", "[Service]\nUMask=077\n")
+	vdbtest.File(t, dir, unitsOfHost+"service.d/50-group.conf", "[Service]\nGroup=all\n")
+
+	root := vdbtest.Root(t, dir)
+
+	unit, found := unitfile.Find(root, "job-a.service")
+	if !found {
+		t.Fatal("Find() finds no unit")
+	}
+
+	got := unitfile.ReadSettings(root, unit)
+	want := unitfile.Settings{
+		"Service.User": {"web"}, "Service.Nice": {"5"}, "Service.UMask": {"077"}, "Service.Group": {"all"},
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadSettings() = %q; want %q", got, want)
+	}
+}
+
+// An empty time drops all of the times of a timer, and an empty condition all of the conditions.
+func TestAnEmptyValueDropsItsList(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, unitsOfPackages+"job.timer", "[Unit]\nConditionPathExists=/a\nConditionHost=b\nAssertHost=c\n"+
+		"[Timer]\nOnBootSec=15min\nOnUnitActiveSec=1d\nOnClockChange=yes\n")
+	vdbtest.File(t, dir, unitsOfHost+"job.timer.d/override.conf",
+		"[Unit]\nConditionPathExists=\n[Timer]\nOnCalendar=\nOnCalendar=weekly\n")
+
+	root := vdbtest.Root(t, dir)
+	unit, _ := unitfile.Find(root, "job.timer")
+
+	got := unitfile.ReadSettings(root, unit)
+	want := unitfile.Settings{
+		"Unit.AssertHost": {"c"}, "Timer.OnCalendar": {"weekly"}, "Timer.OnClockChange": {"yes"},
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ReadSettings() = %q; want %q", got, want)
+	}
 }

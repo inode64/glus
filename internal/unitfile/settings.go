@@ -72,31 +72,79 @@ func (s Settings) read(content string) {
 
 		key, value = section+"."+strings.TrimSpace(key), strings.TrimSpace(value)
 		if value == "" {
-			delete(s, key)
+			maps.DeleteFunc(
+				s,
+				func(other string, _ []string) bool { return other == key || listOf(other) == listOf(key) },
+			)
 		} else {
 			s[key] = append(s[key], value)
 		}
 	}
 }
 
+// listOf is the list that systemd keeps the values of the setting in, with those of other ones: an empty value of any
+// of them drops them all. It is the setting itself when it has its own list.
+func listOf(key string) string {
+	switch {
+	case key == "Timer.OnCalendar", strings.HasPrefix(key, "Timer.On") && strings.HasSuffix(key, "Sec"):
+		return "Timer.On"
+	case strings.HasPrefix(key, "Unit.Condition"):
+		return "Unit.Condition"
+	case strings.HasPrefix(key, "Unit.Assert"):
+		return "Unit.Assert"
+	default:
+		return key
+	}
+}
+
+// dropInNames are the names whose directories of drop-ins the unit called name reads, the closest one first: its own,
+// that of its template, and their beginnings that end in a dash, as in foo-.service.d for foo-bar.service.
+func dropInNames(name string) []string {
+	names := []string{name}
+
+	template, instance := TemplateOf(name)
+	if template != "" {
+		names = append(names, dropInNames(template)...)
+		instance = "@" + instance
+	}
+
+	suffix := path.Ext(name)
+	prefix, _, _ := strings.Cut(strings.TrimSuffix(name, suffix), "@")
+
+	if dash := strings.LastIndex(strings.TrimSuffix(prefix, "-"), "-"); dash > 0 {
+		names = append(names, dropInNames(prefix[:dash+1]+instance+suffix)...)
+	}
+
+	return names
+}
+
 // dropIns are the drop-ins of the unit called name, in the order that systemd reads them. The one of the first
-// directory hides those of the others with its name.
+// directory hides those of the others with its name, even as a link to /dev/null.
 func dropIns(root *fsroot.Root, name string) []string {
 	files := map[string]string{}
-	template, _ := TemplateOf(name)
 
-	for _, dir := range lostfiles.UnitDirs() {
-		for _, unit := range []string{name, template} {
-			if unit == "" {
-				continue
-			}
+	read := func(dir string) {
+		entries, err := root.ReadDir(dir)
+		if err != nil {
+			return
+		}
 
-			for file := range root.Files(path.Join(dir, unit+".d")) {
-				if _, hidden := files[file]; !hidden && path.Ext(file) == ".conf" {
-					files[file] = path.Join(dir, unit+".d", file)
-				}
+		for _, entry := range entries {
+			if _, hidden := files[entry.Name()]; !hidden && path.Ext(entry.Name()) == ".conf" {
+				files[entry.Name()] = path.Join(dir, entry.Name())
 			}
 		}
+	}
+
+	for _, dir := range lostfiles.UnitDirs() {
+		for _, unit := range dropInNames(name) {
+			read(path.Join(dir, unit+".d"))
+		}
+	}
+
+	// Those of all the units of its type give way to the ones above.
+	for _, dir := range lostfiles.UnitDirs() {
+		read(path.Join(dir, strings.TrimPrefix(path.Ext(name), ".")+".d"))
 	}
 
 	found := make([]string, 0, len(files))
