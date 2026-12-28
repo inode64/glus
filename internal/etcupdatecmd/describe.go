@@ -10,11 +10,6 @@ import (
 	"github.com/inode64/glus/internal/tui"
 )
 
-const (
-	// dateForm is how dates read on the screen, as ls --time-style=long-iso writes them.
-	dateForm = "2006-01-02 15:04"
-)
-
 // entry is an update on the list, with the blocks chosen so far.
 type entry struct {
 	change *etcupdate.Change
@@ -120,5 +115,5 @@ func side(label string, info fs.FileInfo, names tui.Owners) string {
 		return label + " none"
 	}
 
-	return label + " " + ownership(info, names) + " " + info.ModTime().Format(dateForm)
+	return label + " " + ownership(info, names) + " " + info.ModTime().Format(cli.DateForm)
 }

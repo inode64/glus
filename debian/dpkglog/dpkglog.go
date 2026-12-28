@@ -39,8 +39,6 @@ const (
 const LogFile = "/var/log/dpkg.log"
 
 const (
-	// timeLayout is that of the time that starts each line, in the local time of the system.
-	timeLayout = "2006-01-02 15:04:05"
 	// maxLine bounds a line of the log.
 	maxLine = 1 << 20
 	// none is how dpkg writes a version that there is not.
@@ -248,7 +246,8 @@ func (r *reader) line(line string) {
 	date, rest, _ := strings.Cut(line, " ")
 	clock, rest, _ := strings.Cut(rest, " ")
 
-	when, err := time.ParseInLocation(timeLayout, date+" "+clock, r.location)
+	// The time that starts each line is the local one of the system.
+	when, err := time.ParseInLocation(time.DateTime, date+" "+clock, r.location)
 	if err != nil {
 		return
 	}

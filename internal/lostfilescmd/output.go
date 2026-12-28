@@ -30,7 +30,6 @@ const (
 	year      = 365 * day
 	ageMonths = 2 * month
 	ageYears  = 2 * year
-	dateForm  = "2006-01-02 15:04"
 	permForm  = 8
 	// commentMark starts what a line tells of its path, as a comment of the shell, so that the path can be pasted.
 	commentMark = "  # "
@@ -285,7 +284,7 @@ func (o *output) when(event lostfiles.Event) string {
 		return age(o.now.Sub(modified))
 	}
 
-	return modified.Format(dateForm)
+	return modified.Format(cli.DateForm)
 }
 
 func (o *output) summary(summary lostfiles.Summary, elapsed time.Duration) error {

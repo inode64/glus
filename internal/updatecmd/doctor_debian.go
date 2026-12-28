@@ -89,7 +89,7 @@ func (d *doctor) lists() finding {
 		return found(name, stateAttention, "apt has no package lists", syncHint, nil)
 	}
 
-	summary := "published " + updated.Format(timeOfDayLayout) + ", " + ago(time.Since(updated))
+	summary := "published " + updated.Format(cli.DateForm) + ", " + ago(time.Since(updated))
 	if time.Since(updated) > staleAge {
 		return found(name, stateAttention, summary, syncHint, nil)
 	}

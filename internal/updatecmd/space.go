@@ -16,6 +16,9 @@ import (
 const (
 	gib = 1 << 30
 	mib = 1 << 20
+	// defaultDistdir and defaultPkgdir are the DISTDIR and the PKGDIR of Portage, unless its configuration sets others.
+	defaultDistdir = "/var/cache/distfiles"
+	defaultPkgdir  = "/var/cache/binpkgs"
 )
 
 // buildDir is a directory where the builds write, as a variable of Portage names it.
@@ -29,8 +32,8 @@ type buildDir struct {
 func buildDirs() []buildDir {
 	return []buildDir{
 		{name: tmpdirVar, fallback: "/var/tmp", below: "portage", packages: false},
-		{name: distdirVar, fallback: "/var/cache/distfiles", below: "", packages: false},
-		{name: pkgdirVar, fallback: "/var/cache/binpkgs", below: "", packages: true},
+		{name: distdirVar, fallback: defaultDistdir, below: "", packages: false},
+		{name: pkgdirVar, fallback: defaultPkgdir, below: "", packages: true},
 	}
 }
 

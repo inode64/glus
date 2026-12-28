@@ -24,7 +24,7 @@ func sharedTrees(entries []lostfiles.Mount) []string {
 
 	for _, entry := range entries {
 		target := entry.Point
-		if fsroot.WithinAny(target, "/usr/portage", "/var/db/repos", "/var/cache/binpkgs", "/var/cache/distfiles") {
+		if fsroot.WithinAny(target, "/usr/portage", "/var/db/repos", defaultPkgdir, defaultDistdir) {
 			shared = append(shared, target)
 		}
 	}

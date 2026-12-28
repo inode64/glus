@@ -28,9 +28,7 @@ import (
 )
 
 const (
-	preservedLibs   = "/var/lib/portage/preserved_libs_registry"
-	defaultPkgdir   = "/var/cache/binpkgs"
-	timeOfDayLayout = "2006-01-02 15:04"
+	preservedLibs = "/var/lib/portage/preserved_libs_registry"
 	// timestampFile is the file of a repository that tells when it was synced.
 	timestampFile = "metadata/timestamp.chk"
 )
@@ -116,7 +114,7 @@ func (d *doctor) tree() finding {
 	// The time of the host, which its administrator reads.
 	local := synced.Local() //nolint:gosmopolitan // Not a translation.
 
-	summary := main.Name + " synced " + local.Format(timeOfDayLayout) + ", " + ago(time.Since(synced))
+	summary := main.Name + " synced " + local.Format(cli.DateForm) + ", " + ago(time.Since(synced))
 	if time.Since(synced) > staleAge {
 		hint := syncHint
 
@@ -358,7 +356,7 @@ func (d *doctor) merges(ctx context.Context) finding {
 			installed = strings.Join(merge.Installed, ", ") + " installed"
 		}
 
-		items = append(items, merge.CPV.String()+", left "+merge.Changed.Format(timeOfDayLayout)+"; "+installed)
+		items = append(items, merge.CPV.String()+", left "+merge.Changed.Format(cli.DateForm)+"; "+installed)
 	}
 
 	switch {

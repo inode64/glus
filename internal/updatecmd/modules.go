@@ -21,9 +21,7 @@ func (j *job) rebuildModules() int {
 
 	root, err := fsroot.New(j.sys.root)
 	if err != nil {
-		j.run.error("Cannot read the installed packages: " + err.Error())
-
-		return refused
+		return j.unreadPackages(err)
 	}
 
 	if distro.Container(root) {
@@ -32,16 +30,12 @@ func (j *job) rebuildModules() int {
 
 	database, err := vdb.Open(root)
 	if err != nil {
-		j.run.error("Cannot read the installed packages: " + err.Error())
-
-		return refused
+		return j.unreadPackages(err)
 	}
 
 	list, err := kernels.ExternalModules(ctx, database)
 	if err != nil {
-		j.run.error("Cannot read the installed packages: " + err.Error())
-
-		return refused
+		return j.unreadPackages(err)
 	}
 
 	newest := stale.ReadKernel(j.sys.root).Newest

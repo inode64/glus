@@ -12,6 +12,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/internal/stale"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
@@ -126,7 +127,7 @@ func (s System) process(root *fsroot.Root, pid string) error {
 
 	exe, err := root.Readlink(dir + "/exe")
 	if err == nil {
-		setDefault(s.used, strings.TrimSuffix(exe, " (deleted)"), who)
+		setDefault(s.used, strings.TrimSuffix(exe, stale.Deleted), who)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("exe: %w", err)
 	}
@@ -140,7 +141,7 @@ func (s System) process(root *fsroot.Root, pid string) error {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if start := strings.IndexByte(line, '/'); start >= 0 {
-			setDefault(s.used, strings.TrimSuffix(line[start:], " (deleted)"), who)
+			setDefault(s.used, strings.TrimSuffix(line[start:], stale.Deleted), who)
 		}
 	}
 

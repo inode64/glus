@@ -166,7 +166,8 @@ func (s *system) kernel() ([]migration.Remark, []migration.Remark) {
 func kernelOptions(root *fsroot.Root, release string) map[string]bool {
 	for _, name := range []string{
 		"/proc/config.gz", path.Join(kernels.BootDir, "config-"+release),
-		path.Join("/lib/modules", release, "build/.config"), path.Join("/usr/src/linux-"+release, ".config"),
+		path.Join(kernels.ModulesDir, release, "build/.config"),
+		path.Join(kernels.SourcesDir, "linux-"+release, ".config"),
 	} {
 		content, err := root.ReadFileLimit(name, configLimit)
 		if err == nil && path.Ext(name) == ".gz" {

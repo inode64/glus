@@ -30,16 +30,12 @@ func (j *job) rebuildTargets() ([]string, int) {
 
 	root, err := fsroot.New(j.sys.root)
 	if err != nil {
-		j.run.error("Cannot read the installed packages: " + err.Error())
-
-		return nil, refused
+		return nil, j.unreadPackages(err)
 	}
 
 	checker, err := update.New(ctx, root)
 	if err != nil {
-		j.run.error("Cannot read the installed packages: " + err.Error())
-
-		return nil, refused
+		return nil, j.unreadPackages(err)
 	}
 
 	categories := fields(j.set.categories)
@@ -70,6 +66,13 @@ func (j *job) rebuildTargets() ([]string, int) {
 	}
 
 	return targets, 0
+}
+
+// unreadPackages tells that err kept the installed packages from being read, and refuses the step.
+func (j *job) unreadPackages(err error) int {
+	j.run.error("Cannot read the installed packages: " + err.Error())
+
+	return refused
 }
 
 // installedSlots are the installed slots of the categories, as atoms; a category without installed packages is

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/inode64/glus/internal/cli"
 )
 
 const (
@@ -99,7 +101,7 @@ func when(text string, now time.Time) (time.Time, error) {
 	}
 
 	for _, layout := range []string{
-		time.DateOnly, "2006-01-02T15:04", dateLayout, "2006-01-02 15:04", time.DateTime, time.RFC3339, time.ANSIC,
+		time.DateOnly, "2006-01-02T15:04", dateLayout, cli.DateForm, time.DateTime, time.RFC3339, time.ANSIC,
 	} {
 		parsed, err := time.ParseInLocation(layout, text, now.Location())
 		if err == nil {

@@ -22,6 +22,9 @@ const kibibyte = 1024
 // tenths is the precision of Human, which writes one decimal.
 const tenths = 10
 
+// DateForm is how a date reads to the minute, as ls --time-style=long-iso writes it.
+const DateForm = "2006-01-02 15:04"
+
 // Exit statuses. 2 matches glus.sh, which reserved it for invocation errors.
 const (
 	ExitOK = 0

@@ -954,7 +954,7 @@ func (b *browser) columnNames() string {
 	}
 
 	return fmt.Sprintf("%-*s %-*s %*s %-*s %*s %s", modeWidth, "mode", ownerWidth, label(byOwner), sizeWidth,
-		label(bySize), len(dateForm), label(byDate), ageWidth, "age", label(byPath))
+		label(bySize), len(cli.DateForm), label(byDate), ageWidth, "age", label(byPath))
 }
 
 // line is one lost path: permissions, owner, size, date, age and the path, as ls -l shows them.
@@ -974,7 +974,7 @@ func (b *browser) line(entry item) string {
 		tui.Fit(entry.owner, ownerWidth),
 		sizeWidth,
 		size,
-		modified.Format(dateForm),
+		modified.Format(cli.DateForm),
 		ageWidth,
 		age(b.now.Sub(modified)),
 		displayName(event),

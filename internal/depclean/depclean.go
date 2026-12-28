@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/stale"
 )
 
 const (
@@ -169,7 +170,7 @@ func Parse(output string) System {
 		case "D":
 			system.dirs[fields[1]] = fields[2]
 		case "U":
-			name := strings.TrimSuffix(fields[1], " (deleted)")
+			name := strings.TrimSuffix(fields[1], stale.Deleted)
 			if _, found := system.used[name]; !found {
 				system.used[name] = fields[2]
 			}
