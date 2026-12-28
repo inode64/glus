@@ -77,6 +77,23 @@ func TestQueueTellsWhatIsLeftToBuild(t *testing.T) {
 	assertContains(t, got.stdout, slowRow, stillAll, lastRow, notHere)
 }
 
+// With --quiet in EMERGE_DEFAULT_OPTS, emerge lists nothing, and still tells what it builds.
+func TestQueueTellsWhatAQuietBuildBuilds(t *testing.T) {
+	t.Parallel()
+
+	skips := ""
+	fix, log := buildingRun(t, &skips)
+	fix.write(t, log, ">>> Emerging (1 of 3) dev-lang/slow-3.1::gentoo\n")
+
+	got := fix.show(t, showQueue)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(
+		t,
+		got.stdout,
+		"The build in progress lists no packages to skip, as with emerge --quiet:\n  Merge of "+slowBuild+" (1 of 3), for 3",
+	)
+}
+
 func TestQueueTellsTheRunWhatToSkip(t *testing.T) {
 	t.Parallel()
 

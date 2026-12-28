@@ -81,7 +81,7 @@ func showQueue(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	building, found := runningBuild(runs)
 	if !found {
-		return cli.Write(stdout, "The run in progress builds nothing now.\n", cli.ExitOK)
+		return cli.Write(stdout, withoutQueue(nil), cli.ExitOK)
 	}
 
 	progress, err := followBuild(sys, building)
@@ -90,7 +90,7 @@ func showQueue(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	if len(progress.Queue) == 0 {
-		return cli.Write(stdout, "The run in progress builds nothing now.\n", cli.ExitOK)
+		return cli.Write(stdout, withoutQueue(progress.Running), cli.ExitOK)
 	}
 
 	skipped, err := readSkips(building.log + skipSuffix)
@@ -112,6 +112,16 @@ func showQueue(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	return cli.Write(stdout, text, cli.ExitOK)
+}
+
+// withoutQueue tells that no package can be skipped: nothing is built, or emerge --quiet lists none beside running.
+func withoutQueue(running []string) string {
+	if len(running) == 0 {
+		return "The run in progress builds nothing now.\n"
+	}
+
+	return "The build in progress lists no packages to skip, as with emerge --quiet:\n  " +
+		strings.Join(running, "\n  ") + "\n"
 }
 
 // runningBuild is the command that runs on this host for the one of runs in progress, and whether there is one.

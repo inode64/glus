@@ -727,7 +727,8 @@ func (j *job) emergeAction(args ...string) int {
 		return refused
 	}
 
-	return j.buildSkipping(concat([]string{emerge, "--keep-going"}, j.emergeArgs(), args))
+	// Without -v, emerge lists nothing for glus queue to show.
+	return j.buildSkipping(concat([]string{emerge, "-v", "--keep-going"}, j.emergeArgs(), args))
 }
 
 // eclean removes with glus eclean the distfiles, or the binary packages, as args say, that nothing installed needs.

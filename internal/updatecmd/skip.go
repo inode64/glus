@@ -338,6 +338,11 @@ func (j *job) onlySkipped(skipped, completed []string) ([]string, bool, error) {
 		}
 	}
 
+	// Without a list, as with --quiet in EMERGE_DEFAULT_OPTS, emerge may have left any package.
+	if len(queue) == 0 {
+		return dropped, false, nil
+	}
+
 	left := concat(skipped, dropped)
 
 	for _, merge := range queue {

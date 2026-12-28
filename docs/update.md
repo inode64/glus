@@ -340,8 +340,9 @@ start, use `--exclude`, or [`-i`](#choosing-what-is-built) before the build.
 
 Elsewhere, and with `--no-interactive`, `glus queue` writes the packages, as it
 does for a build that cannot skip them: that of a run that an older glus began,
-or of a command other than emerge, such as `glus revdep`. Run it as the user
-that runs glus.
+or of a command other than emerge, such as `glus revdep`. With `--quiet` in
+`EMERGE_DEFAULT_OPTS`, emerge does not tell what it goes on with, and `glus queue`
+writes only what it builds now. Run it as the user that runs glus.
 
 ### Reading the logs
 

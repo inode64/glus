@@ -214,6 +214,17 @@ func TestASkippedPackageFailsTheRunWhenEmergeLeavesTheOthers(t *testing.T) {
 	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 1)
 }
 
+// With --quiet too, emerge lists nothing.
+func TestASkippedPackageFailsTheRunWhenNothingTellsWhatEmergeLeft(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, strings.ReplaceAll(listsThree, "echo '[", ": '[")+stopsSlow+
+		"echo '>>> Failed to emerge dev-lang/slow-3.1'; exit 1")
+
+	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 1)
+}
+
 func TestAMergeIsNotStopped(t *testing.T) {
 	t.Parallel()
 

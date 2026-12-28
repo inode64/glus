@@ -88,7 +88,7 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 			command: maintainCommand, args: []string{"--qcheck"},
 			want: []string{
 				"hook before-compile\netc-update --automode -5 /etc/portage\n" + webappsCall +
-					"\nemerge --keep-going --ask=n --color n @preserved-rebuild\n" + perlCall +
+					"\nemerge -v --keep-going --ask=n --color n @preserved-rebuild\n" + perlCall +
 					" -- -v --fail-clean=y --ask=n --color n\n" + revdepCall + " -- -v --fail-clean y --ask=n --color n\n" + glusFn +
 					" qcheck\nhook after-compile\nglus world --fix",
 			},
