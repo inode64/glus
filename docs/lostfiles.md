@@ -105,6 +105,10 @@ names those packages and is incomplete, with exit status 3, and `--interactive`
 deletes nothing but the directories of [interrupted merges](#merges-in-progress)
 until the packages are merged again.
 
+The same goes for the configuration that makes a scan expect paths, `/etc/fstab`,
+the `tmpfiles.d` files and the service units of packages, when it is there and
+cannot be read, as by a user: the scan names the files.
+
 A category or a package of `/var/db/pkg` may be a link to a directory
 elsewhere, which Portage follows too. While the link of a package leads nowhere,
 the package counts as a [merge in progress](#merges-in-progress).
@@ -530,8 +534,8 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
 * the path is still lost, as `--explain` tells, and no package records it: a
   broken link that a package records is the package's to fix, and reinstalling
   it puts the link back;
-* the records of every package could be read ([damaged ones](#damaged-records)
-  may hold the path);
+* the records of every package, and the configuration that makes a scan expect
+  paths, could be read ([damaged ones](#damaged-records) may hold the path);
 * nothing uses the path, nor a path below a directory, as the system is when
   the deletion comes, with or without `--in-use`: it is not a mount point and
   holds none, nor is it what a bind mount shows at another path too, and what

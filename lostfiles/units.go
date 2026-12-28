@@ -58,7 +58,10 @@ func (s *Scanner) noteUnits(dirs map[string]*tmpfilesDir) {
 	for _, config := range s.packageConfigs(UnitDirs(), unitSuffix) {
 		owner := s.index.Packages()[config.pkg]
 
-		for _, entry := range readUnitDirectories(s.cfg.Root, config.name) {
+		entries, err := readUnitDirectories(s.cfg.Root, config.name)
+		s.noteUnreadable(config.name, err)
+
+		for _, entry := range entries {
 			reason := "systemd unit " + config.name + ":" + strconv.Itoa(entry.line) + " of " + owner.String()
 			s.noteTmpfilesEntry(entry, config.pkg, reason, dirs)
 		}
@@ -66,12 +69,12 @@ func (s *Scanner) noteUnits(dirs map[string]*tmpfilesDir) {
 }
 
 // readUnitDirectories returns the directories, and the links to them, that the settings of the [Service] section
-// of a unit make systemd create; an unreadable unit creates nothing.
-func readUnitDirectories(root *fsroot.Root, name string) []tmpfilesEntry {
+// of a unit make systemd create.
+func readUnitDirectories(root *fsroot.Root, name string) ([]tmpfilesEntry, error) {
 	settings := map[string][]unitSetting{}
 	dynamic, inService := false, false
 
-	read := eachLine(root, name, func(number int, text string) {
+	err := eachLine(root, name, func(number int, text string) {
 		line := strings.TrimSpace(text)
 		if strings.HasPrefix(line, "[") {
 			inService = line == serviceSection
@@ -94,8 +97,8 @@ func readUnitDirectories(root *fsroot.Root, name string) []tmpfilesEntry {
 			settings[key] = append(settings[key], unitSetting{value: value, line: number})
 		}
 	})
-	if !read {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 
 	var entries []tmpfilesEntry
@@ -106,7 +109,7 @@ func readUnitDirectories(root *fsroot.Root, name string) []tmpfilesEntry {
 		}
 	}
 
-	return entries
+	return entries, nil
 }
 
 // unitEntries are what a directory setting makes systemd create: each word is a directory below the base of the

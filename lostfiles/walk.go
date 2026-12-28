@@ -2,6 +2,7 @@ package lostfiles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -54,7 +55,11 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	run := &scan{sink: sink, summary: &summary, open: s.open, merges: merges, reportPruned: s.cfg.ReportPruned}
 	s.scanned, s.top = s.roots(paths), top
 
-	err = s.scanRoots(ctx, run, top)
+	err = s.failUnreachable(run, paths)
+	if err == nil {
+		err = s.scanRoots(ctx, run, top)
+	}
+
 	if err != nil {
 		summary.Incomplete = append(summary.Incomplete, "interrupted")
 
@@ -65,9 +70,7 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 		summary.Incomplete = append(summary.Incomplete, fmt.Sprintf("%d paths could not be read", summary.Errors))
 	}
 
-	if damaged := s.damagedRecords(); damaged != "" {
-		summary.Incomplete = append(summary.Incomplete, damaged)
-	}
+	summary.Incomplete = append(summary.Incomplete, s.unknown()...)
 
 	fingerprint, err := s.db.Fingerprint()
 	if err != nil || fingerprint != s.fingerprint {
@@ -75,6 +78,23 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 	}
 
 	return summary, nil
+}
+
+// unknown tells what the scanner could not read and makes paths read as lost: the records of packages, and the
+// configuration that makes a scan expect them.
+func (s *Scanner) unknown() []string {
+	var reasons []string
+
+	if damaged := s.damagedRecords(); damaged != "" {
+		reasons = append(reasons, damaged)
+	}
+
+	if len(s.unreadable) > 0 {
+		names := slices.Compact(slices.Sorted(slices.Values(s.unreadable)))
+		reasons = append(reasons, "cannot read "+strings.Join(names, ", ")+": what it expects reads as lost")
+	}
+
+	return reasons
 }
 
 // damagedRecords names the packages whose CONTENTS has lines that could not be read, as after a crash or on a full
@@ -188,6 +208,23 @@ func (s *Scanner) roots(paths []string) []string {
 	}
 
 	return kept
+}
+
+// failUnreachable reports the paths that roots drops although they may exist, as below a directory without permission.
+func (s *Scanner) failUnreachable(run *scan, paths []string) error {
+	for _, name := range paths {
+		_, err := s.cfg.Root.Realpath(name)
+		if err == nil || errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		err = run.fail(name, err)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *Scanner) scanRoot(ctx context.Context, run *scan, root string) error {

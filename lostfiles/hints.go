@@ -2,6 +2,8 @@ package lostfiles
 
 import (
 	"bufio"
+	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"strconv"
@@ -68,30 +70,30 @@ func unknownID(known map[uint32]struct{}, id uint32) bool {
 func readIDs(root *fsroot.Root, name string) map[uint32]struct{} {
 	ids := map[uint32]struct{}{}
 
-	read := eachLine(root, name, func(_ int, text string) {
+	err := eachLine(root, name, func(_ int, text string) {
 		fields := strings.Split(text, ":")
 		if len(fields) <= idField {
 			return
 		}
 
-		id, err := strconv.ParseUint(fields[idField], 10, 32)
-		if err == nil {
+		id, invalid := strconv.ParseUint(fields[idField], 10, 32)
+		if invalid == nil {
 			ids[uint32(id)] = struct{}{}
 		}
 	})
-	if !read {
+	if err != nil {
 		return nil
 	}
 
 	return ids
 }
 
-// eachLine calls visit with each line of the file name and its number, from 1, and tells whether it read the whole
-// file: a file that cannot be read, or that has a line longer than bufio.MaxScanTokenSize, is not.
-func eachLine(root *fsroot.Root, name string, visit func(number int, text string)) bool {
+// eachLine calls visit with each line of the file name and its number, from 1. It is an error when the file cannot be
+// read, or has a line longer than bufio.MaxScanTokenSize.
+func eachLine(root *fsroot.Root, name string, visit func(number int, text string)) error {
 	file, err := root.Open(name)
 	if err != nil {
-		return false
+		return err
 	}
 
 	lines := bufio.NewScanner(file)
@@ -100,8 +102,10 @@ func eachLine(root *fsroot.Root, name string, visit func(number int, text string
 		visit(number, lines.Text())
 	}
 
-	err = lines.Err()
-	closeErr := file.Close()
+	err = errors.Join(lines.Err(), file.Close())
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
 
-	return err == nil && closeErr == nil
+	return nil
 }

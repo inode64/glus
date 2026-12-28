@@ -61,7 +61,8 @@ func (s *Scanner) notBusy(ctx context.Context) error {
 //   - name is still the file the scan saw, not another one put in its place nor, for a regular file, one written
 //     since (ErrChanged);
 //   - name is still lost, as Explain tells, and no package records it, as one may record a broken link
-//     (ErrNotLost), and the records of every package could be read (ErrUnchecked);
+//     (ErrNotLost), and the records of every package, and the configuration that makes a scan expect paths, could be
+//     read (ErrUnchecked);
 //   - nothing uses name, or a path below it, as the system is now (ErrInUse, with a UseError that tells every use):
 //     it is no mount point and holds none, nor what a bind mount shows elsewhere; it is no active swap file, the
 //     file behind a loop device nor an export of the NFS server; no process of <root>/proc holds it open; fstab does
@@ -137,8 +138,8 @@ func (s *Scanner) stillLost(ctx context.Context, name string) (bool, error) {
 	case !explanation.Lost() || len(explanation.Owners) > 0:
 		return false, fmt.Errorf("%s: %w: %s", name, ErrNotLost, explanation.why())
 	// The damaged lines may record the path, or one below it. No package records the directory of a merge.
-	case explanation.Merge == nil && s.damagedRecords() != "":
-		return false, fmt.Errorf("%s: %w: %s", name, ErrUnchecked, s.damagedRecords())
+	case explanation.Merge == nil && len(s.unknown()) > 0:
+		return false, fmt.Errorf("%s: %w: %s", name, ErrUnchecked, strings.Join(s.unknown(), "; "))
 	default:
 		return explanation.Merge != nil, nil
 	}

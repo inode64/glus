@@ -917,3 +917,79 @@ func TestStrictTurnsAcceptOpenOff(t *testing.T) {
 		t.Fatalf("lost = %q; want %s", events.lost, strayPath)
 	}
 }
+
+// Trigger: a tmpfiles.d file or a unit of a package, or fstab, that cannot be read, as by a user or on a damaged disk:
+// what it creates, or where it mounts, read as lost, and the scan did not say that it knew less.
+func TestScanTellsTheConfigurationThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	for _, name := range []string{
+		"/usr/lib/tmpfiles.d/conf.conf", "/usr/lib/systemd/system/conf.service", "/etc/tmpfiles.d", "/etc/fstab",
+	} {
+		tree := newFixture(t)
+		dir := tree.root.Dir()
+
+		vdbtest.Install(t, dir, "app-misc/conf-1", "0", "obj /usr/lib/tmpfiles.d/conf.conf 0 1",
+			"obj /usr/lib/systemd/system/conf.service 0 1")
+		vdbtest.File(t, dir, "/usr/lib/tmpfiles.d/conf.conf", "d /var/lib/conf\n")
+		vdbtest.File(t, dir, "/usr/lib/systemd/system/conf.service", "[Service]\nStateDirectory=unit\n")
+		vdbtest.File(t, dir, "/etc/tmpfiles.d/own.conf", "")
+		vdbtest.File(t, dir, "/etc/fstab", "")
+
+		cfg := tree.config(t)
+		cfg.Init = systemdInit
+
+		if _, summary := scan(t, cfg, "/usr/bin"); len(summary.Incomplete) > 0 {
+			t.Errorf("all readable: incomplete %q", summary.Incomplete)
+		}
+
+		lock(t, tree.root.Host(name))
+
+		_, summary := scan(t, cfg, "/usr/bin")
+
+		want := []string{"cannot read " + name + ": what it expects reads as lost"}
+		if !slices.Equal(summary.Incomplete, want) {
+			t.Errorf("incomplete %q; want %q", summary.Incomplete, want)
+		}
+
+		scanner, seen := lostInfo(t, cfg)
+
+		_, err := scanner.Remove(t.Context(), strayPath, seen[strayPath])
+		if !errors.Is(err, lostfiles.ErrUnchecked) || !exists(t, tree.root, strayPath) {
+			t.Errorf("%s unreadable: Remove(%s) = %v; want ErrUnchecked and the file kept", name, strayPath, err)
+		}
+	}
+}
+
+// Trigger: a PATH of the command line below a directory that the user cannot read, or through links in a loop: it was
+// dropped as one that does not exist, so the scan of nothing was complete and clean, with exit status 0.
+func TestScanTellsAPathThatItCannotReach(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.File(t, dir, "/opt/locked/app/file", "")
+	vdbtest.Link(t, dir, "/opt/loop", "loop")
+
+	lock(t, tree.root.Host("/opt/locked"))
+
+	for _, name := range []string{"/opt/locked/app", "/opt/loop"} {
+		_, summary := scan(t, tree.config(t), name)
+		if want := []string{"1 paths could not be read"}; !slices.Equal(summary.Incomplete, want) {
+			t.Errorf("scan of %s: incomplete %q; want %q", name, summary.Incomplete, want)
+		}
+	}
+
+	if _, summary := scan(t, tree.config(t), "/none"); len(summary.Incomplete) > 0 {
+		t.Errorf("scan of a missing path: incomplete %q; want nothing", summary.Incomplete)
+	}
+}

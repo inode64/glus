@@ -61,7 +61,10 @@ func (s *Scanner) noteTmpfiles() {
 			continue
 		}
 
-		for _, entry := range readTmpfiles(s.cfg.Root, config.name) {
+		entries, err := readTmpfiles(s.cfg.Root, config.name)
+		s.noteUnreadable(config.name, err)
+
+		for _, entry := range entries {
 			reason := "tmpfiles.d " + config.name + ":" + strconv.Itoa(entry.line) + " of " + owner.String()
 			s.noteTmpfilesEntry(entry, config.pkg, reason, dirs)
 		}
@@ -88,6 +91,8 @@ func (s *Scanner) packageConfigs(dirs []string, suffix string) []packageConfig {
 
 	for _, dir := range dirs {
 		resolved, err := s.cfg.Root.Realpath(dir)
+		s.noteUnreadable(dir, err)
+
 		if _, seen := seenDirs[resolved]; err == nil && !seen {
 			seenDirs[resolved] = struct{}{}
 			s.addConfigDir(resolved, suffix, byName)
@@ -97,8 +102,14 @@ func (s *Scanner) packageConfigs(dirs []string, suffix string) []packageConfig {
 	configs := make([]packageConfig, 0, len(byName))
 
 	for _, config := range byName {
+		if config.pkg == noPackage {
+			continue
+		}
+
 		resolved, err := s.cfg.Root.Realpath(config.name)
-		if config.pkg != noPackage && err == nil {
+		s.noteUnreadable(config.name, err)
+
+		if err == nil {
 			configs = append(configs, packageConfig{name: resolved, pkg: config.pkg})
 		}
 	}
@@ -112,9 +123,7 @@ func (s *Scanner) packageConfigs(dirs []string, suffix string) []packageConfig {
 // packages that record files of their names.
 func (s *Scanner) addConfigDir(dir, suffix string, byName map[string]*packageConfig) {
 	entries, err := s.cfg.Root.ReadDir(dir)
-	if err != nil {
-		return
-	}
+	s.noteUnreadable(dir, err)
 
 	for _, entry := range entries {
 		base := entry.Name()
@@ -135,21 +144,21 @@ func (s *Scanner) addConfigDir(dir, suffix string, byName map[string]*packageCon
 	}
 }
 
-// readTmpfiles returns what the lines of a tmpfiles.d file create; an unreadable file creates nothing.
-func readTmpfiles(root *fsroot.Root, name string) []tmpfilesEntry {
+// readTmpfiles returns what the lines of a tmpfiles.d file create.
+func readTmpfiles(root *fsroot.Root, name string) ([]tmpfilesEntry, error) {
 	var entries []tmpfilesEntry
 
-	read := eachLine(root, name, func(number int, text string) {
+	err := eachLine(root, name, func(number int, text string) {
 		kind, created, creates := parseTmpfilesLine(text)
 		if creates {
 			entries = append(entries, tmpfilesEntry{name: created, line: number, kind: kind})
 		}
 	})
-	if !read {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 
-	return entries
+	return entries, nil
 }
 
 // noteTmpfilesEntry expects what an entry of the package pkg creates, and collects the directories it creates.

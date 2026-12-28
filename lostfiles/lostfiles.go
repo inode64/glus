@@ -264,6 +264,9 @@ type Scanner struct {
 	pruned    map[string]string
 	// unusedSources are recorded kernel source trees that no installed kernel builds from.
 	unusedSources map[string]struct{}
+	// unreadable are the files and the directories of the system's configuration that exist but could not be read:
+	// what they make a scan expect reads as lost.
+	unreadable []string
 	// known are paths a scan takes as recorded, with the reason.
 	known map[string]string
 	// scanned are the roots of the last scan, by which Explain and Remove judge the mounts below them; before a
@@ -302,6 +305,7 @@ func New(ctx context.Context, cfg Config) (*Scanner, error) {
 		unmounted:     nil,
 		pruned:        map[string]string{},
 		unusedSources: map[string]struct{}{},
+		unreadable:    nil,
 		known:         map[string]string{},
 		scanned:       nil, top: true,
 		users:       readIDs(cfg.Root, "/etc/passwd"),
@@ -631,10 +635,21 @@ func readMounts(root *fsroot.Root, table string) (map[string]string, bool) {
 // noteUnmounted notes the file systems that fstab mounts on demand and that are not mounted. Their mount points are
 // expected: removing the empty directory of one would make its next mount fail.
 func (s *Scanner) noteUnmounted() {
+	_, err := readFstab(s.cfg.Root, false)
+	s.noteUnreadable(FstabFile, err)
+
 	s.unmounted = unmountedOnDemand(s.cfg.Root, s.mounts)
 
 	for _, point := range s.unmounted {
 		s.noteExpected(point, "mount point of /etc/fstab, not mounted")
+	}
+}
+
+// noteUnreadable notes name, a file or a directory of the configuration, when err tells that it is there but could not
+// be read.
+func (s *Scanner) noteUnreadable(name string, err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.unreadable = append(s.unreadable, name)
 	}
 }
 
