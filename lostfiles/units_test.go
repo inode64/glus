@@ -134,3 +134,25 @@ func TestScanReadsTheFlagsAndTheContinuedLinesOfUnits(t *testing.T) {
 		t.Errorf("lost %q; want nothing", events.lost)
 	}
 }
+
+// Trigger: a service unit of a package whose last line ends in a backslash. systemd takes the setting, and the scan
+// told its directory as lost.
+func TestAUnitThatEndsInABackslashKeepsItsDirectory(t *testing.T) {
+	t.Parallel()
+
+	const unit = "/usr/lib/systemd/system/cut.service"
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+	vdbtest.Install(t, dir, "app-misc/cut-1", "0", "obj "+unit+" 0 1")
+	vdbtest.File(t, dir, unit, "[Service]\nStateDirectory=cut \\\n")
+	vdbtest.File(t, dir, "/var/lib/cut/data", "")
+
+	cfg := tree.config(t)
+	cfg.Init = systemdInit
+
+	found, _ := scan(t, cfg)
+	if slices.ContainsFunc(found.lost, func(line string) bool { return strings.Contains(line, "/var/lib/cut") }) {
+		t.Errorf("the scan tells %q; want nothing of /var/lib/cut", found.lost)
+	}
+}

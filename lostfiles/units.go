@@ -116,7 +116,7 @@ func readUnitDirectories(root *fsroot.Root, name string) ([]tmpfilesEntry, error
 func eachUnitLine(root *fsroot.Root, name string, visit func(number int, line string)) error {
 	continued, first := "", 0
 
-	return eachLine(root, name, func(number int, text string) {
+	err := eachLine(root, name, func(number int, text string) {
 		text = strings.TrimSpace(text)
 		if strings.HasPrefix(text, "#") || strings.HasPrefix(text, ";") {
 			return
@@ -137,6 +137,13 @@ func eachUnitLine(root *fsroot.Root, name string, visit func(number int, line st
 
 		visit(first, line)
 	})
+
+	// systemd takes the setting although the unit ends where it goes on.
+	if err == nil && continued != "" {
+		visit(first, strings.TrimSpace(continued))
+	}
+
+	return err
 }
 
 // unitEntries are what a directory setting makes systemd create: each word is a directory below the base of the
