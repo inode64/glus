@@ -204,7 +204,7 @@ func (t *timer) service(mails bool) string {
 
 	for _, name := range slices.Sorted(maps.Keys(t.Variables)) {
 		// These two are the times of the timer.
-		if shown(name) && name != crontab.ZoneVariable && name != crontab.DelayVariable {
+		if (shown(name) || !t.hidden) && name != crontab.ZoneVariable && name != crontab.DelayVariable {
 			lines = append(lines, "Environment="+unitfile.Quoted(name+"="+t.Variables[name]))
 		}
 	}

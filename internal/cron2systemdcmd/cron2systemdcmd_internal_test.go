@@ -754,3 +754,19 @@ func TestZonesThatSystemdTakes(t *testing.T) {
 		fix.convert(t, cli.ExitOK)
 	}
 }
+
+// TestVariablesOfAPublicTable keeps in the service the variables of a table that every user may read.
+func TestVariablesOfAPublicTable(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.install(t, crontab.Cronie)
+	fix.opts.cron = crontab.Cronie
+	fix.table(t, crontab.Main, "BACKUP_DIR=/srv/copies\n0 1 * * * root /opt/backup.sh $BACKUP_DIR\n", 0o644)
+	fix.convert(t, cli.ExitOK)
+
+	service := fix.text(t, backup+".service")
+	if !strings.Contains(service, "BACKUP_DIR=/srv/copies") {
+		t.Errorf("the service lacks the variable of the table:\n%s", service)
+	}
+}
