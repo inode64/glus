@@ -36,6 +36,11 @@ var (
 	// matches, in order. The "A-z" of eclean spans the underscore too.
 	distfileName = regexp.MustCompile(`^(?:([-a-zA-Z_0-9+]+)-\d+\S+|([-a-zA-Z_]+)_\d+\S+|([-a-zA-Z_]+)\d\d+\S+|` +
 		`([-a-zA-Z_0-9]+)-default\S+|([-a-zA-Z_0-9]+)_\d\S+|([-a-zA-Z_0-9+.]+)-\d+\S+|([-a-zA-Z_0-9+.]+).\d+\S+)`)
+	// upTo is a repetition without its least number, as {,3}, which Python counts from 0 and Go takes as text, or an
+	// escaped character, which opens none.
+	upTo = regexp.MustCompile(`\\.|\{,\d*\}`)
+	// possessive is a repetition of Python that gives back nothing of what it matched, as \d++, or an escaped character.
+	possessive = regexp.MustCompile(`(\\.)|([*+?}])\+`)
 )
 
 // Exclusions are what an exclusion file of eclean keeps from the cleaning.
@@ -218,12 +223,29 @@ func keptByName(name string, names map[string]struct{}) bool {
 // filePattern is the line of an exclusion file as a pattern of file names that matches from their start; a line
 // that is not a regular expression stands for itself. It is false for one that may be a regular expression of Python.
 func filePattern(line string) (*regexp.Regexp, bool) {
-	pattern, err := regexp.Compile("^(?:" + line + ")")
+	text := upTo.ReplaceAllStringFunc(line, func(found string) string {
+		if digits, open := strings.CutPrefix(found, "{"); open {
+			return "{0" + digits
+		}
+
+		return found
+	})
+
+	pattern, err := regexp.Compile("^(?:" + text + ")")
+
+	problem, found := errors.AsType[*syntax.Error](err)
+	if found && problem.Code == syntax.ErrInvalidRepeatOp {
+		// The same repetition, when it may give back, matches those names and more. The line may also be a name, as
+		// libsigc++-2.10.tar.xz.
+		pattern, err = regexp.Compile("^(?:" + possessive.ReplaceAllString(text, "$1$2") + "|" +
+			regexp.QuoteMeta(line) + ")")
+		problem, found = errors.AsType[*syntax.Error](err)
+	}
+
 	if err == nil {
 		return pattern, true
 	}
 
-	problem, found := errors.AsType[*syntax.Error](err)
 	python := found && slices.Contains([]syntax.ErrorCode{
 		syntax.ErrInvalidPerlOp, syntax.ErrInvalidEscape, syntax.ErrInvalidRepeatSize,
 	}, problem.Code)

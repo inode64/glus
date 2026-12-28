@@ -19,10 +19,12 @@ glus eclean -e keep packages   # read the exclusions from ./keep instead
 With `distfiles`, the files of `DISTDIR` that no installed version fetches.
 The `SRC_URI` of each installed version is that of its ebuild in the
 repository of highest priority that has it, with every USE conditional, else
-that of the environment that Portage saved when it installed it. It also
-removes the checkouts of `DISTDIR/git3-src` that no installed live package
-names in its `EVCS_STORE_DIRS`, wherever `DISTDIR` was when it was installed.
-Links and directories other than those checkouts stay.
+that of the environment that Portage saved when it installed it. When a
+repository keeps no metadata of that ebuild, or those of another content of
+it, the distfiles that the environment names stay too. It also removes the
+checkouts of `DISTDIR/git3-src` that no installed live package names in its
+`EVCS_STORE_DIRS`, wherever `DISTDIR` was when it was installed. Links and
+directories other than those checkouts stay.
 
 With `packages`, the binary packages of `PKGDIR`, `.tbz2`, `.xpak` and
 `.gpkg.tar`, that are not the build of an installed version: those of a

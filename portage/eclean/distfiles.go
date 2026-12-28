@@ -130,15 +130,28 @@ func (s *System) addManifests(files map[string]struct{}, cp string) error {
 }
 
 // installedSrcURI is the SRC_URI of an installed package: that of its ebuild in the repository of highest
-// priority that has one, else that of the environment that Portage saved when it installed it.
+// priority that has one, else that of the environment that Portage saved when it installed it. When a repository has
+// the version without metadata of its content, as a local overlay may, it is both: the entry of another content, or of
+// another repository, does not tell what the installed one fetched.
 func (s *System) installedSrcURI(pkg vdb.Package, ebuilds map[string][]repo.Ebuild) (string, error) {
+	var uris []string
+
+	stale := false
+
 	for _, ebuild := range s.ebuilds(pkg.CPV.CP(), ebuilds) {
 		if ebuild.CPV == pkg.CPV {
-			return ebuild.SrcURI, nil
+			uris = append(uris, ebuild.SrcURI)
+			stale = stale || ebuild.Stale
 		}
 	}
 
-	return s.saved(pkg, "SRC_URI")
+	if len(uris) > 0 && !stale {
+		return uris[0], nil
+	}
+
+	saved, err := s.saved(pkg, "SRC_URI")
+
+	return strings.Join(append(uris, saved), " "), err
 }
 
 // saved is the variable name of the environment that Portage saved when it installed pkg: empty without one, as when
@@ -152,14 +165,25 @@ func (s *System) saved(pkg vdb.Package, name string) (string, error) {
 	return values[name], nil
 }
 
-// ebuilds are those of cp in every repository, which read reads once.
-func (s *System) ebuilds(cp string, read map[string][]repo.Ebuild) []repo.Ebuild {
-	found, ok := read[cp]
-	if !ok {
-		// An ebuild without metadata fetches what the environment of its installed version says, as with none.
-		found, _ = s.repos.Ebuilds(cp)
-		read[cp] = found
+// ebuilds are those of the package name in every repository, which read reads once. One without metadata comes last, as
+// stale and without SRC_URI.
+func (s *System) ebuilds(name string, read map[string][]repo.Ebuild) []repo.Ebuild {
+	if found, ok := read[name]; ok {
+		return found
 	}
+
+	found, errs := s.repos.Ebuilds(name)
+
+	for _, err := range errs {
+		if unread, isEbuild := errors.AsType[*repo.EbuildError](err); isEbuild {
+			var ebuild repo.Ebuild
+
+			ebuild.CPV, ebuild.Stale = unread.CPV, true
+			found = append(found, ebuild)
+		}
+	}
+
+	read[name] = found
 
 	return found
 }

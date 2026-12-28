@@ -621,3 +621,67 @@ func TestPackagesStop(t *testing.T) {
 		t.Errorf("Packages() = %q, %v; want %v", describe(files), err, context.Canceled)
 	}
 }
+
+// Trigger: an exclusion line with a repetition that Python reads and Go does not: "{,3}", which Go takes as text, and
+// the possessive "++" of Python 3.11, which made the line a plain name. eclean keeps those distfiles; glus removed them
+// without a word.
+func TestTheRepetitionsOfPythonKeepTheirDistfiles(t *testing.T) {
+	t.Parallel()
+
+	const plan = "plan-12.zip"
+
+	for line, names := range map[string][]string{
+		`plan-[0-9]{,3}\.zip`:          {plan, "plan-.zip"},
+		`plan-[0-9]{,3}+\.zip`:         {plan},
+		`plan-\d++\.zip`:               {plan},
+		`plan-(?:1|2)*+\.zip`:          {plan},
+		`plan\{,3}\.zip`:               {"plan{,3}.zip"},
+		`plan\++-\d++\.zip`:            {"plan++-1.zip"},
+		`libsigc++-2.10.tar.xz`:        {"libsigc++-2.10.tar.xz"},
+		`libsigc++-2.10.tar.xz.backup`: {"libsigc++-2.10.tar.xz.backup"},
+	} {
+		got := unneededDistfiles(t, system(t), line+"\n", append(names, "other-1.zip")...)
+		if want := []string{"other-1.zip"}; !slices.Equal(got, want) {
+			t.Errorf("%s: Distfiles() = %q; want %q", line, got, want)
+		}
+	}
+}
+
+// Trigger: a line with a possessive repetition and, after it, something that Go cannot match: the first error alone
+// told whether the line was one of Python.
+func TestAPossessiveRepetitionHidesNoUnsupportedPattern(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(eclean.ConfDir+"/distfiles.exclude", `plan-\d++(?!x)\.zip`+"\n")
+
+	_, err := eclean.ReadExclusions(tree.Root(), "", "distfiles")
+	if err == nil {
+		t.Error("ReadExclusions() took a line that Go cannot match")
+	}
+}
+
+// Trigger: the ebuild of the installed version changed since its metadata were cached, as one that a local overlay
+// edits in place, or an overlay without a cache has it over the version of another repository. What Portage fetched for
+// the installed one is in its environment; glus removed it, as it believed the old entry, or the other repository.
+func TestDistfilesKeepThoseOfAnInstalledVersionWithoutCurrentMetadata(t *testing.T) {
+	t.Parallel()
+
+	const cpv = "app-misc/gone-9999"
+
+	old := map[string]string{srcURI: "https://example.org/old.tar.gz", "_md5_": portagetest.StaleDigest}
+	stale := system(t)
+	stale.Ebuild(portagetest.Main, cpv, old)
+
+	uncached := system(t)
+	uncached.Repo("local", "/var/db/repos/local", portagetest.Main)
+	uncached.Ebuild(portagetest.Main, cpv, map[string]string{srcURI: "https://example.org/old.tar.gz"})
+	uncached.Ebuild("local", cpv, nil)
+
+	for name, tree := range map[string]*portagetest.Tree{"stale": stale, "uncached": uncached} {
+		got := unneededDistfiles(t, tree, "", "gone-1.tar.gz", "gone-manual-1.pdf", "old.tar.gz", "other-1.zip")
+		if want := []string{"other-1.zip"}; !slices.Equal(got, want) {
+			t.Errorf("%s: Distfiles() = %q; want %q", name, got, want)
+		}
+	}
+}
