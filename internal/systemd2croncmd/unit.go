@@ -248,19 +248,14 @@ func (r *reading) times() {
 		schedules, second, err := crontab.Calendars(calendars)
 		r.fail("OnCalendar", strings.Join(calendars, ", "), err)
 		r.schedules, r.second = schedules, second
-	}
 
-	first := time.Duration(-1)
-	starts := false
-
-	for _, key := range []string{"Timer.OnActiveSec", "Timer.OnBootSec", "Timer.OnStartupSec"} {
-		if r.timer.Last(key) != "" {
-			first = r.span(key)
-			starts = true
+		if len(schedules) > 0 && !crontab.HasZone(r.root, schedules[0].Zone) {
+			r.refuse("OnCalendar= has the time zone " + schedules[0].Zone + ", which the system does not have")
 		}
 	}
 
-	every := max(r.span("Timer.OnUnitActiveSec"), r.span("Timer.OnUnitInactiveSec"))
+	first := r.soonest("OnActiveSec", "OnBootSec", "OnStartupSec")
+	every := r.soonest("OnUnitActiveSec", "OnUnitInactiveSec")
 
 	switch {
 	case every > 0:
@@ -272,7 +267,7 @@ func (r *reading) times() {
 			r.schedules,
 			crontab.Schedule{Times: nil, Zone: "", Every: every, First: first, Boot: false},
 		)
-	case starts:
+	case first >= 0:
 		// cron starts among the last services, about a minute after the kernel.
 		if first <= time.Minute {
 			first = 0
@@ -284,6 +279,25 @@ func (r *reading) times() {
 	if len(r.schedules) == 0 && len(r.problems) == 0 {
 		r.refuse("has no time to run")
 	}
+}
+
+// soonest is the shortest time that any of the settings called names has, since each one of them starts the service,
+// or below zero.
+func (r *reading) soonest(names ...string) time.Duration {
+	soonest := time.Duration(-1)
+
+	for _, name := range names {
+		for _, value := range r.timer["Timer."+name] {
+			total, err := span(value)
+			r.fail(name, value, err)
+
+			if soonest < 0 || total < soonest {
+				soonest = total
+			}
+		}
+	}
+
+	return soonest
 }
 
 // isTrue reads a boolean of systemd.

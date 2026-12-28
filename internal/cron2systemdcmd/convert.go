@@ -160,14 +160,9 @@ func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, e
 
 // refusal tells why systemd would not load the units of the timer, or is empty.
 func (c *conversion) refusal(item *timer) string {
-	const zones = "/usr/share/zoneinfo"
-
-	zone := item.Schedule.Zone
-	info, err := c.root.Stat(path.Join(zones, zone))
-
 	switch {
-	case zone != "" && zone != "UTC" && (err != nil || !info.Mode().IsRegular()):
-		return "the time zone " + zone + " is not in " + zones
+	case !crontab.HasZone(c.root, item.Schedule.Zone):
+		return "the time zone " + item.Schedule.Zone + " is not in " + crontab.Zones
 	case !utf8.ValidString(item.service(false) + item.secrets()):
 		return "it has characters that are not in UTF-8"
 	default:

@@ -148,7 +148,8 @@ func (t *table) waits(job *task) bool {
 	case crontab.Fcron:
 		return job.delay <= crontab.LongestJitter && job.delay%time.Second == 0
 	case crontab.Cronie, crontab.SystemdCron:
-		return job.delay <= crontab.LongestDelay && job.delay%time.Minute == 0 && !t.tests(job.schedules[0])
+		return job.delay <= crontab.LongestDelay && job.delay%time.Minute == 0 &&
+			!slices.ContainsFunc(job.schedules, t.tests)
 	default:
 		return false
 	}
@@ -198,7 +199,7 @@ func (t *table) when(job *task, schedule crontab.Schedule) (string, error) {
 	switch {
 	case schedule.Zone != "" && (t.cron == crontab.Vixie || t.cron == crontab.Dcron):
 		return "", errZone
-	case schedule.Boot:
+	case schedule.Boot && t.cron != crontab.Fcron:
 		return "@reboot", nil
 	case schedule.Times == nil && schedule.Every%time.Minute != 0:
 		return "", errMinute
@@ -269,10 +270,15 @@ func (t *table) fcron(job *task, schedule crontab.Schedule) string {
 		options = append(options, "nice("+strconv.Itoa(job.nice)+")")
 	}
 
-	if schedule.Times == nil {
+	switch {
+	case schedule.Boot:
+		// @reboot takes the options of the other tables, and also runs the job when fcron reads the table. The time is
+		// one that does not come before another start.
+		return "@" + strings.Join(append(options, "runatreboot", "runonce"), ",") + " 3650d"
+	case schedule.Times == nil:
 		first := strconv.Itoa(int(schedule.First/time.Second)) + "s"
 
-		return "@" + strings.Join(append(options, "first("+first+")"), ",") + " " +
+		return "@" + strings.Join(append(options, "rebootreset", "first("+first+")"), ",") + " " +
 			strconv.Itoa(int(schedule.Every/time.Minute))
 	}
 
@@ -311,7 +317,7 @@ func (t *table) command(job *task, schedule crontab.Schedule, variables map[stri
 		steps = append(steps, `sleep "$(shuf -n 1 -i 0-`+strconv.Itoa(int(job.delay/time.Second))+`)"`)
 	}
 
-	if job.nice != 0 && (t.cron != crontab.Fcron || schedule.Boot) {
+	if job.nice != 0 && t.cron != crontab.Fcron {
 		steps = append(steps, "renice -n "+strconv.Itoa(job.nice)+" -p $$ > /dev/null")
 	}
 

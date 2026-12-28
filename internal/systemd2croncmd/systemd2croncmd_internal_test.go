@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/migration"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -256,14 +258,14 @@ func TestDistancesOfEachCron(t *testing.T) {
 
 	checkTimes(
 		t,
-		timesTest{crontab.Fcron, often, "\n@reset,erroronlymail,first(300s) 120 root "},
+		timesTest{crontab.Fcron, often, "\n@reset,erroronlymail,rebootreset,first(300s) 120 root "},
 		timesTest{crontab.Cronie, often, "\n0 */2 * * * root -n "},
 		timesTest{crontab.Vixie, often, clock},
 		timesTest{crontab.SystemdCron, often, clock},
-		timesTest{crontab.Fcron, odd, "\n@reset,erroronlymail,first(5400s) 90 root "},
+		timesTest{crontab.Fcron, odd, "\n@reset,erroronlymail,rebootreset,first(5400s) 90 root "},
 		timesTest{crontab.Vixie, odd, "cron cannot run a job so often"},
 		timesTest{crontab.Fcron, "OnUnitActiveSec=30", "fcron cannot run a job more than once in a minute"},
-		timesTest{crontab.Fcron, boot, waits},
+		timesTest{crontab.Fcron, boot, "\n@reset,erroronlymail,runatreboot,runonce 3650d root sleep 180; "},
 		timesTest{crontab.Vixie, boot, waits},
 		timesTest{crontab.Vixie, "OnBootSec=1min", "\n@reboot root cd /"},
 		timesTest{crontab.Vixie, "OnCalendar=*:0/5:20", "\n*/5 * * * * root sleep 20; "},
@@ -779,4 +781,122 @@ func TestJobsThatOverlap(t *testing.T) {
 			t.Errorf("%s =\n%s", cron, got)
 		}
 	}
+}
+
+// Each of the times starts the job, so the shortest one counts.
+func TestSeveralDistances(t *testing.T) {
+	t.Parallel()
+
+	checkTimes(
+		t,
+		timesTest{crontab.Vixie, "OnUnitActiveSec=6h\nOnUnitInactiveSec=30min", "\n*/30 * * * * root "},
+		timesTest{crontab.Vixie, "OnUnitActiveSec=30min\nOnUnitActiveSec=6h", "\n*/30 * * * * root "},
+	)
+}
+
+// A time zone that the system does not have is UTC for cron.
+func TestZoneThatIsNotThere(t *testing.T) {
+	t.Parallel()
+
+	for zone, want := range map[string]int{"PST": migration.ExitBlocked, "Europe/Madrid": cli.ExitOK, "UTC": cli.ExitOK} {
+		fix := newFixture(t, crontab.Cronie, "OnCalendar=*-*-* 02:00 "+zone, plain)
+		vdbtest.File(t, fix.dir, "/usr/share/zoneinfo/Europe/Madrid", "")
+		fix.convert(t, want)
+	}
+}
+
+// fcron takes no options in a @reboot line.
+func TestOptionsAtTheStart(t *testing.T) {
+	t.Parallel()
+
+	for service, want := range map[string]string{
+		plain:                           "\n@reset,erroronlymail,runatreboot,runonce ",
+		"Environment=MAILTO=\n" + plain: "\n@reset,mail(false),runatreboot,runonce ",
+	} {
+		fix := newFixture(t, crontab.Fcron, "OnBootSec=3min", service)
+		fix.convert(t, cli.ExitOK)
+		contains(t, fix.text(t, backup), want)
+	}
+}
+
+// A timer counts again when the system starts.
+func TestDistanceAfterTheStart(t *testing.T) {
+	t.Parallel()
+
+	checkTimes(t, timesTest{
+		crontab.Fcron, "OnBootSec=15min\nOnUnitActiveSec=1d",
+		"\n@reset,erroronlymail,rebootreset,first(900s) 1440 root ",
+	})
+}
+
+// The wait of cronie goes before the command, which would look at the day of the week after midnight.
+func TestDelayBeforeTheDay(t *testing.T) {
+	t.Parallel()
+
+	const timer = "OnCalendar=12:00\nOnCalendar=Mon *-*-1..7 23:55\nRandomizedDelaySec=30min"
+
+	fix := newFixture(t, crontab.Cronie, timer, plain)
+	fix.convert(t, cli.ExitOK)
+
+	if text := fix.text(t, backup); strings.Contains(text, "RANDOM_DELAY") {
+		t.Errorf("cronie waits before the job looks at the day:\n%s", text)
+	}
+}
+
+// glus cron2systemd reads the lines that the conversion writes, with the times of the timer.
+func TestTablesReadBack(t *testing.T) {
+	t.Parallel()
+
+	for _, cron := range crontab.Names() {
+		for _, timer := range []string{
+			nightly, "OnBootSec=3min", "OnUnitActiveSec=30min\nOnBootSec=1min", "OnBootSec=15min\nOnUnitActiveSec=1d",
+		} {
+			fix := newFixture(t, cron, timer, plain)
+			fix.convert(t, cli.ExitOK)
+
+			unit, _ := unitfile.Find(vdbtest.Root(t, fix.dir), backupTimer)
+			want := read(vdbtest.Root(t, fix.dir), unit).schedules
+
+			got := readBack(t, fix, cron)
+			if len(got) != len(want) {
+				t.Errorf("%s: %q = %+v; want %+v", cron, timer, got, want)
+
+				continue
+			}
+
+			for index := range want {
+				if got[index].Boot != want[index].Boot ||
+					cron == crontab.Fcron && got[index].Every != want[index].Every {
+					t.Errorf("%s: %q = %+v; want %+v", cron, timer, got[index], want[index])
+				}
+			}
+		}
+	}
+}
+
+// readBack are the times of the table that fix has for the cron. For fcron, it becomes the one of root.
+func readBack(t *testing.T, fix *fixture, cron string) []crontab.Schedule {
+	t.Helper()
+
+	if cron == crontab.Fcron {
+		vdbtest.File(t, fix.dir, systab, "")
+		vdbtest.File(t, fix.dir, path.Dir(systab)+"/root.orig", fix.text(t, backup))
+
+		err := os.Remove(filepath.Join(fix.dir, backup))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	jobs, problems, err := crontab.Read(vdbtest.Root(t, fix.dir), cron)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("%s: Read() = %+v, %v", cron, problems, err)
+	}
+
+	schedules := make([]crontab.Schedule, 0, len(jobs))
+	for index := range jobs {
+		schedules = append(schedules, jobs[index].Schedule)
+	}
+
+	return schedules
 }

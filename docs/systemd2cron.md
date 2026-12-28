@@ -29,7 +29,8 @@ installed. With several, it asks for `--cron`. A daemon goes before
 | `Persistent=` | `bootrun` | No | No | No | `PERSISTENT` |
 | `RandomizedDelaySec=` | `jitter` | `RANDOM_DELAY` | `sleep` | `sleep` | `RANDOM_DELAY` |
 | A time zone in `OnCalendar=` | `timezone` | `CRON_TZ` | No | No | `CRON_TZ` |
-| `OnUnitActiveSec=` | `@first(5) 120` | Clock | Clock | Clock | Clock |
+| `OnBootSec=` alone | `@runatreboot,runonce` | `@reboot` | `@reboot` | `@reboot` | `@reboot` |
+| `OnUnitActiveSec=` | `@rebootreset,first(5) 120` | Clock | Clock | Clock | Clock |
 | `Nice=` | `nice` | `renice` | `renice` | `renice` | `renice` |
 | `User=` | Column | Column | Column | `su` | Column |
 | `Environment=` | `export` | Table | Table | `export` | Table |
@@ -77,6 +78,7 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
 
 * times that the cron cannot tell: a year, the days from the end of the month,
   several times in a minute, or what the table above has as *No*;
+* a time zone that is not in `/usr/share/zoneinfo`, which cron takes for UTC;
 * for cronie, a command with a backslash before a `%`, where it would end;
 * a service that would not be the same without systemd, as with `DynamicUser=`,
   `LoadCredential=`, `StateDirectory=`, `ExecStopPost=`, an input, or a condition

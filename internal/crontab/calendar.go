@@ -2,12 +2,18 @@ package crontab
 
 import (
 	"errors"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/inode64/glus/fsroot"
 )
+
+// Zones is the directory of the time zones.
+const Zones = "/usr/share/zoneinfo"
 
 var (
 	errCalendar = errors.New("is no calendar that glus can follow")
@@ -24,6 +30,21 @@ var (
 	// calendarPart matches a value, a range as 1..5 or either with a step.
 	calendarPart = regexp.MustCompile(`^(\d+)(?:\.\.(\d+))?(?:/(\d+))?$`)
 )
+
+// HasZone tells whether the system has the time zone, or it is that of the system, which is empty. systemd refuses any
+// other one, and cron takes it for UTC.
+func HasZone(root *fsroot.Root, zone string) bool {
+	if zone == "" || zone == "UTC" {
+		return true
+	}
+
+	info, err := root.Stat(path.Join(Zones, zone))
+	if err != nil {
+		return false
+	}
+
+	return info.Mode().IsRegular()
+}
 
 // Calendars reads the values of OnCalendar= of a timer, and returns the schedules that together are its times, and the
 // second of the minute when they run. No two schedules share a time.

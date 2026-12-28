@@ -65,6 +65,8 @@ type fcronOptions struct {
 	nice                    int
 	mail                    Mail
 	either, catchUp, failed bool
+	// once tells that the job runs once until the system starts again.
+	once bool
 }
 
 func newOptions() fcronOptions {
@@ -80,6 +82,7 @@ func newOptions() fcronOptions {
 		either:  false,
 		catchUp: false,
 		failed:  false,
+		once:    false,
 	}
 }
 
@@ -371,6 +374,10 @@ func (j *Job) fixed(options *fcronOptions, line string) (string, error) {
 		line = rest
 	}
 
+	if options.once {
+		return "", fmt.Errorf("runonce %w", errOnce)
+	}
+
 	words, rest := cutTimes(line)
 	if words[fieldCount-1] == "" {
 		return "", errShort
@@ -429,6 +436,19 @@ func (j *Job) elapsed(options *fcronOptions, line string) (string, error) {
 	every, err := elapsedTime(word)
 	if err != nil || every == 0 {
 		return "", errInterval
+	}
+
+	if options.once {
+		if !options.lost["runatreboot"] {
+			return "", fmt.Errorf("runonce %w", errOnce)
+		}
+
+		// As @reboot, which takes no options.
+		delete(options.lost, "runatreboot")
+
+		j.Schedule = Schedule{Times: nil, Zone: "", Every: 0, First: 0, Boot: true}
+
+		return rest, nil
 	}
 
 	first := options.first
@@ -598,9 +618,7 @@ func (o *fcronOptions) flag(name, value string, given bool) error {
 	case "dayand":
 		o.either = !chosen
 	case "runonce":
-		if chosen {
-			return errOnce
-		}
+		o.once = chosen
 	case "reset":
 		if chosen {
 			*o = newOptions()
