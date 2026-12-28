@@ -258,6 +258,11 @@ func parseFstab(table string, strict bool) ([]Mount, error) {
 			continue
 		}
 
+		// fstab(5): mount takes an entry without options.
+		if len(fields) == fstabOptionsField {
+			fields = append(fields, "defaults")
+		}
+
 		if strict && len(fields) <= fstabOptionsField {
 			return nil, fmt.Errorf("incomplete fstab entry: %w", os.ErrInvalid)
 		}

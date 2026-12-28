@@ -115,3 +115,22 @@ func FuzzParseMountInfo(f *testing.F) {
 		}
 	})
 }
+
+// fstab(5): the options of an entry are optional.
+func TestFstabReadsAnEntryWithoutOptions(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, lostfiles.FstabFile, "/dev/sda2 / ext4 defaults 0 1\nLABEL=boot /boot vfat\n")
+
+	root := vdbtest.Root(t, dir)
+
+	entries, err := lostfiles.ReadFstab(root)
+	if err != nil || len(entries) != 2 {
+		t.Errorf("ReadFstab() = %+v, %v; want both entries", entries, err)
+	}
+
+	if listed := lostfiles.Fstab(root); len(listed) != 2 || listed[1].Point != "/boot" || listed[1].OnDemand {
+		t.Errorf("Fstab() = %+v; want both entries", listed)
+	}
+}

@@ -222,7 +222,7 @@ func (j *job) mountClient(host machine) ([]string, bool, bool) {
 	list, status := j.read(
 		host.argv(
 			"awk",
-			`NF && $1 !~ /^#/ {if (NF < 4) exit 1; print "share", $2, $3, "defaults"}`,
+			`NF && $1 !~ /^#/ {if (NF < 3) exit 1; print "share", $2, $3, "defaults"}`,
 			lostfiles.FstabFile,
 		),
 		0,

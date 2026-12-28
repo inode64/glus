@@ -87,7 +87,7 @@ func TestClientsGetTheBinaryPackagesOfTheHost(t *testing.T) {
 		"true",
 		"/usr/local/sbin/keeps",
 		"/usr/local/sbin/prepare",
-		"awk 'NF && $1 !~ /^#/ {if (NF < 4) exit 1; print \"share\", $2, $3, \"defaults\"}' /etc/fstab",
+		"awk 'NF && $1 !~ /^#/ {if (NF < 3) exit 1; print \"share\", $2, $3, \"defaults\"}' /etc/fstab",
 		"command -v sermoctl",
 		"mountpoint -q -- /usr/portage",
 		"mount /usr/portage",
