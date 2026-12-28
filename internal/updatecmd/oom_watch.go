@@ -55,8 +55,9 @@ type oomKill struct {
 	uid int64
 	// system tells that the whole system ran out of memory, and not a cgroup with a limit of its own.
 	system bool
-	// ofBuild tells that the builds took the memory, as far as the kernel tells.
-	ofBuild bool
+	// ofBuild tells that the builds took the memory, as far as the kernel tells, and builder that the process was one of
+	// theirs, for whose end a package failed.
+	ofBuild, builder bool
 }
 
 // oomWatch notes the processes that the OOM killer kills while emerge builds, and the packages that it builds then.
@@ -166,18 +167,19 @@ func (w *oomWatch) stop() []oomKill {
 	for range w.last - w.before - len(w.kills) {
 		var unknown oomKill
 
-		unknown.uid, unknown.ofBuild, unknown.packages = -1, true, w.during
+		unknown.uid, unknown.ofBuild, unknown.builder, unknown.packages = -1, true, true, w.during
 		w.kills = append(w.kills, unknown)
 	}
 
 	for index := range w.kills {
 		kill := &w.kills[index]
 
-		// Of the packages that emerge was building, the memory lacked for those that failed.
+		// Of the packages that emerge was building, the memory lacked for those that failed, but not for those that glus
+		// queue stopped.
 		failed := slices.DeleteFunc(slices.Clone(kill.packages), func(name string) bool {
-			return !slices.Contains(w.build.told.failed, name)
+			return !slices.Contains(w.build.told.failed, name) || slices.Contains(w.job.leftOut, name)
 		})
-		if kill.ofBuild && len(failed) > 0 {
+		if kill.builder && len(failed) > 0 {
 			kill.packages = failed
 		}
 	}
@@ -257,14 +259,14 @@ func (w *oomWatch) killed(match []string) {
 
 	switch kill.uid {
 	case -1, w.builder:
-		kill.ofBuild = true
+		kill.builder = true
 	case superuser:
 		// Root installs what the builds make, and builds it without userpriv. FEATURES=cgroup has a cgroup for each.
-		kill.ofBuild = fsroot.Within(kill.cgroup, w.own) || strings.Contains(kill.cgroup, "/portage/emerge-")
+		kill.builder = fsroot.Within(kill.cgroup, w.own) || strings.Contains(kill.cgroup, "/portage/emerge-")
 	}
 
 	// The kernel kills the largest process, which may be a service that was there before the builds took the rest.
-	kill.ofBuild = kill.ofBuild || kill.system && kill.held > kill.size
+	kill.ofBuild = kill.builder || kill.system && kill.held > kill.size
 
 	w.kills = append(w.kills, kill)
 }

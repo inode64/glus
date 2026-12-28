@@ -263,19 +263,48 @@ func TestProcessesOfOthersThatRanOutOfMemoryAreNotOfTheBuild(t *testing.T) {
 }
 
 // The kernel kills the largest process, as a virtual machine, though the compilers took more than it together: the
-// build goes on, and nothing told it.
+// build goes on, and nothing told it. A package that fails meanwhile fails for another reason, and does not tell which
+// of the builds took the memory.
 func TestABuildThatHadAServiceKilledIsTold(t *testing.T) {
 	t.Parallel()
 
 	victim := strings.NewReplacer("(cc1plus)", "(qemu-system-x86)", "UID:250", "UID:77", "anon-rss:4194304kB",
 		"anon-rss:8388608kB").Replace(compilerKilled(t))
-	got := killedRun(t, killedFixture(t, "", victim, 1, 0), 0)
 
-	assertContains(t, got.stdout, memorySummary+"1 process; lower MAKEOPTS")
-	assertContains(t, got.stdout, "\n  qemu-system-x86 (8.0G, user 77), while emerge built app-misc/heavy-1, "+
-		"app-misc/light-1 with 12.0G\n  Build app-misc/heavy with 3 jobs of make instead of 8:\n")
-	assertContains(t, got.stdout, "\n  Build app-misc/light with 3 jobs of make instead of 12:\n")
-	assertLacks(t, got.stderr, "OOM")
+	for _, status := range []int{0, 1} {
+		got := killedRun(t, killedFixture(t, "", victim, 1, status), status)
+
+		assertContains(t, got.stdout, memorySummary+"1 process; lower MAKEOPTS")
+		assertContains(t, got.stdout, "\n  qemu-system-x86 (8.0G, user 77), while emerge built app-misc/heavy-1, "+
+			"app-misc/light-1 with 12.0G\n  Build app-misc/heavy with 3 jobs of make instead of 8:\n")
+		assertContains(t, got.stdout, "\n  Build app-misc/light with 3 jobs of make instead of 12:\n")
+
+		if status == 0 {
+			assertLacks(t, got.stderr, "OOM")
+		}
+	}
+}
+
+// The kernel kills a compiler of light, and glus queue leaves out heavy, which builds beside it: heavy ends because
+// glus stopped it, and not for want of memory.
+func TestASkippedPackageIsNotToldToRunOutOfMemory(t *testing.T) {
+	t.Parallel()
+
+	fix := killedFixture(t, "", compilerKilled(t), 1, 1)
+	root := fix.sys.root
+	fix.behave(t, emergeFn, listsThree+`echo '>>> Emerging (1 of 2) `+heavy+`::gentoo'
+echo '>>> Emerging (2 of 2) `+light+`::gentoo'
+cat "`+root+`/records" >>"`+root+kernelLogFile+`"
+echo 'oom_kill 4' >"`+root+`/proc/vmstat"
+echo '>>> Failed to emerge `+light+`, Log file:'
+leave `+heavy+`
+build `+heavy+` compile 60 && exit 9
+echo '>>> Failed to emerge `+heavy+`, Log file:'
+exit 1`)
+
+	got := killedRun(t, fix, 1)
+	assertContains(t, got.stdout, "Skipped with glus queue: "+heavy, "Build app-misc/light with ")
+	assertLacks(t, got.stdout, "Build app-misc/heavy with ")
 }
 
 func TestARebuildThatLeavesOutTheDefaultOptionsIsNotParallelByThem(t *testing.T) {
