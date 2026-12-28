@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/conffile"
@@ -64,6 +65,8 @@ type Set struct {
 type section struct {
 	values map[string]string
 	name   string
+	// legacy is set for one that PORTDIR or PORTDIR_OVERLAY names, whatever the name of its section.
+	legacy bool
 }
 
 // reposConf is what repos.conf and make.conf say of the repositories.
@@ -192,12 +195,12 @@ func addLegacy(root *fsroot.Root, vars map[string]string, mainSection string, se
 			}
 
 			name := "legacy-" + strconv.Itoa(position)
-			sect = &section{name: name, values: map[string]string{}}
+			sect = &section{name: name, values: map[string]string{}, legacy: false}
 			sections[name] = sect
 			*order = append(*order, name)
 		}
 
-		sect.values[locationKey] = location
+		sect.values[locationKey], sect.legacy = location, true
 		locations[location] = true
 
 		// As in Portage, each overlay of PORTDIR_OVERLAY wins over the ones before it, whatever their names, unless
@@ -273,6 +276,12 @@ func (s *Set) add(sect *section, isMain bool) {
 	layout := Layout(s.root, location)
 	name := nameAt(s.root, location, sect.name)
 
+	// Portage leaves out a repository whose section has neither its name nor an alias of it.
+	aliases := strings.Fields(layout["aliases"] + " " + sect.values["aliases"])
+	if name != sect.name && !sect.legacy && !slices.Contains(aliases, sect.name) {
+		return
+	}
+
 	priority, err := strconv.Atoi(sect.values[priorityKey])
 	if err != nil {
 		priority = 0
@@ -281,9 +290,9 @@ func (s *Set) add(sect *section, isMain bool) {
 		}
 	}
 
-	_, namesMasters := layout["masters"]
+	masters, namesMasters := mastersOf(sect, layout)
 	repo := &Repo{
-		Name: name, Location: location, Masters: strings.Fields(layout["masters"]),
+		Name: name, Location: location, Masters: masters,
 		ProfileFormats: strings.Fields(layout["profile-formats"]), Priority: priority,
 		implicitMaster: !namesMasters && !isMain,
 	}
@@ -296,6 +305,17 @@ func (s *Set) add(sect *section, isMain bool) {
 		s.byName[name] = repo
 		s.repos = append(s.repos, repo)
 	}
+}
+
+// mastersOf are the masters of the repository of sect, whose layout.conf has the keys of layout, and whether any of
+// them names some: those of repos.conf win.
+func mastersOf(sect *section, layout map[string]string) ([]string, bool) {
+	masters, named := sect.values["masters"]
+	if !named {
+		masters, named = layout["masters"]
+	}
+
+	return strings.Fields(masters), named
 }
 
 func (s *Set) sortByPriority() {
@@ -351,7 +371,7 @@ func readConfigFile(root *fsroot.Root, name string, sections map[string]*section
 				key, value, _ = strings.Cut(line, ":")
 			}
 
-			current.values[strings.TrimSpace(key)] = strings.TrimSpace(value)
+			current.values[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
 		}
 	}
 
@@ -363,7 +383,7 @@ func sectionNamed(name string, sections map[string]*section, order *[]string) *s
 		return sect
 	}
 
-	sect := &section{name: name, values: map[string]string{}}
+	sect := &section{name: name, values: map[string]string{}, legacy: false}
 	sections[name] = sect
 
 	if name != defaultSect {
@@ -407,10 +427,19 @@ func KeyValues(root *fsroot.Root, name string) map[string]string {
 // comes first, as in Portage, which lets it tell apart two copies of a repository with the same repo_name.
 func nameAt(root *fsroot.Root, location, fallback string) string {
 	return cmp.Or(
-		Layout(root, location)["repo-name"],
-		firstLine(root, path.Join(location, "profiles", "repo_name")),
+		validName(Layout(root, location)["repo-name"]),
+		validName(firstLine(root, path.Join(location, "profiles", "repo_name"))),
 		fallback,
 	)
+}
+
+// validName is text as Portage makes of it the name of a repository: a hyphen in place of what a name cannot hold.
+func validName(text string) string {
+	words := strings.FieldsFunc(text, func(char rune) bool {
+		return char != '-' && char != '_' && !unicode.IsLetter(char) && !unicode.IsDigit(char)
+	})
+
+	return strings.TrimLeft(strings.Join(words, "-"), "-")
 }
 
 func firstLine(root *fsroot.Root, name string) string {

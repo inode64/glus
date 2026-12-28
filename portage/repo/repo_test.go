@@ -60,10 +60,9 @@ func TestLoadOrdersByPriority(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.Repo(overlay, overlayLocation, portagetest.Main)
-	// repos.conf names this one "legacy-name", but profiles/repo_name is what counts; it inherits from the main
-	// repository because its layout.conf names no masters.
+	// This one inherits from the main repository because its layout.conf names no masters.
 	tree.File("/var/db/repos/third/profiles/repo_name", "third\n")
-	tree.File("/etc/portage/repos.conf/third.conf", "[legacy-name]\nlocation = /var/db/repos/third\npriority = 50\n")
+	tree.File("/etc/portage/repos.conf/third.conf", "[third]\nlocation = /var/db/repos/third\npriority = 50\n")
 	// Configured before the overlay with the same priority, but its name sorts first: the overlay wins.
 	tree.File("/var/db/repos/aaa/profiles/repo_name", "aaa\n")
 	tree.File("/etc/portage/repos.conf/aa.conf", "[aaa]\nlocation = /var/db/repos/aaa\n")
@@ -387,5 +386,65 @@ func TestADirectoryThatCannotBeReadIsNotEmpty(t *testing.T) {
 	packages, err := set.Packages()
 	if err == nil {
 		t.Errorf("Packages = %v; want the error of the category", packages)
+	}
+}
+
+// TestLoadTakesTheRepositoriesOfPortage holds Load to the repositories that Portage has with the same repos.conf: one
+// whose section has another name than it gives itself is left out, unless the name is an alias, the masters of
+// repos.conf win over those of layout.conf, and a name has a hyphen for each character that it cannot hold.
+func TestLoadTakesTheRepositoriesOfPortage(t *testing.T) {
+	t.Parallel()
+
+	const (
+		other     = "other"
+		layout    = "masters = gentoo\n"
+		otherConf = "[other]\nlocation = " + overlayLocation + "\n"
+	)
+
+	for name, test := range map[string]struct {
+		repoName, layout, conf, want string
+	}{
+		"another name":    {repoName: overlay, layout: layout, conf: otherConf, want: ""},
+		"an alias":        {repoName: overlay, layout: layout + "aliases = other\n", conf: otherConf, want: overlay},
+		"alias in conf":   {repoName: overlay, layout: layout, conf: otherConf + "aliases = other\n", want: overlay},
+		"masters in conf": {repoName: other, layout: layout, conf: otherConf + "masters = third\n", want: other},
+		"key in capitals": {
+			repoName: other, layout: layout, conf: "[other]\nLocation = " + overlayLocation, want: other,
+		},
+		"invalid name": {
+			repoName: "an.other", layout: layout, conf: "[an-other]\nlocation = " + overlayLocation, want: "an-other",
+		},
+	} {
+		tree := portagetest.New(t)
+		tree.File(overlayLocation+"/profiles/repo_name", test.repoName+"\n")
+		tree.File(overlayLocation+"/metadata/layout.conf", test.layout)
+		tree.File("/etc/portage/repos.conf/other.conf", test.conf)
+
+		set, err := repo.Load(tree.Root(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := []string{test.want, portagetest.Main}
+		if test.want == "" {
+			want = want[1:]
+		}
+
+		if got := names(set.Repos()); !slices.Equal(got, want) {
+			t.Errorf("%s: repositories %q; want %q", name, got, want)
+		}
+
+		if name != "masters in conf" {
+			continue
+		}
+
+		item := set.Get(other)
+		if item == nil {
+			t.Fatalf("%s: no repository %s", name, other)
+		}
+
+		if !slices.Equal(item.Masters, []string{"third"}) {
+			t.Errorf("%s: masters %q; want third", name, item.Masters)
+		}
 	}
 }
