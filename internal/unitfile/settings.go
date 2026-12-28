@@ -71,13 +71,13 @@ func (s Settings) read(content string) {
 		}
 
 		key, value = section+"."+strings.TrimSpace(key), strings.TrimSpace(value)
-		if value == "" {
-			maps.DeleteFunc(
-				s,
-				func(other string, _ []string) bool { return other == key || listOf(other) == listOf(key) },
-			)
-		} else {
+
+		switch {
+		case value != "":
 			s[key] = append(s[key], value)
+		// The only list that an empty value does not drop.
+		case key != "Install.Also":
+			maps.DeleteFunc(s, func(other string, _ []string) bool { return listOf(other) == listOf(key) })
 		}
 	}
 }

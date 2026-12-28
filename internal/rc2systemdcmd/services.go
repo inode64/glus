@@ -482,8 +482,7 @@ func (s *system) settle(item *service) {
 	item.kind = onDemand
 
 	for _, found := range item.units {
-		install := unitfile.ReadInstall(unitfile.Text(s.root, found.File), "")
-		if install.Installs() {
+		if unitfile.ReadSettings(s.root, found).Installs() {
 			item.kind = converted
 		}
 	}

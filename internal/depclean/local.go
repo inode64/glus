@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -192,7 +191,7 @@ func holdsLinks(base string, entry fs.DirEntry) bool {
 		return entry.IsDir()
 	}
 
-	return slices.Contains([]string{".wants", ".requires", ".upholds"}, path.Ext(entry.Name()))
+	return initsys.StartsUnits(entry.Name())
 }
 
 func (s System) services(root *fsroot.Root, base string) error {

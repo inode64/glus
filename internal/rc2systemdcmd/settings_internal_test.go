@@ -314,6 +314,11 @@ func TestEnablingFollowsTheInstallSection(t *testing.T) {
 	)
 	fix.tree.File(unitsDir+"cups.socket", "[Install]\nWantedBy=sockets.target\nUpheldBy=cups.service\n")
 	fix.tree.File(unitsDir+"vpn@.service", "[Install]\nWantedBy=site-%i.target\nAlias=tunnel@.service\n")
+	fix.tree.File(
+		unitsDir+"web.service",
+		"[Install]\nWantedBy=one.target \\\n# Not a name\n two.target\nAlias=www.service\n",
+	)
+	fix.tree.File(initsys.Units+"/web.service.d/override.conf", "[Install]\nAlias=\nWantedBy=three.target\n")
 
 	root := fix.tree.Root()
 
@@ -321,6 +326,9 @@ func TestEnablingFollowsTheInstallSection(t *testing.T) {
 		"cups.service": {
 			"printer.target.wants/cups.service", "multi-user.target.wants/cups.service", "lpd.service.requires/cups.service",
 			"print.service", "sockets.target.wants/cups.socket", "cups.service.upholds/cups.socket",
+		},
+		"web.service": {
+			"one.target.wants/web.service", "two.target.wants/web.service", "three.target.wants/web.service",
 		},
 		"vpn@office.service": {"site-office.target.wants/vpn@office.service", "tunnel@office.service"},
 	} {

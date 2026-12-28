@@ -17,6 +17,8 @@ const (
 	ServiceSuffix = ".service"
 	// TimerSuffix ends the name of a timer.
 	TimerSuffix = ".timer"
+	// WantsSuffix ends the name of the directory with the links of the units that another one wants.
+	WantsSuffix = ".wants"
 	// Masked is what the link of a unit that must not start leads to.
 	Masked = "/dev/null"
 	// Limit bounds how much of a unit is read.
@@ -104,68 +106,29 @@ func File(root *fsroot.Root, name string) (string, string) {
 	return "", ""
 }
 
-// Installation is the [Install] section of a unit: the units whose start starts it, by the kind of the link that
-// tells it, its other names, and the units enabled with it.
-type Installation struct {
-	wanted      map[string][]string
-	alias, also []string
+// starters are the settings of [Install] that name the units whose start starts a unit, with the suffix of the
+// directories that hold the links of each.
+func starters() []struct{ setting, suffix string } {
+	return []struct{ setting, suffix string }{
+		{setting: "WantedBy", suffix: WantsSuffix},
+		{setting: "RequiredBy", suffix: ".requires"},
+		{setting: "UpheldBy", suffix: ".upholds"},
+	}
+}
+
+// installed are the names that a setting of the [Install] section of the unit gives.
+func (s Settings) installed(setting, instance string) []string {
+	return strings.Fields(strings.ReplaceAll(strings.Join(s["Install."+setting], " "), "%i", instance))
 }
 
 // Installs tells whether enabling the unit does something. Another unit, udev or D-Bus starts one that does not.
-func (i *Installation) Installs() bool {
-	return len(i.wanted)+len(i.alias)+len(i.also) > 0
-}
-
-// LinkKind is the suffix of the directory of a unit that holds the links of a setting of [Install], or empty.
-func LinkKind(key string) string {
-	switch key {
-	case "WantedBy":
-		return ".wants"
-	case "RequiredBy":
-		return ".requires"
-	case "UpheldBy":
-		return ".upholds"
-	default:
-		return ""
-	}
-}
-
-// ReadInstall reads the [Install] section of content, the text of a unit, for instance.
-func ReadInstall(content, instance string) Installation {
-	result := Installation{wanted: map[string][]string{}, alias: nil, also: nil}
-	inside := false
-
-	for line := range strings.Lines(strings.ReplaceAll(content, "\\\n", " ")) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "[") {
-			inside = line == "[Install]"
-
-			continue
-		}
-
-		key, value, found := strings.Cut(line, "=")
-		if !inside || !found || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-			continue
-		}
-
-		names := strings.Fields(strings.ReplaceAll(value, "%i", instance))
-
-		switch key = strings.TrimSpace(key); {
-		case LinkKind(key) != "" && len(names) > 0:
-			result.wanted[LinkKind(key)] = append(result.wanted[LinkKind(key)], names...)
-		case LinkKind(key) != "":
-			// An empty assignment drops the earlier ones.
-			delete(result.wanted, LinkKind(key))
-		case key == "Alias" && len(names) == 0:
-			result.alias = nil
-		case key == "Alias":
-			result.alias = append(result.alias, names...)
-		case key == "Also":
-			result.also = append(result.also, names...)
-		}
+func (s Settings) Installs() bool {
+	names := slices.Concat(s.installed("Alias", ""), s.installed("Also", ""))
+	for _, starter := range starters() {
+		names = append(names, s.installed(starter.setting, "")...)
 	}
 
-	return result
+	return len(names) > 0
 }
 
 // Text is the text of the unit file, or empty.
@@ -187,17 +150,19 @@ func Enabling(root *fsroot.Root, item Unit, seen map[string]bool) []Link {
 
 	seen[item.Name] = true
 	_, instance := TemplateOf(item.Name)
-	install := ReadInstall(Text(root, item.File), instance)
+	settings := ReadSettings(root, item)
 
 	var links []Link
 
-	for _, kind := range []string{LinkKind("WantedBy"), LinkKind("RequiredBy"), LinkKind("UpheldBy")} {
-		for _, starter := range install.wanted[kind] {
-			links = append(links, Link{Name: path.Join(initsys.Units, starter+kind, item.Name), Target: item.File})
+	for _, starter := range starters() {
+		for _, name := range settings.installed(starter.setting, instance) {
+			links = append(links, Link{
+				Name: path.Join(initsys.Units, name+starter.suffix, item.Name), Target: item.File,
+			})
 		}
 	}
 
-	for _, name := range install.alias {
+	for _, name := range settings.installed("Alias", instance) {
 		if instance != "" {
 			name = strings.Replace(name, "@.", "@"+instance+".", 1)
 		}
@@ -205,7 +170,7 @@ func Enabling(root *fsroot.Root, item Unit, seen map[string]bool) []Link {
 		links = append(links, Link{Name: path.Join(initsys.Units, name), Target: item.File})
 	}
 
-	for _, name := range install.also {
+	for _, name := range settings.installed("Also", instance) {
 		other, found := Find(root, name)
 		if found {
 			links = append(links, Enabling(root, other, seen)...)

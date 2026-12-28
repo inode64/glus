@@ -144,7 +144,7 @@ func (s *system) hostNotes() []migration.Remark {
 func (s *system) enable(item service, used unitfile.Unit, seen map[string]bool) []unitfile.Link {
 	// The units that glus writes may not be there yet.
 	if item.daemon != nil || item.name == localService && used.Name == localUnit {
-		wants := path.Join(initsys.Units, multiUser+unitfile.LinkKind("WantedBy"))
+		wants := path.Join(initsys.Units, multiUser+unitfile.WantsSuffix)
 
 		return []unitfile.Link{{Name: path.Join(wants, used.Name), Target: used.File}}
 	}
