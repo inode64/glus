@@ -105,9 +105,14 @@ func runsOthers(program string) bool {
 }
 
 // timers name the units of the jobs of the cron. The units that something else wrote keep their names, and so do the
-// others of the list.
-func timers(root *fsroot.Root, cron string, jobs []crontab.Job) []timer {
+// others of the list. systemd-cron passes over a table of /etc/cron.d when a timer is called as it, so those of kept
+// name none.
+func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
 	taken := map[string]bool{}
+	for index := range kept {
+		taken[path.Base(kept[index].Table)] = true
+	}
+
 	list := make([]timer, 0, len(jobs))
 
 	for index := range jobs {

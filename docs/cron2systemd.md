@@ -36,9 +36,11 @@ it asks for `--cron`.
   their time has passed, and counts the days from 0.
 
 `systemd-cron` makes timers of the tables by itself. When it is enabled, the jobs
-of the tables that it reads stay with it, and glus converts the others: those of
-`fcrontab`, and the lines with options of fcron. When only `systemd-cron` starts,
-there is nothing to convert, and glus tells which other crons are installed.
+that it reads as the cron does stay with it, and glus converts the others: those
+of `fcrontab`, the lines with options of fcron, those that it cannot run, as one of
+`/etc/crontab` without a user, and those of a file of `/etc/cron.d` called as a
+timer, which it leaves out. When only `systemd-cron` starts, there is nothing to
+convert, and glus tells which other crons are installed.
 
 ## What it does
 

@@ -100,23 +100,14 @@ func (c *conversion) plan() (*plan, error) {
 	jobs = slices.DeleteFunc(jobs, func(job crontab.Job) bool { return skips(job.Where()) })
 	problems = slices.DeleteFunc(problems, func(item crontab.Problem) bool { return skips(item.Where) })
 
-	var kept []crontab.Job
-
-	if slices.Contains(unitfile.Enabled(c.root), crontab.Target) {
-		jobs = slices.DeleteFunc(jobs, func(job crontab.Job) bool {
-			reads := job.Common && (job.Table == crontab.Main ||
-				slices.Contains([]string{crontab.Dir, crontab.Users}, path.Dir(job.Table)))
-			if reads {
-				kept = append(kept, job)
-			}
-
-			return reads
-		})
+	jobs, kept, err := c.divide(jobs)
+	if err != nil {
+		return nil, err
 	}
 
 	_, mails := unitfile.Find(c.root, strings.Replace(mailer, "@", "@job", 1))
 	todo := &plan{
-		timers:   timers(c.root, c.cron, jobs),
+		timers:   timers(c.root, c.cron, jobs, kept),
 		kept:     kept,
 		links:    unitfile.Links(c.root, c.cron+unitfile.ServiceSuffix),
 		mails:    mails,
@@ -129,6 +120,41 @@ func (c *conversion) plan() (*plan, error) {
 	todo.notes = c.notes(todo, skipped)
 
 	return todo, nil
+}
+
+// divide separates the jobs that need a timer from those that systemd-cron runs, when it starts with the system: those
+// that it reads in the same line and in the same way.
+func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, error) {
+	if !slices.Contains(unitfile.Enabled(c.root), crontab.Target) {
+		return jobs, nil, nil
+	}
+
+	own, _, err := crontab.Read(c.root, crontab.SystemdCron)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the tables of %s: %w", crontab.SystemdCron, err)
+	}
+
+	runs := map[string]string{}
+
+	for index := range own {
+		// It passes over a table of /etc/cron.d when a timer is called as it.
+		file, _ := unitfile.File(c.root, path.Base(own[index].Table)+unitfile.TimerSuffix)
+		if file == "" || path.Dir(own[index].Table) != crontab.Dir {
+			runs[own[index].Where()] = own[index].User + " " + own[index].Command
+		}
+	}
+
+	var others, kept []crontab.Job
+
+	for index := range jobs {
+		if runs[jobs[index].Where()] == jobs[index].User+" "+jobs[index].Command {
+			kept = append(kept, jobs[index])
+		} else {
+			others = append(others, jobs[index])
+		}
+	}
+
+	return others, kept, nil
 }
 
 // blockers are what keeps the conversion from starting.

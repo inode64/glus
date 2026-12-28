@@ -99,8 +99,6 @@ type Job struct {
 	CatchUp bool
 	// Private tells that not every user may read the table.
 	Private bool
-	// Common tells that the crons other than fcron read the line too.
-	Common bool
 }
 
 // Where is the place of the job, as FILE:LINE.
@@ -280,7 +278,7 @@ func (r *reader) table(from table) error {
 		item := Job{
 			Variables: maps.Clone(variables), Table: from.name, User: from.user, Command: "", Input: "", Lost: nil,
 			Schedule: Schedule{Times: nil, Zone: variables[ZoneVariable], Every: 0, First: 0, Boot: false}, Delay: 0,
-			Line: number, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private, Common: true,
+			Line: number, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private,
 		}
 
 		err = r.line(&item, line, from.named)

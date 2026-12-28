@@ -219,7 +219,7 @@ func (r *reader) fcronTable(state *fcronState, name string) error {
 		item := Job{
 			Variables: nil, Table: name, User: state.owner, Command: "", Input: "", Lost: nil,
 			Schedule: Schedule{Times: nil, Zone: "", Every: 0, First: 0, Boot: false}, Delay: 0,
-			Line: number - lines, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private, Common: false,
+			Line: number - lines, Nice: 0, Mail: MailOutput, CatchUp: false, Private: private,
 		}
 
 		lines = 0
@@ -325,8 +325,6 @@ func (s *fcronState) assign(line string) error {
 
 // fixed reads the times of a line, with the options that "&" begins.
 func (j *Job) fixed(options *fcronOptions, line string) (string, error) {
-	j.Common = line[0] != '&'
-
 	if text, found := strings.CutPrefix(line, "&"); found {
 		word, rest := cut(text)
 
@@ -370,7 +368,7 @@ func (j *Job) elapsed(options *fcronOptions, line string) (string, error) {
 
 	schedule, known := shortcut(word)
 	if known {
-		j.Schedule, j.Common = schedule, true
+		j.Schedule = schedule
 
 		return rest, nil
 	}

@@ -163,7 +163,6 @@ func describe(job *crontab.Job) string {
 		{"mail nothing", job.Mail == crontab.MailNever},
 		{"catch up", job.CatchUp},
 		{"private", job.Private},
-		{"fcron", !job.Common},
 		{"lost " + strings.Join(job.Lost, " "), len(job.Lost) > 0},
 	} {
 		if option.set {
@@ -287,18 +286,18 @@ func TestTablesOfFcron(t *testing.T) {
 			crontab.Users + "/unrelated": "0 0 * * * /bin/none\n",
 		},
 		"/var/spool/other/root.orig:4, web, [/bin/a   b], *-*-* 04:00:00, zone UTC, delay 1m0s, nice 5, mail failures, "+
-			"catch up, private, fcron, lost serial, MAILTO=boss, SHELL=/bin/bash",
-		"/var/spool/other/root.orig:6, root, [/bin/c], every 26h0m0s after 5m0s, mail nothing, private, fcron, "+
+			"catch up, private, lost serial, MAILTO=boss, SHELL=/bin/bash",
+		"/var/spool/other/root.orig:6, root, [/bin/c], every 26h0m0s after 5m0s, mail nothing, private, "+
 			"lost serial, MAILTO=boss, SHELL=/bin/bash",
-		"/var/spool/other/root.orig:7, root, [rooted /bin/d], every 30m0s after 30m0s, mail failures, private, fcron, "+
+		"/var/spool/other/root.orig:7, root, [rooted /bin/d], every 30m0s after 30m0s, mail failures, private, "+
 			"lost serial, MAILTO=boss, SHELL=/bin/bash",
-		"/var/spool/other/root.orig:9, web, [/bin/e], *-*-* 05:00:00, private, fcron, lost lavg, MAILTO=web, "+
+		"/var/spool/other/root.orig:9, web, [/bin/e], *-*-* 05:00:00, private, lost lavg, MAILTO=web, "+
 			"SHELL=/bin/bash",
 		"/etc/crontab:2, root, [/bin/g], *-*-* 01:00:00, mail nothing, private, SHELL=/bin/bash",
 		"/etc/cron.d/package:2, root, [/bin/h], *-*-* 00:00:00, mail nothing, private, HOME=/srv, SHELL=/bin/bash",
 		"/etc/fcron/fcrontab:1, root, [/bin/i], *-*-* 00:00:00, mail nothing, private, HOME=/srv, SHELL=/bin/bash",
 		// Only root runs jobs as others.
-		"/var/spool/other/web.orig:1, web, [root /bin/f], every 1h30m0s after 10m0s, private, fcron, SHELL=/bin/bash",
+		"/var/spool/other/web.orig:1, web, [root /bin/f], every 1h30m0s after 10m0s, private, SHELL=/bin/bash",
 		"/var/spool/other/web.orig:2, web, [/bin/up], at the start, private, SHELL=/bin/bash",
 	)
 	if len(problems) != 0 {
