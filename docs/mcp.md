@@ -466,9 +466,10 @@ diagnostic programs as part of the root trust boundary.
 
 Output removes structured `host` fields and common credential fields, scrubs
 recognizable credential assignments, authorization headers, private keys,
-URL passwords and notification URLs, and removes control characters. Credential
-matching includes quoted fields in embedded JSON log lines, escaped quotes
-inside values, and case-insensitive field names such as `API-KEY`.
+the passwords and tokens of URLs and notification URLs, and removes control
+characters. Credential matching includes quoted fields in embedded JSON log
+lines, escaped quotes inside values, and case-insensitive field names such as
+`API-KEY`. The fields that name a package keep a name such as `passwd=1:4.17`.
 
 `redact` adds exact, case-sensitive strings to replace, for example private
 infrastructure names. Within this replacement pass, the longest match wins

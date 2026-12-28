@@ -1,6 +1,8 @@
 package mcpbridge
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -118,5 +120,62 @@ func TestLiteralRedactionsPreferTheCompleteValue(t *testing.T) {
 		if strings.Join(policy.Redact, "\n") != originalOrder {
 			t.Fatal("redaction changed the policy")
 		}
+	}
+}
+
+// A log line gives a credential in a usual form that the filter did not know: a URL that is not of HTTP, a token in
+// place of the user of a URL, the key block of GnuPG, a JSON object quoted inside another, ":=", a passphrase and the
+// variable of the MySQL clients.
+func TestUsualCredentialsAreRedacted(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{
+		"fetch ftp://mirror:hidden@example.org/distfiles after",
+		"rsync rsync://mirror:hidden@example.org/portage after",
+		"connect postgresql://app:hidden@192.0.2.1/app after",
+		"connect redis://:hidden@192.0.2.1:6379 after",
+		"clone https://hidden@example.org/repository.git after",
+		"-----BEGIN PGP PRIVATE KEY BLOCK-----\nhidden\n-----END PGP PRIVATE KEY BLOCK----- after",
+		`{"log":"{\"password\":\"hidden value\",\"user\":\"after\"}"}`,
+		"password := hidden after",
+		"passphrase: hidden after",
+		"MYSQL_PWD=hidden after",
+	} {
+		output := testPolicy().scrub(input)
+		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
+			t.Errorf("credential not redacted: %q -> %q", input, output)
+		}
+	}
+
+	// Without a credential, a URL stays as it is.
+	for _, input := range []string{
+		"clone ssh://git@example.org/repository.git", "see https://example.org/?mail=someone@example.org",
+	} {
+		if output := testPolicy().scrub(input); output != input {
+			t.Errorf("address rewritten: %q -> %q", input, output)
+		}
+	}
+}
+
+// Debian names an installed package as NAME=VERSION, and Portage a dependency as NAME:SLOT, which read as the
+// assignment of a credential when the name of the package holds a word such as passwd or secret.
+func TestPackagesNamedAsCredentialsAreKept(t *testing.T) {
+	t.Parallel()
+
+	stdout := &limitedBuffer{buffer: bytes.Buffer{}, limit: defaultOutput, exceeded: false}
+	stderr := &limitedBuffer{buffer: bytes.Buffer{}, limit: defaultOutput, exceeded: false}
+
+	// What query answers about dependencies, on Gentoo, and about packages, on Debian.
+	const output = `{"dependencies":[{"atom":"app-crypt/libsecret:=","matches":["app-crypt/libsecret-0.21.7"]}],` +
+		`"packages":[{"package":"passwd=1:4.17.4-2"}]}`
+
+	_, err := stdout.Write([]byte(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(testPolicy().result(0, stdout, stderr).Data)
+	if err != nil || string(encoded) != output {
+		t.Errorf("got %s, %v; want %s", encoded, err, output)
 	}
 }

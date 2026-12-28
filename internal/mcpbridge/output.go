@@ -42,25 +42,35 @@ func (r *Result) reply() ([]byte, error) {
 const (
 	replacementPairSize = 2
 	redacted            = "[REDACTED]"
-	// assignedValue is a quoted value, with its escapes, or a bare word.
-	assignedValue = `("(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`
+	// credentialWords are the words in the names of credentials: those of an assignment may end in "_pwd" too, as
+	// MYSQL_PWD does, and be "authorization".
+	credentialWords = `password|passwd|passphrase|token|secret|api[_-]?key`
+	// quoteMark is a quote around a name, which JSON escapes when it holds another JSON text.
+	quoteMark = `(?:\\?["'])?`
+	// assignedValue is a quoted value, with its escapes, one whose quotes are escaped themselves, or a bare word.
+	assignedValue = `(\\"[^"\r\n]*"|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;]+)`
 )
 
 var (
-	// An assignment names its value with ":", "=" or PHP's "=>"; after a blank, the next word of prose would be
+	// An assignment names its value with ":", "=", ":=" or PHP's "=>"; after a blank, the next word of prose would be
 	// taken for one. The name may add to the word, as DB_PASSWORD, GITHUB_TOKEN or dbpassword do.
 	credentials = regexp.MustCompile(
-		`(?i)["']?\b([a-z0-9_-]*?(?:password|passwd|token|secret|api[_-]?key|authorization)[a-z0-9_-]*)["']?` +
-			`[ \t]*(?:=>|[:=])[ \t]*` + assignedValue,
+		`(?i)` + quoteMark + `\b([a-z0-9_-]*?(?:` + credentialWords + `|_pwd|authorization)[a-z0-9_-]*)` + quoteMark +
+			`[ \t]*(?:=>|:=|[:=])[ \t]*` + assignedValue,
 	)
 	// A command-line option, such as --password, gives its value as the next word too.
 	credentialOptions = regexp.MustCompile(
-		`(?i)(^|[\s"'])(--?[a-z0-9_-]*?(?:password|passwd|token|secret|api[_-]?key)[a-z0-9_-]*)[ \t]+` +
-			assignedValue,
+		`(?i)(^|[\s"'])(--?[a-z0-9_-]*?(?:` + credentialWords + `)[a-z0-9_-]*)[ \t]+` + assignedValue,
 	)
-	authorization  = regexp.MustCompile(`(?i)\bauthorization[ \t]*[:=][ \t]*[^\r\n]*`)
-	urlCredentials = regexp.MustCompile(`(?i)(https?://)[^/@\s]+:[^/@\s]+@`)
-	privateKey     = regexp.MustCompile(`(?s)-----BEGIN [^-]*PRIVATE KEY-----.*?(-----END [^-]*PRIVATE KEY-----|$)`)
+	authorization = regexp.MustCompile(`(?i)\bauthorization[ \t]*[:=][ \t]*[^\r\n]*`)
+	// A URL gives a password after the name of the user; one of HTTP may give a token in place of both, where the
+	// name alone in others, as in ssh://git@, tells no secret.
+	urlCredentials = regexp.MustCompile(
+		`(?i)\b(https?://)[^/?#@\s]+@|\b([a-z][a-z0-9+.-]*://)[^/?#@\s:]*:[^/@\s]+@`,
+	)
+	privateKey = regexp.MustCompile(
+		`(?s)-----BEGIN [^-]*PRIVATE KEY(?: BLOCK)?-----.*?(-----END [^-]*PRIVATE KEY(?: BLOCK)?-----|$)`,
+	)
 	// The ping URLs of Healthchecks, hosted or not, and Slack webhooks; any URL is a secret where glus takes one.
 	credentialURLs = regexp.MustCompile(
 		`https?://(hooks\.slack\.com/services/|hc-ping\.com/|[^/\s]+/ping/)[^\s"'<>]+`,
@@ -73,10 +83,16 @@ func (p Policy) scrub(text string) string {
 	text = authorization.ReplaceAllString(text, "authorization=[REDACTED]")
 	text = credentialOptions.ReplaceAllString(text, "${1}${2} [REDACTED]")
 	text = credentials.ReplaceAllString(text, "$1=[REDACTED]")
-	text = urlCredentials.ReplaceAllString(text, "${1}[REDACTED]@")
+	text = urlCredentials.ReplaceAllString(text, "${1}${2}[REDACTED]@")
 
 	text = notificationOptions.ReplaceAllString(text, "${1}[REDACTED URL]")
 	text = credentialURLs.ReplaceAllString(text, "[REDACTED URL]")
+
+	return p.redact(text)
+}
+
+// redact replaces the strings that the policy names, and leaves out the control characters.
+func (p Policy) redact(text string) string {
 	// Prefer complete values over their prefixes, and never scan a replacement marker again.
 	values := slices.Clone(p.Redact)
 	slices.SortFunc(values, func(left, right string) int { return len(right) - len(left) })
@@ -109,9 +125,16 @@ func (p Policy) scrubValue(value any) any {
 		delete(item, "host")
 
 		for key, field := range item {
-			if credentialKey(key) {
+			name, named := field.(string)
+
+			switch {
+			case credentialKey(key):
 				item[key] = redacted
-			} else {
+			case named && (key == "package" || key == "atom"):
+				// NAME=VERSION of Debian and NAME:SLOT of Portage are no assignments, though the name of the package
+				// may hold the word of a credential, as passwd does.
+				item[key] = p.redact(name)
+			default:
 				item[key] = p.scrubValue(field)
 			}
 		}
@@ -125,7 +148,7 @@ func credentialKey(key string) bool {
 	key = strings.ToLower(key)
 
 	return slices.ContainsFunc([]string{
-		"password", "passwd", "token", "secret", "apikey", "api_key", "api-key",
+		"password", "passwd", "passphrase", "token", "secret", "apikey", "api_key", "api-key", "_pwd",
 		"authorization",
 	}, func(word string) bool { return strings.Contains(key, word) })
 }
