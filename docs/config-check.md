@@ -182,6 +182,11 @@ In `package.use`, the flags of a package with an ebuild whose metadata cannot be
 read are left, and the summary names that ebuild, as it does for any package
 that the files name.
 
+A repository that `repos.conf` names and that is not there, or whose directory is
+empty, as after a sync that failed, may hold other versions of any package: the
+summary names it, and no line is judged by the versions that it matches, nor any
+flag of `make.conf`.
+
 Once a flag goes, another that was there to undo it may change nothing: a
 local `ssl` that undid a shared `-ssl`, or a flag of `package.use` that undid
 one of `make.conf`. glus judges the files again as long as a flag goes, so that
@@ -356,4 +361,4 @@ are not checked.
 | 0 | Nothing to review: after the full-screen list, nothing left; with `--diff` or `--fix`, nothing left to change. |
 | 1 | Some lines to review: after the full-screen list, some left; with `--diff` or `--fix`, changes not written. |
 | 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
-| 3 | Incomplete: the metadata of an ebuild could not be read, and the entries of its package were not judged. |
+| 3 | Incomplete: the metadata of an ebuild, or a repository, could not be read: its packages were not judged. |

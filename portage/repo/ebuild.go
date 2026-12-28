@@ -5,10 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
@@ -87,7 +89,12 @@ func (s *Set) MatchingEbuilds(dep atom.Dep) ([]Ebuild, []error) {
 			continue
 		}
 
-		versions := slices.DeleteFunc(s.versions(repo, category, name), func(cpv atom.CPV) bool {
+		versions, readErr := s.versions(repo, category, name)
+		if readErr != nil {
+			errs = append(errs, readErr)
+		}
+
+		versions = slices.DeleteFunc(versions, func(cpv atom.CPV) bool {
 			match := cpv.Match()
 			match.Repo = repo.Name
 
@@ -111,10 +118,10 @@ func (s *Set) MatchingEbuilds(dep atom.Dep) ([]Ebuild, []error) {
 }
 
 // versions lists the ebuilds of a package in one repository; files that are not ebuilds of it are ignored.
-func (s *Set) versions(repo *Repo, category, name string) []atom.CPV {
-	entries, err := s.root.ReadDir(path.Join(repo.Location, category, name))
+func (s *Set) versions(repo *Repo, category, name string) ([]atom.CPV, error) {
+	entries, err := s.readDir(repo, category, name)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	var versions []atom.CPV
@@ -131,7 +138,18 @@ func (s *Set) versions(repo *Repo, category, name string) []atom.CPV {
 		}
 	}
 
-	return versions
+	return versions, nil
+}
+
+// readDir reads a directory of categories or packages of a repository, which has none when it is not there. Another
+// error, as of a network file system, leaves unknown what it holds.
+func (s *Set) readDir(repo *Repo, name ...string) ([]fs.DirEntry, error) {
+	entries, err := s.root.ReadDir(path.Join(append([]string{repo.Location}, name...)...))
+	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return entries, nil
+	}
+
+	return nil, fmt.Errorf("repository %s: %w", repo.Name, err)
 }
 
 // ebuild reads the metadata of one ebuild: from the repository's md5-cache, else from Portage's own cache, as long
@@ -216,8 +234,9 @@ func SplitIUSE(value string) ([]string, []string) {
 }
 
 // Packages are the packages of the repositories, as "category/name", sorted: the directories of each category that
-// the profiles/categories of any repository or /etc/portage/categories names.
-func (s *Set) Packages() []string {
+// the profiles/categories of any repository or /etc/portage/categories names. It fails when one
+// cannot be read.
+func (s *Set) Packages() ([]string, error) {
 	packages := map[string]bool{}
 
 	locations := make([]string, len(s.repos))
@@ -229,9 +248,9 @@ func (s *Set) Packages() []string {
 
 	for _, item := range s.repos {
 		for category := range categories {
-			entries, err := s.root.ReadDir(path.Join(item.Location, category))
+			entries, err := s.readDir(item, category)
 			if err != nil {
-				continue
+				return nil, err
 			}
 
 			for _, entry := range entries {
@@ -242,7 +261,7 @@ func (s *Set) Packages() []string {
 		}
 	}
 
-	return slices.Sorted(maps.Keys(packages))
+	return slices.Sorted(maps.Keys(packages)), nil
 }
 
 // Categories returns the shared set of package categories declared in profiles/categories

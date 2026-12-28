@@ -368,3 +368,49 @@ func mode(t *testing.T, tree *portagetest.Tree, name string) fs.FileMode {
 
 	return info.Mode().Perm()
 }
+
+// TestFixKeepsWhatAnAbsentRepositoryMayUse has a flag that only an ebuild of an overlay declares, and --fix run while
+// the overlay that repos.conf names is not there: its directory is missing, as after a sync that failed, or is the
+// empty one of a mount point. What its ebuilds declare is then unknown, so the flag stays in package.use and in
+// make.conf, and the status and the messages tell of the overlay.
+func TestFixKeepsWhatAnAbsentRepositoryMayUse(t *testing.T) {
+	t.Parallel()
+
+	const (
+		overlay  = "overlay"
+		location = "/var/db/repos/" + overlay
+		conf     = "USE=\"gone ssl\"\n"
+		rule     = "app-misc/bar gone\n"
+	)
+
+	for name, mountPoint := range map[string]bool{"missing": false, "empty": true} {
+		tree := system(t)
+		tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
+		tree.Repo(overlay, location, portagetest.Main)
+		tree.Ebuild(overlay, "app-misc/bar-2", map[string]string{"KEYWORDS": "amd64", "IUSE": "gone"})
+		tree.File(useFile, rule)
+		tree.File(makeConf, conf)
+
+		dir := filepath.Join(tree.Dir, location)
+
+		err := os.RemoveAll(dir)
+		if err == nil && mountPoint {
+			err = os.Mkdir(dir, 0o750)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		status, stdout, stderr := run(t, rootFlag, tree.Dir, fixArg)
+		if read(t, tree, useFile) != rule || read(t, tree, makeConf) != conf {
+			t.Errorf("%s: --fix leaves %q and %q; want them as they were\n%s", name, read(t, tree, useFile),
+				read(t, tree, makeConf), stdout)
+		}
+
+		if status != cli.ExitIncomplete || !strings.Contains(stderr, "glus config-check: repository "+overlay+": ") {
+			t.Errorf("%s: --fix = %d, stderr %q; want %d and the overlay", name, status, stderr,
+				cli.ExitIncomplete)
+		}
+	}
+}

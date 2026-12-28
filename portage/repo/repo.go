@@ -33,6 +33,8 @@ const (
 // ErrNoRepositories reports a configuration without any usable repository.
 var ErrNoRepositories = errors.New("no ebuild repository is configured")
 
+var errEmpty = errors.New("the directory is empty")
+
 // Repo is an ebuild repository.
 type Repo struct {
 	// Name is the name the repository gives itself, which installed packages record.
@@ -55,6 +57,7 @@ type Set struct {
 	Main        string
 	depCacheDir string
 	repos       []*Repo
+	absent      []error
 }
 
 // section is a section of repos.conf, with its keys.
@@ -145,7 +148,7 @@ func Load(root *fsroot.Root, vars map[string]string) (*Set, error) {
 	}
 
 	set := &Set{
-		root: root, byName: map[string]*Repo{}, Main: "", repos: nil,
+		root: root, byName: map[string]*Repo{}, Main: "", repos: nil, absent: nil,
 		depCacheDir: cmp.Or(vars["PORTAGE_DEPCACHEDIR"], DefaultDepCacheDir),
 	}
 
@@ -241,9 +244,25 @@ func (s *Set) Get(name string) *Repo {
 	return s.byName[name]
 }
 
+// Absent tells the repositories that repos.conf names and that are not there, or hold nothing, as one whose sync
+// failed or below a mount point that is not mounted. Portage does without them, but which ebuilds they have, and what
+// those declare, is unknown.
+func (s *Set) Absent() []error {
+	return s.absent
+}
+
 func (s *Set) add(sect *section, isMain bool) {
 	if sect.name == defaultSect || sect.values[locationKey] == "" {
 		return
+	}
+
+	entries, err := s.root.ReadDir(sect.values[locationKey])
+	if err == nil && len(entries) == 0 {
+		err = fmt.Errorf("%s: %w", sect.values[locationKey], errEmpty)
+	}
+
+	if err != nil {
+		s.absent = append(s.absent, fmt.Errorf("repository %s: %w", sect.name, err))
 	}
 
 	location, err := s.root.Realpath(sect.values[locationKey])

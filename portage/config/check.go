@@ -268,8 +268,11 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 	}
 
 	ebuilds, errs := readEbuilds(k.cfg.repos, name)
-	for _, err := range errs {
-		k.review.Problems = append(k.review.Problems, err.Error())
+	for _, text := range errorTexts(errs) {
+		// An absent repository is a problem of every package.
+		if !slices.Contains(k.review.Problems, text) {
+			k.review.Problems = append(k.review.Problems, text)
+		}
 	}
 
 	if len(errs) > 0 {
@@ -284,7 +287,8 @@ func (k *checker) ebuildsOf(name string) ([]repo.Ebuild, bool) {
 }
 
 // readEbuilds are the ebuilds of the package name in repos, and those whose metadata could not be read, as one that
-// changed since its entry of the cache was written: Portage does not take that entry.
+// changed since its entry of the cache was written: Portage does not take that entry. A repository that is absent may
+// hold others.
 func readEbuilds(repos *repo.Set, name string) ([]repo.Ebuild, []error) {
 	ebuilds, errs := repos.Ebuilds(name)
 	ebuilds = slices.DeleteFunc(ebuilds, func(ebuild repo.Ebuild) bool {
@@ -295,7 +299,7 @@ func readEbuilds(repos *repo.Set, name string) ([]repo.Ebuild, []error) {
 		return ebuild.Stale
 	})
 
-	return ebuilds, errs
+	return ebuilds, append(errs, repos.Absent()...)
 }
 
 // keywordsNotNeeded: a line of package.accept_keywords changes nothing when the configuration accepts every version

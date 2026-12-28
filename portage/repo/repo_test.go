@@ -299,8 +299,10 @@ func TestPackagesListsTheNamedCategories(t *testing.T) {
 	}
 
 	want := []string{"app-misc/bar", "app-misc/foo", "dev-libs/baz", "local-apps/tool"}
-	if got := set.Packages(); !slices.Equal(got, want) {
-		t.Errorf("packages %q; want %q", got, want)
+
+	got, err := set.Packages()
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("packages %q, %v; want %q", got, err, want)
 	}
 }
 
@@ -346,5 +348,44 @@ func TestCodeReadsTheEbuildAndItsEclasses(t *testing.T) {
 
 	if _, whole := set.Code([]*repo.EbuildError{unread}); whole {
 		t.Error("the code is whole, though no repository holds the eclass four")
+	}
+}
+
+// TestADirectoryThatCannotBeReadIsNotEmpty has the directory of a package, and that of a category, that cannot be
+// listed, as one of a network file system that fails halfway; here each is a link to itself. Ebuilds and Packages
+// tell it, as whoever takes the ebuilds for gone deletes the configuration that names them. A directory that is not
+// there is no error.
+func TestADirectoryThatCannotBeReadIsNotEmpty(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\ndev-libs\ndev-lang\n")
+	tree.Ebuild(portagetest.Main, "dev-lang/bar-1", nil)
+
+	set, err := repo.Load(tree.Root(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, errs := set.Ebuilds(foo); len(errs) != 0 {
+		t.Errorf("errors %v of a package that is not there; want none", errs)
+	}
+
+	_, err = set.Packages()
+	if err != nil {
+		t.Errorf("Packages: %v; want no error of a category without a directory", err)
+	}
+
+	vdbtest.Link(t, tree.Dir, portagetest.MainLocation+"/dev-lang/foo", "foo")
+
+	if ebuilds, errs := set.Ebuilds("dev-lang/foo"); len(errs) != 1 {
+		t.Errorf("Ebuilds = %v, %v; want the error of the directory", ebuilds, errs)
+	}
+
+	vdbtest.Link(t, tree.Dir, portagetest.MainLocation+"/dev-libs", "dev-libs")
+
+	packages, err := set.Packages()
+	if err == nil {
+		t.Errorf("Packages = %v; want the error of the category", packages)
 	}
 }

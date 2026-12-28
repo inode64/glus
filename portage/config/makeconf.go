@@ -439,8 +439,8 @@ func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
 	case err != nil:
 		return "its flags are not judged: " + err.Error()
 	case f.ebuilds.opaque:
-		return fmt.Sprintf("its flags are not judged, as glus cannot read the USE flags of %d ebuilds: %s",
-			len(unread), shortList(unread, "; "))
+		return "its flags are not judged, as glus cannot read the USE flags of every ebuild: " +
+			shortList(unread, "; ")
 	}
 
 	conf.unjudged = nil
@@ -586,7 +586,11 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 		return nil
 	}
 
-	packages := repos.Packages()
+	packages, err := repos.Packages()
+	if err != nil {
+		return fmt.Errorf("list the packages: %w", err)
+	}
+
 	if len(packages) == 0 {
 		return errNoPackages
 	}
@@ -603,7 +607,7 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 		errs[index] = unread
 	})
 
-	err := ctx.Err()
+	err = ctx.Err()
 	if err != nil {
 		return fmt.Errorf("read the ebuilds: %w", err)
 	}
@@ -626,6 +630,10 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 			}
 		}
 	}
+
+	// An absent repository is an error of every package.
+	slices.Sort(e.errs)
+	e.errs = slices.Compact(e.errs)
 
 	code, whole := repos.Code(ebuilds)
 	e.code, e.opaque = code, e.opaque || !whole
