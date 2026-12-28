@@ -82,10 +82,11 @@ type Record struct {
 	MissingFiles int `json:"missing_files,omitempty"`
 	// PrebuiltFiles counts the files that the ebuild declares prebuilt, whose compiler is not of this system.
 	PrebuiltFiles int `json:"prebuilt_files,omitempty"`
-	// goFiles and rustFiles are the native files of Go and of Rust.
-	goFiles, rustFiles int
-	Unknown            bool `json:"unknown"`
-	Selected           bool `json:"selected"`
+	// files are the regular files of the package that are on the system, goFiles and rustFiles its native files of Go
+	// and of Rust.
+	files, goFiles, rustFiles int
+	Unknown                   bool `json:"unknown"`
+	Selected                  bool `json:"selected"`
 }
 
 // Plan keeps every inspected package, including indeterminate and excluded compiler families.

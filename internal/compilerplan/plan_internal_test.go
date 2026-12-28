@@ -21,9 +21,12 @@ import (
 const (
 	gccPackage  = "app-misc/c-example-1"
 	keywordsVar = "KEYWORDS"
+	contentsVar = "CONTENTS"
 	stable      = "amd64"
 	mixedAtom   = "=app-misc/mixed-example-1:0::gentoo"
 	mixed       = "mixed"
+	// strippedFile is a program without the name of its compiler.
+	strippedFile = "/usr/bin/stripped"
 )
 
 //go:embed testdata/*.bz2
@@ -49,7 +52,7 @@ func compilerTree(t *testing.T) *portagetest.Tree {
 	}
 	// The installed version must remain selected even when a newer major is visible.
 	tree.Ebuild(portagetest.Main, "app-misc/c-example-2", map[string]string{keywordsVar: stable})
-	tree.File("/usr/bin/stripped", string(revdeptest.Bytes(elf.ELFCLASS64, "")))
+	tree.File(strippedFile, string(revdeptest.Bytes(elf.ELFCLASS64, "")))
 	tree.File("/var/db/pkg/app-misc/stripped-1/CONTENTS", "obj /usr/bin/stripped hash 1\n")
 	tree.File("/var/lib/portage/world", "app-misc/c-example\n")
 
@@ -345,7 +348,7 @@ func TestPackagesOfOnlyGoOrRustAreNotSelected(t *testing.T) {
 		}
 
 		tree.Installed(name, "0", map[string]string{
-			"INHERITED": test.inherited, "CONTENTS": strings.Join(entries, "\n"),
+			"INHERITED": test.inherited, contentsVar: strings.Join(entries, "\n"),
 		})
 		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
 
@@ -594,7 +597,7 @@ func TestStrippedPackageWithoutSavedCompilerIsOfTheDefaultOne(t *testing.T) {
 	tree.File("/usr/bin/script", "#!/bin/sh\n")
 
 	for name, file := range map[string]string{
-		native: "/usr/bin/stripped", scripts: "/usr/bin/script", vendor: "/usr/bin/stripped",
+		native: strippedFile, scripts: "/usr/bin/script", vendor: strippedFile,
 	} {
 		tree.Installed(name, "0", nil)
 		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
@@ -731,4 +734,142 @@ func TestPackageWithALocalClangIsOfClangWhenItNeededIt(t *testing.T) {
 			t.Errorf("%s: targets %v, %v; want %v", compiler, targets, targetsErr, want)
 		}
 	}
+}
+
+// The profiles of LLVM set CC=clang, which every ebuild saves then: also those that install only data, and those of
+// prebuilt programs, whose -bin recipe refused the rebuild of everything else.
+func TestSavedCompilerOfAPackageWithoutNativeFilesSelectsNothing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		native = "app-misc/native-1"
+		data   = "app-misc/data-1"
+		vendor = "app-misc/vendor-bin-1"
+	)
+
+	tree := compilerTree(t)
+
+	environment, err := environments.ReadFile("testdata/clang.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tree.File("/usr/share/data", "data\n")
+
+	for name, file := range map[string]string{
+		native: strippedFile, data: "/usr/share/data", vendor: "/usr/share/data",
+	} {
+		tree.Installed(name, "0", nil)
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+		tree.File("/var/db/pkg/"+name+"/CONTENTS", "obj "+file+" hash 1\n")
+	}
+
+	opts := gccOptions("="+native, "="+data, "="+vendor)
+	opts.Compilers = Clang
+
+	plan, err := Build(t.Context(), tree.Root(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := plan.Targets()
+	if err != nil || !slices.Equal(targets, []string{"=" + native + ":0::gentoo"}) {
+		t.Fatalf("targets %v, %v; want only the package with a program", targets, err)
+	}
+}
+
+// FEATURES=splitdebug leaves the debug information of each program below /usr/lib/debug. That of Go refused the
+// rebuild of everything, and that of Rust had GCC rebuild its package for nothing.
+func TestSplitDebugInformationIsNoProgramMore(t *testing.T) {
+	t.Parallel()
+
+	const name = "app-misc/tool-1"
+
+	loaded := func(section *elf.Section) bool { return section.Flags&elf.SHF_ALLOC != 0 }
+	tree := toolTree(t)
+
+	environment, err := environments.ReadFile("testdata/gcc.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct{ file, inherited, family string }{
+		{file: goTool, inherited: goModule, family: goFamily},
+		{file: rustTool, inherited: cargo, family: rustFamily},
+		{file: cTool, inherited: "", family: GCC},
+	} {
+		program, readErr := os.ReadFile(path.Join(tree.Dir, test.file))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		debugFile := "/usr/lib/debug" + test.file + ".debug"
+		tree.File(debugFile, string(withoutContent(t, program, loaded)))
+		tree.Installed(name, "0", map[string]string{
+			"INHERITED": test.inherited, contentsVar: "obj " + test.file + " hash 1\nobj " + debugFile + " hash 1",
+		})
+		tree.Ebuild(portagetest.Main, name, map[string]string{keywordsVar: stable})
+		tree.File("/var/db/pkg/"+name+"/environment.bz2", string(environment))
+
+		plan, buildErr := Build(t.Context(), tree.Root(), gccOptions("="+name))
+		if buildErr != nil {
+			t.Fatal(buildErr)
+		}
+
+		record := plan.Records[0]
+		if len(plan.Problems) > 0 || record.Family != test.family || record.Selected != (test.family == GCC) {
+			t.Errorf("%s: %+v", test.file, record)
+		}
+	}
+}
+
+// The .debug_gdb_scripts of Rust is loaded with the program: its file of debug information keeps only the header of it.
+func TestDebugSectionWithoutContentIsNoProblem(t *testing.T) {
+	t.Parallel()
+
+	program, err := objects.ReadFile("testdata/gcc.elf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	program = withoutContent(t, program, func(section *elf.Section) bool { return section.Name == ".debug_line" })
+
+	var record Record
+	record.readFile(bytes.NewReader(program), "/usr/lib/debug/usr/bin/tool.debug", false)
+
+	if len(record.Problems) > 0 {
+		t.Fatalf("section of debug information without content: %v", record.Problems)
+	}
+}
+
+// withoutContent returns program with only the headers of the sections that match, as "objcopy --only-keep-debug"
+// leaves those that a process loads.
+func withoutContent(t *testing.T, program []byte, matches func(*elf.Section) bool) []byte {
+	t.Helper()
+
+	file, err := elf.NewFile(bytes.NewReader(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		tableOffset = 0x28
+		headerSize  = 0x40
+		typeOffset  = 4
+	)
+
+	program = slices.Clone(program)
+	table := file.ByteOrder.Uint64(program[tableOffset:])
+
+	for index, section := range file.Sections {
+		if section.Type == elf.SHT_NOBITS || !matches(section) {
+			continue
+		}
+
+		clear(program[section.Offset : section.Offset+section.FileSize])
+		file.ByteOrder.PutUint32(program[table+uint64(index)*headerSize+typeOffset:], uint32(elf.SHT_NOBITS))
+	}
+
+	return program
 }

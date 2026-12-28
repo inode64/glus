@@ -289,7 +289,8 @@ that environment. The inventory tells such evidence as the default, and still ma
 as incomplete, because an ebuild may choose another compiler inside one of its
 phases. A package whose files name Clang and not GCC in `.comment` is not counted
 so. That, a `CC` that does not tell its family, such as `cc` or `hipcc`, and a
-`-bin` recipe leave the package indeterminate.
+`-bin` recipe leave the package indeterminate. So does a package whose files hold
+nothing compiled, such as one of documents or fonts, whatever `CC` was set.
 
 The ebuilds of the LLVM runtimes, such as OpenMP and compiler-rt, choose Clang in a
 local `CC` or `CXX` of a phase, which the environment keeps only in the text of its

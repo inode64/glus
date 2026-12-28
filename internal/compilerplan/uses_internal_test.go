@@ -146,7 +146,7 @@ func TestProgramsOfOthersAreNotUsers(t *testing.T) {
 	}
 
 	tree := usersTree(t)
-	tree.Installed(name, "0", map[string]string{"CONTENTS": "obj " + goTool + " hash 1"})
+	tree.Installed(name, "0", map[string]string{contentsVar: "obj " + goTool + " hash 1"})
 	tree.File(goTool, string(program))
 
 	targets, err := usersOf(t, tree, goFamily).Targets()

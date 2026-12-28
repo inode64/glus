@@ -62,7 +62,10 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		record.problem(err)
 	}
 
-	record.addSaved(env, compilers)
+	// A -bin recipe installs what its vendor compiled, whatever compiler make.conf or the profile name for any build.
+	if !binaryRecipe(pkg) {
+		record.addSaved(env, compilers)
+	}
 
 	dependencies := record.dependencies(database, pkg)
 	record.addUses(pkg, dependencies, database.Var(pkg, neededVar))
@@ -90,21 +93,31 @@ func inspect(ctx context.Context, root *fsroot.Root, database *vdb.DB, pkg vdb.P
 		record.Problems = append(record.Problems, record.Atom+": malformed CONTENTS entries")
 	}
 
-	language := record.language()
+	record.weigh()
 
-	switch {
-	case language != "":
-		// The CC of the configuration is there for any build: no file tells that it built one of this package.
-		record.Compilers, record.Unknown = nil, record.MissingFiles > 0
-		record.add(language, "every native file is of "+language+", which another C compiler does not change")
 	// The files of most packages keep no trace of their compiler once Portage strips them.
-	case record.NativeFiles > 0 && len(record.Compilers) == 0 && !binaryRecipe(pkg):
+	if record.NativeFiles > 0 && len(record.Compilers) == 0 && !binaryRecipe(pkg) {
 		record.addDefault(env, compilers)
 	}
 
 	record.classify()
 
 	return record
+}
+
+// weigh takes away the CC of the configuration when the files tell that it built none of them: it is there for any
+// build.
+func (r *Record) weigh() {
+	language := r.language()
+
+	switch {
+	case language != "":
+		r.Compilers, r.Unknown = nil, r.MissingFiles > 0
+		r.add(language, "every native file is of "+language+", which another C compiler does not change")
+	// Only documents or fonts, for example.
+	case r.files > 0 && r.NativeFiles+r.PrebuiltFiles+r.MissingFiles+len(r.Problems) == 0:
+		r.Compilers = nil
+	}
 }
 
 // recipeLanguage is Go or Rust when the eclasses of a recipe build with their tools and with no build system of C or
@@ -281,6 +294,8 @@ func (r *Record) file(root *fsroot.Root, name string, configured bool, prebuilt 
 		return
 	}
 
+	r.files++
+
 	if prebuilt.MatchString(name) {
 		r.PrebuiltFiles++
 
@@ -334,16 +349,14 @@ func (r *Record) readFile(file io.ReaderAt, name string, configured bool) {
 	// Linker startup objects contribute .comment too; it cannot establish the package's compiler.
 	r.comments(parsed)
 
-	identified := false
+	identified := r.addProducers(parsed)
 
-	producers := r.producers(parsed)
-	for _, producer := range producers {
-		family := producerFamily(producer)
-		if family != "" {
-			r.add(family, "DW_AT_producer="+producer)
+	// FEATURES=splitdebug takes the debug information of a program to a file that repeats the headers of its sections
+	// without their content. It tells the compiler, and it is not one more program.
+	if text := parsed.Section(".text"); text != nil && text.Type == elf.SHT_NOBITS {
+		r.NativeFiles--
 
-			identified = true
-		}
+		return
 	}
 
 	if parsed.Section(".go.buildinfo") != nil {
@@ -361,6 +374,22 @@ func (r *Record) readFile(file io.ReaderAt, name string, configured bool) {
 	if !identified && !configured {
 		r.Unknown = true
 	}
+}
+
+// addProducers adds the compilers that the debug information of file names, and tells whether there is one.
+func (r *Record) addProducers(file *elf.File) bool {
+	found := false
+
+	for _, producer := range r.producers(file) {
+		family := producerFamily(producer)
+		if family != "" {
+			r.add(family, "DW_AT_producer="+producer)
+
+			found = true
+		}
+	}
+
+	return found
 }
 
 // holdsRust tells whether the constants of file name the sources of the core library of Rust. A file of debug
@@ -415,7 +444,8 @@ func readableDebug(file *elf.File) bool {
 		}
 
 		if strings.HasPrefix(section.Name, ".debug_") {
-			if section.Size > maxDebugBytes {
+			// The .debug_gdb_scripts of Rust has no content in a file of split debug information.
+			if section.Size > maxDebugBytes || section.Type == elf.SHT_NOBITS {
 				return false
 			}
 
