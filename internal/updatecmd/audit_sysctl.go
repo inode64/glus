@@ -104,12 +104,7 @@ func (a *audit) sysctl() finding {
 		"set them in /etc/sysctl.d, and run sysctl --system", problems)
 
 	if len(unread) > 0 {
-		words := strings.Join(unread, ", ") + " could not be read"
-		if result.State == stateOK {
-			return found(name, stateUnknown, result.Summary+", but "+words, asRoot, nil)
-		}
-
-		result.Summary += "; " + words
+		return incomplete(result, strings.Join(unread, ", ")+" could not be read")
 	}
 
 	return result

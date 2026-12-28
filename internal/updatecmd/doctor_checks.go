@@ -15,7 +15,6 @@ import (
 
 	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
-	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/kernels"
@@ -227,17 +226,6 @@ func lastRuns(runs []runRecord, command string) (*runRecord, *runRecord) {
 	return last, success
 }
 
-// updatedByEmerge is when emerge updated the system after last, the last glus update or nil: the zero time when it
-// did not.
-func updatedByEmerge(root *fsroot.Root, last *runRecord) (time.Time, error) {
-	updated, err := historycmd.LastUpdate(root)
-	if err != nil || last != nil && !updated.After(last.ended()) {
-		return time.Time{}, err
-	}
-
-	return updated, nil
-}
-
 // emergeUpdate tells when emerge updated the system after last, the last glus update or nil, and whether it did.
 func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
 	const name = "update"
@@ -246,12 +234,12 @@ func (d *doctor) emergeUpdate(last *runRecord) (finding, bool) {
 		return finding{}, false
 	}
 
-	updated, err := updatedByEmerge(d.root, last)
+	updated, err := historycmd.LastUpdate(d.root)
 
 	switch {
 	case err != nil && last == nil:
 		return unknown(name, err), true
-	case err != nil || updated.IsZero():
+	case err != nil || updated.IsZero() || last != nil && !updated.After(last.ended()):
 		return finding{}, false
 	}
 
