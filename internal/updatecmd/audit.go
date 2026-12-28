@@ -245,6 +245,17 @@ func tally(name, okSummary, one, many, hint string, problems []string) finding {
 	return found(name, stateAttention, cli.Plural(len(problems), one, many), hint, problems)
 }
 
+// incomplete is result when the check could not read all that it checks, as unread words: unknown, rather than ok.
+func incomplete(result finding, unread string) finding {
+	if result.State == stateOK {
+		return found(result.Name, stateUnknown, result.Summary+", but "+unread, asRoot, result.Items)
+	}
+
+	result.Summary += "; " + unread
+
+	return result
+}
+
 // misfit tells how the path name, described by info, breaks rule, or is empty when it keeps it.
 func (a *audit) misfit(name string, info fs.FileInfo, rule pathRule) string {
 	uid, gid := a.sys.owner(info)

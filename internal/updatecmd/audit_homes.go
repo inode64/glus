@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/pkgdb"
@@ -40,39 +39,64 @@ func (a *audit) homes() finding {
 
 	var problems []string
 
+	unread := 0
+
 	for _, user := range a.accounts.list {
 		if removed(user) {
 			continue
 		}
 
-		if problem := a.homeProblem(user); problem != "" {
+		problem, err := a.homeProblem(user)
+		if err != nil {
+			unread++
+		}
+
+		if problem != "" {
 			problems = append(problems, user.name+": "+problem)
 		}
 	}
 
-	return tally(name, "every account that logs in has its home, and no one else can write any home", "account",
+	result := tally(name, "every account that logs in has its home, and no one else can write any home", "account",
 		"accounts", "", problems)
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "home", "homes")+" could not be read")
+	}
+
+	return result
 }
 
-// homeProblem tells what is wrong with the home of user, or is empty.
-func (a *audit) homeProblem(user account) string {
-	login := loginShell(user.shell)
-
+// homeProblem tells what is wrong with the home of user, or is empty. A home that cannot be read, as one below a
+// directory that only its owner enters is for a user, or one on a server that is gone, is an error.
+func (a *audit) homeProblem(user account) (string, error) {
 	if user.home == "" {
-		if login {
-			return "no home"
+		if loginShell(user.shell) {
+			return "no home", nil
 		}
 
-		return ""
+		return "", nil
 	}
 
 	info, err := a.statFollowed(user.home)
+	if err != nil {
+		if !absent(err) {
+			return "", err
+		}
+
+		if loginShell(user.shell) {
+			return "its home " + user.home + " does not exist", nil
+		}
+
+		return "", nil
+	}
+
+	return a.homeMisfit(user, info), nil
+}
+
+// homeMisfit tells what is wrong with the home of user, described by info, or is empty.
+func (a *audit) homeMisfit(user account, info fs.FileInfo) string {
+	login := loginShell(user.shell)
 
 	switch {
-	case err != nil:
-		if login {
-			return "its home " + user.home + " does not exist"
-		}
 	case !info.IsDir():
 		if login {
 			return "its home " + user.home + " is not a directory"
@@ -160,7 +184,7 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 
 	switch {
 	// A home that is a file holds nothing.
-	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+	case absent(err):
 		return nil, nil
 	case err != nil:
 		return nil, err
@@ -219,7 +243,7 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 	var problems []string
 
-	count := 0
+	count, unread := 0, 0
 
 	for position, neutral := range index.Packages() {
 		var problem []string
@@ -235,9 +259,13 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 		}
 
 		if category == "acct-user" {
-			problem = a.packagedUser(portage, index, position, pkg)
+			problem, err = a.packagedUser(portage, index, position, pkg)
 		} else {
 			problem = a.packagedGroup(portage, pkg)
+		}
+
+		if err != nil {
+			unread++
 		}
 
 		count++
@@ -245,17 +273,22 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 		problems = append(problems, problem...)
 	}
 
-	return tally(name, cli.Plural(count, "account package", "account packages")+" applied as installed",
+	result := tally(name, cli.Plural(count, "account package", "account packages")+" applied as installed",
 		"problem", "problems", "emerge --oneshot the package to apply them again", problems)
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "home", "homes")+" could not be read")
+	}
+
+	return result
 }
 
 // packagedUser are the differences between the account of the acct-user package pkg, at position in index, and
-// that of the system.
-func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package) []string {
+// that of the system, with an error when its home could not be read.
+func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package) ([]string, error) {
 	env, err := portage.Environment(pkg, acctUserName, acctUserHome, acctUserShell, acctUserGroups,
 		acctUserHomeOwner, acctUserHomePerms, acctUserNoModify)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return []string{err.Error()}
+		return []string{err.Error()}, nil
 	}
 
 	name := env[acctUserName]
@@ -267,12 +300,12 @@ func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, 
 
 	switch {
 	case !found:
-		return []string{name + ": no account, though " + pkg.CPV.String() + " is installed"}
+		return []string{name + ": no account, though " + pkg.CPV.String() + " is installed"}, nil
 	case removed(user):
-		return []string{name + ": marked as removed, though " + pkg.CPV.String() + " is installed"}
+		return []string{name + ": marked as removed, though " + pkg.CPV.String() + " is installed"}, nil
 	case env[acctUserNoModify] != "":
 		// The eclass leaves such an account as it finds it.
-		return nil
+		return nil, nil
 	}
 
 	var problems []string
@@ -288,10 +321,14 @@ func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, 
 	problems = append(problems, a.packagedGroups(user, pkg, strings.Fields(env[acctUserGroups]))...)
 
 	if env[acctUserHome] == user.home && user.home != noHome && user.home != "" {
-		problems = append(problems, a.packagedHome(index, position, user, pkg, env)...)
+		var home []string
+
+		home, err = a.packagedHome(index, position, user, pkg, env)
+
+		return append(problems, home...), err
 	}
 
-	return problems
+	return problems, nil
 }
 
 // packagedGroups are the differences between the groups of user and groups, those that pkg gives it: the first is
@@ -330,16 +367,20 @@ func (a *audit) packagedGroups(user account, pkg vdb.Package, groups []string) [
 // other ones, as the services that share /var/spool/mail do.
 func (a *audit) packagedHome(index *pkgdb.Index, position int, user account, pkg vdb.Package,
 	env map[string]string,
-) []string {
+) ([]string, error) {
 	info, err := a.root.Lstat(user.home)
-	if err != nil {
+
+	switch {
+	case absent(err):
 		return []string{user.name + ": its home " + user.home + " does not exist, though " + pkg.CPV.String() +
-			" installs it"}
+			" installs it"}, nil
+	case err != nil:
+		return nil, err
 	}
 
 	owner, recorded := index.Lookup(pkgdb.Canonical(a.root, user.home))
 	if !recorded || owner.Package != position || !info.IsDir() {
-		return nil
+		return nil, nil
 	}
 
 	wantUser, wantGroup := a.homeOwner(user, env[acctUserHomeOwner])
@@ -361,11 +402,11 @@ func (a *audit) packagedHome(index *pkgdb.Index, position int, user account, pkg
 	}
 
 	if len(problems) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	return []string{user.name + ": its home " + user.home + " " + strings.Join(problems, ", ") + ", unlike " +
-		pkg.CPV.String()}
+		pkg.CPV.String()}, nil
 }
 
 // homeOwner is the user and group that own the home of user, by the "user:group" that the package sets, as the

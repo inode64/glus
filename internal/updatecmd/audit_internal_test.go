@@ -892,3 +892,109 @@ func TestAuditOnDebian(t *testing.T) {
 			"login=1:4.16.0-2+really2.41-5 installed\n")
 	assertLacks(t, got.stdout, "packaged-accounts", "removed-accounts")
 }
+
+// closedDirectory gives the directory name of the tree at root no permissions until the test ends. root enters it
+// anyway: the test is skipped then.
+func closedDirectory(t *testing.T, root, name string) {
+	t.Helper()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root enters every directory")
+	}
+
+	host := filepath.Join(root, name)
+
+	info, err := os.Stat(host)
+	if err == nil {
+		err = os.Chmod(host, 0)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		restoreErr := os.Chmod(host, info.Mode())
+		if restoreErr != nil {
+			t.Error(restoreErr)
+		}
+	})
+}
+
+// A user runs glus audit, who cannot list /etc/sudoers.d or /var/spool/cron/crontabs: sensitive-files told "ok".
+func TestSensitiveFilesAreUnknownWithADirectoryThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/etc/sudoers.d/extra", "", 0o666)
+	closedDirectory(t, tree.dir, "etc/sudoers.d")
+
+	got := fix.audit(t, "--quick")
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    sensitive-files: 11 files of the accounts, logins and root's programs "+
+			"have their owners and modes, but 1 path could not be read; run it as root\n",
+	)
+}
+
+// A user runs glus audit, who cannot read /etc/shadow: login-shells told "ok" of a system account whose password it
+// could not read.
+func TestLoginShellsAreUnknownWithoutShadow(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file(
+		passwdFile,
+		strings.Replace(auditPasswd, "/var/lib/svc:/sbin/nologin", "/var/lib/svc:/bin/bash", 1),
+		0o644,
+	)
+
+	err := os.Remove(filepath.Join(tree.dir, shadowFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := fix.audit(t, "--quick")
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    login-shells: every login shell is a program of /etc/shells, but the "+
+			"passwords of the system accounts that log in could not be read; run it as root\n",
+	)
+}
+
+// The home of an account lies below a directory that only its owner enters, or on a server that is gone: homes told
+// that it does not exist.
+func TestAHomeThatCannotBeReadIsNoMissingHome(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file(passwdFile, strings.Replace(auditPasswd, "/home/alice", "/srv/closed/alice", 1), 0o644)
+	tree.mkdir("/srv/closed/alice", 0o700)
+	closedDirectory(t, tree.dir, "srv/closed")
+
+	got := fix.audit(t, "--quick")
+	assertLacks(t, got.stdout, "does not exist")
+	assertContains(t, got.stdout, "\n  unknown    homes: every account that logs in has its home, and no one else can "+
+		"write any home, but 1 home could not be read; run it as root\n")
+}
+
+// The home of the account of an acct-user package lies below a directory that cannot be entered: packaged-accounts
+// told that it does not exist, and to install the package again.
+func TestAPackagedHomeThatCannotBeReadIsNoMissingHome(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	closedDirectory(t, tree.dir, "var/lib")
+
+	got := fix.audit(t, "--quick")
+	assertLacks(t, got.stdout, "does not exist")
+	assertContains(
+		t,
+		got.stdout,
+		"\n  unknown    packaged-accounts: 2 account packages applied as installed, but 1 home "+
+			"could not be read; run it as root\n",
+	)
+}

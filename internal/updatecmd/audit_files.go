@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/inode64/glus/internal/cli"
 )
@@ -190,12 +191,21 @@ func (a *audit) layoutMode(dir layoutDir, name string, info fs.FileInfo) string 
 func (a *audit) sensitiveFiles() finding {
 	var problems []string
 
-	count := 0
+	count, unread := 0, 0
 
 	for _, sensitive := range sensitivePaths() {
-		for _, name := range a.matches(sensitive.pattern) {
-			problem, checked := a.sensitiveProblem(sensitive, name)
-			if checked {
+		names, err := a.matches(sensitive.pattern)
+		if err != nil {
+			unread++
+		}
+
+		for _, name := range names {
+			problem, checked, err := a.sensitiveProblem(sensitive, name)
+
+			switch {
+			case err != nil:
+				unread++
+			case checked:
 				count++
 			}
 
@@ -205,16 +215,28 @@ func (a *audit) sensitiveFiles() finding {
 		}
 	}
 
-	return tally("sensitive-files", cli.Plural(count, "file", "files")+" of the accounts, logins and root's programs "+
-		"have their owners and modes", "file", "files", "", problems)
+	result := tally("sensitive-files", cli.Plural(count, "file", "files")+" of the accounts, logins and root's "+
+		"programs have their owners and modes", "file", "files", "", problems)
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "path", "paths")+" could not be read")
+	}
+
+	return result
 }
 
 // sensitiveProblem tells how name, a path of sensitive, breaks its rule, and whether it checked it: a link, or
-// nothing, is no file of its own, and the files that a link points to have their own rules.
-func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, bool) {
+// nothing, is no file of its own, and the files that a link points to have their own rules. One that cannot be read
+// is an error.
+func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, bool, error) {
 	info, err := a.root.Lstat(name)
-	if err != nil || info.Mode()&fs.ModeSymlink != 0 {
-		return "", false
+
+	switch {
+	case absent(err):
+		return "", false, nil
+	case err != nil:
+		return "", false, err
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "", false, nil
 	}
 
 	rule := pathRule{owners: nil, groups: sensitive.groups, forbidden: sensitive.rule}
@@ -225,20 +247,29 @@ func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, 
 		}
 	}
 
-	return a.misfit(name, info, rule), true
+	return a.misfit(name, info, rule), true, nil
+}
+
+// absent tells whether err is that of a path that does not exist, or that lies below a file, which holds nothing.
+func absent(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
 // matches are the paths of pattern: the path itself, or when its last name is a pattern of path.Match, the names of
-// its directory that it matches.
-func (a *audit) matches(pattern string) []string {
+// its directory that it matches. A directory that cannot be read is an error.
+func (a *audit) matches(pattern string) ([]string, error) {
 	dir, base := path.Split(pattern)
 	if !strings.ContainsAny(base, "*?[") {
-		return []string{pattern}
+		return []string{pattern}, nil
 	}
 
 	entries, err := a.root.ReadDir(dir)
-	if err != nil {
-		return nil
+
+	switch {
+	case absent(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
 	}
 
 	var names []string
@@ -250,7 +281,7 @@ func (a *audit) matches(pattern string) []string {
 		}
 	}
 
-	return names
+	return names, nil
 }
 
 // preload tells the libraries of /etc/ld.so.preload, which every program loads, as a rootkit hides itself.

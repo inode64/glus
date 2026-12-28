@@ -624,6 +624,8 @@ func (a *audit) loginShells() finding {
 		problems = append(problems, a.accounts.shellsErr.Error())
 	}
 
+	unread := false
+
 	for _, user := range a.accounts.list {
 		if removed(user) || !loginShell(user.shell) {
 			continue
@@ -637,13 +639,35 @@ func (a *audit) loginShells() finding {
 			problems = append(problems, user.name+": its shell "+shell+" is not in /etc/shells")
 		}
 
-		password, known := a.accounts.password(user)
-		if known && unlocked(password) && user.uid != superuser && user.uid < a.accounts.uidMin {
-			problems = append(problems, user.name+": a system account with a login shell and an unlocked password")
+		problem, known := a.systemLogin(user)
+		if problem != "" {
+			problems = append(problems, problem)
 		}
+
+		unread = unread || !known
 	}
 
-	return tally(name, "every login shell is a program of /etc/shells", "problem", "problems", "", problems)
+	result := tally(name, "every login shell is a program of /etc/shells", "problem", "problems", "", problems)
+	if unread {
+		return incomplete(result, "the passwords of the system accounts that log in could not be read")
+	}
+
+	return result
+}
+
+// systemLogin tells that user, who has a login shell, is a system account that logs in with a password, or is empty,
+// and whether its password could be read.
+func (a *audit) systemLogin(user account) (string, bool) {
+	if user.uid == superuser || user.uid >= a.accounts.uidMin {
+		return "", true
+	}
+
+	password, known := a.accounts.password(user)
+	if known && unlocked(password) {
+		return user.name + ": a system account with a login shell and an unlocked password", true
+	}
+
+	return "", known
 }
 
 // runnable tells whether name is a file that its owner can run, its links followed within the system.
