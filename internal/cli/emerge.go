@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -86,7 +87,7 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 		return status
 	}
 
-	program, err := exec.LookPath(e.Program)
+	cmd, err := Program(ctx, e.Program, args...)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -96,12 +97,8 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 		env = os.Environ()
 	}
 
-	cmd := exec.CommandContext(ctx, program, args...) //nolint:gosec // emerge, as PATH finds it.
 	cmd.Env = slices.Concat(env, environ)
 	cmd.Stdout, cmd.Stderr = e.Stdout, e.Stderr
-	// emerge gets a signal of the terminal or of glus update itself, which ends its process group; a cancellation
-	// that reaches glus alone passes on to it as the SIGTERM that lets it clean up.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 
 	err = cmd.Run()
 
@@ -115,6 +112,21 @@ func (e *Emerge) Run(ctx context.Context, environ, options, action, targets []st
 	}
 
 	return ExitOK
+}
+
+// Program is the command that runs a program of the system, as PATH finds it, or a fake of the tests. The program gets
+// a signal of the terminal or of glus update itself, which ends its process group; a cancellation that reaches glus
+// alone passes on to it as the SIGTERM that lets it clean up.
+func Program(ctx context.Context, name string, args ...string) (*exec.Cmd, error) {
+	found, err := exec.LookPath(name)
+	if err != nil {
+		return nil, fmt.Errorf("find %s: %w", name, err)
+	}
+
+	cmd := exec.CommandContext(ctx, found, args...) //nolint:gosec // A program of the system, as PATH finds it.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+
+	return cmd, nil
 }
 
 func (e *Emerge) fail(err error) int {

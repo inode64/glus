@@ -9,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
@@ -36,7 +37,7 @@ func (s *system) takeOpenVPN(ctx context.Context, item *service) (string, error)
 	dir := cmp.Or(value("VPNDIR"), vpnDir)
 	file := path.Join(dir, instance+".conf")
 
-	content, err := s.root.ReadFileLimit(file, unitLimit)
+	content, err := s.root.ReadFileLimit(file, unitfile.Limit)
 	if err != nil {
 		return "", unitError("reads " + file + ", which glus cannot")
 	}
@@ -44,13 +45,14 @@ func (s *system) takeOpenVPN(ctx context.Context, item *service) (string, error)
 	options := openVPNOptions(string(content))
 	client := options["remote"] && cmp.Or(value("DETECT_CLIENT"), "yes") == "yes"
 
-	name := openVPN + "-server@" + instance + serviceSuffix
+	name := openVPN + "-server@" + instance + unitfile.ServiceSuffix
 	if client {
-		name = openVPN + "-client@" + instance + serviceSuffix
+		name = openVPN + "-client@" + instance + unitfile.ServiceSuffix
 	}
 
-	used, found := findUnit(s.root, name)
-	if !found || !unitName.MatchString(name) || !strings.Contains(unitText(s.root, used.file), "\nType=notify\n") {
+	used, found := unitfile.Find(s.root, name)
+	if !found || !unitfile.Name.MatchString(name) ||
+		!strings.Contains(unitfile.Text(s.root, used.File), "\nType=notify\n") {
 		return "", nil
 	}
 
@@ -70,10 +72,10 @@ func (s *system) takeOpenVPN(ctx context.Context, item *service) (string, error)
 		}
 	}
 
-	item.units = []unit{used}
+	item.units = []unitfile.Unit{used}
 	item.start = []string{
-		"WorkingDirectory=" + specifiers(dir), "ExecStart=",
-		"ExecStart=" + commandLine(openVPNArguments(dir, file, value("PEER_DNS"), client, options)),
+		"WorkingDirectory=" + unitfile.Specifiers(dir), "ExecStart=",
+		"ExecStart=" + unitfile.CommandLine(openVPNArguments(dir, file, value("PEER_DNS"), client, options)),
 	}
 	s.settle(item)
 

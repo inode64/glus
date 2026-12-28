@@ -2,18 +2,15 @@ package rc2systemdcmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
-	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/internal/migration"
 )
 
 const (
@@ -56,7 +53,7 @@ func (c *conversion) run(ctx context.Context) int {
 
 	err = c.write(first)
 	if err == nil && first.profile.to != "" {
-		err = c.relink(first.profile.link, first.profile.target)
+		err = migration.Relink(c.root, first.profile.link, first.profile.target)
 	}
 
 	if err != nil {
@@ -95,17 +92,17 @@ func (c *conversion) finish(ctx context.Context) int {
 		return max(fail(c.stderr, err, exitBlocked), cli.Write(c.stdout, unreadyText, cli.ExitOK))
 	}
 
-	left := slices.Concat(last.blockers, remarks(
-		remark{text: "Services still without a unit", items: last.awaited},
+	left := slices.Concat(last.blockers, migration.Remarks(
+		migration.Remark{Text: "Services still without a unit", Items: last.awaited},
 	))
 
 	_, err = c.root.Stat(systemdProgram)
 	if err != nil {
-		left = append(left, remark{text: "systemd is not installed", items: []string{systemdProgram}})
+		left = append(left, migration.Remark{Text: "systemd is not installed", Items: []string{systemdProgram}})
 	}
 
 	if len(left) > 0 {
-		text := strings.Join(remarkLines("In the way: ", left), "\n") + "\n"
+		text := strings.Join(migration.Lines("In the way: ", left), "\n") + "\n"
 
 		return cli.Write(c.stdout, text+unreadyText, exitBlocked)
 	}
@@ -137,15 +134,15 @@ func (c *conversion) plan(ctx context.Context) (*plan, error) {
 // write writes the settings of the plan and enables its units.
 func (c *conversion) write(todo *plan) error {
 	for _, item := range todo.settings {
-		err := c.makeDir(path.Dir(item.name))
+		err := migration.MakeDir(c.root, path.Dir(item.name))
 		if err != nil {
 			return err
 		}
 
 		if item.target != "" {
-			err = c.relink(item.name, item.target)
+			err = migration.Relink(c.root, item.name, item.target)
 		} else {
-			err = c.writeFile(item)
+			err = migration.WriteFile(c.root, item.name, item.content, item.like)
 		}
 
 		if err != nil {
@@ -154,95 +151,14 @@ func (c *conversion) write(todo *plan) error {
 	}
 
 	for _, item := range todo.links {
-		err := c.makeDir(path.Dir(item.name))
+		err := migration.MakeDir(c.root, path.Dir(item.Name))
 		if err == nil {
-			err = c.relink(item.name, item.target)
+			err = migration.Relink(c.root, item.Name, item.Target)
 		}
 
 		if err != nil {
 			return err
 		}
-	}
-
-	return nil
-}
-
-// writeFile writes the content of the setting.
-func (c *conversion) writeFile(item setting) error {
-	host := c.root.Host(c.fileOf(item.name))
-	if item.like == "" {
-		return atomicfile.Replace(host, []byte(item.content))
-	}
-
-	like, err := c.root.Stat(item.like)
-	if err != nil {
-		return err
-	}
-
-	return atomicfile.Write(host, []byte(item.content), like)
-}
-
-// fileOf is the file that a setting called name is written to: where a link leads, such as one into a repository of
-// the configuration, or name itself when that is no file, as the /dev/null that masks a unit.
-func (c *conversion) fileOf(name string) string {
-	target, err := c.root.Realpath(name)
-	if err != nil {
-		return name
-	}
-
-	info, err := c.root.Lstat(target)
-	if err != nil || !info.Mode().IsRegular() {
-		return name
-	}
-
-	return target
-}
-
-// makeDir makes the directory name and those above it that are missing, each with the mode of the one that holds
-// it, which everyone reads below /etc.
-func (c *conversion) makeDir(name string) error {
-	_, err := c.root.Stat(name)
-	if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	err = c.makeDir(path.Dir(name))
-	if err != nil {
-		return err
-	}
-
-	above, err := c.root.Stat(path.Dir(name))
-	if err != nil {
-		return err
-	}
-
-	err = os.Mkdir(c.root.Host(name), modeOf(above))
-	if err != nil {
-		return fmt.Errorf("make the directory of a unit: %w", err)
-	}
-
-	return nil
-}
-
-// relink makes name a link to target in one step, so that a link that is there never goes missing.
-func (c *conversion) relink(name, target string) error {
-	host := c.root.Host(name)
-	temporary := host + ".glus-new"
-
-	// A run that was cut short may have left it.
-	err := os.Remove(temporary)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("link %s: %w", name, err)
-	}
-
-	err = os.Symlink(target, temporary)
-	if err != nil {
-		return fmt.Errorf("link %s: %w", name, err)
-	}
-
-	err = os.Rename(temporary, host)
-	if err != nil {
-		return errors.Join(fmt.Errorf("link %s: %w", name, err), os.Remove(temporary))
 	}
 
 	return nil

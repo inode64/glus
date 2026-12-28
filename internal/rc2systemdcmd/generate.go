@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
@@ -24,8 +25,6 @@ const (
 )
 
 var (
-	// plainWord matches a word that needs no quotes in a command line of systemd, once its "%" are doubled.
-	plainWord = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 	// octal matches the only form of a umask that systemd reads.
 	octal = regexp.MustCompile(`^[0-7]{1,4}$`)
 	// variableValue matches the value of a variable, in a unit or in the file of its variables.
@@ -39,13 +38,13 @@ func (e unitError) Error() string { return string(e) }
 
 // generate gives the service the unit that glus writes from its script, or tells why it cannot.
 func (s *system) generate(ctx context.Context, item *service) error {
-	name := item.name + serviceSuffix
-	if !unitName.MatchString(name) {
+	name := item.name + unitfile.ServiceSuffix
+	if !unitfile.Name.MatchString(name) {
 		return unitError("has a name that no unit can have")
 	}
 
-	_, target := unitFile(s.root, name)
-	if target == masked {
+	_, target := unitfile.File(s.root, name)
+	if target == unitfile.Masked {
 		return unitError("has the name of a masked unit")
 	}
 
@@ -60,7 +59,7 @@ func (s *system) generate(ctx context.Context, item *service) error {
 	}
 
 	item.daemon, item.kind = daemon, converted
-	item.units = []unit{{name: name, file: path.Join(initsys.Units, name)}}
+	item.units = []unitfile.Unit{{Name: name, File: path.Join(initsys.Units, name)}}
 
 	return nil
 }
@@ -80,7 +79,7 @@ func (s *system) generated() ([]setting, error) {
 			return list, err
 		}
 
-		script, file := path.Join(initsys.Scripts, item.name), item.units[0].file
+		script, file := path.Join(initsys.Scripts, item.name), item.units[0].File
 
 		variables, secret := variableLines(item.daemon, file, script)
 		list = append(list, secret...)
@@ -91,7 +90,7 @@ func (s *system) generated() ([]setting, error) {
 				[]string{
 					written + ", from " + script + ". Without this line, glus leaves the file as it is.",
 					"[Unit]",
-					"Description=" + specifiers(cmp.Or(item.daemon.Description, item.name)),
+					"Description=" + unitfile.Specifiers(cmp.Or(item.daemon.Description, item.name)),
 				},
 				item.order, restartLimits(item.daemon), []string{"", "[Service]"}, lines, variables,
 				[]string{"", "[Install]", "WantedBy=" + multiUser},
@@ -99,7 +98,10 @@ func (s *system) generated() ([]setting, error) {
 		})
 	}
 
-	return slices.DeleteFunc(list, func(item setting) bool { return unitText(s.root, item.name) == item.content }), nil
+	return slices.DeleteFunc(
+		list,
+		func(item setting) bool { return unitfile.Text(s.root, item.name) == item.content },
+	), nil
 }
 
 // variableLines give the variables of the daemon to the unit of file, with the file to write when not everyone may
@@ -107,14 +109,14 @@ func (s *system) generated() ([]setting, error) {
 func variableLines(daemon *openrc.Daemon, file, source string) ([]string, []setting) {
 	if daemon.Private != "" && len(daemon.Environment) > 0 {
 		return []string{"EnvironmentFile=" + file + envSuffix}, []setting{{
-			name: file + envSuffix, content: variableFile(daemon.Environment), target: "",
+			name: file + envSuffix, content: unitfile.Variables(daemon.Environment), target: "",
 			from: "the variables that " + source + " exports", like: daemon.Private,
 		}}
 	}
 
 	lines := make([]string, 0, len(daemon.Environment))
 	for _, name := range sortedKeys(daemon.Environment) {
-		lines = append(lines, "Environment="+quoted(name+"="+daemon.Environment[name]))
+		lines = append(lines, "Environment="+unitfile.Quoted(name+"="+daemon.Environment[name]))
 	}
 
 	return lines, nil
@@ -145,7 +147,7 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 	lines := []string{"Type=" + startType(daemon)}
 
 	if _, made := options["make-pidfile"]; daemon.Forks && !made && options["pidfile"] != "" {
-		lines = append(lines, "PIDFile="+specifiers(options["pidfile"]))
+		lines = append(lines, "PIDFile="+unitfile.Specifiers(options["pidfile"]))
 	}
 
 	lines = slices.Concat(lines, given([][2]string{
@@ -157,9 +159,9 @@ func daemonLines(daemon *openrc.Daemon) ([]string, error) {
 	}
 
 	return slices.Concat(lines, directoryLines(daemon), given([][2]string{
-		{"StandardInput=file:", specifiers(options["stdin"])},
-		{"StandardOutput=append:", specifiers(options["stdout"])},
-		{"StandardError=append:", specifiers(options["stderr"])},
+		{"StandardInput=file:", unitfile.Specifiers(options["stdin"])},
+		{"StandardOutput=append:", unitfile.Specifiers(options["stdout"])},
+		{"StandardError=append:", unitfile.Specifiers(options["stderr"])},
 	}), commandLines(daemon, user), stopLines(options)), nil
 }
 
@@ -225,7 +227,7 @@ func directoryLines(daemon *openrc.Daemon) []string {
 		optional = "-"
 	}
 
-	return []string{"WorkingDirectory=" + optional + specifiers(dir)}
+	return []string{"WorkingDirectory=" + optional + unitfile.Specifiers(dir)}
 }
 
 // commandLines are the commands of the service: as root what goes before the daemon, and the daemon as user.
@@ -242,14 +244,14 @@ func commandLines(daemon *openrc.Daemon, user string) []string {
 			prefix += "+"
 		}
 
-		lines = append(lines, "ExecStartPre="+prefix+commandLine(item.Args))
+		lines = append(lines, "ExecStartPre="+prefix+unitfile.CommandLine(item.Args))
 	}
 
-	lines = append(lines, "ExecStart="+commandLine(daemon.Command))
+	lines = append(lines, "ExecStart="+unitfile.CommandLine(daemon.Command))
 
 	if daemon.Reload != "" {
 		for _, check := range daemon.Checks {
-			lines = append(lines, "ExecReload="+commandLine(check))
+			lines = append(lines, "ExecReload="+unitfile.CommandLine(check))
 		}
 
 		lines = append(lines, "ExecReload=/bin/kill -"+strings.TrimPrefix(daemon.Reload, "SIG")+" $MAINPID")
@@ -363,42 +365,4 @@ func limitLines(limits [][2]string) ([]string, error) {
 	}
 
 	return lines, nil
-}
-
-// variableFile holds the variables as EnvironmentFile= reads them.
-func variableFile(variables map[string]string) string {
-	escape := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`")
-
-	lines := make([]string, 0, len(variables))
-	for _, name := range sortedKeys(variables) {
-		lines = append(lines, name+`="`+escape.Replace(variables[name])+"\"\n")
-	}
-
-	return strings.Join(lines, "")
-}
-
-// commandLine is the command line that gives systemd args as they are.
-func commandLine(args []string) string {
-	words := make([]string, 0, len(args))
-	for _, word := range args {
-		if plainWord.MatchString(word) {
-			words = append(words, specifiers(word))
-		} else {
-			words = append(words, quoted(strings.ReplaceAll(word, "$", "$$")))
-		}
-	}
-
-	return strings.Join(words, " ")
-}
-
-// quoted is text in the double quotes of systemd.
-func quoted(text string) string {
-	return `"` + strings.NewReplacer(
-		`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`, "\r", `\r`, "%", "%%",
-	).Replace(text) + `"`
-}
-
-// specifiers is text without anything that systemd would replace.
-func specifiers(text string) string {
-	return strings.ReplaceAll(text, "%", "%%")
 }

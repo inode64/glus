@@ -3,6 +3,8 @@ package rc2systemdcmd
 import (
 	"path"
 	"strings"
+
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
@@ -17,13 +19,13 @@ const (
 func (s *system) takeDCC(item *service) bool {
 	settings := map[string]string{}
 
-	for line := range strings.Lines(unitText(s.root, dccSettings)) {
+	for line := range strings.Lines(unitfile.Text(s.root, dccSettings)) {
 		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 		settings[name] = value
 	}
 
 	program := path.Join(settings["DCC_LIBEXEC"], "start-dccifd")
-	used, found := findUnit(s.root, "dccifd.service")
+	used, found := unitfile.Find(s.root, "dccifd.service")
 
 	_, err := s.root.Stat(program)
 	if err != nil || !found || settings["DCCIFD_ENABLE"] != "on" || settings["DCCD_ENABLE"] == "on" ||
@@ -31,9 +33,9 @@ func (s *system) takeDCC(item *service) bool {
 		return false
 	}
 
-	item.units = []unit{used}
+	item.units = []unitfile.Unit{used}
 	// The program asks who runs it, which systemd does not tell to a service of root.
-	item.start = []string{"Environment=USER=root", "ExecStart=", "ExecStart=" + commandLine([]string{program})}
+	item.start = []string{"Environment=USER=root", "ExecStart=", "ExecStart=" + unitfile.CommandLine([]string{program})}
 	s.settle(item)
 
 	return true

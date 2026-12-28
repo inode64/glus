@@ -18,6 +18,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const command = "glus rc2systemd"
@@ -122,7 +123,7 @@ func (o *options) addUnit(value string) error {
 	names := strings.Split(list, ",")
 
 	if !found || !serviceName(service) ||
-		slices.ContainsFunc(names, func(name string) bool { return !unitName.MatchString(name) }) {
+		slices.ContainsFunc(names, func(name string) bool { return !unitfile.Name.MatchString(name) }) {
 		return errUnit
 	}
 

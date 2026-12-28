@@ -127,7 +127,7 @@ func (s *system) orderLines(key, name string) []string {
 		return nil
 	}
 
-	unit := s.items[index].units[0].name
+	unit := s.items[index].units[0].Name
 
 	switch key {
 	case needKey:

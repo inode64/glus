@@ -12,6 +12,7 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 const (
@@ -24,6 +25,8 @@ const (
 	// netPrefix begins the services of netifrc, one per interface, and loopback is that of lo.
 	netPrefix = "net."
 	loopback  = "net.lo"
+	// multiUser is the target of a system that has started.
+	multiUser = "multi-user.target"
 	nutTarget = "nut.target"
 	samba     = "samba"
 	phpFPM    = "php-fpm"
@@ -73,7 +76,7 @@ type service struct {
 	order, lost []string
 	// start are the settings of [Service] that make its unit start its daemon as its script does.
 	start []string
-	units []unit
+	units []unitfile.Unit
 	kind  kind
 }
 
@@ -226,11 +229,11 @@ func unitNames(root *fsroot.Root, name, script string) [][]string {
 		names = append(names, other)
 	}
 
-	names = append(names, []string{name + serviceSuffix})
+	names = append(names, []string{name + unitfile.ServiceSuffix})
 
 	// The name of a pool of its own, as php8.4_shop, does not end with the version, and no unit is for it.
 	if version := phpVersion.FindString(name); script == phpFPM && version != "" {
-		names = append(names, []string{"php-fpm@" + version + serviceSuffix})
+		names = append(names, []string{"php-fpm@" + version + unitfile.ServiceSuffix})
 	}
 
 	// With no dot in SVCNAME, ${SVCNAME#*.} in the go2rtc script leaves the whole name.
@@ -259,12 +262,12 @@ func unitNames(root *fsroot.Root, name, script string) [][]string {
 // instanceOf is the unit of instance by the template of prefix. The template tells whether it takes the instance as
 // written, with %i, or with the escapes of systemd undone, with %I.
 func instanceOf(root *fsroot.Root, prefix, instance string) string {
-	template, found := findUnit(root, prefix+"@"+serviceSuffix)
-	if found && usesUnescapedInstance(unitText(root, template.file)) {
-		instance = escaped(instance)
+	template, found := unitfile.Find(root, prefix+"@"+unitfile.ServiceSuffix)
+	if found && usesUnescapedInstance(unitfile.Text(root, template.File)) {
+		instance = unitfile.Escaped(instance)
 	}
 
-	return prefix + "@" + instance + serviceSuffix
+	return prefix + "@" + instance + unitfile.ServiceSuffix
 }
 
 // A description may show %I even when the program opens a file named with %i. Escaping a dash in that case
@@ -286,10 +289,10 @@ func usesUnescapedInstance(text string) bool {
 // gettyUnit is the unit that offers a login on terminal, as tty2 or ttyS0.
 func gettyUnit(terminal string) string {
 	if virtualTerminal.MatchString(terminal) {
-		return "getty@" + terminal + serviceSuffix
+		return "getty@" + terminal + unitfile.ServiceSuffix
 	}
 
-	return "serial-getty@" + escaped(terminal) + serviceSuffix
+	return "serial-getty@" + unitfile.Escaped(terminal) + unitfile.ServiceSuffix
 }
 
 // resolve tells what becomes of the service: its units, or why it has none.
@@ -320,7 +323,7 @@ func (s *system) resolve(ctx context.Context, name, neededBy string) service {
 	case len(given) > 0:
 		s.takeGiven(&item, given)
 	case name == localService && len(localScripts(s.root)) > 0:
-		item.kind, item.units = converted, []unit{{name: localUnit, file: path.Join(initsys.Units, localUnit)}}
+		item.kind, item.units = converted, []unitfile.Unit{{Name: localUnit, File: path.Join(initsys.Units, localUnit)}}
 	case name == localService, isNative(name, item.owner), name == loopback && !s.loopbackSettings():
 		item.kind = native
 	default:
@@ -363,7 +366,7 @@ func (s *system) match(ctx context.Context, item *service) {
 			continue
 		}
 
-		if strings.HasPrefix(unitText(s.root, units[0].file), written) && s.generate(ctx, item) == nil {
+		if strings.HasPrefix(unitfile.Text(s.root, units[0].File), written) && s.generate(ctx, item) == nil {
 			return
 		}
 
@@ -407,11 +410,11 @@ func (s *system) sambaUnits(ctx context.Context, name string) [][]string {
 }
 
 // findUnits are the units called names, or the name of the first one that the system lacks.
-func findUnits(root *fsroot.Root, names []string) ([]unit, string) {
-	units := make([]unit, 0, len(names))
+func findUnits(root *fsroot.Root, names []string) ([]unitfile.Unit, string) {
+	units := make([]unitfile.Unit, 0, len(names))
 
 	for _, name := range names {
-		found, exists := findUnit(root, name)
+		found, exists := unitfile.Find(root, name)
 		if !exists {
 			return nil, name
 		}
@@ -425,13 +428,13 @@ func findUnits(root *fsroot.Root, names []string) ([]unit, string) {
 // lacksProgram is the first program that the units start and that is missing: some packages install a unit without the
 // script that it runs. A unit in the directory of the administrator is left as it is, since glus would write its own
 // in its place.
-func (s *system) lacksProgram(units []unit) string {
+func (s *system) lacksProgram(units []unitfile.Unit) string {
 	for _, used := range units {
-		if path.Dir(used.file) == initsys.Units {
+		if path.Dir(used.File) == initsys.Units {
 			continue
 		}
 
-		for _, program := range programs(s.textOf([]unit{used})) {
+		for _, program := range programs(s.textOf([]unitfile.Unit{used})) {
 			_, err := s.root.Stat(program)
 			if errors.Is(err, fs.ErrNotExist) {
 				return program
@@ -467,8 +470,8 @@ func (s *system) settle(item *service) {
 	item.kind = onDemand
 
 	for _, found := range item.units {
-		install := readInstall(unitText(s.root, found.file), "")
-		if install.installs() {
+		install := unitfile.ReadInstall(unitfile.Text(s.root, found.File), "")
+		if install.Installs() {
 			item.kind = converted
 		}
 	}
@@ -501,5 +504,5 @@ func localScripts(root *fsroot.Root) []string {
 
 // confText is the file of /etc/conf.d called name, or empty.
 func confText(root *fsroot.Root, name string) string {
-	return unitText(root, path.Join(initsys.Settings, name))
+	return unitfile.Text(root, path.Join(initsys.Settings, name))
 }

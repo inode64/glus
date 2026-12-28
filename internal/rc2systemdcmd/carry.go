@@ -9,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/openrc"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 // ownDropIn is the drop-in that glus writes for a unit of a package.
@@ -36,8 +37,8 @@ func (s *system) readSettings(ctx context.Context) {
 // serviceUnit is the unit of the service that starts its daemon or runs its commands, or empty.
 func (i *service) serviceUnit() string {
 	for _, used := range i.units {
-		if strings.HasSuffix(used.name, serviceSuffix) {
-			return used.name
+		if strings.HasSuffix(used.Name, unitfile.ServiceSuffix) {
+			return used.Name
 		}
 	}
 
@@ -79,7 +80,10 @@ func (s *system) carried() ([]setting, error) {
 		})
 	}
 
-	return slices.DeleteFunc(list, func(item setting) bool { return unitText(s.root, item.name) == item.content }), nil
+	return slices.DeleteFunc(
+		list,
+		func(item setting) bool { return unitfile.Text(s.root, item.name) == item.content },
+	), nil
 }
 
 // given are the limits, the priorities and the variables that the settings of the service give to its drop-in, with
@@ -143,7 +147,7 @@ func (s *system) unread(item *service, file string) []string {
 
 	var names []string
 
-	for _, match := range assigned.FindAllStringSubmatch(unitText(s.root, file), -1) {
+	for _, match := range assigned.FindAllStringSubmatch(unitfile.Text(s.root, file), -1) {
 		if item.settings.Variables[match[1]] != "" && !ofOpenRC.MatchString(match[1]) {
 			names = append(names, match[1])
 		}

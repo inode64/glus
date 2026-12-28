@@ -15,6 +15,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -152,7 +153,7 @@ func (f *fixture) run(t *testing.T) (int, string, string) {
 func (f *fixture) read(t *testing.T, name string) string {
 	t.Helper()
 
-	return unitText(f.tree.Root(), name)
+	return unitfile.Text(f.tree.Root(), name)
 }
 
 // snapshot is every path of the tree with its content or its target.
@@ -172,7 +173,7 @@ func (f *fixture) snapshot(t *testing.T) string {
 
 		target, err := root.Readlink(file)
 		if err != nil {
-			target = unitText(root, file)
+			target = unitfile.Text(root, file)
 		}
 
 		lines = append(lines, file+": "+target)
@@ -350,7 +351,7 @@ func TestServicesWithoutUnitAreInTheWay(t *testing.T) {
 		"a unit of --unit that is masked": {
 			change: func(t *testing.T, fix *fixture) {
 				t.Helper()
-				vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/ssh.service", masked)
+				vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/ssh.service", unitfile.Masked)
 				fix.opts.units["sshd"] = []string{"ssh.service"}
 			},
 			want: "\n  sshd: --unit names ssh.service, which does not exist or is masked\n",

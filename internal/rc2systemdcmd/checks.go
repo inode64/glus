@@ -14,6 +14,8 @@ import (
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/internal/migration"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/config"
@@ -41,17 +43,6 @@ func tagLinks() map[string]string {
 	}
 }
 
-// remark is something to tell, with what it is about.
-type remark struct {
-	text  string
-	items []string
-}
-
-// remarks are the remarks of list that are about something.
-func remarks(list ...remark) []remark {
-	return slices.DeleteFunc(list, func(item remark) bool { return len(item.items) == 0 })
-}
-
 // profileChange is the change of the profile to its variant for systemd: the link that selects it and its new
 // target. It is empty when the profile is one of systemd already.
 type profileChange struct {
@@ -59,10 +50,10 @@ type profileChange struct {
 }
 
 // profile finds the variant for systemd of the profile, or tells why it cannot be selected.
-func (s *system) profile() (profileChange, []remark) {
+func (s *system) profile() (profileChange, []migration.Remark) {
 	dir, err := config.ProfileDir(s.root)
 	if err != nil {
-		return profileChange{}, []remark{{text: "The profile cannot be read", items: []string{err.Error()}}}
+		return profileChange{}, []migration.Remark{{Text: "The profile cannot be read", Items: []string{err.Error()}}}
 	}
 
 	name := config.ProfileName(dir)
@@ -71,10 +62,10 @@ func (s *system) profile() (profileChange, []remark) {
 	}
 
 	if !isDir(s.root, path.Join(dir, systemdFlag)) {
-		return profileChange{}, []remark{
+		return profileChange{}, []migration.Remark{
 			{
-				text:  "The profile has no variant for systemd: select another one with eselect profile",
-				items: []string{name},
+				Text:  "The profile has no variant for systemd: select another one with eselect profile",
+				Items: []string{name},
 			},
 		}
 	}
@@ -88,8 +79,8 @@ func (s *system) profile() (profileChange, []remark) {
 		}
 	}
 
-	return profileChange{}, []remark{{
-		text: "make.profile is no link: add the profile of systemd to its parents", items: []string{dir},
+	return profileChange{}, []migration.Remark{{
+		Text: "make.profile is no link: add the profile of systemd to its parents", Items: []string{dir},
 	}}
 }
 
@@ -110,25 +101,25 @@ func (s *system) flags() ([]string, []string) {
 }
 
 // kernel tells what the running kernel lacks for systemd: what it needs, and what it recommends.
-func (s *system) kernel() ([]remark, []remark) {
+func (s *system) kernel() ([]migration.Remark, []migration.Remark) {
 	release := kernels.Running(s.root)
 	if release == "" || distro.Container(s.root) {
 		return nil, nil
 	}
 
 	if kernels.CompareVersions(release, oldestKernel) < 0 {
-		return []remark{
+		return []migration.Remark{
 			{
-				text:  "The kernel is older than " + oldestKernel + ", the oldest that systemd supports",
-				items: []string{release},
+				Text:  "The kernel is older than " + oldestKernel + ", the oldest that systemd supports",
+				Items: []string{release},
 			},
 		}, nil
 	}
 
 	options := kernelOptions(s.root, release)
 	if len(options) == 0 {
-		return nil, []remark{
-			{text: "The configuration of the kernel was not found, and is not checked", items: []string{release}},
+		return nil, []migration.Remark{
+			{Text: "The configuration of the kernel was not found, and is not checked", Items: []string{release}},
 		}
 	}
 
@@ -136,9 +127,9 @@ func (s *system) kernel() ([]remark, []remark) {
 		return slices.DeleteFunc(names, func(name string) bool { return options[name] })
 	}
 
-	return remarks(remark{
-			text: "The kernel " + release + " lacks options that systemd needs",
-			items: lacks(
+	return migration.Remarks(migration.Remark{
+			Text: "The kernel " + release + " lacks options that systemd needs",
+			Items: lacks(
 				"CGROUPS",
 				"DEVTMPFS",
 				"EPOLL",
@@ -152,9 +143,9 @@ func (s *system) kernel() ([]remark, []remark) {
 				"TIMERFD",
 				"UNIX",
 			),
-		}), remarks(remark{
-			text: "The kernel " + release + " lacks options that systemd recommends",
-			items: lacks(
+		}), migration.Remarks(migration.Remark{
+			Text: "The kernel " + release + " lacks options that systemd recommends",
+			Items: lacks(
 				"AUTOFS_FS",
 				"BLK_DEV_BSG",
 				"CGROUP_BPF",
@@ -220,7 +211,7 @@ func uncompressed(content []byte) ([]byte, error) {
 // mounts tells the file systems that fstab mounts when the system starts and whose devices systemd would wait for
 // in vain: it would then start in the emergency mode, without the network. OpenRC only tells that they failed.
 // Those with nofail do not stop the start.
-func (s *system) mounts() ([]remark, []remark) {
+func (s *system) mounts() ([]migration.Remark, []migration.Remark) {
 	var (
 		blocking = map[string][]string{}
 		waiting  = map[string][]string{}
@@ -250,10 +241,10 @@ func (s *system) mounts() ([]remark, []remark) {
 }
 
 // byText are the remarks of faults, by their text, with what follows from them.
-func byText(faults map[string][]string, outcome string) []remark {
-	list := make([]remark, 0, len(faults))
+func byText(faults map[string][]string, outcome string) []migration.Remark {
+	list := make([]migration.Remark, 0, len(faults))
 	for _, text := range sortedKeys(faults) {
-		list = append(list, remark{text: text + ": " + outcome, items: faults[text]})
+		list = append(list, migration.Remark{Text: text + ": " + outcome, Items: faults[text]})
 	}
 
 	return list
@@ -290,7 +281,7 @@ func (s *system) deviceFault(device string) string {
 		return ""
 	}
 
-	record := unitText(s.root, path.Join(udevRecords, "b"+number))
+	record := unitfile.Text(s.root, path.Join(udevRecords, "b"+number))
 	lines := strings.Split(record, "\n")
 
 	switch {
@@ -320,7 +311,7 @@ func callers(root *fsroot.Root) []string {
 		for name := range root.Files(dir) {
 			file := path.Join(dir, name)
 
-			text := unitText(root, file)
+			text := unitfile.Text(root, file)
 			if openRCCall.MatchString(text) && !strings.Contains(text, "systemctl") {
 				found = append(found, file)
 			}
@@ -333,16 +324,16 @@ func callers(root *fsroot.Root) []string {
 }
 
 // textOf is the text of the units with their drop-ins, but for those that glus writes.
-func (s *system) textOf(units []unit) string {
+func (s *system) textOf(units []unitfile.Unit) string {
 	var text []string
 
 	for _, used := range units {
-		text = append(text, unitText(s.root, used.file))
-		dir := path.Join(initsys.Units, used.name+".d")
+		text = append(text, unitfile.Text(s.root, used.File))
+		dir := path.Join(initsys.Units, used.Name+".d")
 
 		for name := range s.root.Files(dir) {
 			if name != ownDropIn {
-				text = append(text, unitText(s.root, path.Join(dir, name)))
+				text = append(text, unitfile.Text(s.root, path.Join(dir, name)))
 			}
 		}
 	}
@@ -352,7 +343,7 @@ func (s *system) textOf(units []unit) string {
 
 // changed tells whether the file sets something and is not as its package installed it.
 func (s *system) changed(file string) bool {
-	if !effective.MatchString(unitText(s.root, file)) {
+	if !effective.MatchString(unitfile.Text(s.root, file)) {
 		return false
 	}
 
@@ -387,10 +378,10 @@ func (s *system) strays() []string {
 	return found
 }
 
-func unitList(units []unit) string {
+func unitList(units []unitfile.Unit) string {
 	names := make([]string, 0, len(units))
 	for _, item := range units {
-		names = append(names, item.name)
+		names = append(names, item.Name)
 	}
 
 	return strings.Join(names, ", ")

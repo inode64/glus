@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/lostfiles"
 )
 
@@ -54,16 +55,16 @@ func (s *system) readGraph() *graph {
 
 	for _, item := range s.items {
 		for _, used := range item.units {
-			result.active[used.name], read[used.name] = true, true
+			result.active[used.Name], read[used.Name] = true, true
 			result.read(used)
 		}
 	}
 
 	for _, dir := range lostfiles.UnitDirs() {
 		for name := range s.root.Files(dir) {
-			used, found := findUnit(s.root, name)
-			if found && !read[used.name] && unitName.MatchString(used.name) {
-				read[used.name] = true
+			used, found := unitfile.Find(s.root, name)
+			if found && !read[used.Name] && unitfile.Name.MatchString(used.Name) {
+				read[used.Name] = true
 
 				result.read(used)
 			}
@@ -74,51 +75,51 @@ func (s *system) readGraph() *graph {
 }
 
 // read adds the order that the unit gives itself, and that systemd gives it by default.
-func (g *graph) read(used unit) {
-	text := g.system.textOf([]unit{used})
+func (g *graph) read(used unitfile.Unit) {
+	text := g.system.textOf([]unitfile.Unit{used})
 
 	switch {
-	case used.name == localUnit:
+	case used.Name == localUnit:
 		text = localUnitText
 	case strings.HasPrefix(text, written):
 		text = ""
 	}
 
-	_, instance := templateOf(used.name)
-	kind := path.Ext(used.name)
+	_, instance := unitfile.TemplateOf(used.Name)
+	kind := path.Ext(used.Name)
 	defaults := !early.MatchString(text)
 
 	for _, match := range placing.FindAllStringSubmatch(strings.ReplaceAll(text, "\\\n", " "), -1) {
 		for other := range strings.FieldsSeq(strings.ReplaceAll(match[2], "%i", instance)) {
 			switch key := match[1] + "="; {
 			case key == orderBefore:
-				g.add(other, used.name)
+				g.add(other, used.Name)
 			case key == orderAfter, defaults && kind == targetSuffix && !g.isEarly(other):
-				g.add(used.name, other)
+				g.add(used.Name, other)
 			}
 		}
 	}
 
 	if kind == ".socket" {
-		g.add(strings.TrimSuffix(used.name, kind)+serviceSuffix, used.name)
+		g.add(strings.TrimSuffix(used.Name, kind)+unitfile.ServiceSuffix, used.Name)
 	}
 
 	switch {
 	case !defaults || kind == targetSuffix:
-	case kind == serviceSuffix:
-		g.add(used.name, basicTarget)
+	case kind == unitfile.ServiceSuffix:
+		g.add(used.Name, basicTarget)
 	default:
 		// sockets.target, timers.target and paths.target wait for theirs.
-		g.add(used.name, sysinitTarget)
-		g.add(strings.TrimPrefix(kind, ".")+"s"+targetSuffix, used.name)
+		g.add(used.Name, sysinitTarget)
+		g.add(strings.TrimPrefix(kind, ".")+"s"+targetSuffix, used.Name)
 	}
 }
 
 // isEarly tells whether the unit called name has no order by default.
 func (g *graph) isEarly(name string) bool {
-	used, found := findUnit(g.system.root, name)
+	used, found := unitfile.Find(g.system.root, name)
 
-	return found && early.MatchString(unitText(g.system.root, used.file))
+	return found && early.MatchString(unitfile.Text(g.system.root, used.File))
 }
 
 // name is the name of the unit that other names, which may be an alias.
@@ -126,9 +127,9 @@ func (g *graph) name(other string) string {
 	if g.names[other] == "" {
 		g.names[other] = other
 
-		used, found := findUnit(g.system.root, other)
+		used, found := unitfile.Find(g.system.root, other)
 		if found {
-			g.names[other] = used.name
+			g.names[other] = used.Name
 		}
 	}
 
@@ -232,7 +233,7 @@ func (s *system) arrange() {
 
 	for _, item := range s.items {
 		if name, found := strings.CutPrefix(item.name, netPrefix); found && len(item.units) > 0 {
-			order.put(item.units[0].name, strings.Split(s.interfaceOrder(name), "\n"))
+			order.put(item.units[0].Name, strings.Split(s.interfaceOrder(name), "\n"))
 		}
 	}
 

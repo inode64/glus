@@ -13,6 +13,7 @@ import (
 
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/kernels"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/vdb"
@@ -95,7 +96,7 @@ func (s *system) ordering(name string) []ordering {
 	own := notWord.ReplaceAllString(name, "_")
 
 	for _, file := range files {
-		for _, match := range order.FindAllStringSubmatch(unitText(s.root, file), -1) {
+		for _, match := range order.FindAllStringSubmatch(unitfile.Text(s.root, file), -1) {
 			if match[1] == "" || match[1] == own {
 				list = append(list, ordering{key: match[2], names: match[3]})
 			}
@@ -140,7 +141,7 @@ func (s *system) conf(name string) (map[string]string, error) {
 
 // lacks tells whether the file name is missing or empty.
 func (s *system) lacks(name string) bool {
-	return strings.TrimSpace(unitText(s.root, name)) == ""
+	return strings.TrimSpace(unitfile.Text(s.root, name)) == ""
 }
 
 func (s *system) hostname() ([]setting, error) {
@@ -226,7 +227,7 @@ func (s *system) clock() ([]setting, error) {
 		wanted = "LOCAL"
 	}
 
-	lines := strings.Split(unitText(s.root, adjtime), "\n")
+	lines := strings.Split(unitfile.Text(s.root, adjtime), "\n")
 	if len(lines) < adjtimeLines {
 		lines = []string{"0.0 0 0.0", "0", ""}
 	}
@@ -349,7 +350,7 @@ func (s *system) sysctl() ([]setting, error) {
 // identity gives the system an identifier: without one, systemd takes the start for the first of a new system,
 // enables the units of its presets and asks for the settings on the console.
 func (s *system) identity() ([]setting, error) {
-	current := strings.TrimSpace(unitText(s.root, machineID))
+	current := strings.TrimSpace(unitfile.Text(s.root, machineID))
 	if current != "" && current != "uninitialized" {
 		return nil, nil
 	}
@@ -362,7 +363,7 @@ func (s *system) identity() ([]setting, error) {
 
 func (s *system) local() ([]setting, error) {
 	file := path.Join(initsys.Units, localUnit)
-	if !s.starts(localService) || len(localScripts(s.root)) == 0 || unitText(s.root, file) == localUnitText {
+	if !s.starts(localService) || len(localScripts(s.root)) == 0 || unitfile.Text(s.root, file) == localUnitText {
 		return nil, nil
 	}
 
@@ -451,8 +452,9 @@ func (s *system) turnsOn(name string) bool {
 
 	return slices.ContainsFunc(s.items, func(item service) bool {
 		return item.kind == awaited && item.provider == name ||
-			slices.ContainsFunc(item.units, func(used unit) bool {
-				return slices.Contains(units, path.Base(used.file)) && notifies.MatchString(unitText(s.root, used.file))
+			slices.ContainsFunc(item.units, func(used unitfile.Unit) bool {
+				return slices.Contains(units, path.Base(used.File)) &&
+					notifies.MatchString(unitfile.Text(s.root, used.File))
 			})
 	})
 }
@@ -469,11 +471,11 @@ func (s *system) interfaces() ([]setting, error) {
 		}
 
 		drop := setting{
-			name:    path.Join(initsys.Units, item.units[0].name+".d", ownDropIn),
+			name:    path.Join(initsys.Units, item.units[0].Name+".d", ownDropIn),
 			content: s.interfaceOrder(name), target: "", from: "orders the interface " + name, like: "",
 		}
 
-		if unitText(s.root, drop.name) != drop.content {
+		if unitfile.Text(s.root, drop.name) != drop.content {
 			list = append(list, drop)
 		}
 	}
@@ -492,7 +494,7 @@ func (s *system) interfaceOrder(name string) string {
 
 	_, err := s.root.Lstat(path.Join("/sys/class/net", name, "device"))
 	if err == nil {
-		device := "sys-subsystem-net-devices-" + escaped(name) + ".device"
+		device := "sys-subsystem-net-devices-" + unitfile.Escaped(name) + ".device"
 		lines = append(lines, "Wants="+device, "After="+device)
 	}
 
@@ -509,9 +511,4 @@ func (s *system) interfaceOrder(name string) string {
 	}
 
 	return strings.Join(slices.Concat(lines, network), "\n") + "\n"
-}
-
-// modeOf is the mode of a new directory: that of the directory that holds it.
-func modeOf(info fs.FileInfo) fs.FileMode {
-	return info.Mode().Perm()
 }

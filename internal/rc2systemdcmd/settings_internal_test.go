@@ -11,6 +11,7 @@ import (
 
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
@@ -284,17 +285,17 @@ func TestFindUnit(t *testing.T) {
 	fix := newFixture(t)
 	fix.tree.File(unitsDir+"smb.service", wantedBy)
 	vdbtest.Link(t, fix.tree.Dir, unitsDir+"smbd.service", "smb.service")
-	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/sshd.service", masked)
+	vdbtest.Link(t, fix.tree.Dir, initsys.Units+"/sshd.service", unitfile.Masked)
 
 	root := fix.tree.Root()
 
-	for name, want := range map[string]unit{
-		"smbd.service":     {name: "smb.service", file: unitsDir + "smb.service"},
-		"net@eth0.service": {name: "net@eth0.service", file: unitsDir + "net@.service"},
-		"sshd.service":     {name: "", file: ""},
-		"gone.service":     {name: "", file: ""},
+	for name, want := range map[string]unitfile.Unit{
+		"smbd.service":     {Name: "smb.service", File: unitsDir + "smb.service"},
+		"net@eth0.service": {Name: "net@eth0.service", File: unitsDir + "net@.service"},
+		"sshd.service":     {Name: "", File: ""},
+		"gone.service":     {Name: "", File: ""},
 	} {
-		if got, found := findUnit(root, name); got != want || found != (want.name != "") {
+		if got, found := unitfile.Find(root, name); got != want || found != (want.Name != "") {
 			t.Errorf("findUnit(%s) = %+v, %t; want %+v", name, got, found, want)
 		}
 	}
@@ -322,12 +323,12 @@ func TestEnablingFollowsTheInstallSection(t *testing.T) {
 		},
 		"vpn@office.service": {"site-office.target.wants/vpn@office.service", "tunnel@office.service"},
 	} {
-		item, _ := findUnit(root, name)
-		links := enabling(root, item, map[string]bool{})
+		item, _ := unitfile.Find(root, name)
+		links := unitfile.Enabling(root, item, map[string]bool{})
 		got := make([]string, 0, len(links))
 
 		for _, made := range links {
-			got = append(got, strings.TrimPrefix(made.name, initsys.Units+"/"))
+			got = append(got, strings.TrimPrefix(made.Name, initsys.Units+"/"))
 		}
 
 		if !slices.Equal(got, want) {
@@ -363,25 +364,6 @@ func TestTheLastLineOfPackageUseCounts(t *testing.T) {
 	if status != 0 ||
 		!strings.Contains(stdout, "\n  upsd: the unit comes with sys-power/nut built with USE=systemd\n") {
 		t.Errorf("run() = %d, stdout\n%s", status, stdout)
-	}
-}
-
-func TestRelinkTakesOverWhatACutRunLeft(t *testing.T) {
-	t.Parallel()
-
-	fix := newFixture(t)
-	vdbtest.Link(t, fix.tree.Dir, "/etc/name.glus-new", "stale")
-
-	convert := conversion{root: fix.tree.Root(), opts: fix.opts, stdout: nil, stderr: nil, emerge: nil}
-
-	err := convert.relink("/etc/name", "target")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := fix.tree.Root().Readlink("/etc/name")
-	if err != nil || got != "target" {
-		t.Errorf("the link leads to %q, %v", got, err)
 	}
 }
 

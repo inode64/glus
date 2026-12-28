@@ -7,6 +7,8 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/migration"
+	"github.com/inode64/glus/internal/unitfile"
 )
 
 // systemdProgram is the init of systemd, which init= on the command line of the kernel starts.
@@ -19,11 +21,11 @@ type plan struct {
 	settings []setting
 	services []service
 	// links enable the units of the services, those that are there already left out.
-	links []link
+	links []unitfile.Link
 	// awaited are the services whose units a package installs once it is built again.
 	awaited []string
 	// blockers keep the conversion from starting, and notes tell what to look at.
-	blockers, notes []remark
+	blockers, notes []migration.Remark
 }
 
 // makePlan tells what the conversion of the system does.
@@ -36,26 +38,30 @@ func (s *system) makePlan() *plan {
 	links := s.links()
 
 	return &plan{
-		profile: change, rebuilt: rebuilt, settings: settings, services: s.items, links: missing(s.root, links),
-		awaited: s.named(awaited),
-		blockers: slices.Concat(blockers, lacking, failing, remarks(
-			remark{
-				text: "Services without a unit: give it with --unit, write it in " + initsys.Units + ", or leave the " +
+		profile:  change,
+		rebuilt:  rebuilt,
+		settings: settings,
+		services: s.items,
+		links:    unitfile.Missing(s.root, links),
+		awaited:  s.named(awaited),
+		blockers: slices.Concat(blockers, lacking, failing, migration.Remarks(
+			migration.Remark{
+				Text: "Services without a unit: give it with --unit, write it in " + initsys.Units + ", or leave the " +
 					"service with --skip",
-				items: s.named(unmatched),
+				Items: s.named(unmatched),
 			},
-			remark{text: "Settings that cannot be read", items: problems},
+			migration.Remark{Text: "Settings that cannot be read", Items: problems},
 		)),
-		notes: slices.Concat(recommended, waiting, s.serviceNotes(links), s.hostNotes(), remarks(
-			remark{text: "Packages that the configuration builds without systemd", items: kept},
+		notes: slices.Concat(recommended, waiting, s.serviceNotes(links), s.hostNotes(), migration.Remarks(
+			migration.Remark{Text: "Packages that the configuration builds without systemd", Items: kept},
 		)),
 	}
 }
 
 // links enable the units of the services.
-func (s *system) links() []link {
+func (s *system) links() []unitfile.Link {
 	var (
-		links []link
+		links []unitfile.Link
 		seen  = map[string]bool{}
 	)
 
@@ -86,30 +92,30 @@ func (s *system) named(which kind) []string {
 }
 
 // serviceNotes tell what differs between the services and their units, which links enable.
-func (s *system) serviceNotes(links []link) []remark {
-	return remarks(
-		remark{text: "Services that --skip leaves without a unit", items: s.named(skipped)},
-		remark{
-			text:  "Settings of services that their units do not read: carry them over with systemctl edit",
-			items: s.ignored(),
+func (s *system) serviceNotes(links []unitfile.Link) []migration.Remark {
+	return migration.Remarks(
+		migration.Remark{Text: "Services that --skip leaves without a unit", Items: s.named(skipped)},
+		migration.Remark{
+			Text:  "Settings of services that their units do not read: carry them over with systemctl edit",
+			Items: s.ignored(),
 		},
-		remark{
-			text:  "Settings of OpenRC that order services, which glus cannot give to their units",
-			items: s.ordered(),
+		migration.Remark{
+			Text:  "Settings of OpenRC that order services, which glus cannot give to their units",
+			Items: s.ordered(),
 		},
-		remark{
-			text:  "Services that run without a runlevel: enable their units if nothing else starts them",
-			items: s.strays(),
+		migration.Remark{
+			Text:  "Services that run without a runlevel: enable their units if nothing else starts them",
+			Items: s.strays(),
 		},
-		remark{
-			text:  "Units enabled already, which systemd starts and no service of the runlevels has",
-			items: s.leftovers(links),
+		migration.Remark{
+			Text:  "Units enabled already, which systemd starts and no service of the runlevels has",
+			Items: s.leftovers(links),
 		},
 	)
 }
 
 // hostNotes tell what else of the system counts on OpenRC, sysvinit or another udev.
-func (s *system) hostNotes() []remark {
+func (s *system) hostNotes() []migration.Remark {
 	const eudev = "sys-fs/eudev"
 
 	var replaced []string
@@ -119,32 +125,34 @@ func (s *system) hostNotes() []remark {
 
 	_, programs := respawns(s.root)
 
-	return remarks(
-		remark{text: "Files that call OpenRC", items: callers(s.root)},
-		remark{text: "Programs that inittab keeps running, which need a unit", items: programs},
-		remark{
-			text:  "The udev of systemd takes the place of this one: check that it gives the interfaces the same names",
-			items: replaced,
+	return migration.Remarks(
+		migration.Remark{Text: "Files that call OpenRC", Items: callers(s.root)},
+		migration.Remark{Text: "Programs that inittab keeps running, which need a unit", Items: programs},
+		migration.Remark{
+			Text:  "The udev of systemd takes the place of this one: check that it gives the interfaces the same names",
+			Items: replaced,
 		},
 	)
 }
 
 // enable are the links that enable the unit of the service.
-func (s *system) enable(item service, used unit, seen map[string]bool) []link {
+func (s *system) enable(item service, used unitfile.Unit, seen map[string]bool) []unitfile.Link {
 	// The units that glus writes may not be there yet.
-	if item.daemon != nil || item.name == localService && used.name == localUnit {
-		return []link{{name: path.Join(initsys.Units, multiUser+linkKind("WantedBy"), used.name), target: used.file}}
+	if item.daemon != nil || item.name == localService && used.Name == localUnit {
+		wants := path.Join(initsys.Units, multiUser+unitfile.LinkKind("WantedBy"))
+
+		return []unitfile.Link{{Name: path.Join(wants, used.Name), Target: used.File}}
 	}
 
-	return enabling(s.root, used, seen)
+	return unitfile.Enabling(s.root, used, seen)
 }
 
 // leftovers are the units that links enable already and that are not among those of links, but for those that the
 // package of systemd enables.
-func (s *system) leftovers(links []link) []string {
-	return slices.DeleteFunc(enabledUnits(s.root), func(name string) bool {
+func (s *system) leftovers(links []unitfile.Link) []string {
+	return slices.DeleteFunc(unitfile.Enabled(s.root), func(name string) bool {
 		return strings.HasPrefix(name, "getty@") || name == "remote-fs.target" ||
-			slices.ContainsFunc(links, func(item link) bool { return path.Base(item.name) == name })
+			slices.ContainsFunc(links, func(item unitfile.Link) bool { return path.Base(item.Name) == name })
 	})
 }
 
@@ -163,19 +171,19 @@ func (p *plan) text() string {
 
 	if len(p.rebuilt) > 0 {
 		lines = append(lines, cli.Plural(len(p.rebuilt), "package", "packages")+" to build again with USE=systemd:")
-		lines = append(lines, indented(p.rebuilt)...)
+		lines = append(lines, migration.Indented(p.rebuilt)...)
 	}
 
 	lines = append(lines, p.settingLines()...)
 	lines = append(lines, p.serviceLines()...)
 
-	lines = append(lines, remarkLines("In the way: ", p.blockers)...)
-	lines = append(lines, remarkLines("Note: ", p.notes)...)
+	lines = append(lines, migration.Lines("In the way: ", p.blockers)...)
+	lines = append(lines, migration.Lines("Note: ", p.notes)...)
 
 	// A single remark can list many mounts or services. Count those individually and leave the notes out.
 	blocked := 0
 	for _, group := range p.blockers {
-		blocked += len(group.items)
+		blocked += len(group.Items)
 	}
 
 	if blocked > 0 {
@@ -254,27 +262,6 @@ func (p *plan) serviceLines() []string {
 
 	if len(own) > 0 {
 		lines = append(lines, "systemd does the work of: "+strings.Join(own, " "))
-	}
-
-	return lines
-}
-
-// remarkLines word the remarks of list, each after head.
-func remarkLines(head string, list []remark) []string {
-	lines := make([]string, 0, len(list))
-
-	for _, item := range list {
-		lines = append(lines, head+item.text+":")
-		lines = append(lines, indented(item.items)...)
-	}
-
-	return lines
-}
-
-func indented(items []string) []string {
-	lines := make([]string, 0, len(items))
-	for _, item := range items {
-		lines = append(lines, "  "+cli.Quote(item))
 	}
 
 	return lines

@@ -13,6 +13,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/initsys"
+	"github.com/inode64/glus/internal/unitfile"
 	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
@@ -180,7 +181,7 @@ func readUseLines(root *fsroot.Root) []useLine {
 
 		number := 0
 
-		for text := range strings.Lines(unitText(root, file)) {
+		for text := range strings.Lines(unitfile.Text(root, file)) {
 			number++
 
 			words := strings.Fields(config.WithoutComment(text))
@@ -295,7 +296,8 @@ func (s *system) unitsOf(name string) []string {
 
 		// The records that cannot be read name no unit: the list only helps to choose one.
 		_, err := s.database.Contents(pkg, func(entry pkgdb.Entry) error {
-			if path.Ext(entry.Path) == serviceSuffix && slices.Contains(lostfiles.UnitDirs(), path.Dir(entry.Path)) {
+			if path.Ext(entry.Path) == unitfile.ServiceSuffix &&
+				slices.Contains(lostfiles.UnitDirs(), path.Dir(entry.Path)) {
 				names = append(names, path.Base(entry.Path))
 			}
 
@@ -321,7 +323,7 @@ func (s *system) installed(name string) bool {
 func respawns(root *fsroot.Root) ([]string, []string) {
 	var terminals, programs []string
 
-	for line := range strings.Lines(unitText(root, inittab)) {
+	for line := range strings.Lines(unitfile.Text(root, inittab)) {
 		match := respawned.FindStringSubmatch(strings.TrimSpace(line))
 		if match == nil {
 			continue
