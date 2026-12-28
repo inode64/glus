@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/inode64/glus/internal/cli"
+	"github.com/inode64/glus/portage/atom"
 )
 
 const (
@@ -366,7 +367,15 @@ func (p *failureParser) failedList(line string) {
 		return
 	}
 
-	p.listed = p.index(match[1])
+	// Only this list gives the version of a binary package with its BUILD_ID.
+	pkg := match[1]
+
+	_, err := atom.ParseCPV(pkg)
+	if err != nil {
+		pkg = atom.WithoutBuildID(pkg)
+	}
+
+	p.listed = p.index(pkg)
 	if p.listed >= 0 {
 		return
 	}
@@ -377,13 +386,13 @@ func (p *failureParser) failedList(line string) {
 	}
 
 	cause := ""
-	if slices.Contains(p.dropped, match[1]) {
+	if slices.Contains(p.dropped, pkg) {
 		cause = notBuilt
 	}
 
 	// The lines before the list are those of other packages.
 	p.found = append(p.found, failure{
-		pkg: match[1], program: "", phase: phase, cause: cause, log: "", lines: nil, context: nil,
+		pkg: pkg, program: "", phase: phase, cause: cause, log: "", lines: nil, context: nil,
 	})
 	p.listed = len(p.found) - 1
 }

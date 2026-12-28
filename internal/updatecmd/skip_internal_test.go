@@ -162,6 +162,20 @@ exit 1`)
 	assertLacks(t, summary, "\n  "+slowBuild+": ")
 }
 
+// The list of failed packages gives the version of a binary package with its BUILD_ID, and nothing else does.
+func TestADroppedBinaryPackageDoesNotFailTheRun(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, strings.NewReplacer(
+		"[ebuild  N     ] "+needsSlow, "[binary  N     ] "+needsSlow+"-2",
+		"("+needsSlow+":0/0::gentoo, ebuild", "("+needsSlow+"-2:0/0::gentoo, binary",
+	).Replace(listsThree)+stopsSlow+buildsTheRest+"list; exit 1")
+
+	assertStatus(t, fix.run(t, colorOff, packagesOnlyFlag, slowBuild), 0)
+	assertContains(t, fix.runFile(t, "summary.txt"), "\nNot built, as they need a skipped package: "+needsSlow+"\n")
+}
+
 // emerge builds nothing of the packages that need one that failed: they have no error to look for.
 func TestAPackageThatWasNotBuiltHasNoBuildError(t *testing.T) {
 	t.Parallel()
