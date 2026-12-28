@@ -204,3 +204,30 @@ func TestEbuildDiffTellsAnEbuildItCannotRead(t *testing.T) {
 		t.Fatalf("ebuild-diff without the installed ebuild = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
+
+// A list of dependencies that asks a function of an eclass for some of them, as that of dev-python/urllib3, has quotes
+// inside its quotes. A dependency dropped from the inner list needs no rebuild, as one of the outer list does not, and
+// what follows the list still counts.
+func TestADependencyInsideACommandNeedsNoRebuild(t *testing.T) {
+	t.Parallel()
+
+	const (
+		head = "EAPI=8\nBDEPEND=\"\n\ttest? (\n\t\t$(python_gen_cond_dep \""
+		tail = "\n\t\t\" \"${PYTHON_TESTED[@]}\")\n\t\t$(for one in a b; do echo \"cat/${one}\"; (true); done)\n" +
+			"\t)\n\"\nLICENSE=\"MIT\" # the author's\n"
+	)
+
+	merged := head + "\n\t\t\tdev-python/a[${PYTHON_USEDEP}]\n\t\t\tdev-python/b[${PYTHON_USEDEP}]" + tail
+	updated := head + "\n\t\t\tdev-python/a[${PYTHON_USEDEP}]" + tail
+
+	found := differences(merged, updated, arch)
+	if len(found.Diff) > 0 {
+		t.Errorf("a dependency dropped from the inner list is told as a change: %q", found.Diff)
+	}
+
+	found = differences(merged, updated+"PATCHES=( a.patch )\n", arch)
+	if found.Removed != 0 || found.Added != 1 {
+		t.Errorf("%d lines removed and %d added after the list, want the patch alone: %q",
+			found.Removed, found.Added, found.Diff)
+	}
+}

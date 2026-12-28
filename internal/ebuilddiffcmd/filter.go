@@ -29,18 +29,18 @@ type line struct {
 func meaningful(content string) []line {
 	var kept []line
 
-	number, open := 0, false
+	number, open := 0, ""
 
 	for text := range strings.Lines(content) {
 		number++
 		text = strings.TrimRight(text, " \t\r\n")
 
 		switch trimmed := strings.TrimLeft(text, " \t"); {
-		case open:
-			open = unclosed(text, true)
+		case open != "":
+			open = unclosed(text, open)
 		case trimmed == "" || strings.HasPrefix(trimmed, "#"):
 		case unneeded.MatchString(text):
-			open = unclosed(text, false)
+			open = unclosed(text, "")
 		default:
 			kept = append(kept, line{text: text, number: number})
 		}
@@ -49,23 +49,33 @@ func meaningful(content string) []line {
 	return kept
 }
 
-// unclosed tells whether a double-quoted value that goes on over the next lines is open at the end of text, which
-// begins inside one when open is set. As in the shell, a backslash escapes the next character, and single quotes
-// outside a double-quoted value hold a double quote that opens nothing, as in elog 'Set FOO="bar"'.
-func unclosed(text string, open bool) bool {
-	single := false
-
+// unclosed is what closes the quotes and the commands, $(…), that are open at the end of text, the innermost the last.
+// Text begins inside those of open. As in the shell, a backslash escapes the next character, single quotes outside a
+// double-quoted value hold a double quote that opens nothing, as in elog 'Set FOO="bar"', and a command inside a value
+// has quotes of its own, as $(python_gen_cond_dep "cat/pkg") in a list of dependencies.
+func unclosed(text, open string) string {
 	for index := 0; index < len(text); index++ {
-		switch char := text[index]; {
-		case single:
-			single = char != '\''
-		case char == '\\':
+		char, closing := text[index:index+1], open[max(len(open)-1, 0):]
+
+		switch {
+		case char == closing:
+			open = open[:len(open)-1]
+		case closing == "'":
+		case char == `\`:
 			index++
-		case char == '"':
-			open = !open
-		case char == '\'' && !open:
-			single = true
+		case strings.HasPrefix(text[index:], "$("):
+			index++
+			open += ")"
+		case char == "(" && closing == ")":
+			open += ")"
+		case char == `"`, char == "'" && closing != `"`:
+			open += char
 		}
+	}
+
+	// An apostrophe of a comment after the value opens nothing.
+	if open == "'" {
+		return ""
 	}
 
 	return open
