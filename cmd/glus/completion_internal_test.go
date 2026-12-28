@@ -51,8 +51,9 @@ func TestCompletionReadsTheHelp(t *testing.T) {
 		{"update --col", "--color"},
 		{"update --color ", "auto false true"},
 		{"update --color=a", "--color=auto"},
-		{"update --no-sy", "--no-sync --no-system"},
-		{"update --color auto --sy", "--sync --system"},
+		// The help of update is that of the host, so these are options that it has on Debian too.
+		{"update --no-q", "--no-qcheck --no-quiet"},
+		{"update --color auto --q", "--qcheck --quiet"},
 		{"emerge --with-bdeps ", "n y"},
 		{"emerge @", "@profile @selected @system @world"},
 		{"rc2systemd --dry", "--dry-run"},
