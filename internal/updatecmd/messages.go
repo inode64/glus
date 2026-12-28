@@ -17,8 +17,8 @@ import (
 const (
 	// messagesFile keeps in the run directory the messages that the packages of the run left.
 	messagesFile = "messages.txt"
-	// messageLines are the lines of each package that the summary shows, which goes by mail, Slack and
-	// Healthchecks: messages.txt keeps them all.
+	// messageLines are the lines of each package that the summary shows, which goes by mail and to Healthchecks:
+	// messages.txt keeps them all.
 	messageLines = 15
 )
 

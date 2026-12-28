@@ -96,16 +96,17 @@ For each client, in the order of `glus.yml`:
 12. What step 5 mounted is unmounted, also after a failure, and then
     `client_finish` runs, after a failure of steps 8 to 11 too. When step 5,
     `client_mounted` or step 7 fails, the update of the client ends with the
-    unmount, without `client_finish`. A signal stops the update, and the end of
-    the run unmounts it; what stays mounted is listed as `Still mounted:`, as
-    `client:path`, in the summary.
+    unmount, without `client_finish`, and so it does when an unmount fails. A
+    signal stops the update, and the end of the run unmounts it; what stays
+    mounted is listed as `Still mounted:`, as `client:path`, in the summary.
 
 A client that fails does not stop the others. The summary names the clients
 with errors, and those that a broken one left out, and the run fails.
 
 `glus update` updates the clients after cleaning the host and before the check
 of systemd, when `glus.yml` has clients, unless it pretends, only downloads
-(`--fetch`), or builds only some packages (`--packages-only`, `--rebuild`).
+(`--fetch`), or builds only some packages (`--packages-only`, `--rebuild`,
+`--rebuild-compiler`).
 
 A plan (`--plan`) shows the commands for each client and runs none of them: it
 reaches no client. A pretend run (`--pretend`) reaches the clients, asks

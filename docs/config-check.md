@@ -95,12 +95,12 @@ writes nothing:
 @@ -1,6 +1,5 @@
  # Local flags.
 
--net-misc/curl http2
 +dev-lang/php fpm gd
- media-video/ffmpeg x264
++media-video/ffmpeg x264
+ net-misc/curl http2
+-media-video/ffmpeg x264
 -dev-lang/php gd fpm
 -media-video/ffmpeg opus x264
-+net-misc/curl http2
 /etc/portage/package.use/local:4: media-video/ffmpeg x264: repeated on line 6
 /etc/portage/package.use/local:6: media-video/ffmpeg opus: the rest of the configuration already gives the
 USE of media-video/ffmpeg-8.0::gentoo
@@ -334,10 +334,10 @@ whose ebuilds could not be read:
 }], "problems": [], "lines": 527}
 ```
 
-With `--diff` or `--fix`, it has instead each file that a fix changes or
-leaves, with its `diff`, the `findings` of what goes, its `notes`, why it is
-`kept` as it is and whether it was `written`, the `backup` of the files before
-the fix, and the `problems` as above:
+With `--diff` or `--fix`, it has instead each of the files, also those that a
+fix does not change, with its `diff` when it changes, the `findings` of what
+goes, its `notes`, why it is `kept` as it is and whether it was `written`, the
+`backup` of the files before the fix, and the `problems` as above. Of one file:
 
 ```json
 {"backup": "/etc/portage.before-config-fix-20261212-103015", "files": [{
@@ -367,3 +367,6 @@ are not checked.
 | 1 | Some lines to review: after the full-screen list, some left; with `--diff` or `--fix`, changes not written. |
 | 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
 | 3 | Incomplete: an ebuild, a repository or a file of `/etc/portage` could not be read, so its part was not judged. |
+
+A file that `--diff` or `--fix` leaves as it is, as one of `config_readonly` or in a
+directory that cannot be written, does not count: the summary names it.

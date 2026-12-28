@@ -19,8 +19,8 @@ about getting a change complete and right at the first attempt.
 
 - `cmd/glus/main.go` maps each command to its package: `internal/NAMEcmd` for
   most of them, and `internal/updatecmd` for `update`, `sync`, `clean`,
-  `maintain`, `clients`, `status`, `logs`, `metrics`, `doctor`, `audit` and
-  `inventory`.
+  `maintain`, `clients`, `queue`, `status`, `logs`, `metrics`, `doctor` and
+  `audit`.
 - The packages outside `internal` read the system and know nothing of the
   command line: `portage/*`, `debian/*`, `pkgdb` (what both databases share),
   `lostfiles`, `webapps`, `etcupdate`, `distro`, `fsroot`. They are public API,
@@ -38,9 +38,9 @@ Use these instead of writing them again:
 | Open Portage's tree, or its profile | `fstab.OpenPortage`, `fstab.LoadProfile`: they fail while it is not mounted |
 | Installed packages of either distribution | `internal/installed`, `pkgdb` |
 | Files of `/etc/portage` that may be directories | `portage/conffile` |
-| Run emerge for the user | `cli.Emerge`, which adds `--ask=n` without a terminal |
+| Run emerge for the user | `cli.Emerge`, which adds `--ask=n` unless it pretends |
 | Exit statuses, errors, JSON, plurals, quoting, sizes | `internal/cli` |
-| An option with a short form, output without colors, a program to run | `cli.BoolFlag`, `cli.Uncolored`, `cli.Program` |
+| An option with a short form, uncolored output, a program to run | `cli.BoolFlag`, `cli.Uncolored`, `cli.Program` |
 | Services of OpenRC, units of systemd, tables of cron | `internal/openrc`, `initsys`, `unitfile`, `crontab` |
 | The plan, the files and the links of a conversion | `internal/migration` |
 | The atom of an installed slot | `SlotAtom` of `vdb.Package` |
@@ -140,7 +140,7 @@ first time:
 - `govet` shadow, `noinlineerr`: no `if err := …; err != nil`. Assign, then test,
   and do not declare `err` again in an inner block.
 - `varnamelen`: names of three letters or more, except for very short scopes.
-- `exhaustruct`: a struct literal sets every field or none. A new field therefore
+- `exhaustruct_v5`: a struct literal sets every field or none. A new field therefore
   changes the literals, those of the tests included.
 - `gocognit`, `cyclop`, `gocyclo` (15) and `funlen` (60 lines): split early.
 - `wsl_v5`, `nlreturn`: blank lines around blocks and before `return`.

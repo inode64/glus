@@ -72,12 +72,12 @@ restricted helper while the MCP server remains unprivileged.
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 
 `update` leaves out the runs that do not bring the whole system up to date:
-those with `--pretend`, `--fetch`, `--packages-only` or `--rebuild`. On Gentoo,
-it counts an `emerge --update` of world or of the system that ended well after
-the last `glus update`, as `emerge.log` tells it: some systems are updated by
-hand, or by [the host that builds their packages](clients.md). An `emerge` that
-ran while another one was open does not count, as the log does not tell which
-of them ended well.
+those with `--pretend`, `--fetch`, `--packages-only`, `--rebuild` or
+`--rebuild-compiler`. On Gentoo, it counts an `emerge --update` of world or of
+the system that ended well after the last `glus update`, as `emerge.log` tells
+it: some systems are updated by hand, or by [the host that builds their
+packages](clients.md). An `emerge` that ran while another one was open does not
+count, as the log does not tell which of them ended well.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
@@ -125,7 +125,7 @@ modules](kernel.md#external-modules) does: without its modules, that kernel
 boots without the driver. `emerge @module-rebuild` builds them, for the kernel
 that `/usr/src/linux` selects; the hint asks for it before the reboot when a
 newer kernel waits for one. In a container, which runs the kernel of its host,
-it is `skipped`.
+`modules`, `kernel` and `boot` are `skipped`.
 
 `boot` reads fstab and the mount table: `/boot` with `noauto`, which the system
 mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or
@@ -183,13 +183,15 @@ GLUS doctor on host: 4 checks need attention
   attention  release: Ubuntu 18.04.6 LTS, past its support since 2023-05-31, but for the paid one until 2028-04-26; …
   ok         lists: published 2026-12-09 06:25, 3 hours ago
   ok         update: the last one succeeded, started 2026-12-09 06:25:02 CET
-  attention  upgrades: 3 packages to upgrade or install; glus update
+  attention  upgrades: 1 package to upgrade or install; glus update
                openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24
   attention  security: 1 security upgrade waits; glus update
+               openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24
   ok         unfinished: dpkg left no package unfinished
   ok         etc-update: no configuration updates pending
   ok         held: no package is held
-  ok         removed: 2 removed packages keep their configuration files; apt-get purge removes them
+  ok         removed: 1 removed package keeps its configuration files; apt-get purge removes them
+               postfix
   ok         unattended-upgrades: not enabled: only glus update upgrades the system
   ok         restart: no process runs replaced files
   attention  kernel: Reboot required by the packages linux-image-4.15.0-213-generic; reboot

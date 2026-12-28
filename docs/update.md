@@ -494,7 +494,7 @@ maintenance.
 
 Before the upgrade, the run checks that the filesystems of
 `/var/cache/apt/archives` and `/` have `min_free_gb` free, and that `/boot`, out
-of a container, has room for a kernel as large as the newest one that it holds:
+of a container, has room for a kernel as large as the largest one that it holds:
 an upgrade of the kernel writes the new one before it removes any, and fills a
 small `/boot` midway. A failure of apt-get or dpkg is told in the summary with
 the errors that they reported, such as the script of a package that failed.

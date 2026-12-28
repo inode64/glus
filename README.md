@@ -453,7 +453,7 @@ run before maintenance begins.
   run told, as Portage appended them to `/var/log/portage/elog/summary.log`.
 * `steps.tsv`: step index, result, exit code, seconds and title. Remaining steps
   are marked skipped if a previous step fails, but for the update of the web
-  applications, or if the run is interrupted.
+  applications and the check of systemd, or if the run is interrupted.
 * `command-<step>-*.log`: unique output file for each command, including retries.
   The accompanying `.meta` file records the command, duration and exit status;
   an interrupted command may retain `Status: running` without an exit entry.
@@ -498,8 +498,8 @@ Failures (the logs of the commands tell the rest):
 The messages of the packages, such as a `pkg_postinst` that asks to run a
 command after the update, scroll past in a run that nobody watches. The summary
 ends with the warnings and errors among them, up to 15 lines for each package,
-so the email, Slack and Healthchecks get them too, and counts the packages that
-told only other messages, which `messages.txt` keeps. glus reads them from the
+so the email and Healthchecks get them too, and counts the packages that told
+only other messages, which `messages.txt` keeps. glus reads them from the
 `summary.log` that Portage's `save_summary` module writes, which Portage's
 default `PORTAGE_ELOG_SYSTEM` includes; `PORTAGE_LOGDIR` moves it.
 
@@ -672,8 +672,9 @@ once it holds the lock (a run that another one keeps waiting pings nothing),
 and at the end `/STATUS` with its exit status, 0 for a success and any other for
 a failure, an interrupted run included, and its summary as the body, which the
 check keeps as the log of the ping. Runs that plan, debug, pretend or only
-download (`--fetch`), `--packages-only`, `--rebuild`, a `glus clients` limited to some clients and a
-`glus webapps` limited to some applications ping nothing. `--healthchecks URL` names another check for one run and
+download (`--fetch`), `--packages-only`, `--rebuild`, `--rebuild-compiler`, a
+`glus clients` limited to some clients and a `glus webapps` limited to some
+applications ping nothing. `--healthchecks URL` names another check for one run and
 `--no-healthchecks` turns the pings off; the variables are
 `GLUS_HEALTHCHECKS_UPDATE` … `GLUS_HEALTHCHECKS_WEBAPPS`.
 
