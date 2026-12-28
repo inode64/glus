@@ -132,8 +132,14 @@ func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
 	return list
 }
 
-// foreign tells whether the system has a unit called name that glus did not write.
+// foreign tells whether the system has a unit called name that glus did not write, or a service with a script, whose
+// place the units of a job would take.
 func foreign(root *fsroot.Root, name string) bool {
+	_, err := root.Lstat(path.Join(initsys.Scripts, name))
+	if err == nil {
+		return true
+	}
+
 	for _, suffix := range []string{unitfile.ServiceSuffix, unitfile.TimerSuffix} {
 		file, _ := unitfile.File(root, name+suffix)
 		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), crontab.Written) {

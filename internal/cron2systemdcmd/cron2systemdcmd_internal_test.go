@@ -770,3 +770,22 @@ func TestVariablesOfAPublicTable(t *testing.T) {
 		t.Errorf("the service lacks the variable of the table:\n%s", service)
 	}
 }
+
+// TestDaemonWithAnInitScript does not give the units of a job the name of a service that only has an init script, whose
+// place they would take when systemd starts the system.
+func TestDaemonWithAnInitScript(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.install(t, crontab.Cronie)
+	fix.opts.cron = crontab.Cronie
+	vdbtest.File(t, fix.dir, initsys.Scripts+"/intranet", "#!/sbin/openrc-run\ncommand=/opt/intranet/daemon\n")
+	fix.table(t, crontab.Dir+"/intranet", "0 1 * * * root /opt/intranet/clean\n", 0o644)
+	fix.table(t, crontab.Users+"/root", "0 5 * * * /etc/init.d/intranet restart\n", 0o600)
+
+	got := fix.convert(t, cli.ExitOK)
+	if !strings.Contains(got, "intranet-2.timer") || !strings.Contains(got, "intranet-3.timer") ||
+		fix.text(t, initsys.Units+"/intranet.service") != none {
+		t.Errorf("run() =\n%s", got)
+	}
+}
