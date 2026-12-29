@@ -8,17 +8,19 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
-// dependency is an installed package that satisfies a dependency, with the atom that names it.
+// dependency is an installed package that satisfies a dependency, with the atom that names it. A held one stays
+// whatever ebuild the atom matches.
 type dependency struct {
-	pkg vdb.Package
-	dep atom.Dep
+	pkg  vdb.Package
+	dep  atom.Dep
+	held bool
 }
 
 // target is what to check of the dependency, and the atom that tells it apart from the others of its package. An atom
 // without a slot may take a newer slot than the installed ones, and one with a slot keeps to it, whatever another atom
 // of the package takes.
 func (d *dependency) target() (target, string) {
-	if d.dep.Slot != "" {
+	if d.dep.Slot != "" || d.held {
 		return target{dep: nil, installed: &d.pkg, deep: true, greedy: false}, ""
 	}
 
@@ -40,7 +42,10 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	var queue []vdb.Package
 
 	for _, item := range targets {
-		for _, pkg := range c.installedOf(item) {
+		found := c.installedOf(item)
+		c.hold(item, found)
+
+		for _, pkg := range found {
 			if first(pkg.CPV.String()) {
 				queue = append(queue, pkg)
 			}
@@ -65,6 +70,19 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	}
 
 	return targets
+}
+
+// hold notes the installed versions that a target stands for. Only an atom that names a slot or a version keeps a
+// package that another atom would replace, and one without a slot leaves it for a newer slot.
+func (c *Checker) hold(item target, found []vdb.Package) {
+	if item.dep == nil || item.dep.Slot == "" &&
+		(item.dep.Op == atom.OpNone || len(c.newSlot(item.dep.CP(), item.dep)) > 0) {
+		return
+	}
+
+	for _, pkg := range found {
+		c.held[pkg.CPV.String()] = true
+	}
 }
 
 // WithDependencies are the installed packages that packages and their recorded dependencies reach, recursively, as
@@ -211,12 +229,27 @@ func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 		return nil, false
 	}
 
+	for _, pkg := range highest(matched) {
+		if c.held[pkg.CPV.String()] && !c.newer(pkg, &dep) {
+			return []dependency{{pkg: pkg, dep: dep, held: true}}, true
+		}
+	}
+
 	var found []dependency
 	for _, pkg := range c.chosen(matched, &dep) {
-		found = append(found, dependency{pkg: pkg, dep: dep})
+		found = append(found, dependency{pkg: pkg, dep: dep, held: false})
 	}
 
 	return found, true
+}
+
+// newer reports whether a visible ebuild that dep matches is newer than pkg. Without one, emerge satisfies dep with
+// pkg when a target already holds it, even if the ebuild of pkg is gone: the first pass of
+// _wrapped_select_pkg_highest_available_imp, find_existing_node, looks among the packages of the graph.
+func (c *Checker) newer(pkg vdb.Package, dep *atom.Dep) bool {
+	best := bestVisible(c.candidates(dep.CP(), func(ebuild repo.Ebuild) bool { return dep.Matches(ebuild.Match()) }))
+
+	return best != nil && best.CPV.Compare(pkg.CPV) > 0
 }
 
 // chosen is the installed package of matched, those that dep matches, that emerge takes for dep, an atom of a set or

@@ -48,9 +48,12 @@ first member that installed packages satisfy is followed. Of the installed
 packages that an atom matches, only the version that emerge chooses is
 followed, as below, as emerge satisfies a dependency with one package: another
 slot kept installed, such as an older compiler, is not reached through it. A
-dependency built against a sub-slot that an update left behind, such as
-`dev-libs/icu:0/77=` with icu now in `0/78`, is followed in its slot, as emerge
-rebuilds the package against the version that it chooses there.
+version that a target names by its slot or version, such as `dev-lang/lua:5.5`
+in `@world`, satisfies the dependencies that it matches until a newer one is
+visible, even when its ebuild is gone. A dependency built against a sub-slot
+that an update left behind, such as `dev-libs/icu:0/77=` with icu now in
+`0/78`, is followed in its slot, as emerge rebuilds the package against the
+version that it chooses there.
 
 `--with-bdeps=n` leaves out `DEPEND` and `BDEPEND` when following installed
 dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`

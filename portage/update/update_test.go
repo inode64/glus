@@ -748,3 +748,68 @@ func TestCheckTargetInstalledInAnotherVersion(t *testing.T) {
 		}
 	}
 }
+
+// Portage's backtrack_depgraph installs the same on these trees: the lib that world names is in its graph already.
+func TestCheckDeepKeepsTheSlotThatWorldNames(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lib     = "app-misc/lib"
+		current = "current app-misc/lib:1 5 @world"
+		updated = "U app-misc/lib:0 1 -> 3::gentoo"
+	)
+
+	for name, test := range map[string]struct {
+		world string
+		held  string
+		want  []string
+	}{
+		"slot in world":    {world: lib + ":1\n", held: "5", want: []string{current}},
+		"version in world": {world: ">=" + lib + "-4\n", held: "5", want: []string{current}},
+		"not in world":     {world: "", held: "5", want: []string{updated}},
+		"newer ebuild":     {world: lib + ":1\n", held: "2", want: []string{updated, "current app-misc/lib:1 2 @world"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", map[string]string{rdepend: lib})
+			tree.Installed(lib+"-1", "0", nil)
+			tree.Installed(lib+"-"+test.held, "1", nil)
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, lib+"-1", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, lib+"-3", map[string]string{keywordsVar: stable})
+			tree.File("/var/lib/portage/world", top+"\n"+test.world)
+
+			_, results := check(t, tree, true, world)
+
+			want := slices.Concat(test.want, []string{topCurrent + " @world"})
+			if got := describeAll(results); !slices.Equal(got, want) {
+				t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
+}
+
+// World asks for a version, not for the slot that is installed: emerge installs the new slot, and the dependency takes
+// it too.
+func TestCheckDeepLeavesTheSlotThatAVersionInWorldLeaves(t *testing.T) {
+	t.Parallel()
+
+	const lib = "app-misc/lib"
+
+	tree := portagetest.New(t)
+	tree.Installed(top+"-1", "0", map[string]string{rdepend: lib})
+	tree.Installed(lib+"-4", "0", nil)
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, lib+"-2", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, lib+"-3", map[string]string{slotVar: "2", keywordsVar: stable})
+	tree.File("/var/lib/portage/world", ">="+lib+"-2\n"+top+"\n")
+
+	_, results := check(t, tree, true, world)
+
+	want := []string{"NS app-misc/lib:2 -> 3::gentoo @world", topCurrent + " @world"}
+	if got := describeAll(results); !slices.Equal(got, want) {
+		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

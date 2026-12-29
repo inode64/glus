@@ -99,7 +99,9 @@ type Checker struct {
 	byCP    map[string][]vdb.Package
 	ebuilds map[string][]candidate
 	// unread holds the packages with ebuilds whose metadata could not be read.
-	unread    map[string]bool
+	unread map[string]bool
+	// held are the installed versions that a target with a slot or a version stands for.
+	held      map[string]bool
 	installed []vdb.Package
 	// Problems are the reasons an answer may be wrong, such as ebuilds without metadata.
 	Problems []string
@@ -155,7 +157,8 @@ func New(ctx context.Context, root *fsroot.Root) (*Checker, error) {
 
 	checker := &Checker{
 		cfg: cfg, db: database, byCP: vdb.ByCP(installed), ebuilds: map[string][]candidate{},
-		unread: map[string]bool{}, installed: installed, Problems: nil, Warnings: nil, world: nil, system: nil,
+		unread: map[string]bool{}, held: map[string]bool{}, installed: installed, Problems: nil, Warnings: nil,
+		world: nil, system: nil,
 	}
 
 	checker.system, err = cfg.Set(config.SetSystem)
