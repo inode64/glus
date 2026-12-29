@@ -742,11 +742,11 @@ func (d *doctor) restart() finding {
 		return unknown(name, err)
 	}
 
-	services, others := staleWords(d.sys.root)
+	services, others, count := staleWords(d.sys.root)
 
 	result := found(name, stateOK, "no process runs replaced files", "", nil)
-	if len(services)+len(others) > 0 {
-		result = staleFinding(name, services, others)
+	if len(services)+count > 0 {
+		result = staleFinding(name, services, others, count)
 	}
 
 	if unread > 0 {
@@ -756,18 +756,19 @@ func (d *doctor) restart() finding {
 	return result
 }
 
-// staleFinding is the finding of the services and the other processes that run replaced files, by their words.
-func staleFinding(name string, services, others []string) finding {
+// staleFinding is the finding of the services and the other processes that run replaced files, by their words, with the
+// count of these processes.
+func staleFinding(name string, services, others []string, count int) finding {
 	var summary string
 
 	switch {
-	case len(others) == 0:
+	case count == 0:
 		summary = cli.Plural(len(services), "service runs", "services run")
 	case len(services) == 0:
-		summary = cli.Plural(len(others), "process runs", "processes run")
+		summary = cli.Plural(count, "process runs", "processes run")
 	default:
 		summary = cli.Plural(len(services), "service", "services") + " and " +
-			cli.Plural(len(others), "other process", "other processes") + " run"
+			cli.Plural(count, "other process", "other processes") + " run"
 	}
 
 	return found(name, stateAttention, summary+" replaced files", "restart them",

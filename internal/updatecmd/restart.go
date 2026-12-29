@@ -12,7 +12,7 @@ import (
 	"github.com/inode64/glus/internal/stale"
 )
 
-// staleProcesses are the processes outside the services that the summary names: the rest are counted.
+// staleProcesses are the commands outside the services that the summary names: the rest are counted.
 const staleProcesses = 10
 
 // staleSummary words what still runs the old code after a run that merges: the services to restart, the other
@@ -24,14 +24,14 @@ func (j *job) staleSummary() []string {
 
 	var lines []string
 
-	services, others := staleWords(j.sys.root)
+	services, others, _ := staleWords(j.sys.root)
 	if len(services) > 0 {
 		lines = append(lines, "Services that run replaced files, to restart: "+strings.Join(services, ", "))
 	}
 
 	if len(others) > 0 {
 		line := "Other processes that run replaced files: " + strings.Join(others[:min(len(others), staleProcesses)],
-			" ")
+			", ")
 		if left := len(others) - staleProcesses; left > 0 {
 			line += " … " + strconv.Itoa(left) + " more"
 		}
@@ -91,10 +91,17 @@ func rebootRequired(root *fsroot.Root) []string {
 	return []string{"Reboot required by the packages " + strings.Join(packages, ", ")}
 }
 
-// staleWords name the services of the system at root that run replaced files, with their commands, and the other
-// processes that do, by PID. A process chooses the name of its command, which must not write lines of the summary.
-func staleWords(root string) ([]string, []string) {
-	var others []string
+// staleWords name the services of the system at root that run replaced files, with their commands, and the commands of
+// the other processes that do, each with its PIDs, in the order of the first, and count these processes. A process
+// chooses the name of its command, which must not write lines of the summary.
+func staleWords(root string) ([]string, []string, int) {
+	var (
+		commands []string
+		count    int
+	)
+
+	// The PIDs of each command outside the services, such as the agetty of each terminal.
+	pids := map[string][]string{}
 
 	// The commands of each service, as a service of OpenRC also holds what it started, such as the shells of
 	// sshd's sessions, which its restart does not replace.
@@ -105,7 +112,12 @@ func staleWords(root string) ([]string, []string) {
 
 		switch {
 		case process.Service == "":
-			others = append(others, strconv.Itoa(process.PID)+" ("+name+")")
+			if pids[name] == nil {
+				commands = append(commands, name)
+			}
+
+			pids[name] = append(pids[name], strconv.Itoa(process.PID))
+			count++
 		case !slices.Contains(services[process.Service], name):
 			services[process.Service] = append(services[process.Service], name)
 		}
@@ -116,7 +128,12 @@ func staleWords(root string) ([]string, []string) {
 		words = append(words, serviceWord(name, services[name]))
 	}
 
-	return words, others
+	others := make([]string, 0, len(commands))
+	for _, name := range commands {
+		others = append(others, strings.Join(pids[name], " ")+" ("+name+")")
+	}
+
+	return words, others, count
 }
 
 // serviceWord names a service with its commands, unless its only one is named as the service.
