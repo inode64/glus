@@ -166,7 +166,8 @@ of `/etc/sysctl.d`, and wants:
 | `net.ipv4.icmp_echo_ignore_broadcasts` | 1 | the host does not answer pings to broadcast addresses |
 | `net.ipv4.conf.{all,default}.accept_redirects` | 0 | no one changes the routes of the host with ICMP redirects |
 | `net.ipv6.conf.{all,default}.accept_redirects` | 0 | nor with those of ICMPv6 |
-| `net.ipv{4,6}.conf.all.accept_source_route` | 0 | the host drops packets that choose their own route |
+| `net.ipv4.conf.all.accept_source_route` | 0 | the host drops packets that choose their own route |
+| `net.ipv6.conf.all.accept_source_route` | 0 or less | the same with IPv6; -1 drops those of mobile IPv6 too |
 
 A setting that the kernel lacks, such as `kernel.yama.ptrace_scope` without
 Yama, does not count; one that cannot be read makes the check `unknown`.

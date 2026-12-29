@@ -30,6 +30,10 @@ func atLeast(least int) func(int) bool {
 	return func(value int) bool { return value >= least }
 }
 
+func atMost(most int) func(int) bool {
+	return func(value int) bool { return value <= most }
+}
+
 func exactly(wanted int) func(int) bool {
 	return func(value int) bool { return value == wanted }
 }
@@ -62,7 +66,8 @@ func sysctlRules() []sysctlRule {
 		{key: "net.ipv6.conf.all.accept_redirects", want: "0", keep: exactly(0)},
 		{key: "net.ipv6.conf.default.accept_redirects", want: "0", keep: exactly(0)},
 		{key: "net.ipv4.conf.all.accept_source_route", want: "0", keep: exactly(0)},
-		{key: "net.ipv6.conf.all.accept_source_route", want: "0", keep: exactly(0)},
+		// Below 0, the kernel refuses as well the routing header of mobile IPv6, the only one that 0 accepts.
+		{key: "net.ipv6.conf.all.accept_source_route", want: "0 or less", keep: atMost(0)},
 	}
 }
 

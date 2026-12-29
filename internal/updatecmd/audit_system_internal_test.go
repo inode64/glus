@@ -54,6 +54,18 @@ func (tree *auditTree) process(pid, comm, program, root string, inodes ...string
 	}
 }
 
+// Below 0, the kernel refuses the routing headers of IPv6 that it refuses with 0, and one more.
+func TestAuditTakesTheStricterSourceRouteOfIPv6(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/proc/sys/net/ipv6/conf/all/accept_source_route", "-1\n", 0o644)
+	assertContains(t, fix.audit(t, "--quick").stdout, "\n  ok         sysctl: ")
+
+	tree.file("/proc/sys/net/ipv6/conf/all/accept_source_route", "1\n", 0o644)
+	assertContains(t, fix.audit(t, "--quick").stdout, "net.ipv6.conf.all.accept_source_route = 1, 0 or less wanted\n")
+}
+
 func TestAuditTellsTheKernelTheSocketsAndTheCapabilities(t *testing.T) {
 	t.Parallel()
 
