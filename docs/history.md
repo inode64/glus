@@ -135,7 +135,8 @@ run that the system went down in counts as ended at the boot, though it could
 not log its end.
 Root also sees in `/proc` which packages build, as `qlop` does, by the sandbox
 that names each one or the build log that it writes, and tells only those; other
-users see their own processes only, and get what the log alone tells.
+users see their own processes only, and get what the log alone tells: of two
+slots of a package that build at once, the last that began.
 
 `--predict` tells how long merging each package would take. A package of the
 arguments, such as `gcc` or `=sys-devel/gcc-14.3.0`, merges as its last merge

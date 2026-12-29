@@ -39,7 +39,7 @@ type runningReport struct {
 
 // procView is what proc tells of the builds.
 type procView struct {
-	// builds are the packages, as category/name, that build; complete tells whether they are all.
+	// builds are the packages that build, as category/name and with their versions; complete tells whether they are all.
 	builds   map[string]bool
 	complete bool
 }
@@ -53,9 +53,8 @@ func (v procView) mayRun(action emergelog.Action) bool {
 // showRunning writes what emerge is merging and unmerging now, from the actions of the log that have not finished.
 func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Writer) int {
 	view := viewProc(sys.proc, sys.privileged)
-	candidates := slices.DeleteFunc(unfinished(log.Unfinished, opts, sys.now), func(action emergelog.Action) bool {
-		return !view.mayRun(action)
-	})
+	begun := unfinished(log.Unfinished, opts, view, sys.now)
+	candidates := slices.DeleteFunc(begun, func(action emergelog.Action) bool { return !view.mayRun(action) })
 
 	var notes []string
 
@@ -97,9 +96,9 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 }
 
 // unfinished are the actions that may be running: the last of each package and kind that began less than staleAfter
-// ago, of those that the options ask for, in the order they began. A merge runs while it unmerges the version that
-// it replaces.
-func unfinished(actions []emergelog.Action, opts options, now time.Time) []emergelog.Action {
+// ago, of those that the options ask for, in the order they began, and those before it whose version view shows
+// building, as two slots of a package may build at once. A merge runs while it unmerges the version that it replaces.
+func unfinished(actions []emergelog.Action, opts options, view procView, now time.Time) []emergelog.Action {
 	cutoff := now.Add(-staleAfter)
 	seen := map[string]bool{}
 	matched := make([]bool, len(opts.packages))
@@ -107,13 +106,15 @@ func unfinished(actions []emergelog.Action, opts options, now time.Time) []emerg
 	var chosen []emergelog.Action
 
 	for _, action := range slices.Backward(actions) {
-		name := string(action.Kind) + " " + action.CPV.CP()
-		if action.Started.Before(cutoff) || seen[name] || action.Kind == emergelog.Autoclean && !opts.autoclean ||
-			!matches(opts.packages, action.CPV, matched) {
+		kind, version := string(action.Kind)+" ", action.CPV.String()
+		name := kind + action.CPV.CP()
+
+		if action.Started.Before(cutoff) || seen[kind+version] || seen[name] && !view.builds[version] ||
+			action.Kind == emergelog.Autoclean && !opts.autoclean || !matches(opts.packages, action.CPV, matched) {
 			continue
 		}
 
-		seen[name] = true
+		seen[name], seen[kind+version] = true, true
 
 		chosen = append(chosen, action)
 	}
@@ -309,14 +310,14 @@ func logBuild(target string) string {
 	return ""
 }
 
-// addBuild records the package of name, "cat/pkg-1", in found, and reports whether it is one.
+// addBuild records the package of name, "cat/pkg-1", and its version in found, and reports whether it is one.
 func addBuild(found map[string]bool, name string) bool {
 	cpv, err := atom.ParseCPV(name)
 	if err != nil {
 		return false
 	}
 
-	found[cpv.CP()] = true
+	found[cpv.CP()], found[cpv.String()] = true, true
 
 	return true
 }

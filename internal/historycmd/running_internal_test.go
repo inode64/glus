@@ -147,6 +147,45 @@ func TestRunningTellsAMergeWithTheUnmergeOfTheVersionItReplaces(t *testing.T) {
 	}
 }
 
+// With --jobs, two slots of a package build at once, and only the last that began was told. The log also keeps a merge
+// of a run that was killed, which no process shows.
+func TestRunningTellsTwoSlotsThatBuildAtOnce(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(logFile, "1700000000:  *** emerge --update world\n"+
+		"1700000010:  >>> emerge (1 of 1) dev-lang/python-3.12.1 to /\n"+
+		"1700001000:  *** emerge --jobs=2 --update world\n"+
+		"1700001010:  >>> emerge (1 of 2) dev-lang/python-3.13.2 to /\n"+
+		"1700001020:  >>> emerge (2 of 2) dev-lang/python-3.14.1 to /\n")
+
+	proc := t.TempDir()
+
+	for pid, version := range map[string]string{"100": "3.13.2", "200": "3.14.1"} {
+		err := os.Mkdir(filepath.Join(proc, pid), 0o750)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(proc, pid, "cmdline"),
+				[]byte("[dev-lang/python-"+version+"] sandbox\x00"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sys := host{now: time.Unix(1700001100, 0).UTC(), stdin: strings.NewReader(""), proc: proc, privileged: true}
+
+	const want = "Tue Nov 14 22:30:10 2023 (1/2) 90 dev-lang/python - -> 3.13.2 (running), how long is left is " +
+		"unknown: no merge of it to go by\n" +
+		"Tue Nov 14 22:30:20 2023 (2/2) 80 dev-lang/python - -> 3.14.1 (running), how long is left is " +
+		"unknown: no merge of it to go by\n"
+
+	status, stdout, _ := runOn(t, sys, rootFlag, tree.Dir, runningFlag)
+	if status != cli.ExitOK || stdout != want {
+		t.Fatalf("history --running of two slots = %d, stdout\n%s\nwant\n%s", status, stdout, want)
+	}
+}
+
 func TestRunningAsJSON(t *testing.T) {
 	t.Parallel()
 
