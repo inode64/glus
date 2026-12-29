@@ -632,3 +632,19 @@ func TestRemoveTakesNoPathOfAServerForOneOfThisSystem(t *testing.T) {
 		t.Errorf("Remove(%s) = %v; want it deleted: fstab names the path of the server", strayPath, err)
 	}
 }
+
+// The services of Debian read their settings in /etc/default: a file that only they name was deleted, and the service
+// did not start again.
+func TestRemoveRefusesWhatTheSettingsOfDebianName(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.File(t, dir, "/etc/default/stray", "# "+leftover+"\nDAEMON_OPTS=\"-f "+strayPath+"\"\n")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], "/etc/default/stray:2 names "+strayPath)
+	removedDespite(t, scanner, tree.root, leftover, seen[leftover])
+}

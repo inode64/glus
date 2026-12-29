@@ -447,11 +447,14 @@ func nfsUses(root *fsroot.Root, name string) ([]string, error) {
 	return reasons, nil
 }
 
-// initDirs are where OpenRC and systemd find the services, their settings and the links that start them.
+// initDirs are where OpenRC and systemd find the services, their settings and the links that start them. Those of
+// /etc/default, which the services of Debian read, also belong to programs that are no service, as those of grub, so
+// they always count.
 func initDirs() []initDir {
 	return []initDir{
 		{path: initsys.Scripts, init: initOpenRC},
 		{path: initsys.Settings, init: initOpenRC},
+		{path: "/etc/default", init: ""},
 		{path: initsys.LocalScripts, init: initOpenRC},
 		{path: initsys.Runlevels, init: initOpenRC},
 		{path: initsys.Units, init: initSystemd},

@@ -555,11 +555,12 @@ A deletion deletes nothing unless all of these hold when the `y` comes, or the
   whichever of them boots the system, unless its service neither runs nor starts
   ([below](#services-that-do-not-run)):
   the init scripts, their settings and the local scripts of `/etc/init.d`,
-  `/etc/conf.d` and `/etc/local.d`, the runlevels of `/etc/runlevels`, and the
-  units, their drop-ins and the links that start them below `/etc/systemd`,
-  `/run/systemd` and `/usr/lib/systemd`, with the files elsewhere that a link
-  there leads to, as those of `systemctl link`. While one of these files is
-  there and cannot be read, nothing is deleted, since it may name the path;
+  `/etc/conf.d`, `/etc/default` (that of Debian) and `/etc/local.d`, the
+  runlevels of `/etc/runlevels`, and the units, their drop-ins and the links that
+  start them below `/etc/systemd`, `/run/systemd` and `/usr/lib/systemd`, with
+  the files elsewhere that a link there leads to, as those of `systemctl link`.
+  While one of these files is there and cannot be read, nothing is deleted, since
+  it may name the path;
 * below a directory, nothing is recorded, expected by a rule, a state directory
   or a `tmpfiles.d` entry, nor on another file system: a scan
   reports a lost directory without looking inside, so a rule that expects a file
@@ -622,7 +623,8 @@ directories only while `nfs-server.service` may run.
   (`BusName`), which D-Bus starts even when it is disabled.
 
 What glus cannot tell keeps the path: a template of systemd such as
-`getty@.service`, whose instances run apart, the user units, a file of
+`getty@.service`, whose instances run apart, the user units, the settings of
+`/etc/default`, which programs that are no service read too, a file of
 `/etc/init.d` that `openrc-run` does not run such as `functions.sh`, settings
 without a script, the units of a tree other than the running system, and the
 services of a tree where neither OpenRC nor systemd runs. A service that is

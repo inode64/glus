@@ -50,7 +50,8 @@ func unitStarters() []string {
 // initDir is a directory where an init system finds its services, their settings and the links that start them.
 type initDir struct {
 	path string
-	// init reads it, or is empty for the user units of systemd, which run whenever their user logs in.
+	// init reads it, or is empty when no service can be told that uses it alone, as with the user units of systemd,
+	// which run whenever their user logs in.
 	init string
 }
 
