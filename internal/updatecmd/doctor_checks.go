@@ -430,12 +430,11 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		}
 	}
 
-	items, err := d.withoutKernelSources(gone)
-	if err != nil {
-		return unknown(name, err)
-	}
+	items, unreadErr := d.withoutKernelSources(gone)
 
 	switch {
+	case len(items) == 0 && unreadErr != nil:
+		return unknown(name, unreadErr)
 	case len(items) == 0 && len(unread) > 0:
 		return found(name, stateUnknown, "the metadata of the ebuilds of "+cli.Plural(len(unread), "package",
 			"packages")+" could not be read", "", unread)
@@ -443,19 +442,25 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		return found(name, stateOK, "only the sources of the running kernel or of the newest one have none", "", nil)
 	}
 
-	return tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
+	result := tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
 		"packages without ebuild, which nothing updates", "replace or remove them", items)
+	if unreadErr != nil {
+		return incomplete(result, "whether a kernel in use needs them could not be told: "+unreadErr.Error())
+	}
+
+	return result
 }
 
 // withoutKernelSources are the names of packages, but for those that installed the source tree of the running kernel or
-// of the newest one, which the next boot starts.
+// of the newest one, which the next boot starts. An error comes with those that the kernels which could be read leave,
+// as when only root enters /boot: they have no ebuild all the same.
 func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) {
-	kernel := stale.ReadKernel(d.sys.root)
-
-	list, err := kernels.Find(d.root)
-	if err != nil {
-		return nil, err
+	if len(packages) == 0 {
+		return nil, nil
 	}
+
+	kernel := stale.ReadKernel(d.sys.root)
+	list, unread := kernels.Find(d.root)
 
 	var trees []string
 
@@ -492,7 +497,7 @@ func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) 
 		}
 	}
 
-	return names, nil
+	return names, unread
 }
 
 // compare compares the installed packages with the repositories, once for the checks that tell of them.

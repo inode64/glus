@@ -963,6 +963,25 @@ func TestTheSourcesOfTheKernelsInUseAreNotToRemove(t *testing.T) {
 		"\n  ok         no-ebuild: only the sources of the running kernel or of the newest one have none\n")
 }
 
+// Only root enters /boot, as an EFI partition mounted with umask=0077: no-ebuild told a user nothing of the packages
+// without ebuild, nor that there was none.
+func TestNoEbuildDoesNotNeedBoot(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	closedDirectory(t, tree.Dir, "boot")
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  ok         no-ebuild: every installed package has its ebuild\n")
+
+	tree.Installed("app-misc/gone-1", "0", nil)
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout, "\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; "+
+		"whether a kernel in use needs them could not be told: readdir /boot: permission denied; replace or remove "+
+		"them\n               app-misc/gone-1\n")
+}
+
 // The ebuild of an installed package has no metadata, as in an overlay without a cache: no-ebuild told that every
 // installed package has its ebuild, which it did not know.
 func TestAnEbuildWithoutMetadataIsUnknown(t *testing.T) {
