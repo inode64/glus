@@ -254,6 +254,35 @@ func TestRemoveLeavesWhatSystemdUnitsThatDoNotRunName(t *testing.T) {
 		"/usr/lib/systemd/system/stray.service:2 names "+strayPath+", but stray.service is static"+noStarter)
 }
 
+// openrc-run sources /etc/conf.d/stray for stray.work too, also when its script is a copy and no link: what the
+// settings name was deleted while it ran.
+func TestRemoveRefusesWhatTheSettingsOfACopiedScriptName(t *testing.T) {
+	t.Parallel()
+
+	const started = "/run/openrc/started"
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Dir(t, dir, started)
+
+	scanner, seen := lostInfo(t, tree.config(t))
+
+	for _, name := range []string{"stray", "stray.work", "strayed"} {
+		vdbtest.File(t, dir, "/etc/init.d/"+name, "#!/sbin/openrc-run\n")
+	}
+
+	vdbtest.File(t, dir, "/etc/conf.d/stray", "STRAY_OPTS=\"-k "+strayPath+"\"\n")
+	vdbtest.Link(t, dir, started+"/stray.work", "/etc/init.d/stray.work")
+	vdbtest.Link(t, dir, started+"/strayed", "/etc/init.d/strayed")
+
+	reason := "/etc/conf.d/stray:1 names " + strayPath
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], reason)
+
+	removeFiles(t, tree.root, started+"/stray.work")
+	removedDespite(t, scanner, tree.root, strayPath, seen[strayPath], reason+notStarted)
+}
+
 // D-Bus starts a unit by its name on the bus, also one that is disabled, as accounts-daemon.service, or whose starters
 // do not run: what they name was deleted.
 func TestRemoveKeepsWhatAUnitOnDemandOfDBusNames(t *testing.T) {

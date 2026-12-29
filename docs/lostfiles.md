@@ -612,7 +612,8 @@ directories only while `nfs-server.service` may run.
   OpenRC runs the tree, from `/run/openrc`, or while systemd does, which starts
   no service of OpenRC. Its settings keep what they name while another service
   that may run reads them: a script that names the file, as that of `rpc.gssd`
-  names `/etc/conf.d/nfs`, or a unit of systemd, as with `EnvironmentFile`.
+  names `/etc/conf.d/nfs`, a unit of systemd, as with `EnvironmentFile`, or a
+  service named after it and a suffix, as `openvpn.work` after `openvpn`.
 * A unit of systemd does not run, as `systemctl show` tells on the running
   system, when it is inactive and its unit file is gone or masked; or when it
   is disabled or static and the units that start it (`WantedBy`, `RequiredBy`,

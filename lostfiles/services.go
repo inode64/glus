@@ -146,7 +146,18 @@ func (s *Scanner) idle(ctx context.Context, svc service, known map[service]strin
 func (s *Scanner) settingsRead(ctx context.Context, name string, known map[service]string) bool {
 	used, _, err := s.initUses(ctx, path.Join(initsys.Settings, name), known)
 
-	return err != nil || len(used) > 0
+	return err != nil || len(used) > 0 || openRCVariantRuns(s.cfg.Root, name)
+}
+
+// openRCVariantRuns tells whether a service named after name and a suffix may run, as openvpn.work, for which
+// openrc-run reads the settings of openvpn too, whether its script is a link or a copy.
+func openRCVariantRuns(root *fsroot.Root, name string) bool {
+	entries, err := root.ReadDir(initsys.Scripts)
+
+	return err != nil || slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return strings.HasPrefix(entry.Name(), name+".") && openRCScript(root, entry.Name()) &&
+			openRCIdle(root, entry.Name()) == ""
+	})
 }
 
 // openRCIdle tells why the OpenRC service name neither runs nor starts, or is empty when it may or glus cannot
