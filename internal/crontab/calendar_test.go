@@ -80,6 +80,8 @@ func TestCalendarsThatCronCannotFollow(t *testing.T) {
 		"5..2:00":                 noCalendar,
 		"*:0/0":                   noCalendar,
 		"*/2:00":                  noCalendar,
+		"16/11:00":                noCalendar,
+		"*-*-20/12 0:0":           noCalendar,
 		"Sun..Mon 9:00":           noCalendar,
 		"9:00 *-*-*":              noCalendar,
 		"9:00:0.5":                noCalendar,

@@ -266,7 +266,8 @@ func (t *Times) clock(text string) (int, error) {
 	return 0, errSeconds
 }
 
-// component reads a list of values, of ranges as 1..5, and of steps as 0/10, which go on up to the end.
+// component reads a list of values, of ranges as 1..5, and of steps as 0/10, which go on up to the end. systemd
+// refuses a step that goes past the end at once, as 16/11 of the hours, and never starts a timer with it.
 func (f field) component(text string) (uint64, error) {
 	if text == "*" {
 		return f.all(), nil
@@ -287,9 +288,10 @@ func (f field) component(text string) (uint64, error) {
 			high, step = f.high, bounded(match[3], 0)
 		}
 
+		past := match[2] == "" && match[3] != "" && low+step > f.high
 		high = bounded(match[2], high)
 
-		if low < f.low || high < low || high > f.high || step == 0 {
+		if low < f.low || high < low || high > f.high || step == 0 || past {
 			return 0, errCalendar
 		}
 
