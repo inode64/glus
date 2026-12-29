@@ -292,7 +292,7 @@ func ReadKernel(root string) Kernel {
 	}
 
 	for _, release := range releases {
-		if kernels.CompareVersions(release, kernel.Newest) > 0 {
+		if kernels.Compare(release, kernel.Newest) > 0 {
 			kernel.Newest = release
 		}
 	}

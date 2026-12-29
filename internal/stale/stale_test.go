@@ -280,6 +280,25 @@ func TestTheNewestKernelMayBeAUnifiedImage(t *testing.T) {
 	}
 }
 
+// Two kernels of one version, as when the kernel of the distribution takes the place of the sources: glus kernel
+// modules told the last one by name, and doctor and glus update --modules the first one.
+func TestTheNewestOfTwoKernelsOfAVersionIsTheLastByName(t *testing.T) {
+	t.Parallel()
+
+	const dist = currentKernel + "-dist"
+
+	root := t.TempDir()
+	write(t, filepath.Join(root, "proc", "sys", "kernel", "osrelease"), currentKernel+"\n")
+
+	for _, release := range []string{currentKernel, dist} {
+		write(t, filepath.Join(root, "boot", "vmlinuz-"+release), "")
+	}
+
+	if got := stale.ReadKernel(root); got.Newest != dist || got.Pending() {
+		t.Errorf("newest %q, pending %v; want %s", got.Newest, got.Pending(), dist)
+	}
+}
+
 // Trigger: /boot is not mounted, and /lib/modules holds a copy of the modules named after its date, which was the
 // newest kernel.
 func TestACopyOfTheModulesIsNoNewerKernel(t *testing.T) {
