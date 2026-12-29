@@ -62,11 +62,12 @@ type Kernel struct {
 
 // HasImage tells whether /boot holds the image of the kernel, without which it does not boot, as one built and not
 // installed. The copy that ImageRelease leaves out does not count, nor what accompanies an image, as its signature.
+// One named after the version alone, which joinShortNames gives it, does.
 func (k *Kernel) HasImage() bool {
 	return slices.ContainsFunc(k.Boot, func(name string) bool {
 		release, isImage := ImageRelease(path.Base(name))
 
-		return isImage && release == k.Release
+		return isImage && (release == k.Release || release == version(k.Release))
 	})
 }
 
@@ -96,7 +97,9 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 
 	err := errors.Join(readBoot(root, kernel), readModules(root, kernel), readSources(root, kernel))
 
-	joinCompanions(found, Running(root))
+	running := Running(root)
+	joinCompanions(found, running)
+	joinShortNames(found, running)
 
 	selected, selectErr := root.Realpath(SelectedLink)
 
@@ -116,9 +119,7 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 // vmlinuz-6.12.9-gentoo.sig that GRUB checks, or a copy that someone keeps: they are no other kernel, which would count
 // among the newest. A release with modules or sources, or that runs, is a kernel whatever its name.
 func joinCompanions(found map[string]*Kernel, running string) {
-	isKernel := func(item *Kernel) bool {
-		return item.Modules != "" || item.Sources != "" || item.Release == running
-	}
+	isKernel := func(item *Kernel) bool { return item.isKernel(running) }
 
 	for release, item := range found {
 		if isKernel(item) {
@@ -136,12 +137,51 @@ func joinCompanions(found map[string]*Kernel, running string) {
 		}
 
 		if owner != nil {
-			owner.Boot = slices.Sorted(slices.Values(append(owner.Boot, item.Boot...)))
-			owner.Links = slices.Sorted(slices.Values(append(owner.Links, item.Links...)))
-
+			owner.join(item)
 			delete(found, release)
 		}
 	}
+}
+
+// joinShortNames gives each kernel without an image the files of /boot named after its version alone, as the
+// kernel-6.12.9 that someone copied by hand for 6.12.9-gentoo: they are no other kernel, which would go while the one
+// that they boot stays. Several kernels of one version without an image share them, as any may be the one.
+func joinShortNames(found map[string]*Kernel, running string) {
+	joined := map[string]bool{}
+
+	for release, owner := range found {
+		short := found[version(release)]
+		if short == nil || short == owner || short.isKernel(running) || !owner.isKernel(running) || owner.HasImage() {
+			continue
+		}
+
+		owner.join(short)
+
+		joined[short.Release] = true
+	}
+
+	for release := range joined {
+		delete(found, release)
+	}
+}
+
+// isKernel tells that the release is a kernel for sure, and not only the name of some files of /boot: it has modules
+// or sources, or it is the running one.
+func (k *Kernel) isKernel(running string) bool {
+	return k.Modules != "" || k.Sources != "" || k.Release == running
+}
+
+// join gives the kernel the files of /boot of other, and the links that lead to them.
+func (k *Kernel) join(other *Kernel) {
+	k.Boot = slices.Sorted(slices.Values(append(k.Boot, other.Boot...)))
+	k.Links = slices.Sorted(slices.Values(append(k.Links, other.Links...)))
+}
+
+// version is what a release begins with, as 6.12.9 of 6.12.9-gentoo-r1.
+func version(release string) string {
+	number, _, _ := strings.Cut(release, "-")
+
+	return number
 }
 
 // withoutSuffix is release without its last suffix, which is -old.efi for the copy that installkernel keeps of a

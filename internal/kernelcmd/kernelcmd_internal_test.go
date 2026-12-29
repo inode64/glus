@@ -323,6 +323,34 @@ func TestCleanKeepsTheTreeOfABuildElsewhere(t *testing.T) {
 	}
 }
 
+// An image copied by hand under the version alone is that of the kernel whose modules have no other: it stays with
+// the running one, and a link to it keeps the modules.
+func TestCleanKeepsTheImageNamedAfterTheVersionAlone(t *testing.T) {
+	t.Parallel()
+
+	const byHand = "/boot/kernel-"
+
+	dir := newSystem(t)
+
+	for _, release := range []string{running, removed, newest, previous} {
+		err := os.Remove(filepath.Join(dir, "boot", "vmlinuz-"+release))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.File(t, dir, byHand+strings.TrimSuffix(release, "-gentoo"), "kernel")
+	}
+
+	vdbtest.Link(t, dir, "/boot/vmlinuz", "kernel-6.6.1")
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !exists(t, dir, byHand+"6.12.3") || !exists(t, dir, modules+running) ||
+		!exists(t, dir, byHand+"6.6.1") || !exists(t, dir, modules+removed) || exists(t, dir, modules+withoutImage) ||
+		!strings.Contains(got.stdout, previous+": kept: among the 2 newest\n") {
+		t.Errorf("status %d, stderr %q, stdout:\n%s", got.status, got.stderr, got.stdout)
+	}
+}
+
 // Kernels that go may share a source tree, or have been built with O= in that of another: its room frees once.
 func TestCleanCountsATreeOfSeveralKernelsOnce(t *testing.T) {
 	t.Parallel()

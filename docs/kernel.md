@@ -27,7 +27,9 @@ the paths named after it:
   leaves there without an `EFI/Linux` directory, as
   `vmlinuz-6.12.58-gentoo.efi`, with their `-old.efi` copies. A file with one
   more suffix, such as the signature `vmlinuz-6.12.58-gentoo.sig` that GRUB
-  checks, goes with its kernel;
+  checks, goes with its kernel, and so does one named after the version alone,
+  such as a `kernel-6.12.58` copied by hand, when `6.12.58-gentoo` has no image
+  of its own;
 * its directory of `/lib/modules`; one that is not named after a release, such
   as `backup`, is not a kernel, and `clean` leaves it, as it does the rescue
   kernel that `dracut` keeps, `vmlinuz-0-rescue-…`;
