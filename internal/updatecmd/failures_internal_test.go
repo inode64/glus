@@ -289,6 +289,54 @@ test_mmap: Cannot allocate memory (expected) ... ok
 	}
 }
 
+// With --jobs, emerge tells at its end the messages of each package that failed, one after another: the signal that
+// stopped sig-1 was told as the cause of dies-1, which called die. The log is that of emerge itself.
+func TestAMessageAtTheEndIsOnlyOfItsPackage(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Emerging (1 of 2) app-misc/sig-1::toy
+>>> Emerging (2 of 2) app-misc/dies-1::toy
+>>> Failed to emerge app-misc/sig-1
+>>> Failed to emerge app-misc/dies-1
+
+ * Messages for package app-misc/sig-1:
+
+ * The ebuild phase 'compile' has been killed by signal 9.
+
+ * Messages for package app-misc/dies-1:
+
+ * ERROR: app-misc/dies-1::toy failed (compile phase):
+ *   no luck
+ *
+ * Call stack:
+ *     ebuild.sh, line 143:  Called src_compile
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	told := make([]string, 0, len(found))
+
+	for _, item := range found {
+		item.classify()
+		told = append(told, item.head())
+	}
+
+	want := []string{"app-misc/sig-1: stopped by a signal (compile phase)", "app-misc/dies-1: compile error"}
+	if !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
 // Portage tells apart a phase whose shell a signal killed, and with --jobs, emerge hides the builds and tells how they
 // ended only among the messages at its end: glus told "build error" of each.
 func TestABuildKilledOrHiddenByJobs(t *testing.T) {

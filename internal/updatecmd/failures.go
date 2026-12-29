@@ -377,7 +377,8 @@ func (p *failureParser) brokenBuild(line string) {
 	}
 
 	if match := packageTold.FindStringSubmatch(line); match != nil {
-		p.told = match[1]
+		// The lines before are messages of other packages.
+		p.told, p.recent = match[1], nil
 
 		return
 	}
@@ -414,7 +415,6 @@ func (p *failureParser) brokenIn(phase, message string) {
 		broken.context = slices.Clone(p.recent)
 		p.broken = &broken
 	case p.index(p.told) < 0:
-		// The lines before are messages of other packages.
 		p.found = append(p.found, broken)
 	}
 }
