@@ -275,7 +275,8 @@ func (t *table) when(job *task, schedule crontab.Schedule) (string, error) {
 	fields := times.Fields()
 	if t.tests(schedule) {
 		// The command looks at the day of the week.
-		fields = fields[:strings.LastIndex(fields, " ")] + " *"
+		others, _, _ := strings.CutLast(fields, " ")
+		fields = others + " *"
 	}
 
 	return fields, nil
@@ -409,9 +410,9 @@ func dayTest(schedule crontab.Schedule) string {
 		date = "TZ=" + schedule.Zone + " " + date
 	}
 
-	fields := schedule.Times.Fields()
+	_, weekdays, _ := strings.CutLast(schedule.Times.Fields(), " ")
 
-	return date + " | grep -q '[" + fields[strings.LastIndex(fields, " ")+1:] + "]' || exit 0"
+	return date + " | grep -q '[" + weekdays + "]' || exit 0"
 }
 
 // exports sets the variables that the table does not.
