@@ -828,6 +828,21 @@ func TestDoctorTellsABootWithoutRoomOrNotMounted(t *testing.T) {
 		"\n  ok         boot: /boot is not mounted: fstab mounts it only when asked (noauto)\n")
 }
 
+// installkernel keeps the copy of a unified kernel image in -old.efi: boot counted it as part of the kernel, and told
+// that /boot had no room for another one.
+func TestDoctorLeavesOutTheCopyOfAUnifiedKernel(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/boot/vmlinuz-"+healthyKernel+".efi", strings.Repeat("k", 3000))
+	tree.File("/boot/vmlinuz-"+healthyKernel+"-old.efi", strings.Repeat("k", 3000))
+
+	fix.sys.freeSpace = func(string) (float64, error) { return 4096, nil }
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout, "\n  ok         boot: 4.0K free, and a kernel takes 2.9K\n")
+}
+
 func TestDoctorRejectsWrongUsage(t *testing.T) {
 	t.Parallel()
 

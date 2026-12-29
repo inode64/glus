@@ -131,8 +131,8 @@ newer kernel waits for one. In a container, which runs the kernel of its host,
 mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or
 that is a directory of the root file system, a kernel takes as much as the files
 of its release there, its image, `System.map`, `config` and initramfs, without
-the `.old` copies that installing a release again keeps; [glus kernel
-clean](kernel.md) removes the old ones.
+the `.old` or `-old.efi` copies that installing a release again keeps; [glus
+kernel clean](kernel.md) removes the old ones.
 
 On a system whose tree another host shares, listed in fstab for glus update to
 mount while it runs (`mount: auto`), the checks that read the tree, `profile`,

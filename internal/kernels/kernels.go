@@ -237,11 +237,17 @@ func BootRelease(name string) (string, bool) {
 // ImageRelease is the release of the kernel whose image is the file name of /boot, and whether it is one. The copies
 // that make install and installkernel keep of the image before, in .old or -old.efi, are not.
 func ImageRelease(name string) (string, bool) {
-	if !bootfiles.IsImage(name) || strings.HasSuffix(name, ".old") || strings.HasSuffix(name, "-old"+efiSuffix) {
+	if !bootfiles.IsImage(name) || IsCopy(name) {
 		return "", false
 	}
 
 	return BootRelease(name)
+}
+
+// IsCopy tells whether the file name of /boot is the copy that make install, in .old, or installkernel, in -old.efi,
+// keeps of the one before when it installs a release again.
+func IsCopy(name string) bool {
+	return strings.HasSuffix(name, ".old") || strings.HasSuffix(name, "-old"+efiSuffix)
 }
 
 // IsRelease tells whether name may be a release of the kernel, which begins with its version, as 6.12. The rescue

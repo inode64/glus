@@ -106,13 +106,13 @@ func largestKernel(root *fsroot.Root, list []kernels.Kernel) (kernels.Kernel, in
 	return largest, size
 }
 
-// bootSize is how much the files of kernel in /boot take, without the .old copies that make install keeps when it
-// installs a release again: another release takes room for its files once.
+// bootSize is how much the files of kernel in /boot take, without the copies kept when a release is installed again:
+// another release takes room for its files once.
 func bootSize(root *fsroot.Root, kernel kernels.Kernel) int64 {
 	size := int64(0)
 
 	for _, file := range kernel.Boot {
-		if !strings.HasSuffix(file, ".old") {
+		if !kernels.IsCopy(file) {
 			size += kernels.Size(root, file)
 		}
 	}
