@@ -287,6 +287,68 @@ test_mmap: Cannot allocate memory (expected) ... ok
 	}
 }
 
+// Portage tells apart a phase whose shell a signal killed, and with --jobs, emerge hides the builds and tells how they
+// ended only among the messages at its end: glus told "build error" of each.
+func TestABuildKilledOrHiddenByJobs(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Emerging (1 of 3) dev-libs/foo-1.2::gentoo
+ * The ebuild phase 'compile' has been killed by signal 9.
+>>> Failed to emerge dev-libs/foo-1.2, Log file:
+>>> Emerging (2 of 3) dev-libs/bar-3::gentoo
+>>> Emerging (3 of 3) dev-libs/baz-4::gentoo
+>>> Failed to emerge dev-libs/bar-3
+>>> Failed to emerge dev-libs/baz-4
+
+`+" \x1b[32;01m*\x1b[0m Messages for package \x1b[32mdev-libs/foo-1.2\x1b[39;49;00m:"+`
+
+ * The ebuild phase 'compile' has been killed by signal 9.
+
+ * Messages for package dev-libs/bar-3:
+
+ * The ebuild phase 'install' has been killed by signal 15.
+
+ * Error messages for package dev-libs/baz-4:
+
+ * The ebuild phase 'configure' has exited unexpectedly. This type of
+ * behavior is known to be triggered by things such as failed variable
+ *  (dev-libs/foo-1.2:0/0::gentoo, ebuild scheduled for merge)
+ *  (dev-libs/bar-3:0/0::gentoo, ebuild scheduled for merge)
+ *  (dev-libs/baz-4:0/0::gentoo, ebuild scheduled for merge)
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var told []string
+
+	for _, item := range found {
+		item.classify()
+		told = append(append(told, item.head()), item.details()...)
+	}
+
+	want := []string{
+		"dev-libs/foo-1.2: stopped by a signal (compile phase)",
+		"The ebuild phase 'compile' has been killed by signal 9",
+		"dev-libs/bar-3: stopped by a signal (install phase)",
+		"The ebuild phase 'install' has been killed by signal 15",
+		"dev-libs/baz-4: configure error",
+		"The ebuild phase 'configure' has exited unexpectedly",
+	}
+	if !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
 func TestFailureCauses(t *testing.T) {
 	t.Parallel()
 
