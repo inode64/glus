@@ -820,7 +820,7 @@ func (d *doctor) modules(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
-	list, err := kernels.ExternalModules(ctx, database)
+	list, err := kernels.ExternalModules(ctx, d.root, database)
 	if err != nil {
 		return unknown(name, err)
 	}

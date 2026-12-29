@@ -20,7 +20,7 @@ var errModulesDebian = errors.New("modules is only for Gentoo")
 // has none for the newest kernel, which boots next. Those that the running kernel lacks, when it is not the
 // newest, are told too: that kernel cannot load them, but a reboot ends it.
 func (s *system) modules(ctx context.Context, database *vdb.DB, out, errOut io.Writer) int {
-	list, err := kernels.ExternalModules(ctx, database)
+	list, err := kernels.ExternalModules(ctx, s.root, database)
 	if err != nil {
 		return fail(errOut, err, cli.ExitIncomplete)
 	}
@@ -34,7 +34,7 @@ func (s *system) modules(ctx context.Context, database *vdb.DB, out, errOut io.W
 	lacking := 0
 
 	for _, item := range list {
-		line := "=" + item.Package + ": " + strings.Join(item.Releases, ", ")
+		line := "=" + item.Package + ": " + item.Kernels()
 
 		if newest != "" && !slices.Contains(item.Releases, newest) {
 			line += "; none for " + newest + ", the newest kernel"

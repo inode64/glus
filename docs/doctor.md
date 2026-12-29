@@ -67,7 +67,7 @@ restricted helper while the MCP server remains unprivileged.
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
-| `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none for the newest kernel |
+| `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none that the newest kernel loads |
 | `boot` | fstab mounts `/boot` at boot and it is not mounted, or it lacks the room of another kernel |
 | `free-space` | a filesystem of the builds has less free space than `min_free_gb` |
 

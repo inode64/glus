@@ -33,7 +33,7 @@ func (j *job) rebuildModules() int {
 		return j.unreadPackages(err)
 	}
 
-	list, err := kernels.ExternalModules(ctx, database)
+	list, err := kernels.ExternalModules(ctx, root, database)
 	if err != nil {
 		return j.unreadPackages(err)
 	}
