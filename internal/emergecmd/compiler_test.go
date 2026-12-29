@@ -85,6 +85,7 @@ func TestCompilerInventoryRejectsInvalidModes(t *testing.T) {
 		{compilerFlag, "go,rust", unknownFlag},
 		{compilerFlag, gccFamily, bdepsFlag, "n"},
 		{compilerFlag, gccFamily, deepFlag, "--ignore-built-slot-operator-deps", "y"},
+		{compilerFlag, gccFamily, deepFlag, "--dynamic-deps", "n"},
 	} {
 		status, _, _ := run(t, args...)
 		if status != cli.ExitUsage {
@@ -151,10 +152,10 @@ func TestCompilerInventoryFollowsDependenciesWithDeep(t *testing.T) {
 	)
 
 	tree := portagetest.New(t)
-	tree.Installed(top+"-1", "0", map[string]string{"RDEPEND": lib, "BDEPEND": build})
+	tree.Installed(top+"-1", "0", map[string]string{runDependency: lib, "BDEPEND": build})
 	tree.Installed(unrelated+"-1", "0", nil)
 	tree.Installed(leaf+"-1", "0", nil)
-	tree.Installed(lib+"-1", "0", map[string]string{"RDEPEND": leaf})
+	tree.Installed(lib+"-1", "0", map[string]string{runDependency: leaf})
 	tree.Installed(build+"-1", "0", nil)
 	tree.File("/var/lib/portage/world", top+"\n")
 

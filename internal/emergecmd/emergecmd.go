@@ -3,6 +3,7 @@ package emergecmd
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,8 @@ Options:
   --root DIR             check the system mounted at DIR instead of /
   -D, --deep             also check the installed packages that the dependencies of the targets reach
   --with-bdeps y|n        include installed build dependencies (default y)
+  --dynamic-deps y|n     follow the dependencies that the ebuild of an installed package names today, and not those
+                         recorded when it was installed (default that of EMERGE_DEFAULT_OPTS, or else y)
   --ignore-built-slot-operator-deps y|n
                          ignore recorded := bindings instead of reporting rebuilds (default n)
   --rebuild-compiler LIST inventory the packages that gcc or clang built and those that use llvm, go or rust, such
@@ -70,6 +73,7 @@ type options struct {
 	exclude                     string
 	root                        string
 	withBdeps                   string
+	dynamicDeps                 string
 	ignoreBuiltSlotOperatorDeps string
 	targets                     []string
 	includeUnknown              bool
@@ -106,7 +110,7 @@ func check(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writ
 	}
 
 	results, err := checker.CheckWithOptions(ctx, opts.targets, update.Options{
-		Deep: opts.deep, WithBdeps: opts.withBdeps == "y",
+		Deep: opts.deep, WithBdeps: opts.withBdeps == "y", DynamicDeps: opts.dynamicDeps,
 		IgnoreBuiltSlotOperatorDeps: opts.ignoreBuiltSlotOperatorDeps == "y", IncludeReverseRebuilds: true,
 	})
 	if err != nil {
@@ -181,7 +185,7 @@ func parse(args []string) (*options, error) {
 	opts := options{
 		compiler: "", exclude: "", includeUnknown: false,
 		root: "/", targets: nil, deep: false, times: false, verbose: false, json: false, check: false,
-		withBdeps: "y", ignoreBuiltSlotOperatorDeps: "n",
+		withBdeps: "y", dynamicDeps: "", ignoreBuiltSlotOperatorDeps: "n",
 	}
 
 	flags := cli.Flags(command)
@@ -194,6 +198,7 @@ func parse(args []string) (*options, error) {
 	flags.StringVar(&opts.exclude, "X", "", "")
 	flags.BoolVar(&opts.includeUnknown, "include-unknown", false, "")
 	flags.StringVar(&opts.withBdeps, "with-bdeps", "y", "")
+	flags.StringVar(&opts.dynamicDeps, "dynamic-deps", "", "")
 	flags.StringVar(&opts.ignoreBuiltSlotOperatorDeps, "ignore-built-slot-operator-deps", "n", "")
 
 	cli.BoolFlag(flags, &opts.deep, "D", "deep")
@@ -215,6 +220,7 @@ func parse(args []string) (*options, error) {
 
 	for name, value := range map[string]string{
 		"with-bdeps": opts.withBdeps, "ignore-built-slot-operator-deps": opts.ignoreBuiltSlotOperatorDeps,
+		"dynamic-deps": cmp.Or(opts.dynamicDeps, "y"),
 	} {
 		if value != "y" && value != "n" {
 			return nil, fmt.Errorf("%w: --%s expects y or n", errUsage, name)

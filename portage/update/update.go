@@ -189,12 +189,14 @@ func (c *Checker) Config() *config.Config {
 // that the dependencies of the targets reach, as emerge --deep does.
 func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result, error) {
 	return c.CheckWithOptions(ctx, args, Options{
-		Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false,
+		Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false, DynamicDeps: "",
 	})
 }
 
 // Options controls traversal of installed dependencies and detection of slot-operator rebuilds.
 type Options struct {
+	// DynamicDeps is the --dynamic-deps of emerge, y or n; empty, it is that of EMERGE_DEFAULT_OPTS.
+	DynamicDeps                 string
 	Deep                        bool
 	WithBdeps                   bool
 	IgnoreBuiltSlotOperatorDeps bool
@@ -210,7 +212,7 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 	}
 
 	if opts.Deep {
-		targets = c.addDependencies(targets, opts.WithBdeps)
+		targets = c.addDependencies(targets, opts)
 	}
 
 	c.readEbuilds(ctx, targets)

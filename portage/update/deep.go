@@ -47,7 +47,8 @@ func (d *dependency) target() (target, string) {
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
 // emerge --deep follows them, with the USE flags of each package; of a "|| ( )" group, the first member that installed
 // packages satisfy is followed, as emerge prefers.
-func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
+func (c *Checker) addDependencies(targets []target, opts Options) []target {
+	dynamic := c.dynamicDeps(opts.DynamicDeps)
 	seen := map[string]bool{}
 	first := func(name string) bool {
 		known := seen[name]
@@ -73,7 +74,7 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 		item := queue[0]
 		queue = queue[1:]
 
-		trees := c.dependencyTrees(item.pkg, withBdeps)
+		trees := c.dependencyTrees(item.pkg, opts.WithBdeps, dynamic)
 		targets = append(targets, c.missing(item, trees)...)
 
 		for _, found := range c.dependencies(trees) {
@@ -113,9 +114,13 @@ func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb
 		targets = append(targets, target{dep: nil, installed: &packages[position], deep: true, greedy: false})
 	}
 
+	opts := Options{
+		Deep: true, WithBdeps: withBdeps, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false,
+		DynamicDeps: "",
+	}
 	reached := map[string]bool{}
 
-	for _, item := range c.addDependencies(targets, withBdeps) {
+	for _, item := range c.addDependencies(targets, opts) {
 		if item.installed != nil {
 			reached[item.installed.CPV.String()] = true
 		}
@@ -163,10 +168,30 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 	return []vdb.Package{slices.MaxFunc(pkgs, func(a, b vdb.Package) int { return a.CPV.Compare(b.CPV) })}
 }
 
-// dependencyTrees are the dependencies of pkg as emerge reads them, by its --dynamic-deps: those that its ebuild names
+// dynamicDeps tells whether emerge reads the dependencies of an installed package in its ebuild: unless given, the
+// option of its command line, or else the last one of EMERGE_DEFAULT_OPTS, is n.
+func (c *Checker) dynamicDeps(given string) bool {
+	const option = "--dynamic-deps"
+
+	words := append(strings.Fields(c.cfg.Vars["EMERGE_DEFAULT_OPTS"]), option, given)
+	for index, word := range slices.Backward(words) {
+		value, attached := strings.CutPrefix(word, option+"=")
+		if word == option && index+1 < len(words) {
+			value, attached = words[index+1], true
+		}
+
+		if attached && value != "" {
+			return value != "n"
+		}
+	}
+
+	return true
+}
+
+// dependencyTrees are the dependencies of pkg as emerge reads them. With dynamic they are those that its ebuild names
 // today, which an eclass can change after the installation, as when it asks for a newer autoconf, and the recorded
-// atoms of the sub-slots that pkg was built against. Without that ebuild they are all the recorded ones.
-func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps bool) []atom.Node {
+// atoms of the sub-slots that pkg was built against. Otherwise, or without that ebuild, they are the recorded ones.
+func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps, dynamic bool) []atom.Node {
 	var trees []atom.Node
 
 	problem := func(key string, err error) {
@@ -184,7 +209,7 @@ func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps bool) []atom.Node {
 			continue
 		}
 
-		if len(own) == 0 {
+		if !dynamic || len(own) == 0 {
 			trees = append(trees, recorded)
 
 			continue

@@ -64,6 +64,12 @@ updated; that of a `|| ( )` group is not.
 dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`
 and `--with-bdeps y` are accepted.
 
+`--dynamic-deps=n` follows, with `-D`, the dependencies that each package
+recorded when it was installed, whatever its ebuild names today, as `emerge`
+does with the option of that name. Without the option, that of
+`EMERGE_DEFAULT_OPTS` in `make.conf` counts, as for `emerge`; it is the only
+option that is read there.
+
 `--root DIR` checks the system mounted at `DIR` instead of `/`.
 
 ### Rebuilds after a compiler or library update
@@ -175,8 +181,8 @@ warning, and does not follow such a dependency.
 * the USE flags of an ebuild that is not installed are unknown: a license that
   depends on a USE flag counts as not required;
 * binary packages (`--usepkg`, `PKGDIR`) are not considered;
-* `ACCEPT_KEYWORDS` and `ACCEPT_LICENSE` of the environment are ignored, and so
-  are the `package.keywords` files of profiles;
+* `ACCEPT_KEYWORDS`, `ACCEPT_LICENSE` and `EMERGE_DEFAULT_OPTS` of the
+  environment are ignored, and so are the `package.keywords` files of profiles;
 * the cache entries of eclasses are not checked: an entry whose `_md5_` matches
   the ebuild is trusted.
 

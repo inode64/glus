@@ -11,6 +11,7 @@ import (
 const (
 	ignoreBindings  = "--ignore-built-slot-operator-deps=y"
 	buildDependency = "BDEPEND"
+	runDependency   = "RDEPEND"
 	consumer        = "app-misc/consumer"
 	binding         = "dev-lang/go:0/1.26.1="
 )
@@ -92,10 +93,50 @@ func TestRunDependencyOptions(t *testing.T) {
 		}
 	}
 
-	for _, option := range []string{"--with-bdeps=bad", "--ignore-built-slot-operator-deps=bad"} {
+	for _, option := range []string{"--with-bdeps=bad", "--ignore-built-slot-operator-deps=bad", "--dynamic-deps=bad"} {
 		status, _, stderr := run(t, rootFlag, tree.Dir, option)
 		if status != cli.ExitUsage || !strings.Contains(stderr, "expects y or n") {
 			t.Errorf("%s = %d %s", option, status, stderr)
+		}
+	}
+}
+
+// The ebuild no longer names the library that the package recorded: emerge --deep updates it only with
+// --dynamic-deps=n, of its command line or else of EMERGE_DEFAULT_OPTS, where the last one counts.
+func TestRunTakesTheDynamicDepsOfEmerge(t *testing.T) {
+	t.Parallel()
+
+	const (
+		recorded = "Total: 1 package (1 upgrade)\n"
+		current  = "Total: 0 packages\n"
+		library  = "app-misc/library"
+		without  = "--dynamic-deps=n"
+	)
+
+	for _, test := range []struct{ defaults, option, want string }{
+		{defaults: "", option: "", want: current},
+		{defaults: "", option: without, want: recorded},
+		{defaults: "--jobs=2 " + without, option: "", want: recorded},
+		{defaults: "--dynamic-deps n --jobs", option: "", want: recorded},
+		{defaults: without + " --dynamic-deps y", option: "", want: current},
+		{defaults: without, option: "--dynamic-deps=y", want: current},
+		{defaults: "--dynamic-deps", option: "", want: current},
+	} {
+		tree := portagetest.New(t)
+		tree.File("/etc/portage/make.conf", "ACCEPT_KEYWORDS=\"amd64\"\nEMERGE_DEFAULT_OPTS=\""+test.defaults+"\"\n")
+		tree.Installed(consumer+"-1", "0", map[string]string{runDependency: library})
+		tree.Ebuild(portagetest.Main, consumer+"-1", map[string]string{keywordsVar: stable})
+		tree.Installed(library+"-1", "0", nil)
+		tree.Ebuild(portagetest.Main, library+"-2", map[string]string{keywordsVar: stable})
+
+		args := []string{rootFlag, tree.Dir, "-D", consumer}
+		if test.option != "" {
+			args = append(args, test.option)
+		}
+
+		_, stdout, stderr := run(t, args...)
+		if !strings.HasSuffix(stdout, test.want) || stderr != "" {
+			t.Errorf("%q %q:\n%s%s; want %q", test.defaults, test.option, stdout, stderr, test.want)
 		}
 	}
 }
