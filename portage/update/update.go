@@ -29,15 +29,16 @@ const (
 	// StatusUpdate (U): a newer version is visible in the slot.
 	StatusUpdate
 	// StatusDowngrade (UD): the installed version is masked, or its ebuild is gone or masked, and an older one is
-	// visible.
+	// visible, or the target only matches an older one.
 	StatusDowngrade
-	// StatusNewSlot (NS): the best visible version is in a slot that is not installed.
+	// StatusNewSlot (NS): the best visible version is in a slot that is not installed, of a package that is.
 	StatusNewSlot
 	// StatusNew (N): a target that is not installed.
 	StatusNew
 	// StatusUnavailable: no visible version could replace or install it.
 	StatusUnavailable
-	// StatusRebuild (R): a recorded slot-operator dependency needs a different sub-slot.
+	// StatusRebuild (R): a recorded slot-operator dependency needs a different sub-slot, or the target does not match
+	// the installed version as it was built, such as one of another repository.
 	StatusRebuild
 )
 
@@ -362,7 +363,7 @@ func (c *Checker) checkTarget(item target) []Result {
 
 	matched := c.installedMatches(dep)
 	if len(matched) == 0 {
-		return []Result{c.notInstalled(dep)}
+		return []Result{c.unmatched(dep)}
 	}
 
 	var added []Result
@@ -491,17 +492,42 @@ func (c *Checker) replaceable(pkg vdb.Package) bool {
 	return own == nil && !c.unread[pkg.CPV.CP()]
 }
 
-func (c *Checker) notInstalled(dep atom.Dep) Result {
+// unmatched checks an atom that no installed version matches. The package can be installed all the same, in another
+// version or slot, which emerge replaces or adds to.
+func (c *Checker) unmatched(dep atom.Dep) Result {
 	all := c.candidates(dep.CP(), func(ebuild repo.Ebuild) bool { return dep.Matches(ebuild.Match()) })
 	best := bestVisible(all)
 
 	result := newResult(dep.CP(), "")
 	result.Status, result.NoEbuild = StatusUnavailable, len(all) == 0
 
-	if best != nil {
-		result.Status, result.Best, result.Slot = StatusNew, best, best.Slot.Main
-	} else {
+	if best == nil {
 		result.Hidden = hiddenAbove(all, atom.CPV{Category: "", Name: "", Version: "0", Revision: ""}, nil)
+
+		return result
+	}
+
+	result.Status, result.Best, result.Slot = StatusNew, best, best.Slot.Main
+
+	for _, pkg := range c.byCP[dep.CP()] {
+		if pkg.Slot.Main != best.Slot.Main {
+			result.Status = StatusNewSlot
+
+			continue
+		}
+
+		result.Installed, result.InstalledMasks = &pkg, c.installedMasks(pkg)
+
+		switch order := best.CPV.Compare(pkg.CPV); {
+		case order > 0:
+			result.Status = StatusUpdate
+		case order < 0:
+			result.Status = StatusDowngrade
+		default:
+			result.Status = StatusRebuild
+		}
+
+		break
 	}
 
 	return result
@@ -653,24 +679,26 @@ func hiddenAbove(candidates []candidate, installed atom.CPV, best *repo.Ebuild) 
 	return hidden
 }
 
-// label names the sets of the targets that hold a result's package.
+// label names the sets of the targets that hold a result's package, in the installed version or in the one that
+// emerge would install.
 func (c *Checker) label(result Result) Result {
-	var match atom.Match
+	var versions []atom.Match
 
-	switch {
-	case result.Installed != nil:
-		match = result.Installed.Match()
-	case result.Best != nil:
-		match = result.Best.Match()
-	default:
-		return result
+	if result.Installed != nil {
+		versions = append(versions, result.Installed.Match())
+	}
+
+	if result.Best != nil {
+		versions = append(versions, result.Best.Match())
 	}
 
 	for _, set := range []struct {
 		name string
 		deps []atom.Dep
 	}{{name: LabelWorld, deps: c.world}, {name: LabelSystem, deps: c.system}} {
-		if slices.ContainsFunc(set.deps, func(dep atom.Dep) bool { return dep.Matches(match) }) {
+		if slices.ContainsFunc(set.deps, func(dep atom.Dep) bool {
+			return slices.ContainsFunc(versions, dep.Matches)
+		}) {
 			result.Labels = append(result.Labels, set.name)
 		}
 	}

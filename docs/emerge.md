@@ -125,9 +125,15 @@ The result of each slot is one of:
 | `R` | The current version needs rebuilding against a changed dependency sub-slot. |
 | `UD` | The installed version is masked, or its ebuild is gone or masked, and an older one is visible. |
 | `NS` | A slot newer than every installed one is visible; an atom without a slot installs it. |
-| `N` | A target that is not installed. |
+| `N` | A target that is not installed in any version. |
 | `=` | Current: the installed version is the best (listed with `-v`). |
 | `!` | No visible version: a masked installed version without replacement, or a target without one. |
+
+A target that no installed version matches, such as `=dev-lang/php-8.3.1`, gets
+the letter that `emerge` shows for it: `U` or `UD` when it replaces an installed
+version of its slot with a newer or an older one, `R` when it is the same version
+from another repository, `NS` when only other slots of the package are installed,
+and `N` when no version is.
 
 `@world` and `@system` after a line tell which of those sets hold the package.
 Installed packages are judged as Portage judges them: their keywords do not

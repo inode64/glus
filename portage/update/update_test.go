@@ -714,3 +714,37 @@ func TestCheckLeavesWhatTheProfileProvides(t *testing.T) {
 		t.Errorf("with a profile of EAPI 7: %q; want app-misc/hand new", got)
 	}
 }
+
+// The letters are those that emerge --pretend --update shows for each atom on this tree.
+func TestCheckTargetInstalledInAnotherVersion(t *testing.T) {
+	t.Parallel()
+
+	const foo, lang = "app-misc/foo-", "dev-lang/lang-"
+
+	tree := portagetest.New(t)
+	tree.Repo(overlay, "/var/db/repos/overlay", portagetest.Main)
+	tree.Installed(foo+"2", "0", map[string]string{"repository": portagetest.Main})
+	tree.Installed(lang+"2", "2", nil)
+	tree.Ebuild(overlay, foo+"2", map[string]string{keywordsVar: stable})
+
+	for _, version := range []string{"1", "2", "3"} {
+		tree.Ebuild(portagetest.Main, foo+version, map[string]string{keywordsVar: stable})
+		tree.Ebuild(portagetest.Main, lang+version, map[string]string{slotVar: version, keywordsVar: stable})
+	}
+
+	tree.File("/var/lib/portage/world", ">=app-misc/foo-3\n")
+
+	for target, want := range map[string]string{
+		"=app-misc/foo-3":          "U app-misc/foo:0 2 -> 3::gentoo @world",
+		"<app-misc/foo-2":          "UD app-misc/foo:0 2 -> 1::gentoo",
+		"=app-misc/foo-2::overlay": "R app-misc/foo:0 2 -> 2::overlay",
+		"dev-lang/lang:3":          "NS dev-lang/lang:3 -> 3::gentoo",
+		"=dev-lang/lang-1":         "NS dev-lang/lang:1 -> 1::gentoo",
+		world:                      "U app-misc/foo:0 2 -> 3::gentoo @world",
+	} {
+		_, results := check(t, tree, false, target)
+		if got := describeAll(results); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: %q; want %q", target, got, want)
+		}
+	}
+}
