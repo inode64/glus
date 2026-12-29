@@ -608,7 +608,9 @@ directories only while `nfs-server.service` may run.
   as `net.eth0` to `net.lo`, is started, starting, stopping, inactive, failed,
   scheduled to start after another or in a runlevel. That is known while
   OpenRC runs the tree, from `/run/openrc`, or while systemd does, which starts
-  no service of OpenRC.
+  no service of OpenRC. Its settings keep what they name while another service
+  that may run reads them: a script that names the file, as that of `rpc.gssd`
+  names `/etc/conf.d/nfs`, or a unit of systemd, as with `EnvironmentFile`.
 * A unit of systemd does not run, as `systemctl show` tells on the running
   system, when it is inactive and its unit file is gone or masked; or when it
   is disabled or static and the units that start it (`WantedBy`, `RequiredBy`,

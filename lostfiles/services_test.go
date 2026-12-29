@@ -142,6 +142,63 @@ func TestRemoveLeavesWhatOpenRCServicesThatDoNotRunName(t *testing.T) {
 	removedDespite(t, scanner, tree.root, leftover, seen[leftover], reasons[1]+notStarted, reasons[2]+notStarted)
 }
 
+// Trigger: the settings of a service that does not run, which others that do run read: the script of rpc.gssd reads
+// /etc/conf.d/nfs on a client that runs no NFS server, and with systemd the unit of saslauthd names
+// /etc/conf.d/saslauthd in EnvironmentFile, while no runlevel holds the script. What those settings named was deleted.
+func TestRemoveRefusesWhatTheSettingsOfAnotherServiceName(t *testing.T) {
+	t.Parallel()
+
+	const (
+		started = "/run/openrc/started"
+		booted  = "/run/systemd/system"
+	)
+
+	for _, test := range []struct{ name, state, reader, content, running string }{
+		{
+			"openrc", started, "/etc/init.d/stray.reader",
+			"#!/sbin/openrc-run\n[ -e /etc/conf.d/stray ] && . /etc/conf.d/stray\n", started + "/stray.reader",
+		},
+		{
+			"systemd", booted, "/usr/lib/systemd/system/reader.service",
+			"[Service]\nEnvironmentFile=-/etc/conf.d/stray\n", "",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := newFixture(t)
+			dir := tree.root.Dir()
+
+			// The tree resolves its directories once, so /run is there before the scan, as on a system that runs.
+			vdbtest.Dir(t, dir, test.state)
+
+			scanner, seen := lostInfo(t, tree.config(t))
+			known := units{"reader.service": unitOf(unitLoaded, "active", "enabled")}
+			lostfiles.ShowUnits(scanner, known.show)
+
+			vdbtest.File(t, dir, "/etc/init.d/stray", "#!/sbin/openrc-run\n. /etc/conf.d/stray\n")
+			vdbtest.File(t, dir, "/etc/conf.d/stray", "STRAY_OPTS=\"-k "+strayPath+"\"\n")
+			vdbtest.File(t, dir, test.reader, test.content)
+
+			if test.running != "" {
+				vdbtest.Link(t, dir, test.running, test.reader)
+			}
+
+			reason := "/etc/conf.d/stray:1 names " + strayPath
+			refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath], reason)
+
+			// Once the reader stops too, the settings keep nothing.
+			known["reader.service"] = unitOf(unitLoaded, unitInactive, "disabled")
+
+			if test.running != "" {
+				removeFiles(t, tree.root, test.running)
+			}
+
+			removedDespite(t, scanner, tree.root, strayPath, seen[strayPath], reason+notStarted)
+		})
+	}
+}
+
 func TestRemoveLeavesWhatSystemdUnitsThatDoNotRunName(t *testing.T) {
 	t.Parallel()
 

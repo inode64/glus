@@ -61,6 +61,8 @@ type initUse struct {
 // service is an OpenRC service or a systemd unit, by its init system and its name.
 type service struct {
 	init, name string
+	// settings tells that it is asked about for its file of /etc/conf.d, which other services may read too.
+	settings bool
 }
 
 // serviceOf is the service that file, below resolved, the directory of dir on the tree, serves: the script of
@@ -72,18 +74,18 @@ func serviceOf(dir initDir, resolved, file string) (service, bool) {
 
 	switch {
 	case dir.path == initsys.LocalScripts:
-		return service{init: initOpenRC, name: "local"}, true
+		return service{init: initOpenRC, name: "local", settings: false}, true
 	case dir.path == initsys.Runlevels:
 		// /etc/runlevels/<runlevel>/<service>.
-		return service{init: initOpenRC, name: rest}, nested && !strings.Contains(rest, "/")
+		return service{init: initOpenRC, name: rest, settings: false}, nested && !strings.Contains(rest, "/")
 	case dir.init == initOpenRC:
-		return service{init: initOpenRC, name: first}, !nested
+		return service{init: initOpenRC, name: first, settings: dir.path == initsys.Settings}, !nested
 	case dir.init == initSystemd:
 		unit := unitOf(first, rest, nested)
 
-		return service{init: initSystemd, name: unit}, unit != ""
+		return service{init: initSystemd, name: unit, settings: false}, unit != ""
 	default:
-		return service{init: "", name: ""}, false
+		return service{init: "", name: "", settings: false}, false
 	}
 }
 
@@ -129,7 +131,20 @@ func (s *Scanner) idle(ctx context.Context, svc service, known map[service]strin
 
 	known[svc] = why
 
-	return why
+	if why != "" && svc.settings && s.settingsRead(ctx, svc.name, known) {
+		known[svc] = ""
+	}
+
+	return known[svc]
+}
+
+// settingsRead tells whether a service that may run, other than name, reads the settings of name, or glus cannot tell:
+// the scripts of rpc.statd and rpc.gssd read those of nfs, and a systemd unit names those that it reads in
+// EnvironmentFile. known holds name already, so settings that name one another end.
+func (s *Scanner) settingsRead(ctx context.Context, name string, known map[service]string) bool {
+	used, _, err := s.initUses(ctx, path.Join(initsys.Settings, name), known)
+
+	return err != nil || len(used) > 0
 }
 
 // openRCIdle tells why the OpenRC service name neither runs nor starts, or is empty when it may or glus cannot
