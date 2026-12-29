@@ -158,6 +158,14 @@ warning, and does not follow such a dependency.
 * it does not resolve the dependencies of the new versions, so it neither lists
   the new packages they would pull in nor detects blockers, slot conflicts or
   dependencies that forbid an update (`emerge` would skip that update);
+* with `-D`, it still lists the update of a package that only the replaced
+  version of another one needs;
+* two atoms of a set on the same slot are checked apart and can give two lines,
+  where `emerge` takes the version that satisfies both;
+* an installed package with a dependency that nothing can satisfy is shown as
+  current, and `emerge` may replace it with another version;
+* of a `|| ( )` group, `emerge` may prefer a member that it installs anyway, or
+  one whose ebuild is visible, to the first one installed;
 * rebuilds are checked using recorded USE flags, including direct consumers
   of the selected providers; cascading changes from newly added consumer
   upgrades, USE changes, new main slots and `--rebuild-if-*` modes are not resolved;
