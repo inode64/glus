@@ -285,8 +285,10 @@ Without atoms or sets every installed package is inspected. With them, only the
 installed packages that they match: a set such as `@world` does not include the
 dependencies of its packages. `--deep` (`-D`) adds the installed packages that
 those dependencies reach, without the ones that only build with
-`--with-bdeps n`. A package that nothing in `@world` needs is only inspected
-without atoms.
+`--with-bdeps n`. They are the dependencies recorded at the installation, as
+those are what the installed programs use, whatever `--dynamic-deps` says in
+`EMERGE_DEFAULT_OPTS`. A package that nothing in `@world` needs is only
+inspected without atoms.
 
 This explicit mode inventories installed packages, including libraries and
 native extensions, and selects **exact installed versions, slots and original

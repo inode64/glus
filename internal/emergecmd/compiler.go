@@ -37,7 +37,7 @@ func compilerOptions(opts *options) error {
 	}
 
 	if opts.dynamicDeps != "" {
-		return fmt.Errorf("%w: --rebuild-compiler takes --dynamic-deps from EMERGE_DEFAULT_OPTS alone", errUsage)
+		return fmt.Errorf("%w: --rebuild-compiler follows the recorded dependencies; omit --dynamic-deps", errUsage)
 	}
 
 	return nil

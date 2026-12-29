@@ -190,6 +190,7 @@ func (c *Checker) Config() *config.Config {
 func (c *Checker) Check(ctx context.Context, args []string, deep bool) ([]Result, error) {
 	return c.CheckWithOptions(ctx, args, Options{
 		Deep: deep, WithBdeps: true, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false, DynamicDeps: "",
+		recorded: false,
 	})
 }
 
@@ -202,6 +203,8 @@ type Options struct {
 	IgnoreBuiltSlotOperatorDeps bool
 	// IncludeReverseRebuilds adds direct consumers; installation callers keep their explicit target list.
 	IncludeReverseRebuilds bool
+	// recorded follows only what the packages recorded when they were installed, and reads no ebuild.
+	recorded bool
 }
 
 // CheckWithOptions is Check with explicit emerge dependency options.

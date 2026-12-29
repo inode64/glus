@@ -49,7 +49,7 @@ func (d *dependency) target() (target, string) {
 // emerge --deep follows them, with the USE flags of each package; of a "|| ( )" group, the first member that installed
 // packages satisfy is followed, as emerge prefers.
 func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Options) []target {
-	dynamic := c.dynamicDeps(opts.DynamicDeps)
+	dynamic := !opts.recorded && c.dynamicDeps(opts.DynamicDeps)
 	seen := map[string]bool{}
 	first := func(name string) bool {
 		known := seen[name]
@@ -61,7 +61,7 @@ func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Op
 	queue, read := c.visits(targets, first), 0
 
 	for next := 0; next < len(queue) && ctx.Err() == nil; next++ {
-		if next == read {
+		if next == read && !opts.recorded {
 			// Those that the packages before led to are read at once: one by one they take several times as long.
 			c.readEbuilds(ctx, installedTargets(queue[read:]))
 			read = len(queue)
@@ -69,7 +69,7 @@ func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Op
 
 		item := queue[next]
 		trees := c.dependencyTrees(item.pkg, opts.WithBdeps, dynamic)
-		targets = append(targets, c.missing(item, trees)...)
+		targets = append(targets, c.missing(item, trees, opts)...)
 
 		for _, found := range c.dependencies(trees) {
 			name := found.pkg.CPV.String()
@@ -128,8 +128,9 @@ func (c *Checker) hold(item target, found []vdb.Package) {
 	}
 }
 
-// WithDependencies are the installed packages that packages and their dependencies reach, recursively, as
-// emerge --deep follows them, in the order of Installed. The dependencies that could not be read are in Problems.
+// WithDependencies are the installed packages that packages and their dependencies reach, recursively, in the order of
+// Installed. The dependencies are those recorded at the installation, which the installed programs use, and those that
+// could not be read are in Problems: an ebuild that cannot be read is not one, as it tells nothing of them.
 func (c *Checker) WithDependencies(ctx context.Context, packages []vdb.Package, withBdeps bool) []vdb.Package {
 	targets := make([]target, 0, len(packages))
 	for position := range packages {
@@ -138,7 +139,7 @@ func (c *Checker) WithDependencies(ctx context.Context, packages []vdb.Package, 
 
 	opts := Options{
 		Deep: true, WithBdeps: withBdeps, IgnoreBuiltSlotOperatorDeps: false, IncludeReverseRebuilds: false,
-		DynamicDeps: "",
+		DynamicDeps: "", recorded: true,
 	}
 	reached := map[string]bool{}
 
@@ -220,9 +221,13 @@ func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps, dynamic bool) []at
 		c.Problems = append(c.Problems, dependencyProblem(pkg, key, err))
 	}
 
-	own := c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
-		return ebuild.CPV.Compare(pkg.CPV) == 0 && ebuild.Repo.Name == pkg.Repo
-	})
+	var own []candidate
+	if dynamic {
+		own = c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
+			return ebuild.CPV.Compare(pkg.CPV) == 0 && ebuild.Repo.Name == pkg.Repo
+		})
+	}
+
 	use := strings.Fields(c.db.Var(pkg, "USE"))
 
 	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
@@ -231,7 +236,7 @@ func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps, dynamic bool) []at
 			continue
 		}
 
-		if !dynamic || len(own) == 0 {
+		if len(own) == 0 {
 			trees = append(trees, recorded)
 
 			continue
@@ -301,7 +306,11 @@ func (c *Checker) dependencies(trees []atom.Node) []dependency {
 // one was removed by hand or its ebuild asks for it since the installation: emerge --deep installs them, unless it
 // replaces the package, whose new version may not need them, or the atom leaves the package for a newer slot. Those of
 // a "|| ( )" group are left out, as its choice between packages that are not installed is not followed.
-func (c *Checker) missing(item visit, trees []atom.Node) []target {
+func (c *Checker) missing(item visit, trees []atom.Node, opts Options) []target {
+	if opts.recorded {
+		return nil
+	}
+
 	found := make([]atom.Dep, 0, len(trees))
 
 	for _, tree := range trees {

@@ -444,6 +444,55 @@ func TestCompilerPlanIgnoresUnrelatedMissingMetadata(t *testing.T) {
 	}
 }
 
+// What an installed program uses is what its package recorded, so an ebuild neither changes the packages that --deep
+// reaches nor, when it cannot be read, refuses the rebuild of all of them.
+func TestCompilerPlanFollowsTheRecordedDependencies(t *testing.T) {
+	t.Parallel()
+
+	const (
+		top, lib = "app-misc/top", "app-misc/lib"
+		rdepend  = "RDEPEND"
+		md5      = "_md5_"
+	)
+
+	for name, ebuilds := range map[string]map[string]map[string]string{
+		"dropped in the ebuild": {top + "-1": {keywordsVar: stable}},
+		"stale version of a dependency": {
+			top + "-1": {keywordsVar: stable, rdepend: lib},
+			lib + "-2": {keywordsVar: stable, md5: portagetest.StaleDigest},
+		},
+		"stale version of a package with a missing dependency": {
+			top + "-2": {keywordsVar: stable, md5: portagetest.StaleDigest},
+		},
+		"damaged dependencies in the ebuild": {top + "-1": {keywordsVar: stable, rdepend: "|| ( " + lib}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", map[string]string{rdepend: lib + " app-misc/missing"})
+			tree.Installed(lib+"-1", "0", nil)
+
+			for ebuild, vars := range ebuilds {
+				tree.Ebuild(portagetest.Main, ebuild, vars)
+			}
+
+			opts := gccOptions(top)
+			opts.Deep = true
+
+			plan, err := Build(t.Context(), tree.Root(), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = plan.Targets()
+			if err != nil || len(plan.Records) != 2 {
+				t.Fatalf("%d packages, %v: %q; want %s and %s", len(plan.Records), err, plan.Problems, top, lib)
+			}
+		})
+	}
+}
+
 func TestCompilerPlanStillRefusesMissingOrStaleTargetMetadata(t *testing.T) {
 	t.Parallel()
 
