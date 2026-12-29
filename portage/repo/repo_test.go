@@ -292,6 +292,8 @@ func TestPackagesListsTheNamedCategories(t *testing.T) {
 	tree.Ebuild(overlay, "dev-libs/baz-1", nil)
 	tree.Ebuild(portagetest.Main, "dev-libs/baz-2", nil)
 	tree.Ebuild(portagetest.Main, "unnamed/qux-1", nil)
+	// A copy that someone keeps, whose name no package can have.
+	tree.File(overlayLocation+"/app-misc/bar.old/bar-1.ebuild", "")
 
 	set, err := repo.Load(tree.Root(), nil)
 	if err != nil {

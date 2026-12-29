@@ -233,8 +233,8 @@ func SplitIUSE(value string) ([]string, []string) {
 }
 
 // Packages are the packages of the repositories, as "category/name", sorted: the directories of each category that
-// the profiles/categories of any repository or /etc/portage/categories names. It fails when one
-// cannot be read.
+// the profiles/categories of any repository or /etc/portage/categories names. Portage passes over a directory whose
+// name no package can have, as a copy that someone keeps in foo.old. It fails when one cannot be read.
 func (s *Set) Packages() ([]string, error) {
 	packages := map[string]bool{}
 
@@ -253,7 +253,7 @@ func (s *Set) Packages() ([]string, error) {
 			}
 
 			for _, entry := range entries {
-				if entry.IsDir() {
+				if entry.IsDir() && atom.ValidName(entry.Name()) {
 					packages[category+"/"+entry.Name()] = true
 				}
 			}
