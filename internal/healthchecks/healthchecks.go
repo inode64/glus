@@ -67,13 +67,11 @@ func Client() *http.Client {
 type Check struct {
 	client *http.Client
 	url    string
-	// delay is the wait between attempts; the tests do not wait.
-	delay time.Duration
 }
 
 // New is the check with the ping URL pingURL, which Valid accepts, reached with client.
 func New(client *http.Client, pingURL string) *Check {
-	return &Check{client: client, url: pingURL, delay: retryDelay}
+	return &Check{client: client, url: pingURL}
 }
 
 // Start tells the check that the run started: Healthchecks measures the run from here, and alerts when it does
@@ -109,7 +107,7 @@ func (c *Check) ping(ctx context.Context, path, body string) error {
 			select {
 			case <-ctx.Done():
 				return fmt.Errorf("%w (%w)", last, ctx.Err())
-			case <-time.After(c.delay):
+			case <-time.After(retryDelay):
 			}
 		}
 

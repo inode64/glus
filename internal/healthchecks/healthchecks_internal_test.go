@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 const checkPath = "the-check-of-the-updates"
@@ -49,13 +51,19 @@ func newCheck(t *testing.T, answers ...int) (*Check, *server) {
 	t.Helper()
 
 	fake := &server{answers: answers, got: nil, mu: sync.Mutex{}}
-	listener := httptest.NewServer(fake)
-	t.Cleanup(listener.Close)
 
-	check := New(Client(), listener.URL+"/ping/"+checkPath)
-	check.delay = 0
+	return checkAt(t, fake), fake
+}
 
-	return check, fake
+// checkAt is a check whose pings handler answers, over a network in memory: in a bubble of synctest, nothing waits.
+func checkAt(t *testing.T, handler http.Handler) *Check {
+	t.Helper()
+
+	listener := httptest.NewTestServer(t, handler)
+	client := Client()
+	client.Transport = listener.Client().Transport
+
+	return New(client, listener.URL+"/ping/"+checkPath)
 }
 
 func TestValid(t *testing.T) {
@@ -110,27 +118,34 @@ func TestStartAndFinish(t *testing.T) {
 func TestRetriesWhatTheServerOrTheNetworkFailed(t *testing.T) {
 	t.Parallel()
 
-	check, fake := newCheck(t, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusOK)
+	synctest.Test(t, func(t *testing.T) {
+		check, fake := newCheck(t, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusOK)
+		start := time.Now()
 
-	err := check.Finish(t.Context(), 0, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+		err := check.Finish(t.Context(), 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if got := len(fake.received()); got != attempts {
-		t.Errorf("%d attempts, want %d", got, attempts)
-	}
+		if got := len(fake.received()); got != attempts {
+			t.Errorf("%d attempts, want %d", got, attempts)
+		}
 
-	check, fake = newCheck(t, http.StatusInternalServerError)
+		if waited := time.Since(start); waited != (attempts-1)*retryDelay {
+			t.Errorf("waited %s between the attempts, want %s each time", waited, retryDelay)
+		}
 
-	err = check.Start(t.Context())
-	if err == nil || !strings.Contains(err.Error(), "500") {
-		t.Errorf("error %v, want the status", err)
-	}
+		check, fake = newCheck(t, http.StatusInternalServerError)
 
-	if got := len(fake.received()); got != attempts {
-		t.Errorf("%d attempts, want %d", got, attempts)
-	}
+		err = check.Start(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "500") {
+			t.Errorf("error %v, want the status", err)
+		}
+
+		if got := len(fake.received()); got != attempts {
+			t.Errorf("%d attempts, want %d", got, attempts)
+		}
+	})
 }
 
 func TestDoesNotRetryWhatHealthchecksRefused(t *testing.T) {
@@ -158,7 +173,7 @@ func TestAnIgnoredPingIsAnError(t *testing.T) {
 		"OK": false, "": false, "OK (not found)": true, "OK (rate limited)\n": true,
 	} {
 		pings := 0
-		listener := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		check := checkAt(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 			pings++
 
 			_, err := io.WriteString(writer, answer)
@@ -166,9 +181,8 @@ func TestAnIgnoredPingIsAnError(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		t.Cleanup(listener.Close)
 
-		err := New(Client(), listener.URL+"/ping/"+checkPath).Start(t.Context())
+		err := check.Start(t.Context())
 
 		told := err != nil && strings.HasSuffix(err.Error(), strings.TrimSpace(answer))
 		if told != ignored || !ignored && err != nil {
@@ -184,13 +198,12 @@ func TestAnIgnoredPingIsAnError(t *testing.T) {
 func TestErrorsDoNotNameTheURL(t *testing.T) {
 	t.Parallel()
 
-	check := New(Client(), "http://127.0.0.1:1/ping/"+checkPath)
-	check.delay = 0
-
-	err := check.Start(t.Context())
-	if err == nil || strings.Contains(err.Error(), checkPath) {
-		t.Errorf("error %v", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		err := New(Client(), "http://127.0.0.1:1/ping/"+checkPath).Start(t.Context())
+		if err == nil || strings.Contains(err.Error(), checkPath) {
+			t.Errorf("error %v", err)
+		}
+	})
 }
 
 func TestStopsRetryingWhenTheRunIsCancelled(t *testing.T) {
@@ -200,15 +213,14 @@ func TestStopsRetryingWhenTheRunIsCancelled(t *testing.T) {
 	pings := 0
 
 	// The run is cancelled while Healthchecks fails the first attempt.
-	listener := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+	check := checkAt(t, http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		pings++
 
 		cancel()
 		writer.WriteHeader(http.StatusBadGateway)
 	}))
-	t.Cleanup(listener.Close)
 
-	err := New(Client(), listener.URL+"/ping/"+checkPath).Start(ctx)
+	err := check.Start(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error %v, want the cancellation", err)
 	}
