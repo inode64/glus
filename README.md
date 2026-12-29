@@ -521,7 +521,8 @@ old code, bugs and security holes included, until it restarts:
   commands of those processes when they are not named as the service: under
   OpenRC a service also holds what it started, such as the shells of the
   sessions of `sshd`, which restarting it does not replace;
-* the other processes that do, by PID, such as those of a desktop session;
+* the other processes that do, such as those of a desktop session: the PIDs of
+  each command, up to ten commands;
 * a pending reboot, when `/boot` holds a kernel newer than the running one, or,
   with `/boot` unmounted, `/lib/modules` does;
 * a running kernel whose modules were removed, which cannot load a module that

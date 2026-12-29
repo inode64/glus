@@ -45,6 +45,8 @@ Use these instead of writing them again:
 | The plan, the files and the links of a conversion | `internal/migration` |
 | The atom of an installed slot | `SlotAtom` of `vdb.Package` |
 | Replace a file at once | `internal/atomicfile` |
+| Read `glus.yml` in a command of `internal/updatecmd` that is no run | `commandConf` |
+| Post a notification | `healthchecks.Client`, which follows no redirects |
 | Work in parallel, take Portage's locks | `internal/parallel`, `internal/portagelock` |
 | Full-screen lists | `internal/tui` |
 | Fixtures | `vdbtest`, `portagetest`, `dpkgtest`, `lostfilestest`, `ecleantest`, `revdeptest`, `tuitest` |
@@ -162,6 +164,8 @@ run `markdownlint --config .markdownlint.yml` on its file.
   `fakeprogram.Write`. In `internal/updatecmd`, use the ones of
   `fixture_internal_test.go`: writing an executable while another test forks
   fails with "text file busy".
+- Serve HTTP with `httptest.NewTestServer`, and let `synctest` pass the time, as in
+  `internal/healthchecks`: a delay that only the tests change is not needed.
 - Compare the whole output or report, not a part of it.
 - Undo the fix and see the test fail before you call it done.
 - The comparisons with Portage are skipped where Python cannot import it, and
