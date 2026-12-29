@@ -46,8 +46,9 @@ func Valid(raw string) bool {
 		!strings.ContainsAny(raw, " \t\r\n")
 }
 
-// Client is an HTTP client for the pings: through the proxy of the environment, with timeouts, and without
-// redirects, which would turn the POST of a summary into a GET without it.
+// Client is an HTTP client for the pings and the other notifications: through the proxy of the environment, with
+// timeouts, and without redirects, which would turn the POST of a summary into a GET without it, or repeat it
+// somewhere else.
 func Client() *http.Client {
 	dialer := new(net.Dialer)
 	dialer.Timeout = connectLimit

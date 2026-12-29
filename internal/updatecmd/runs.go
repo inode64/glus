@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -277,14 +276,10 @@ func locateRuns(flags *flag.FlagSet, usage string, args, env []string, stdout, s
 
 	vars := variables(env)
 
-	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, command+": "+text+"\n")
-	})
+	_, err = commandConf(command, vars, stderr, sys)
 	if err != nil {
 		return nil, nil, cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
-
-	maps.Copy(vars, conf)
 
 	return &places{lock: lockPath(sys, vars), logs: cmp.Or(*logDir, newSettings(vars).logDir)}, flags.Args(),
 		cli.ExitOK

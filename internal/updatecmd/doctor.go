@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"strconv"
@@ -166,14 +165,11 @@ func writeReport(command string, checks []finding, asJSON bool, stdout, stderr i
 func newDoctor(command string, env []string, stderr io.Writer, sys *system, logDir string) (*doctor, string) {
 	vars := variables(env)
 
-	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, command+": "+text+"\n")
-	})
+	conf, err := commandConf(command, vars, stderr, sys)
 	if err != nil {
 		return nil, err.Error()
 	}
 
-	maps.Copy(vars, conf)
 	env = configuredEnvironment(env, conf)
 
 	set := newSettings(vars)

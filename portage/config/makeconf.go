@@ -336,16 +336,10 @@ func listFlag(name string, word token) string {
 // makeConf fixes file, a file of make.conf: it sorts its lists of flags, and takes away what a later word of a list
 // undoes or repeats, the flags that no ebuild declares, and those whose USE the rest of the configuration gives.
 func (f *fixer) makeConf(ctx context.Context, file string) FileFix {
-	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil}
-
-	content, err := f.cfg.root.ReadFile(file)
-	if err != nil {
-		fix.Kept = "it cannot be read: " + err.Error()
-
+	fix, read := f.read(file)
+	if !read {
 		return fix
 	}
-
-	fix.Before, fix.After = string(content), string(content)
 
 	_, spans, err := f.cfg.makeConf()
 	if err != nil {

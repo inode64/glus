@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -141,6 +142,21 @@ func RunPaths(dir string) (Paths, error) {
 	}
 
 	return Paths{LogDir: newSettings(conf).logDir, LockFile: conf["GLUS_LOCK_FILE"]}, nil
+}
+
+// commandConf adds to vars, the variables of the environment, the settings of the runs, and returns them. It tells
+// their warnings on stderr as command.
+func commandConf(command string, vars map[string]string, stderr io.Writer, sys *system) (map[string]string, error) {
+	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
+		say(stderr, command+": "+text+"\n")
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	maps.Copy(vars, conf)
+
+	return conf, nil
 }
 
 // loadConf reads the settings of the runs from dir: glus.yml, or else glus.conf, with a warning. It returns the

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/inode64/glus/distro"
+	"github.com/inode64/glus/internal/healthchecks"
 	"github.com/inode64/glus/internal/initsys"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/lostfiles"
@@ -24,9 +24,6 @@ const (
 	executable = 1
 	// writable is W_OK of access(2).
 	writable = 2
-	// Slack gets as long as curl had in glus.sh.
-	slackConnect = 10 * time.Second
-	slackTotal   = 20 * time.Second
 	// A sendmail that delivers over the network may wait as long as SMTP lets a server take to greet, and some wait
 	// for ever: the run would keep the lock, and the next ones would not start.
 	mailLimit = 5 * time.Minute
@@ -37,6 +34,7 @@ var errNotFound = errors.New("command not found")
 // system names the programs and files that a run uses by absolute path, as glus.sh did; tests point them at
 // fakes. Other programs are looked up in the PATH of the run.
 type system struct {
+	// client posts to Slack and pings Healthchecks.
 	client *http.Client
 	// freeSpace tells the free space of the filesystem of a path, in bytes.
 	freeSpace func(path string) (float64, error)
@@ -91,20 +89,8 @@ func (s *system) proc(names ...string) string {
 }
 
 func defaultSystem() *system {
-	dialer := new(net.Dialer)
-	dialer.Timeout = slackConnect
-
-	// curl, which glus.sh posted with, also took the proxy from the environment.
-	transport := new(http.Transport)
-	transport.Proxy, transport.DialContext = http.ProxyFromEnvironment, dialer.DialContext
-
-	client := new(http.Client)
-	client.Transport, client.Timeout = transport, slackTotal
-	// A redirect could repeat the message somewhere else: glus.sh's curl did not follow them either.
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 	return &system{
-		client:         client,
+		client:         healthchecks.Client(),
 		pythonExec:     "/usr/lib/python-exec",
 		etcUpdate:      "/usr/sbin/etc-update",
 		binutilsConfig: "/usr/bin/binutils-config",

@@ -327,18 +327,29 @@ func (f *fixer) apply(cfg *Config) {
 	f.changes++
 }
 
-// file fixes file, a package file of kind.
-func (f *fixer) file(kind, file string) FileFix {
+// read reads file into a fix that changes nothing yet, and tells whether it could: the fix tells why not.
+func (f *fixer) read(file string) (FileFix, bool) {
 	fix := FileFix{File: file, Before: "", After: "", Kept: "", Findings: nil, Notes: nil, Unread: nil}
 
 	content, err := f.cfg.root.ReadFile(file)
 	if err != nil {
 		fix.Kept = "it cannot be read: " + err.Error()
 
-		return fix
+		return fix, false
 	}
 
 	fix.Before, fix.After = string(content), string(content)
+
+	return fix, true
+}
+
+// file fixes file, a package file of kind.
+func (f *fixer) file(kind, file string) FileFix {
+	fix, read := f.read(file)
+	if !read {
+		return fix
+	}
+
 	named, unread := f.named(parseDocument(file, kind, fix.Before))
 	fix.Unread = unread
 

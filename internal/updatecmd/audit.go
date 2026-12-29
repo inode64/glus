@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -146,14 +145,10 @@ func runAudit(ctx context.Context, args, env []string, stdout, stderr io.Writer,
 func newAudit(env []string, stderr io.Writer, sys *system) (*audit, string) {
 	vars := variables(env)
 
-	conf, _, err := loadConf(sys.confDir(vars), vars, func(text string) {
-		say(stderr, auditCommand+": "+text+"\n")
-	})
+	_, err := commandConf(auditCommand, vars, stderr, sys)
 	if err != nil {
 		return nil, err.Error()
 	}
-
-	maps.Copy(vars, conf)
 
 	root, err := fsroot.New(sys.root)
 	if err != nil {
