@@ -437,6 +437,28 @@ func TestAuditWalksTheLocalFileSystems(t *testing.T) {
 			"               /srv/open: a directory without the sticky bit, mode 0777, and 1 path below it\n")
 }
 
+// systemd allots to a service with DynamicUser= an ID without an account, which its state keeps while it is stopped.
+func TestAuditLeavesTheStateOfADynamicUser(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+
+	tree.mkdir("/var/lib/private/metrics", 0o755)
+	tree.own("metrics", 61950, 61950)
+	tree.file("/var/lib/private/metrics/samples", "", 0o644)
+	tree.own("samples", 61950, 61950)
+	tree.file("/var/lib/private/metrics/unpacked", "", 0o644)
+	tree.own("unpacked", 5000, 61950)
+	tree.file("/srv/left", "", 0o644)
+	tree.own("left", 61950, 61950)
+
+	got := fix.audit(t)
+	assertContains(t, got.stdout,
+		"\n  attention  unowned-files: 2 paths; give them an owner with chown, or delete them\n"+
+			"               /srv/left: UID 61950 and GID 61950 without an account\n"+
+			"               /var/lib/private/metrics/unpacked: UID 5000 without an account\n")
+}
+
 func TestAuditWalksAFileSystemMountedOverAnAutomount(t *testing.T) {
 	t.Parallel()
 

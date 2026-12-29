@@ -223,6 +223,11 @@ another system takes a line:
                /srv/www/old/index.html: UID 501 without an account, and 12 more files beside it
 ```
 
+`unowned-files` leaves out what the services with `DynamicUser=` keep in
+`/var/lib/private`, `/var/cache/private` and `/var/log/private` under an ID of
+those that systemd allots to them, from 61184 to 65519: no account has it, and
+systemd gives the files to the next one when it starts the service.
+
 `world-writable` reports what others can reach: a file that everyone can write
 in a home that only its account enters is no one else's to write. It leaves out
 links, sockets and devices, and the directories with the sticky bit, such as

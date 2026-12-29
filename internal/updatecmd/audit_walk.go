@@ -411,16 +411,26 @@ func (a *audit) noteCapabilities(walked *walk, name string, info fs.FileInfo) {
 	}
 }
 
+// ofDynamicUser tells whether id, the owner of name, is one that systemd allots to a service with DynamicUser= while it
+// runs, which never has an account: the state, the cache and the logs of the service keep the last one, and systemd
+// gives them to the next when the service starts. Anywhere else, a file with such an ID was left behind.
+func (a *audit) ofDynamicUser(name string, id uint32) bool {
+	const first, last = 61184, 65519
+
+	return id >= first && id <= last && slices.ContainsFunc([]string{"/var/lib", "/var/cache", "/var/log"},
+		func(base string) bool { return fsroot.Within(name, path.Join(a.root.RealDir(base), "private")) })
+}
+
 // noteOwner notes name, with mode, when its user or group has no account.
 func (a *audit) noteOwner(walked *walk, name string, mode fs.FileMode, uid, gid uint32) {
 	if a.accounts != nil {
 		var ids []string
 
-		if len(a.accounts.uids[uid]) == 0 {
+		if len(a.accounts.uids[uid]) == 0 && !a.ofDynamicUser(name, uid) {
 			ids = append(ids, idWord(uidKind, uid))
 		}
 
-		if len(a.accounts.gids[gid]) == 0 {
+		if len(a.accounts.gids[gid]) == 0 && !a.ofDynamicUser(name, gid) {
 			ids = append(ids, idWord(gidKind, gid))
 		}
 
