@@ -2,6 +2,7 @@ package kernels
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"debug/elf"
 	"io"
@@ -43,13 +44,13 @@ func ExternalModules(ctx context.Context, root *fsroot.Root, database *vdb.DB) (
 			continue
 		}
 
-		item, err := heldModules(root, database, pkg)
+		item, built, err := heldModules(root, database, pkg)
 		if err != nil {
 			return nil, err
 		}
 
 		// A package that may build modules, and was built without them, as nvidia-drivers with USE=-modules.
-		if len(item.Releases)+len(item.Refused) > 0 {
+		if built {
 			list = append(list, item)
 		}
 	}
@@ -57,15 +58,18 @@ func ExternalModules(ctx context.Context, root *fsroot.Root, database *vdb.DB) (
 	return list, nil
 }
 
-// heldModules is pkg with the kernels that it holds modules for, as its files tell.
-func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External, error) {
+// heldModules is pkg with the kernels that it holds modules for, as its files tell, and whether it was built with
+// modules. Those that are gone, as when the directory of a kernel was removed to install it again, load no more.
+func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External, bool, error) {
 	item := External{Package: pkg.CPV.String(), Releases: nil, Refused: nil}
+	built := false
 
 	_, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 		release := moduleRelease(entry)
+		built = built || release != ""
 
 		switch {
-		case release == "" || slices.Contains(item.Refused, release):
+		case release == "" || slices.Contains(item.Refused, release) || gone(root, entry.Path):
 		case refuses(root, release, entry.Path):
 			item.Refused = append(item.Refused, release)
 		case !slices.Contains(item.Releases, release):
@@ -81,7 +85,14 @@ func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External
 	})
 	newestFirst(item.Releases)
 
-	return item, err
+	return item, built, err
+}
+
+// gone tells whether the file name of a package is no longer there. One that cannot be read may be.
+func gone(root *fsroot.Root, name string) bool {
+	_, err := root.Lstat(name)
+
+	return fsroot.Absent(err)
 }
 
 func newestFirst(releases []string) {
@@ -191,7 +202,7 @@ func Lacking(list []External, release string) []External {
 }
 
 // Kernels are the kernels that the package holds modules for, the newest first, as "6.12.5-gentoo refused,
-// 6.12.4-gentoo": the first one does not load them.
+// 6.12.4-gentoo": the first one does not load them. Without modules left, they are "no kernel".
 func (e External) Kernels() string {
 	all := slices.Concat(e.Releases, e.Refused)
 	newestFirst(all)
@@ -202,7 +213,7 @@ func (e External) Kernels() string {
 		}
 	}
 
-	return strings.Join(all, ", ")
+	return cmp.Or(strings.Join(all, ", "), "no kernel")
 }
 
 // String names the package with the kernels it holds modules for, as "=sys-kernel/driver-1 (6.12.4-gentoo)".

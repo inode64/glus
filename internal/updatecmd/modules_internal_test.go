@@ -28,6 +28,7 @@ func moduleSystem(t *testing.T, fix *fixture, selected string) {
 	for _, release := range []string{healthyKernel, newestKernel} {
 		file("/usr/src/linux-"+release+"/Makefile", "")
 		vdbtest.Link(t, root, "/lib/modules/"+release+"/build", "/usr/src/linux-"+release)
+		file("/lib/modules/"+release+"/extra/driver.ko", "")
 	}
 
 	vdbtest.Link(t, root, "/usr/src/linux", "linux-"+selected)

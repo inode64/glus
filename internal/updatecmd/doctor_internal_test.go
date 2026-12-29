@@ -602,6 +602,8 @@ func TestDoctorTellsThePackagesWithoutTheModulesOfTheNewestKernel(t *testing.T) 
 	tree.Installed("sys-kernel/driver-1", "0", map[string]string{"INHERITED": "linux-info linux-mod-r1"})
 	tree.File("/var/db/pkg/sys-kernel/driver-1/CONTENTS",
 		"obj /lib/modules/6.12.8-gentoo/extra/driver.ko 0123456789abcdef0123456789abcdef 1\n")
+	tree.File("/lib/modules/6.12.8-gentoo/extra/driver.ko", "")
+	tree.File("/lib/modules/"+healthyKernel+"/extra/driver.ko", "")
 
 	got := fix.doctor(t)
 	assertContains(t, got.stdout, "\n  attention  modules: 1 package without the modules of "+healthyKernel+

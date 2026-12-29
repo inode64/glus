@@ -17,6 +17,7 @@ func installDriver(t *testing.T, dir string, releases ...string) {
 	contents := make([]string, 0, len(releases))
 	for _, release := range releases {
 		contents = append(contents, "obj "+modules+release+"/extra/driver.ko 0123456789abcdef0123456789abcdef 1")
+		vdbtest.File(t, dir, modules+release+"/extra/driver.ko", "")
 	}
 
 	vdbtest.Install(t, dir, "sys-kernel/driver-1", "0", contents...)

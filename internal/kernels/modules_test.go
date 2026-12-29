@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -22,6 +24,8 @@ func TestExternalModulesTellTheKernelsTheyWereBuiltFor(t *testing.T) {
 		"obj /lib/modules/6.1.0-gentoo/extra/driver.ko 0123456789abcdef0123456789abcdef 1",
 		"obj /usr/lib/modules/6.2.0-gentoo/extra/driver.ko 0123456789abcdef0123456789abcdef 1")
 	vdbtest.File(t, dir, "/var/db/pkg/sys-kernel/driver-1/INHERITED", "linux-info linux-mod-r1\n")
+	vdbtest.File(t, dir, "/lib/modules/6.1.0-gentoo/extra/driver.ko", "")
+	vdbtest.File(t, dir, "/usr/lib/modules/6.2.0-gentoo/extra/driver.ko", "")
 	// It may build modules, and was built without them.
 	vdbtest.Install(t, dir, "x11-drivers/video-1", "0", "obj /usr/bin/video 0123456789abcdef0123456789abcdef 1")
 	vdbtest.File(t, dir, "/var/db/pkg/x11-drivers/video-1/INHERITED", "linux-info linux-mod-r1\n")
@@ -55,6 +59,45 @@ func TestExternalModulesTellTheKernelsTheyWereBuiltFor(t *testing.T) {
 	lacking := kernels.Lacking(list, "6.3.0-gentoo")
 	if len(lacking) != 1 || lacking[0].String() != "=sys-kernel/driver-1 (6.2.0-gentoo, 6.1.0-gentoo)" {
 		t.Errorf("lacking for 6.3.0: %v", lacking)
+	}
+}
+
+// The directory of 6.2.0-gentoo was removed to install the kernel again, and with it the driver, which its package
+// still records: glus told that the kernel had it, and the system booted without the driver.
+func TestExternalModulesThatAreGoneLoadNoMore(t *testing.T) {
+	t.Parallel()
+
+	const older, newer = "6.1.0-gentoo", "6.2.0-gentoo"
+
+	dir := t.TempDir()
+	vdbtest.Install(t, dir, "sys-kernel/driver-1", "0",
+		"obj /lib/modules/"+older+"/extra/driver.ko 0123456789abcdef0123456789abcdef 1",
+		"obj /lib/modules/"+newer+"/extra/driver.ko 0123456789abcdef0123456789abcdef 1")
+	vdbtest.File(t, dir, "/var/db/pkg/sys-kernel/driver-1/INHERITED", "linux-info linux-mod-r1\n")
+	vdbtest.File(t, dir, "/lib/modules/"+older+"/extra/driver.ko", "")
+	vdbtest.File(t, dir, "/lib/modules/"+newer+"/kernel/fs/fs.ko", "")
+
+	database, err := vdb.Open(vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"=sys-kernel/driver-1 (" + older + ")", "=sys-kernel/driver-1 (no kernel)"} {
+		list, err := kernels.ExternalModules(t.Context(), vdbtest.Root(t, dir), database)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		lacking := kernels.Lacking(list, newer)
+		if len(lacking) != 1 || lacking[0].String() != want {
+			t.Errorf("lacking for %s: %v, want %s", newer, lacking, want)
+		}
+
+		// Then the older kernel goes too.
+		err = os.RemoveAll(filepath.Join(dir, "lib", "modules", older))
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

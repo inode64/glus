@@ -150,7 +150,9 @@ kernel's tree, as `nvidia-drivers`, `zfs-kmod` or `dahdi` do: those that inherit
 `/lib/modules` directory holds their modules, newest first. Such a package
 builds them for one kernel, the one that `/usr/src/linux` selects when it is
 built: after a new kernel is installed, the kernel boots without them until
-`emerge @module-rebuild` builds them again.
+`emerge @module-rebuild` builds them again. The same goes for modules that are
+gone, as when `/lib/modules/6.12.58-gentoo` was removed before
+`make modules_install`: a package without any left is told with `no kernel`.
 
 ```text
 =x11-drivers/nvidia-drivers-580.95.05: 6.12.50-gentoo; none for 6.12.58-gentoo, the newest kernel
