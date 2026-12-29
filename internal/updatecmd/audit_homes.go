@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ const (
 	acctGroupName     = "ACCT_GROUP_NAME"
 	noHome            = "/dev/null"
 )
+
+// publicKey matches the names of a public key and of its copies, as id_rsa.pub.old and id_rsa.pub~.
+var publicKey = regexp.MustCompile(`\.pub\b`)
 
 // homes tells the accounts that log in without a home of their own that only they can write, and the homes that
 // everyone can write.
@@ -243,8 +247,7 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 
 		switch {
 		case entry.Name() == "authorized_keys" || entry.Name() == "authorized_keys2":
-		// id_rsa.pub.old is a copy of a public key, which everyone may read.
-		case strings.HasPrefix(entry.Name(), "id_") && !strings.Contains(entry.Name()+".", ".pub."):
+		case strings.HasPrefix(entry.Name(), "id_") && !publicKey.MatchString(entry.Name()):
 			rule.forbidden = keyBits
 		default:
 			continue

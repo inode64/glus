@@ -106,6 +106,8 @@ func (tree *auditTree) accounts() {
 	tree.own("id_ed25519.pub", 1000, 1000)
 	tree.file("/home/alice/.ssh/id_rsa.pub.bak-20260102", "public", 0o644)
 	tree.own("id_rsa.pub.bak-20260102", 1000, 1000)
+	tree.file("/home/alice/.ssh/id_rsa.pub~", "public", 0o644)
+	tree.own("id_rsa.pub~", 1000, 1000)
 	tree.mkdir("/var/lib/svc", 0o750)
 	tree.own("svc", 200, 200)
 }
