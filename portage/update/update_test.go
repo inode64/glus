@@ -267,12 +267,18 @@ func TestCheckDeep(t *testing.T) {
 		tree.Ebuild(portagetest.Main, cpv, map[string]string{keywordsVar: stable})
 	}
 
-	tree.Installed("app-misc/top-1", "0", map[string]string{
+	depends := map[string]string{
 		rdepend:   "app-misc/lib || ( app-misc/alt-none app-misc/alt-a app-misc/alt-b ) !app-misc/blocked",
-		"BDEPEND": "dev-util/tool",
-		"DEPEND":  "x? ( app-misc/off ) !y? ( app-misc/lib )", "PDEPEND": "app-misc/broken )", "USE": "y",
-	})
+		buildDeps: "dev-util/tool", "DEPEND": "x? ( app-misc/off ) !y? ( app-misc/lib )", keywordsVar: stable,
+	}
+	tree.Ebuild(portagetest.Main, "app-misc/top-1", depends)
+
+	depends["PDEPEND"], depends["USE"] = "app-misc/broken )", "y"
+	tree.Installed("app-misc/top-1", "0", depends)
 	tree.Installed("app-misc/lib-1", "0", map[string]string{rdepend: ">=app-misc/leaf-1"})
+	tree.Ebuild(portagetest.Main, "app-misc/lib-1", map[string]string{
+		keywordsVar: stable, rdepend: ">=app-misc/leaf-1",
+	})
 	tree.Installed("app-misc/leaf-1", "0", nil)
 	tree.Installed("app-misc/alt-a-1", "0", nil)
 	tree.Installed("app-misc/alt-b-1", "0", nil)
@@ -281,8 +287,7 @@ func TestCheckDeep(t *testing.T) {
 	tree.Installed("dev-util/tool-1", "0", nil)
 
 	for _, cpv := range []string{
-		"app-misc/top-1", "app-misc/lib-1", "app-misc/leaf-2", "app-misc/alt-a-2", "app-misc/alt-b-2",
-		"app-misc/blocked-2", "app-misc/off-2", "dev-util/tool-1",
+		"app-misc/leaf-2", "app-misc/alt-a-2", "app-misc/alt-b-2", "app-misc/blocked-2", "app-misc/off-2", "dev-util/tool-1",
 	} {
 		ebuild(cpv)
 	}
@@ -347,7 +352,9 @@ func TestCheckDeepGoesPastASubSlotThatAnUpdateLeftBehind(t *testing.T) {
 	tree.Installed(top+"-1", "0", map[string]string{rdepend: "dev-libs/icu:0/77= app-misc/pinned:0/1"})
 	tree.Installed("dev-libs/icu-78", "0/78", nil)
 	tree.Installed("app-misc/pinned-2", "0/2", nil)
-	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, rdepend: "dev-libs/icu:="})
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{
+		keywordsVar: stable, rdepend: "dev-libs/icu:= app-misc/pinned:0/1",
+	})
 	tree.Ebuild(portagetest.Main, "dev-libs/icu-79", map[string]string{keywordsVar: stable, slotVar: "0/79"})
 	tree.Ebuild(portagetest.Main, "app-misc/pinned-3", map[string]string{keywordsVar: stable, slotVar: "0/3"})
 
@@ -365,11 +372,12 @@ func TestCheckTakesOnePackageForAnAtomOfASetOrADependency(t *testing.T) {
 	tree := portagetest.New(t)
 
 	// Two slots of a compiler are installed, each with an update, and an old kernel whose slot has no ebuild left.
-	tree.Installed("app-misc/top-1", "0", map[string]string{"BDEPEND": "sys-devel/cc"})
+	depends := map[string]string{buildDeps: "sys-devel/cc", keywordsVar: stable}
+	tree.Installed("app-misc/top-1", "0", depends)
 	tree.Installed("sys-devel/cc-15.1", "15", nil)
 	tree.Installed("sys-devel/cc-16.1", "16", nil)
 	tree.Installed("sys-kernel/sources-6.1", "6.1", nil)
-	tree.Ebuild(portagetest.Main, "app-misc/top-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/top-1", depends)
 	tree.Ebuild(portagetest.Main, "sys-devel/cc-15.2", map[string]string{keywordsVar: stable, slotVar: "15"})
 	tree.Ebuild(portagetest.Main, "sys-devel/cc-16.2", map[string]string{keywordsVar: stable, slotVar: "16"})
 	tree.Ebuild(portagetest.Main, "sys-kernel/sources-6.6", map[string]string{keywordsVar: stable, slotVar: "6.6"})
@@ -414,8 +422,9 @@ func TestCheckLeavesAnInstalledVersionThatEmergeWouldNotChoose(t *testing.T) {
 
 	// The newest slot of two is masked now, and the ebuilds of that of three are gone: once a visible ebuild matches
 	// an atom, emerge leaves out such an installed version, and updates the older slot.
-	tree.Installed("app-misc/top-1", "0", map[string]string{rdepend: "app-misc/two app-misc/three"})
-	tree.Ebuild(portagetest.Main, "app-misc/top-1", map[string]string{keywordsVar: stable})
+	depends := map[string]string{rdepend: "app-misc/two app-misc/three", keywordsVar: stable}
+	tree.Installed("app-misc/top-1", "0", depends)
+	tree.Ebuild(portagetest.Main, "app-misc/top-1", depends)
 
 	for _, name := range []string{"two", "three"} {
 		tree.Installed("app-misc/"+name+"-1.5", "1", nil)
@@ -454,7 +463,9 @@ func TestCheckDeepFollowsTheVersionThatEmergeChooses(t *testing.T) {
 	tree.Installed("app-misc/two-1.5", "1", map[string]string{rdepend: "app-misc/depone"})
 	tree.Installed("app-misc/two-2.0", "2", map[string]string{rdepend: "app-misc/deptwo"})
 	tree.Ebuild(portagetest.Main, "app-misc/two-1.6", map[string]string{slotVar: "1", keywordsVar: stable})
-	tree.Ebuild(portagetest.Main, "app-misc/two-2.0", map[string]string{slotVar: "2", keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/two-2.0", map[string]string{
+		slotVar: "2", keywordsVar: stable, rdepend: "app-misc/deptwo",
+	})
 	tree.File("/etc/portage/package.mask/two", "app-misc/two:2\n")
 	tree.File("/var/lib/portage/world", "app-misc/two\n")
 
@@ -646,9 +657,10 @@ func TestCheckDeepTakesTheNewSlotOfADependency(t *testing.T) {
 	t.Parallel()
 
 	tree := portagetest.New(t)
-	tree.Installed(top+"-1", "0", map[string]string{rdepend: "|| ( app-misc/any app-misc/none ) app-misc/one:1"})
+	depends := map[string]string{rdepend: "|| ( app-misc/any app-misc/none ) app-misc/one:1", keywordsVar: stable}
+	tree.Installed(top+"-1", "0", depends)
+	tree.Ebuild(portagetest.Main, top+"-1", depends)
 	tree.File("/var/lib/portage/world", top+"\napp-misc/one\n")
-	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
 
 	for _, cp := range []string{"app-misc/any", "app-misc/one"} {
 		tree.Installed(cp+"-1.0", "1", nil)
@@ -686,9 +698,10 @@ func TestCheckLeavesWhatTheProfileProvides(t *testing.T) {
 	const provided = "/etc/portage/profile/package.provided"
 
 	tree := portagetest.New(t)
-	tree.Installed(top+"-1", "0", map[string]string{rdepend: "app-misc/lib"})
+	depends := map[string]string{rdepend: "app-misc/lib", keywordsVar: stable}
+	tree.Installed(top+"-1", "0", depends)
 	tree.Installed("app-misc/lib-1", "0", nil)
-	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, top+"-1", depends)
 
 	for _, cp := range []string{"app-misc/hand", "app-misc/lib", "app-misc/newer"} {
 		tree.Ebuild(portagetest.Main, cp+"-2", map[string]string{keywordsVar: stable})
@@ -777,7 +790,7 @@ func TestCheckDeepKeepsTheSlotThatWorldNames(t *testing.T) {
 			tree.Installed(top+"-1", "0", map[string]string{rdepend: lib})
 			tree.Installed(lib+"-1", "0", nil)
 			tree.Installed(lib+"-"+test.held, "1", nil)
-			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, rdepend: lib})
 			tree.Ebuild(portagetest.Main, lib+"-1", map[string]string{keywordsVar: stable})
 			tree.Ebuild(portagetest.Main, lib+"-3", map[string]string{keywordsVar: stable})
 			tree.File("/var/lib/portage/world", top+"\n"+test.world)
@@ -802,7 +815,7 @@ func TestCheckDeepLeavesTheSlotThatAVersionInWorldLeaves(t *testing.T) {
 	tree := portagetest.New(t)
 	tree.Installed(top+"-1", "0", map[string]string{rdepend: lib})
 	tree.Installed(lib+"-4", "0", nil)
-	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, rdepend: lib})
 	tree.Ebuild(portagetest.Main, lib+"-2", map[string]string{keywordsVar: stable})
 	tree.Ebuild(portagetest.Main, lib+"-3", map[string]string{slotVar: "2", keywordsVar: stable})
 	tree.File("/var/lib/portage/world", ">="+lib+"-2\n"+top+"\n")
@@ -842,6 +855,7 @@ func TestCheckDeepListsTheDependenciesThatAreNotInstalled(t *testing.T) {
 		"no visible ebuild":     {rdepend, ">=" + dep + "-3", "", "", ">=" + dep + "-3", []string{current}},
 		"in a group":            {rdepend, group, "", "", group, []string{current}},
 		"no more in the ebuild": {rdepend, dep, "", "", "", []string{current}},
+		"new in the ebuild":     {rdepend, "", "", "", dep, []string{added, current}},
 		"of a slot that world leaves": {
 			rdepend, dep, "", "1", dep, []string{"NS app-misc/top:1 -> 2::gentoo @world"},
 		},
@@ -921,6 +935,53 @@ func TestCheckReplacesTheVersionThatTheAtomLeavesOut(t *testing.T) {
 
 			tree.Ebuild(portagetest.Main, lib+"-"+test.ebuild, map[string]string{keywordsVar: stable})
 			tree.File("/var/lib/portage/world", test.world+"\n")
+
+			_, results := check(t, tree, true, world)
+			if got := describeAll(results); !slices.Equal(got, test.want) {
+				t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(test.want, "\n"))
+			}
+		})
+	}
+}
+
+// The ebuild of the installed version changed after the installation. Portage's backtrack_depgraph installs the same on
+// these trees: it follows what the ebuild names now, and the recorded sub-slots.
+func TestCheckDeepFollowsTheDependenciesThatTheEbuildNames(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lib     = "app-misc/lib"
+		binding = lib + ":0/0="
+		current = "current app-misc/top:0 1 @world"
+		updated = "U app-misc/lib:0 1 -> 2::gentoo"
+	)
+
+	for name, test := range map[string]struct {
+		recorded, ebuild string
+		want             []string
+	}{
+		"new":                  {"", lib + ":0", []string{updated, current}},
+		"dropped":              {lib + ":0", "", []string{current}},
+		"of a disabled flag":   {"", "x? ( " + lib + ":0 )", []string{current}},
+		"of the installed one": {binding, lib + ":=", []string{updated, current}},
+		"dropped sub-slot":     {binding, "", []string{updated, current}},
+		"in a group": {
+			binding, "|| ( app-misc/none " + lib + ":= )", []string{updated, "NS app-misc/lib:1 -> 3::gentoo", current},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", map[string]string{rdepend: test.recorded})
+			tree.Installed(lib+"-1", "0", nil)
+			// A masked ebuild still tells the dependencies, and emerge cannot rebuild the package with it for slot 1 of lib.
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{
+				keywordsVar: testingKeyword, rdepend: test.ebuild,
+			})
+			tree.Ebuild(portagetest.Main, lib+"-2", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, lib+"-3", map[string]string{keywordsVar: stable, slotVar: "1"})
+			tree.File("/var/lib/portage/world", top+"\n")
 
 			_, results := check(t, tree, true, world)
 			if got := describeAll(results); !slices.Equal(got, test.want) {

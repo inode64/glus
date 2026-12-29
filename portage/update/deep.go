@@ -1,7 +1,6 @@
 package update
 
 import (
-	"maps"
 	"slices"
 	"strings"
 
@@ -46,8 +45,8 @@ func (d *dependency) target() (target, string) {
 }
 
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
-// emerge --deep follows them. The dependencies are those each package recorded when it was installed, with its
-// USE flags; of a "|| ( )" group, the first member that installed packages satisfy is followed, as emerge prefers.
+// emerge --deep follows them, with the USE flags of each package; of a "|| ( )" group, the first member that installed
+// packages satisfy is followed, as emerge prefers.
 func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 	seen := map[string]bool{}
 	first := func(name string) bool {
@@ -74,9 +73,10 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 		item := queue[0]
 		queue = queue[1:]
 
-		targets = append(targets, c.missing(item, withBdeps)...)
+		trees := c.dependencyTrees(item.pkg, withBdeps)
+		targets = append(targets, c.missing(item, trees)...)
 
-		for _, found := range c.dependencies(item.pkg, withBdeps) {
+		for _, found := range c.dependencies(trees) {
 			name := found.pkg.CPV.String()
 			if first(name) {
 				queue = append(queue, visit{dep: &found.dep, pkg: found.pkg})
@@ -105,7 +105,7 @@ func (c *Checker) hold(item target, found []vdb.Package) {
 	}
 }
 
-// WithDependencies are the installed packages that packages and their recorded dependencies reach, recursively, as
+// WithDependencies are the installed packages that packages and their dependencies reach, recursively, as
 // emerge --deep follows them, in the order of Installed. The dependencies that could not be read are in Problems.
 func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb.Package {
 	targets := make([]target, 0, len(packages))
@@ -163,20 +163,86 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 	return []vdb.Package{slices.MaxFunc(pkgs, func(a, b vdb.Package) int { return a.CPV.Compare(b.CPV) })}
 }
 
-// dependencies are the installed packages that satisfy the recorded dependencies of pkg.
-func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []dependency {
-	var found []dependency
+// dependencyTrees are the dependencies of pkg as emerge reads them, by its --dynamic-deps: those that its ebuild names
+// today, which an eclass can change after the installation, as when it asks for a newer autoconf, and the recorded
+// atoms of the sub-slots that pkg was built against. Without that ebuild they are all the recorded ones.
+func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps bool) []atom.Node {
+	var trees []atom.Node
 
 	problem := func(key string, err error) {
 		c.Problems = append(c.Problems, dependencyProblem(pkg, key, err))
 	}
 
+	own := c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
+		return ebuild.CPV.Compare(pkg.CPV) == 0 && ebuild.Repo.Name == pkg.Repo
+	})
+	use := strings.Fields(c.db.Var(pkg, "USE"))
+
 	// emerge --deep follows every dependency variable with --with-bdeps=y, as glus.sh ran it.
-	for key, tree := range c.db.Dependencies(pkg, problem) {
+	for key, recorded := range c.db.Dependencies(pkg, problem) {
 		if !followed(key, withBdeps) {
 			continue
 		}
 
+		if len(own) == 0 {
+			trees = append(trees, recorded)
+
+			continue
+		}
+
+		current, err := atom.ParseDepString(own[0].ebuild.Dependencies[key])
+		if err != nil {
+			problem(key+" of ebuild", err)
+
+			continue
+		}
+
+		var bindings []string
+
+		for _, text := range recorded.Leaves() {
+			if atom.BuiltSubSlot(text) {
+				bindings = append(bindings, text)
+				trees = append(trees, atom.Node{Leaf: text, Flag: "", Children: nil, AnyOf: false})
+			}
+		}
+
+		current = current.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
+		trees = append(trees, bind(current, bindings))
+	}
+
+	return trees
+}
+
+// bind puts in node each of bindings, the recorded atoms of the sub-slots that a package was built against, in the
+// place of the ":=" atom that it comes from: that one alone would take a newer slot, for which emerge has to rebuild
+// the package. In a "|| ( )" group emerge does take it.
+func bind(node atom.Node, bindings []string) atom.Node {
+	if strings.HasSuffix(atom.WithoutFlags(node.Leaf), "=") {
+		dep, err := parseLeaf(node.Leaf)
+
+		for _, text := range bindings {
+			bound, boundErr := parseLeaf(text)
+			if err == nil && boundErr == nil && bound.CP() == dep.CP() && (dep.Slot == "" || dep.Slot == bound.Slot) {
+				node.Leaf = text
+			}
+		}
+	}
+
+	if !node.AnyOf {
+		node.Children = slices.Clone(node.Children)
+		for index, child := range node.Children {
+			node.Children[index] = bind(child, bindings)
+		}
+	}
+
+	return node
+}
+
+// dependencies are the installed packages that satisfy trees, the dependencies of a package.
+func (c *Checker) dependencies(trees []atom.Node) []dependency {
+	found := make([]dependency, 0, len(trees))
+
+	for _, tree := range trees {
 		matched, _ := c.satisfying(tree)
 		found = append(found, matched...)
 	}
@@ -184,22 +250,15 @@ func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []dependency {
 	return found
 }
 
-// missing are targets for the recorded dependencies of a package that no installed package satisfies, as when one was
-// removed by hand: emerge --deep installs them, unless it replaces the package, whose new version may not need them, or
-// the atom leaves the package for a newer slot. Those of a "|| ( )" group are left out, as its choice between packages
-// that are not installed is not followed.
-func (c *Checker) missing(item visit, withBdeps bool) []target {
-	var found []atom.Dep
+// missing are targets for those of trees, the dependencies of a package, that no installed package satisfies, as when
+// one was removed by hand or its ebuild asks for it since the installation: emerge --deep installs them, unless it
+// replaces the package, whose new version may not need them, or the atom leaves the package for a newer slot. Those of
+// a "|| ( )" group are left out, as its choice between packages that are not installed is not followed.
+func (c *Checker) missing(item visit, trees []atom.Node) []target {
+	found := make([]atom.Dep, 0, len(trees))
 
-	// The dependencies that cannot be read are told by dependencies.
-	for key, tree := range c.db.Dependencies(item.pkg, func(string, error) {}) {
-		if followed(key, withBdeps) {
-			found = append(found, c.unsatisfied(tree)...)
-		}
-	}
-
-	if len(found) > 0 {
-		found = c.stillMissing(item.pkg, found, withBdeps)
+	for _, tree := range trees {
+		found = append(found, c.unsatisfied(tree)...)
 	}
 
 	if len(found) == 0 || c.checkSlot(item.pkg, nil, true).Status.Pending() ||
@@ -213,31 +272,6 @@ func (c *Checker) missing(item visit, withBdeps bool) []target {
 	}
 
 	return targets
-}
-
-// stillMissing are the dependencies that the ebuild of pkg names today and nothing installed satisfies, or found, the
-// recorded ones, when its repository has no such ebuild. emerge reads those of the ebuild, its --dynamic-deps, which an
-// eclass can change after the installation, as when it asks for a newer autoconf.
-func (c *Checker) stillMissing(pkg vdb.Package, found []atom.Dep, withBdeps bool) []atom.Dep {
-	own := c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
-		return ebuild.CPV.Compare(pkg.CPV) == 0 && ebuild.Repo.Name == pkg.Repo
-	})
-	if len(own) == 0 {
-		return found
-	}
-
-	use := strings.Fields(c.db.Var(pkg, "USE"))
-	found = nil
-
-	for _, key := range slices.Sorted(maps.Keys(own[0].ebuild.Dependencies)) {
-		tree, err := atom.ParseDepString(own[0].ebuild.Dependencies[key])
-		if err == nil && followed(key, withBdeps) {
-			tree = tree.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
-			found = append(found, c.unsatisfied(tree)...)
-		}
-	}
-
-	return found
 }
 
 // unsatisfied are the atoms of node, outside of its "|| ( )" groups, that no installed package satisfies.

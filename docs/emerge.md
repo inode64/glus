@@ -42,9 +42,11 @@ is:
 
 `-D`, `--deep` also checks the installed packages that the targets depend on,
 recursively, as `emerge --deep --with-bdeps=y` does. The dependencies are those
-each package recorded when it was installed (`DEPEND`, `RDEPEND`, `PDEPEND`,
-`BDEPEND`, `IDEPEND`), evaluated with its USE flags; of a `|| ( )` group, the
-first member that installed packages satisfy is followed. Of the installed
+that the ebuild of each package names today (`DEPEND`, `RDEPEND`, `PDEPEND`,
+`BDEPEND`, `IDEPEND`), evaluated with the USE flags that the package was built
+with, and the sub-slots that it was built against. Those recorded when it was
+installed count when that ebuild is gone. Of a `|| ( )` group, the first member
+that installed packages satisfy is followed. Of the installed
 packages that an atom matches, only the version that emerge chooses is
 followed, as below, as emerge satisfies a dependency with one package: another
 slot kept installed, such as an older compiler, is not reached through it. A
@@ -54,8 +56,9 @@ visible, even when its ebuild is gone. A dependency built against a sub-slot
 that an update left behind, such as `dev-libs/icu:0/77=` with icu now in
 `0/78`, is followed in its slot, as emerge rebuilds the package against the
 version that it chooses there. A dependency that no installed package satisfies,
-such as one removed by hand, is listed when emerge would install it, unless the
-package that needs it is updated; that of a `|| ( )` group is not.
+such as one removed by hand, or that the ebuild names since the installation, is
+listed when emerge would install it, unless the package that needs it is
+updated; that of a `|| ( )` group is not.
 
 `--with-bdeps=n` leaves out `DEPEND` and `BDEPEND` when following installed
 dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`
