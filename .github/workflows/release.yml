@@ -1,0 +1,72 @@
+name: Release packages
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/check.yml
+
+  linux:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Build the archives and packages of amd64 and arm64
+        shell: bash
+        run: |
+          # Validate event data before passing it to Make's variable expansion.
+          if [[ ! "$RELEASE_TAG" =~ ^v?[0-9][a-zA-Z0-9._+-]*$ ]]; then
+            echo "Release tags must be a version, such as v1.2.3." >&2
+            exit 1
+          fi
+          make release VERSION="$RELEASE_TAG"
+      - name: Verify the archives, packages and checksums
+        shell: bash
+        run: |
+          cd bin/release
+          sha256sum --check SHA256SUMS
+          # This runner cannot execute arm64, so that build is checked without running it.
+          for arch in amd64 arm64; do
+            tar -xzf "glus-linux-$arch.tar.gz"
+            dpkg-deb --info "glus_$arch.deb"
+            dpkg-deb --contents "glus_$arch.deb"
+            dpkg-deb --extract "glus_$arch.deb" "deb-$arch"
+            cmp "glus-linux-$arch/glus" "deb-$arch/usr/sbin/glus"
+            go version -m "glus-linux-$arch/glus" | grep -x $'\tbuild\tGOARCH='"$arch"
+          done
+          go version -m glus-linux-amd64/glus | grep -x $'\tbuild\tGOAMD64=v1'
+          go version -m glus-linux-arm64/glus | grep -x $'\tbuild\tGOARM64=v8.0'
+          glus-linux-amd64/glus --version | tee version.txt
+          grep -F "$RELEASE_TAG" version.txt
+      - name: Attach the assets to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            bin/release/glus-linux-amd64.tar.gz \
+            bin/release/glus-linux-arm64.tar.gz \
+            bin/release/glus_amd64.deb \
+            bin/release/glus_arm64.deb \
+            bin/release/SHA256SUMS

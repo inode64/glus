@@ -1,0 +1,18 @@
+Package: glus
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: INODE64 <ffelix@inode64.com>
+Installed-Size: @SIZE@
+Depends: apt
+Suggests: default-mta | mail-transport-agent, sudo
+Section: admin
+Priority: optional
+Homepage: https://github.com/inode64/glus
+Description: maintenance of Debian, Ubuntu and Gentoo systems
+ glus tells what a system needs, such as pending upgrades, services that
+ still run replaced files or a reboot, and does the maintenance: it upgrades
+ the packages with apt, cleans up and keeps the log and a summary of each run.
+ It also lists the files that no package installed, checks those that packages
+ installed, and audits accounts, logins and permissions.
+ .
+ Nothing is scheduled or started: the settings are in /etc/glus.

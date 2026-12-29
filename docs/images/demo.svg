@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 842 562" width="842" height="562" role="img" aria-label="web1: Gentoo">
+<style>
+text { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; fill: #d5dbe3; white-space: pre }
+.l { animation: show .01s both }
+@keyframes show { from { opacity: 0 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .l { animation: none } }
+</style>
+<rect width="842" height="562" rx="10" fill="#161b22"/>
+<circle cx="22" cy="20" r="5.5" fill="#ff6159"/><circle cx="41" cy="20" r="5.5" fill="#ffbd2e"/><circle cx="60" cy="20" r="5.5" fill="#28c941"/>
+<text x="421" y="25" text-anchor="middle" fill="#9aa5b4" style="font-size:12px">web1: Gentoo</text>
+<text class="l" y="58" style="animation-delay:0.40s"><tspan x="18.0" textLength="8.4" fill="#7ee2a0" font-weight="600">#</tspan><tspan x="34.8" textLength="92.4" fill="#ffffff" font-weight="600">glus doctor</tspan></text>
+<text class="l" y="78" style="animation-delay:0.99s"><tspan x="18.0" textLength="369.6">GLUS doctor on web1: 3 checks need attention</tspan></text>
+<text class="l" y="98" style="animation-delay:1.08s"><tspan x="34.8" textLength="369.6">ok         profile: default/linux/amd64/23.0</tspan></text>
+<text class="l" y="118" style="animation-delay:1.17s"><tspan x="34.8" textLength="512.4">ok         tree: gentoo synced 2026-12-29 01:45, 14 hours ago</tspan></text>
+<text class="l" y="138" style="animation-delay:1.26s"><tspan x="34.8" textLength="478.8">skipped    update: no run of glus update in /var/log/glus</tspan></text>
+<text class="l" y="158" style="animation-delay:1.35s"><tspan x="34.8" textLength="378.0">attention  news: 19 unread; eselect news read</tspan></text>
+<text class="l" y="178" style="animation-delay:1.44s"><tspan x="34.8" textLength="571.2">attention  etc-update: 2 files with updates pending; glus etc-update</tspan></text>
+<text class="l" y="198" style="animation-delay:1.53s"><tspan x="144.0" textLength="168.0">/etc/conf.d/hostname</tspan></text>
+<text class="l" y="218" style="animation-delay:1.62s"><tspan x="144.0" textLength="100.8">/etc/rc.conf</tspan></text>
+<text class="l" y="238" style="animation-delay:1.71s"><tspan x="34.8" textLength="260.4">ok         preserved-libs: none</tspan></text>
+<text class="l" y="258" style="animation-delay:1.80s"><tspan x="34.8" textLength="294.0">ok         merges: none interrupted</tspan></text>
+<text class="l" y="278" style="animation-delay:1.89s"><tspan x="34.8" textLength="512.4">ok         ebuild-permissions: portage can read 33354 ebuilds</tspan></text>
+<text class="l" y="298" style="animation-delay:1.98s"><tspan x="34.8" textLength="504.0">ok         no-ebuild: every installed package has its ebuild</tspan></text>
+<text class="l" y="318" style="animation-delay:2.07s"><tspan x="34.8" textLength="562.8">ok         masked: no installed package is masked by a package.mask</tspan></text>
+<text class="l" y="338" style="animation-delay:2.16s"><tspan x="34.8" textLength="739.2">ok         eapi: no package with an EAPI that gentoo bans; 26 with a deprecated EAPI (7)</tspan></text>
+<text class="l" y="358" style="animation-delay:2.25s"><tspan x="34.8" textLength="495.6">ok         old-slots: one slot each of gcc, Python and LLVM</tspan></text>
+<text class="l" y="378" style="animation-delay:2.34s"><tspan x="34.8" textLength="781.2">skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and</tspan></text>
+<text class="l" y="398" style="animation-delay:2.43s"><tspan x="18.0" textLength="126.0">binary is false</tspan></text>
+<text class="l" y="418" style="animation-delay:2.52s"><tspan x="34.8" textLength="529.2">attention  restart: 1 process runs replaced files; restart them</tspan></text>
+<text class="l" y="438" style="animation-delay:2.61s"><tspan x="144.0" textLength="92.4">143 (crond)</tspan></text>
+<text class="l" y="458" style="animation-delay:2.70s"><tspan x="34.8" textLength="604.8">ok         kernel: 6.12.122+deb13-cloud-amd64 runs, the newest installed</tspan></text>
+<text class="l" y="478" style="animation-delay:2.79s"><tspan x="34.8" textLength="436.8">ok         modules: no package builds kernel modules</tspan></text>
+<text class="l" y="498" style="animation-delay:2.88s"><tspan x="34.8" textLength="218.4">ok         boot: 7.7G free</tspan></text>
+<text class="l" y="518" style="animation-delay:2.97s"><tspan x="34.8" textLength="789.6">ok         free-space: /var/tmp/portage (PORTAGE_TMPDIR): 7.7 GiB, /var/cache/distfiles (DISTD</tspan></text>
+<text class="l" y="538" style="animation-delay:3.06s"><tspan x="18.0" textLength="100.8">IR): 7.7 GiB</tspan></text>
+</svg>

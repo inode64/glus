@@ -52,7 +52,7 @@ run_steps = @$(MAKE) --no-print-directory --jobs=$(GATE_JOBS) --output-sync=targ
 .PHONY: check check-static check-security tools tools-go tools-bench tools-python tools-node
 .PHONY: lint-config modules fmt fmt-check lint nilaway deadcode lint-workflows yaml markdown
 .PHONY: publication-check privacy-check vuln retracted vuln-binaries secrets secrets-staged secrets-history
-.PHONY: build test fuzz bench bench-base
+.PHONY: build release test fuzz bench bench-base
 
 # The tests go first because they take the longest.
 check: $(TOOLS_STAMP)
@@ -162,6 +162,26 @@ privacy-check:
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(GO_LDFLAGS)' -o "$(BUILD_DIR)/glus" ./cmd/glus
+
+# The assets of a release, in $(RELEASE_DIR): a tar.gz and a .deb for each architecture, built for its baseline, and
+# their checksums. Building the .deb needs dpkg-deb.
+RELEASE_DIR = $(BUILD_DIR)/release
+RELEASE_ARCHES ?= amd64 arm64
+release:
+	@case "$(VERSION)" in \
+		''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9._+-]*) \
+			echo 'VERSION must start with a letter or digit and hold only letters, digits, dots, _, + or -.' >&2; \
+			exit 2 ;; \
+		esac
+	rm -rf "$(RELEASE_DIR)"
+	@set -eu; for arch in $(RELEASE_ARCHES); do \
+		build="$(RELEASE_DIR)/build-$$arch"; root="$(RELEASE_DIR)/root-$$arch"; \
+		$(MAKE) build GOOS=linux GOARCH="$$arch" GOAMD64=v1 GOARM64=v8.0 VERSION="$(VERSION)" BUILD_DIR="$$build"; \
+		$(MAKE) install BUILD_DIR="$$build" DESTDIR="$$root" prefix=/usr sysconfdir=/etc confdir=/etc/glus; \
+		packaging/release.sh "$(VERSION)" "$(RELEASE_DIR)" "$$arch"; \
+		rm -rf "$$build" "$$root"; \
+	done
+	cd "$(RELEASE_DIR)" && sha256sum glus* > SHA256SUMS
 
 test:
 	mkdir -p "$(BUILD_DIR)"

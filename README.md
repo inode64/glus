@@ -1,195 +1,200 @@
 # Glus
 
-**Automate package maintenance on Gentoo, Debian and Ubuntu.**
+**See what your Gentoo system needs, and update it without watching emerge.**
 
-[Installation](#installation) · [Usage](#usage) · [Debian and Ubuntu](#debian-and-ubuntu) · [MCP](#mcp-diagnostics)
+A Gentoo server left alone piles things up: unread news, configuration updates waiting in `/etc`, old slots of
+GCC, services that still run the library that an update replaced. `glus doctor` tells them all on one screen, with what
+to do about each one, and changes nothing. `glus update` is the unattended run: it syncs, updates, rebuilds what the
+update broke, and sends a summary that tells which packages failed and why. glus is one static binary, and it also
+maintains Debian and Ubuntu, with apt.
 
-Start with a read-only diagnosis before planning an update.
+![A terminal session on Gentoo: glus doctor lists 18 checks, and 3 need attention: 19 unread news, updates pending for
+/etc/conf.d/hostname and /etc/rc.conf, and a cron daemon that runs replaced files](docs/images/demo.svg)
+
+This session is on a Gentoo of six weeks ago, in a container on a Debian host, after somebody updated a few packages
+and left. doctor finds the news that nobody read, two new configuration files that wait for a merge, and a `crond`
+that still runs the PAM library that the update replaced. Each line that needs attention ends with what to do.
+
+## Quick start
+
+On Gentoo, amd64, as root:
 
 ```sh
-glus doctor
+curl -fLO https://github.com/inode64/glus/releases/latest/download/glus-linux-amd64.tar.gz
+tar -xzf glus-linux-amd64.tar.gz
+install -m 755 glus-linux-amd64/glus /usr/sbin/glus
+glus doctor             # what the system needs; changes nothing
+glus update --plan      # the steps and commands of an update; runs none
 ```
 
-On Gentoo, check for pending configuration updates, preserved libraries and outdated profiles.
-The [INODE64 overlay](https://github.com/inode64/inode64-overlay) includes a live ebuild for glus.
+On Debian and Ubuntu, amd64:
 
-Glus is a set of maintenance tools for Gentoo Linux systems, which also serve
-Debian and Ubuntu (see [Debian and Ubuntu](#debian-and-ubuntu)), and Go packages
-that other projects can use to read a Gentoo system or the package database of
-Debian and Ubuntu:
+```sh
+curl -fLO https://github.com/inode64/glus/releases/latest/download/glus_amd64.deb
+sudo apt install ./glus_amd64.deb
+sudo glus doctor
+```
 
-* `glus update`, the maintenance run described below, ported from the
-  `glus.sh` script with the same options, settings and steps. Installed as
-  `glus.sh` too, it runs `glus update` under that name. With `-i`, what each
-  build would merge shows first on a full-screen list, with how long it is
-  expected to take, where packages can be left out of the run. See
-  [docs/update.md](docs/update.md);
-* `glus sync`, `glus clean` and `glus maintain`, which run parts of
-  `glus update`, with its lock, mounts, hooks, logs and notifications: the sync
-  of Portage, the removal of unused packages and archives, and the rebuilds and
-  checks that end a run. See [docs/update.md](docs/update.md#parts-of-the-run);
-* `glus clients`, which installs the binary packages of a host on its clients
-  over SSH, as the end of `glus update` does: with the configuration and the
-  toolchain of the host, and the trees of the host mounted. See
-  [docs/clients.md](docs/clients.md);
-* `glus status` and `glus logs`, which tell whether a run is in progress, at
-  which step and how long its merges have left, and list the runs with their
-  summaries and the output of their commands. See [docs/update.md](docs/update.md#following-the-runs);
-* `glus queue`, which shows what a run has left to build, with how long each
-  package is expected to take, on a full-screen list where packages can be
-  skipped while the run goes on. See
-  [docs/update.md](docs/update.md#skipping-packages-of-a-build-that-runs);
-* `glus doctor`, which tells what the system needs without changing anything:
-  a deprecated profile, a tree or an update that is too old, unread news,
-  pending configuration updates, preserved libraries, interrupted merges,
-  ebuilds the build user cannot read, packages without ebuild, masked, of a
-  banned EAPI or without binary package, older slots of gcc,
-  Python and LLVM that nothing needs, services to restart, a pending reboot, a
-  `/boot` that is not mounted or is full, and too little free space, as text or
-  JSON. See [docs/doctor.md](docs/doctor.md);
-* `glus metrics`, which writes how the last runs ended and how old the system and
-  its repositories are as metrics of Prometheus. See
-  [docs/metrics.md](docs/metrics.md);
-* `glus audit`, which checks the security of the system without changing
-  anything: the owners and modes of the base directories and of the files that
-  decide who logs in and what root runs; the settings of the kernel that harden
-  it; the accounts, with their homes, groups, shells and passwords, those their
-  `acct-user` packages set and those of removed packages; the settings of the
-  SSH server; the sockets that wait for connections, with their programs and
-  packages; and the files without an owner, the setuid files and those with
-  capabilities that no package installed, and the files that everyone can
-  write. See [docs/audit.md](docs/audit.md);
-* `glus lostfiles`, which lists the files that no installed package records:
-  leftovers of removed packages, files copied by hand and other clutter, and
-  with `-i` lets you browse them, delete them or exclude them, leaving and
-  telling why what a mount, the kernel, a process or a service of OpenRC or
-  systemd that may run uses. See
-  [docs/lostfiles.md](docs/lostfiles.md);
-* `glus emerge`, which tells which packages `emerge --update` would install,
-  every slot of each one included, from the repositories and the configuration
-  without running `emerge`. See [docs/emerge.md](docs/emerge.md);
-* `glus qcheck`, which checks that the files of the installed packages are as
-  Portage recorded them, as `qcheck` does: missing files, changed contents and
-  links, leaving out configuration files. See [docs/qcheck.md](docs/qcheck.md);
-* `glus config-check`, which reviews the package files of `/etc/portage`, as
-  `eix-test-obsolete` does: the lines that Portage skips, those whose atoms
-  match no ebuild, the keywords, unmasks and licenses that change nothing, the
-  USE flags and licenses that apply to no version, the repeated lines and the
-  missing files of `package.env`, with their file and line. On a terminal they
-  show on a full-screen list, where a line can be deleted or its file edited at
-  that line. `--fix` sorts the package files and the USE flags of `make.conf`,
-  and takes away the flags that no ebuild declares and those whose USE the rest
-  of the configuration already gives, after checking that the USE, keywords,
-  masks and licenses stay the same; `--diff` shows it first. See
-  [docs/config-check.md](docs/config-check.md);
-* `glus ebuild-diff`, which tells how the ebuilds of the installed packages
-  changed in their repositories since Portage merged them, without a new
-  revision, leaving out comments, messages and the assignments of dependencies
-  and metadata, and gives the command that rebuilds them. On a terminal they
-  show on a full-screen list, with their changes in colour, where a package can
-  be left out of the rebuild and a key rebuilds the others with emerge. See
-  [docs/ebuild-diff.md](docs/ebuild-diff.md);
-* `glus query`, which tells what the database of installed packages records,
-  as `equery` and `qfile` do: installed versions with their slots and repositories
-  (`glus query list`), the packages that record a path, the packages that depend
-  on a package, the paths of a package, how much the packages take, the largest
-  first, and the USE flags a package was built with, as text or JSON. See
-  [docs/query.md](docs/query.md);
-* `glus mcp`, which exposes read-only diagnostics to an MCP client over
-  standard input and output, with an optional restricted root helper. See
-  [docs/mcp.md](docs/mcp.md) for the policy, sudo and SSH setup;
-* `glus world`, which checks the world file and `world_sets`, as `emaint world`
-  does, and repairs them with `--fix`: the entries that are invalid or not
-  installed; with `--redundant`, also those that other packages already need, on
-  a terminal on a full-screen list. See [docs/world.md](docs/world.md);
-* `glus security`, which tells the security advisories of Gentoo, the GLSAs,
-  that affect the installed packages, as `glsa-check -t all` does, and the
-  version that fixes each package; on a terminal, on a full-screen list from
-  which a key upgrades them. See [docs/security.md](docs/security.md);
-* `glus history`, which tells what `emerge` merged and unmerged, and how long
-  each package took, from `emerge.log`, with the batch position and previous
-  and new versions on one line. `--limit 20 --reverse` shows the 20 most recently
-  completed operations. It accepts genlop-style `--date`, `-t` and `-c`;
-  with `--average`, how long a package takes to build; with `--running`, what
-  `emerge` merges now and how long is left; with `--predict`, how long merging some packages, or what
-  `emerge --pretend` lists, would take. The key `t` tells the same of each package on the full-screen lists of
-  `glus ebuild-diff`, `glus revdep` and `glus security`, and the option `-t` in
-  what they and `glus emerge` write. See [docs/history.md](docs/history.md);
-* `glus revdep`, which finds the programs and libraries that need a library
-  the system no longer has, as `revdep-rebuild` does, and builds their packages
-  again; with `-i`, those chosen on a full-screen list. See
-  [docs/revdep.md](docs/revdep.md);
-* `glus binpkg-check`, which checks the binary packages of `PKGDIR` against
-  their index, as `emaint binhost --check` does: the entries whose packages are
-  gone, the packages that it does not describe or that changed, their
-  checksums, and the files left behind. See
-  [docs/binpkg-check.md](docs/binpkg-check.md);
-* `glus eclean`, which removes the distfiles and the binary packages that the
-  installed packages no longer need, as `eclean --deep` does; with `-i`, from
-  a full-screen list where a file can be kept for good. See
-  [docs/eclean.md](docs/eclean.md);
-* `glus inventory`, which tells the host, its kernel, profile, flags and world
-  file, and each installed package with its slot, repository, USE flags and
-  build time, as text or JSON, to keep an inventory of the hosts or compare
-  them. See [docs/inventory.md](docs/inventory.md);
-* `glus kernel`, which lists the kernels of the system and removes those it no
-  longer needs: their files of `/boot`, their modules and the source trees
-  they were built from, but the running one, the newest and those a package
-  installed, or those chosen on a full-screen list with `-i`; it also tells the
-  packages that build kernel modules without those of the newest kernel. See
-  [docs/kernel.md](docs/kernel.md);
-* `glus perl-cleaner`, which builds again the packages that installed Perl
-  modules for another Perl, or link to another `libperl`, after an update of
-  Perl, as `perl-cleaner --all` does, and removes the files that the old Perl
-  is known to leave behind. See [docs/perl-cleaner.md](docs/perl-cleaner.md);
-* `glus rc2systemd`, which converts a system that starts with OpenRC to start with
-  systemd: the settings, the profile, the packages and the units of its
-  services, which it writes from their scripts when they have none. It first
-  tells what would keep systemd from starting the system, and leaves OpenRC as
-  the init until the kernel gets `init=`. See
-  [docs/rc2systemd.md](docs/rc2systemd.md);
-* `glus cron2systemd`, which converts the jobs of fcron, cronie, Debian's cron or
-  dcron, each read as that cron does, to timers of systemd. See
-  [docs/cron2systemd.md](docs/cron2systemd.md);
-* `glus systemd2cron`, which converts timers of systemd to jobs of cron. It finds
-  which cron the system uses, and writes them as that one reads them. See
-  [docs/systemd2cron.md](docs/systemd2cron.md);
-* `glus etc-update`, which merges the configuration updates that Portage sets
-  aside, as `etc-update` does, on a full-screen list: compare each one with the
-  current file, accept it whole or block by block, or discard it. Updates that
-  change only comments merge on their own. See
-  [docs/etc-update.md](docs/etc-update.md);
-* `glus webapps`, which brings the web applications up to date after their
-  packages update: it upgrades the copies that `webapp-config` installed, with
-  what each application needs around it, one major version at a time where the
-  application demands it, and runs `emerge --config`, or commands such as
-  `mariadb-upgrade`, again for the packages that need them. See
-  [docs/webapps.md](docs/webapps.md).
+For Portage to keep glus up to date, for arm64 and for building from source, see [Installation](#installation).
 
-| Package | What it reads |
+glus runs as root and can remove packages, kernels, archives and files. `glus lostfiles` only lists, and deletes what
+you choose on its `-i` list; `glus clean`, `glus kernel clean` and `glus eclean` show with `--pretend` what they would
+remove. No unused package goes while a service or a running program uses it, and what glus cannot read counts as
+unknown, never as absent.
+
+glus runs every day on the production servers that its author maintains. The [changelog](CHANGELOG.md) tells what each
+version changes, and [SECURITY.md](SECURITY.md) how to report a vulnerability in private.
+
+## Commands
+
+Each command links to its guide, and `glus COMMAND --help` lists its options. Some serve only Gentoo: see
+[Debian and Ubuntu](#debian-and-ubuntu).
+
+### Know what the system needs
+
+| Command | What it does |
 | --- | --- |
-| `github.com/inode64/glus/fsroot` | A system tree as Portage's `ROOT` sees it, with links resolved inside it |
-| `github.com/inode64/glus/distro` | The distribution of a tree, by its `os-release`, and where glus reads settings |
-| `github.com/inode64/glus/portage/atom` | Package names, versions, slots and dependency atoms |
-| `github.com/inode64/glus/pkgdb` | The paths of installed packages, the package of a path and whether it changed |
-| `github.com/inode64/glus/portage/vdb` | Portage's installed-package database, a source of `pkgdb`, and its metadata |
-| `github.com/inode64/glus/debian/dpkg` | dpkg's installed-package database, a source of `pkgdb`, and its diversions |
-| `github.com/inode64/glus/debian/apt` | What `apt-get -s` would do, with the archive of each version, and its errors |
-| `github.com/inode64/glus/debian/dpkglog` | `dpkg.log` and its rotations: what dpkg installed or removed, and when |
-| `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
-| `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
-| `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
-| `github.com/inode64/glus/portage/world` | The selected packages that are obsolete, behind `glus world` |
-| `github.com/inode64/glus/portage/conffile` | The files of a path of `/etc/portage`, a file or a directory |
-| `github.com/inode64/glus/portage/emergelog` | `emerge.log`: when each merge and unmerge began and finished |
-| `github.com/inode64/glus/portage/glsa` | The security advisories of Gentoo and what they affect |
-| `github.com/inode64/glus/portage/eclean` | The distfiles and binary packages not needed, behind `glus eclean` |
-| `github.com/inode64/glus/portage/revdep` | The programs that lack a library, behind `glus revdep` |
-| `github.com/inode64/glus/portage/perlclean` | What a Perl update leaves behind, behind `glus perl-cleaner` |
-| `github.com/inode64/glus/etcupdate` | Pending configuration updates and their merges, behind `glus etc-update` |
-| `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
-| `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
-| `github.com/inode64/glus/webapps` | The copies of web applications and the definitions behind `glus webapps` |
+| [`glus doctor`](docs/doctor.md) | Tells what needs attention: news, old slots, services to restart, a reboot, space |
+| [`glus security`](docs/security.md) | Tells the advisories that affect the installed packages, and what fixes them |
+| [`glus emerge`](docs/emerge.md) | Tells what `emerge --update` would install, slot by slot, without running `emerge` |
+| [`glus ebuild-diff`](docs/ebuild-diff.md) | Tells which installed packages had their ebuild changed since |
+| [`glus config-check`](docs/config-check.md) | Finds the lines of `/etc/portage` that do nothing; can fix them |
+
+### Update
+
+| Command | What it does |
+| --- | --- |
+| [`glus update`](docs/update.md) | The maintenance run: syncs, updates, rebuilds, checks and sends a summary |
+| [`glus sync`, `glus maintain`](docs/update.md#parts-of-the-run) | The sync alone; the rebuilds and checks alone |
+| [`glus status`, `glus logs`](docs/update.md#following-the-runs) | Tell how a run goes, and list the past ones |
+| [`glus queue`](docs/update.md#skipping-packages-of-a-build-that-runs) | Shows what is left to build; skips packages |
+| [`glus clients`](docs/clients.md) | Installs the binary packages of this host on other hosts, over SSH |
+| [`glus etc-update`](docs/etc-update.md) | Merges the pending configuration updates, whole or block by block |
+| [`glus revdep`](docs/revdep.md) | Rebuilds what needs a library that is gone, as `revdep-rebuild` |
+| [`glus perl-cleaner`](docs/perl-cleaner.md) | Rebuilds the Perl modules after an update of Perl |
+| [`glus webapps`](docs/webapps.md) | Upgrades the copies of web applications that `webapp-config` installed |
+
+### Clean up
+
+| Command | What it does |
+| --- | --- |
+| [`glus clean`](docs/update.md#parts-of-the-run) | Removes the packages that nothing needs or uses, and old archives |
+| [`glus eclean`](docs/eclean.md) | Removes the distfiles and binary packages that no installed package needs |
+| [`glus kernel`](docs/kernel.md) | Lists the kernels and removes the old ones, with their modules and sources |
+| [`glus lostfiles`](docs/lostfiles.md) | Lists the files that no package installed; with `-i`, browse and delete them |
+| [`glus world`](docs/world.md) | Finds the entries of the world file that are invalid or not needed; can fix them |
+
+### Check integrity and security
+
+| Command | What it does |
+| --- | --- |
+| [`glus qcheck`](docs/qcheck.md) | Checks that the installed files are as their packages left them |
+| [`glus audit`](docs/audit.md) | Reviews accounts, logins, SSH, open ports, setuid files and permissions |
+| [`glus binpkg-check`](docs/binpkg-check.md) | Checks the binary packages of `PKGDIR` against their index |
+
+### Convert or migrate
+
+| Command | What it does |
+| --- | --- |
+| [`glus rc2systemd`](docs/rc2systemd.md) | Converts a system with OpenRC to systemd, and keeps OpenRC to go back |
+| [`glus cron2systemd`](docs/cron2systemd.md) | Converts the jobs of fcron, cronie, dcron or Debian's cron to timers |
+| [`glus systemd2cron`](docs/systemd2cron.md) | Converts systemd timers to jobs of the cron that the system uses |
+
+### Look things up
+
+| Command | What it does |
+| --- | --- |
+| [`glus query`](docs/query.md) | Tells who owns a path, who depends on a package, its files, size and USE flags |
+| [`glus history`](docs/history.md) | Tells what was merged and when, how long it took, and how long a build will take |
+| [`glus inventory`](docs/inventory.md) | Writes the packages, the profile and the kernel of a host, to compare hosts |
+| [`glus metrics`](docs/metrics.md) | Writes how the last runs ended as Prometheus metrics |
+| [`glus mcp`](docs/mcp.md) | Gives an MCP client read-only diagnostics |
+
+## Installation
+
+The [releases](https://github.com/inode64/glus/releases/latest) have a tar.gz and a `.deb` for amd64 and for arm64, and
+their checksums in `SHA256SUMS`.
+
+### Gentoo
+
+glus works without settings. To change them, copy `glus.yml` and `lostfiles.yml` of the tar.gz to `/etc/portage`.
+
+To install it with Portage, use the live ebuild of the [inode64 overlay](https://github.com/inode64/inode64-overlay),
+which is in the official list of repositories. As root:
+
+```sh
+emerge --ask --noreplace app-eselect/eselect-repository dev-vcs/git
+eselect repository enable inode64-overlay
+emaint sync -r inode64-overlay
+echo 'app-portage/glus **' >> /etc/portage/package.accept_keywords/glus
+emerge --ask app-portage/glus
+```
+
+It builds the current `main` branch, not a release. glus needs Go 1.27.5, which the overlay has while Gentoo keeps it in
+testing, so the first time Portage builds Go too. Both took under five minutes on one core of a recent processor, with
+about 1 GB of memory for each job. The same command brings glus up to date later. The defaults of the settings are then
+in `/usr/share/glus`.
+
+### Debian and Ubuntu packages
+
+The `.deb` keeps its settings in `/etc/glus`, and neither schedules nor starts anything. An upgrade keeps the settings
+that you changed.
+
+### From source
+
+Building needs Go 1.27.5 or newer. `make build` writes a static binary,
+`bin/glus`, and `make install` installs it as `/usr/sbin/glus` with the link
+`/usr/sbin/glus.sh`, and the default [`conf/glus.yml`](conf/glus.yml) and
+[`conf/lostfiles.yml`](conf/lostfiles.yml) as `/etc/portage/glus.yml` and
+`/etc/portage/lostfiles.yml` unless the system already has them, or has the
+`glus.conf` of `glus.sh`, which `glus` still reads (see
+[docs/update.md](docs/update.md#glusconf)). It also installs
+`/usr/share/mcp-programs/glus.yml`, which [describes glus to other
+tools](docs/mcp.md#description-for-other-tools), and a script for
+[bash completion](#bash-completion):
+
+```sh
+git clone https://github.com/inode64/glus.git
+cd glus
+make build
+make install
+```
+
+On Debian and Ubuntu, `make install confdir=/etc/glus` installs the settings in
+`/etc/glus`, where glus reads them.
+
+MCP runs on demand as an unprivileged user. To enable privileged diagnostics,
+install its separate policy with `make install-mcp-policy` and configure the
+restricted helper as described in [docs/mcp.md](docs/mcp.md#installation).
+The regular installation does not grant sudo access or start an MCP service.
+
+### Bash completion
+
+`make install` puts a script in `/usr/share/bash-completion/completions`, which
+the `bash-completion` package loads by itself, so that the Tab key completes the
+commands of glus, their options with the values that their help lists, and the
+installed packages. Without that package, or with a binary copied by hand,
+`glus completion` prints the same script to load it from `~/.bashrc`:
+
+```sh
+source <(glus completion bash)
+```
+
+### Optional programs
+
+* **sendmail** (virtual/mta)
+
+  The `/usr/sbin/sendmail` of the mail transfer agent, which glus hands the
+  email of the summary to when `GLUS_EMAIL` or `--email` is configured.
+
+* **sudo and local syslog**, for `glus mcp --sudo`
+
+  The restricted helper needs `/usr/bin/sudo`, a writable `/run/lock` for
+  root, and a working local syslog socket. The MCP account needs the exact
+  sudoers rule and read access to the root-owned policy described in the
+  [MCP installation guide](docs/mcp.md#installation).
+
+## Features
 
 The maintenance script keeps Portage and
 selected package sets up to date, rebuilds packages affected by toolchain,
@@ -201,8 +206,6 @@ updates to larger system, world, or full rebuild runs. The script can also show
 the planned operations with `--plan`, and how long updating world is expected
 to take, run Portage in pretend mode with
 `--pretend`, and print commands without executing them with `--debug`.
-
-## Features
 
 * Unify the regular Gentoo maintenance workflow: sync Portage, update Portage
   itself, update selected package sets, rebuild affected packages, and clean old
@@ -691,60 +694,6 @@ with that URL or got too many pings, is recorded in `notifications.log` and
 warned about, without changing the exit status; a run that never ends makes its
 check alert when the grace time of the check ends.
 
-## Prerequisites
-
-* **sendmail** (virtual/mta)
-
-  The `/usr/sbin/sendmail` of the mail transfer agent, which glus hands the
-  email of the summary to when `GLUS_EMAIL` or `--email` is configured.
-
-* **sudo and local syslog**, for `glus mcp --sudo`
-
-  The restricted helper needs `/usr/bin/sudo`, a writable `/run/lock` for
-  root, and a working local syslog socket. The MCP account needs the exact
-  sudoers rule and read access to the root-owned policy described in the
-  [MCP installation guide](docs/mcp.md#installation).
-
-## Installation
-
-Building needs Go 1.27.5 or newer. `make build` writes a static binary,
-`bin/glus`, and `make install` installs it as `/usr/sbin/glus` with the link
-`/usr/sbin/glus.sh`, and the default [`conf/glus.yml`](conf/glus.yml) and
-[`conf/lostfiles.yml`](conf/lostfiles.yml) as `/etc/portage/glus.yml` and
-`/etc/portage/lostfiles.yml` unless the system already has them, or has the
-`glus.conf` of `glus.sh`, which `glus` still reads (see
-[docs/update.md](docs/update.md#glusconf)). It also installs
-`/usr/share/mcp-programs/glus.yml`, which [describes glus to other
-tools](docs/mcp.md#description-for-other-tools), and a script for
-[bash completion](#bash-completion):
-
-```sh
-git clone https://github.com/inode64/glus.git
-cd glus
-make build
-make install
-```
-
-On Debian and Ubuntu, `make install confdir=/etc/glus` installs the settings in
-`/etc/glus`, where glus reads them.
-
-MCP runs on demand as an unprivileged user. To enable privileged diagnostics,
-install its separate policy with `make install-mcp-policy` and configure the
-restricted helper as described in [docs/mcp.md](docs/mcp.md#installation).
-The regular installation does not grant sudo access or start an MCP service.
-
-### Bash completion
-
-`make install` puts a script in `/usr/share/bash-completion/completions`, which
-the `bash-completion` package loads by itself, so that the Tab key completes the
-commands of glus, their options with the values that their help lists, and the
-installed packages. Without that package, or with a binary copied by hand,
-`glus completion` prints the same script to load it from `~/.bashrc`:
-
-```sh
-source <(glus completion bash)
-```
-
 ## Help
 
 ```text
@@ -1006,6 +955,35 @@ glus update --plan
 ```sh
 glus update --qcheck
 ```
+
+## Go packages
+
+Other projects can use the packages of glus to read a Gentoo system, or the package database of Debian and Ubuntu:
+
+| Package | What it reads |
+| --- | --- |
+| `github.com/inode64/glus/fsroot` | A system tree as Portage's `ROOT` sees it, with links resolved inside it |
+| `github.com/inode64/glus/distro` | The distribution of a tree, by its `os-release`, and where glus reads settings |
+| `github.com/inode64/glus/portage/atom` | Package names, versions, slots and dependency atoms |
+| `github.com/inode64/glus/pkgdb` | The paths of installed packages, the package of a path and whether it changed |
+| `github.com/inode64/glus/portage/vdb` | Portage's installed-package database, a source of `pkgdb`, and its metadata |
+| `github.com/inode64/glus/debian/dpkg` | dpkg's installed-package database, a source of `pkgdb`, and its diversions |
+| `github.com/inode64/glus/debian/apt` | What `apt-get -s` would do, with the archive of each version, and its errors |
+| `github.com/inode64/glus/debian/dpkglog` | `dpkg.log` and its rotations: what dpkg installed or removed, and when |
+| `github.com/inode64/glus/portage/repo` | The repositories of `repos.conf` and the metadata of their ebuilds |
+| `github.com/inode64/glus/portage/config` | Portage's configuration: profile, masks, keywords, licenses and sets |
+| `github.com/inode64/glus/portage/update` | What `emerge --update` would install, behind `glus emerge` |
+| `github.com/inode64/glus/portage/world` | The selected packages that are obsolete, behind `glus world` |
+| `github.com/inode64/glus/portage/conffile` | The files of a path of `/etc/portage`, a file or a directory |
+| `github.com/inode64/glus/portage/emergelog` | `emerge.log`: when each merge and unmerge began and finished |
+| `github.com/inode64/glus/portage/glsa` | The security advisories of Gentoo and what they affect |
+| `github.com/inode64/glus/portage/eclean` | The distfiles and binary packages not needed, behind `glus eclean` |
+| `github.com/inode64/glus/portage/revdep` | The programs that lack a library, behind `glus revdep` |
+| `github.com/inode64/glus/portage/perlclean` | What a Perl update leaves behind, behind `glus perl-cleaner` |
+| `github.com/inode64/glus/etcupdate` | Pending configuration updates and their merges, behind `glus etc-update` |
+| `github.com/inode64/glus/lostfiles/rules` | Rules for the paths that are expected without a package |
+| `github.com/inode64/glus/lostfiles` | The scan behind `glus lostfiles` |
+| `github.com/inode64/glus/webapps` | The copies of web applications and the definitions behind `glus webapps` |
 
 ## Development
 
