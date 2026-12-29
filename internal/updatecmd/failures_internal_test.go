@@ -337,6 +337,54 @@ func TestAMessageAtTheEndIsOnlyOfItsPackage(t *testing.T) {
 	}
 }
 
+// emerge goes on after a postinst that ends without die, and names its package in other words: the next one that failed
+// without a line that glus knows, as a binary package that is not whole, took that failure.
+func TestAPostinstThatEndsWithoutDieIsOfItsPackage(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Emerging (1 of 2) dev-libs/foo-1.2::gentoo
+>>> Installing (1 of 2) dev-libs/foo-1.2::gentoo
+ * The ebuild phase 'postinst' has been killed by signal 9.
+ * FAILED postinst: 1
+>>> Failed to execute postinst for dev-libs/foo-1.2, Log file:
+>>>  '/var/tmp/portage/dev-libs/foo-1.2/temp/build.log'
+>>> Emerging binary (2 of 2) dev-libs/bar-3::gentoo
+>>> Failed to emerge dev-libs/bar-3
+ *  (dev-libs/foo-1.2:0/0::gentoo, ebuild scheduled for merge) (postinst failed), Log file:
+ *   '/var/tmp/portage/dev-libs/foo-1.2/temp/build.log'
+ *  (dev-libs/bar-3:0/0::gentoo, binary scheduled for merge)
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var told []string
+
+	for _, item := range found {
+		item.classify()
+		told = append(append(told, item.head()), item.details()...)
+	}
+
+	want := []string{
+		"dev-libs/foo-1.2: stopped by a signal (postinst phase)",
+		"The ebuild phase 'postinst' has been killed by signal 9",
+		"Build log: /var/tmp/portage/dev-libs/foo-1.2/temp/build.log",
+		"dev-libs/bar-3: build error",
+	}
+	if !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
 // Portage tells apart a phase whose shell a signal killed, and with --jobs, emerge hides the builds and tells how they
 // ended only among the messages at its end: glus told "build error" of each.
 func TestABuildKilledOrHiddenByJobs(t *testing.T) {

@@ -52,11 +52,12 @@ var (
 	// notMerged is what Portage tells of a package that it built but would not merge, as vartree.py writes it.
 	notMerged = regexp.MustCompile(`^\s*\* Package '([^']+)' NOT merged (.*)$`)
 	// brokenPhase is what Portage tells of a phase that ended without die, as one that a signal stopped, and failedBuild
-	// what emerge tells next of its package. packageTold starts what emerge tells of a package at its end.
+	// what emerge tells next of its package: a postinst that fails does not undo the merge. packageTold starts what emerge
+	// tells of a package at its end.
 	brokenPhase = regexp.MustCompile(
 		`^\s*\* (The ebuild phase '(\w+)' has (?:exited unexpectedly|been killed by signal \d+))\.`,
 	)
-	failedBuild = regexp.MustCompile(`^>>> Failed to (?:emerge|install) ([^\s,]+)`)
+	failedBuild = regexp.MustCompile(`^>>> Failed to (?:emerge|install|execute postinst for) ([^\s,]+)`)
 	packageTold = regexp.MustCompile(`^ \* (?:M|Error m)essages for package ([^\s:]+)`)
 	// buildLog is where die tells that the build log is.
 	buildLogLine = regexp.MustCompile(`The complete build log is located at '(.+)'\.$`)
