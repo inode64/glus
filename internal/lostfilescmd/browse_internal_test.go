@@ -1124,6 +1124,35 @@ func TestListExcludes(t *testing.T) {
 	}
 }
 
+// Trigger: X on a lost file of a directory of /etc that also holds a broken link, as the link of a service that is
+// gone: a scan reports the link even where a rule hides the directory, but it left the list, which ended with status 0.
+func TestListKeepsTheBrokenLinksOfAnExcludedDirectory(t *testing.T) {
+	t.Parallel()
+
+	const link, file = "/etc/own/gone.service", "/etc/own/notes"
+
+	dir, mountinfo := lostfilestest.Tree(t)
+	vdbtest.Link(t, dir, link, "/usr/lib/systemd/system/gone.service")
+	vdbtest.File(t, dir, file, "")
+	vdbtest.Link(t, dir, "/usr/share/own/gone", "missing")
+	vdbtest.File(t, dir, "/usr/share/own/notes", "")
+
+	list, _, _ := scanList(t, dir, mountinfo, "--expand")
+	list.actions = &fakeActions{
+		packagesOf: nil, refuse: "", removed: nil, excluded: nil, unused: nil, contents: nil,
+	}
+
+	for _, name := range []string{file, "/usr/share/own/notes"} {
+		list.cursor = slices.Index(paths(list), name)
+		press(t, list, "X", "y")
+	}
+
+	want, _, _ := scanList(t, dir, mountinfo, "--expand", "-e", "/etc/own/", "-e", "/usr/share/own/")
+	if got := paths(list); !slices.Equal(got, paths(want)) {
+		t.Errorf("list %q; want %q, what a scan with the exclusions reports", got, paths(want))
+	}
+}
+
 func TestLiteralPattern(t *testing.T) {
 	t.Parallel()
 

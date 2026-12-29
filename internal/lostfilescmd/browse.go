@@ -902,7 +902,7 @@ func (b *browser) exclude(ctx context.Context, directory bool) {
 			b.excluded++
 		}
 
-		b.drop(name)
+		b.dropIf(func(event lostfiles.Event) bool { return hides(name, event) })
 
 		return "excluded " + cli.Quote(pattern) + " in " + b.settings
 	}
@@ -932,9 +932,21 @@ func staysReported(event lostfiles.Event) string {
 	}
 }
 
+// hides tells whether an exclusion of name keeps a scan from reporting event: not the directory of an interrupted
+// merge, nor a broken link below the directories where a scan looks for them all the same.
+func hides(name string, event lostfiles.Event) bool {
+	return fsroot.Within(event.Path, name) &&
+		(staysReported(event) == "" || event.Type == lostfiles.TypeBroken && !lostfiles.SearchesLinks(name))
+}
+
 // drop takes name and everything below it off the list.
 func (b *browser) drop(name string) {
-	b.items = slices.DeleteFunc(b.items, func(entry item) bool { return fsroot.Within(entry.event.Path, name) })
+	b.dropIf(func(event lostfiles.Event) bool { return fsroot.Within(event.Path, name) })
+}
+
+// dropIf takes the paths that gone tells off the list.
+func (b *browser) dropIf(gone func(lostfiles.Event) bool) {
+	b.items = slices.DeleteFunc(b.items, func(entry item) bool { return gone(entry.event) })
 	b.cursor = max(min(b.cursor, len(b.items)-1), 0)
 }
 

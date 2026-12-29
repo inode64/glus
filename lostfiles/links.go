@@ -25,8 +25,8 @@ func runtimeDirs() []string {
 	return []string{"/dev", "/proc", "/run", "/sys"}
 }
 
-// searchesLinks reports whether a scan looks for broken links in dir, a directory that a rule or a policy hides.
-func searchesLinks(dir string) bool {
+// SearchesLinks reports whether a scan looks for broken links in dir, a directory that a rule or a policy hides.
+func SearchesLinks(dir string) bool {
 	return fsroot.WithinAny(dir, linkDirs()...)
 }
 
@@ -92,7 +92,7 @@ func (s *Scanner) linksSearched(name string) bool {
 		}
 	}
 
-	return hiddenAt == "" || searchesLinks(hiddenAt)
+	return hiddenAt == "" || SearchesLinks(hiddenAt)
 }
 
 // hide prunes name, which a rule or a policy hides with everything below it. A broken link is reported all the
@@ -114,7 +114,7 @@ func (s *Scanner) hide(ctx context.Context, run *scan, name string, entry fs.Dir
 		err = s.reportMerges(ctx, run, name)
 	}
 
-	if err != nil || !entry.IsDir() || !searchesLinks(name) {
+	if err != nil || !entry.IsDir() || !SearchesLinks(name) {
 		return err
 	}
 
