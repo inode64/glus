@@ -1,7 +1,9 @@
 package update
 
 import (
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/repo"
@@ -14,6 +16,22 @@ type dependency struct {
 	pkg  vdb.Package
 	dep  atom.Dep
 	held bool
+}
+
+// visit is an installed package whose dependencies are followed, with the atom that led to it, or nil when emerge
+// checks the package whatever its slot.
+type visit struct {
+	dep *atom.Dep
+	pkg vdb.Package
+}
+
+// choice is the atom that emerge satisfies with one package, or nil for a target that it checks in every slot.
+func (t target) choice() *atom.Dep {
+	if t.greedy {
+		return nil
+	}
+
+	return t.dep
 }
 
 // target is what to check of the dependency, and the atom that tells it apart from the others of its package. An atom
@@ -39,7 +57,7 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 		return !known
 	}
 
-	var queue []vdb.Package
+	var queue []visit
 
 	for _, item := range targets {
 		found := c.installedOf(item)
@@ -47,19 +65,21 @@ func (c *Checker) addDependencies(targets []target, withBdeps bool) []target {
 
 		for _, pkg := range found {
 			if first(pkg.CPV.String()) {
-				queue = append(queue, pkg)
+				queue = append(queue, visit{dep: item.choice(), pkg: pkg})
 			}
 		}
 	}
 
 	for len(queue) > 0 {
-		pkg := queue[0]
+		item := queue[0]
 		queue = queue[1:]
 
-		for _, found := range c.dependencies(pkg, withBdeps) {
+		targets = append(targets, c.missing(item, withBdeps)...)
+
+		for _, found := range c.dependencies(item.pkg, withBdeps) {
 			name := found.pkg.CPV.String()
 			if first(name) {
-				queue = append(queue, found.pkg)
+				queue = append(queue, visit{dep: &found.dep, pkg: found.pkg})
 			}
 
 			item, text := found.target()
@@ -94,8 +114,11 @@ func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb
 	}
 
 	reached := map[string]bool{}
+
 	for _, item := range c.addDependencies(targets, withBdeps) {
-		reached[item.installed.CPV.String()] = true
+		if item.installed != nil {
+			reached[item.installed.CPV.String()] = true
+		}
 	}
 
 	return slices.DeleteFunc(slices.Clone(c.installed), func(pkg vdb.Package) bool {
@@ -159,6 +182,92 @@ func (c *Checker) dependencies(pkg vdb.Package, withBdeps bool) []dependency {
 	}
 
 	return found
+}
+
+// missing are targets for the recorded dependencies of a package that no installed package satisfies, as when one was
+// removed by hand: emerge --deep installs them, unless it replaces the package, whose new version may not need them, or
+// the atom leaves the package for a newer slot. Those of a "|| ( )" group are left out, as its choice between packages
+// that are not installed is not followed.
+func (c *Checker) missing(item visit, withBdeps bool) []target {
+	var found []atom.Dep
+
+	// The dependencies that cannot be read are told by dependencies.
+	for key, tree := range c.db.Dependencies(item.pkg, func(string, error) {}) {
+		if followed(key, withBdeps) {
+			found = append(found, c.unsatisfied(tree)...)
+		}
+	}
+
+	if len(found) > 0 {
+		found = c.stillMissing(item.pkg, found, withBdeps)
+	}
+
+	if len(found) == 0 || c.checkSlot(item.pkg, nil, true).Status.Pending() ||
+		(item.dep != nil && item.dep.Slot == "" && len(c.newSlot(item.dep.CP(), item.dep)) > 0) {
+		return nil
+	}
+
+	targets := make([]target, 0, len(found))
+	for index := range found {
+		targets = append(targets, target{dep: &found[index], installed: nil, deep: true, greedy: false})
+	}
+
+	return targets
+}
+
+// stillMissing are the dependencies that the ebuild of pkg names today and nothing installed satisfies, or found, the
+// recorded ones, when its repository has no such ebuild. emerge reads those of the ebuild, its --dynamic-deps, which an
+// eclass can change after the installation, as when it asks for a newer autoconf.
+func (c *Checker) stillMissing(pkg vdb.Package, found []atom.Dep, withBdeps bool) []atom.Dep {
+	own := c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
+		return ebuild.CPV.Compare(pkg.CPV) == 0 && ebuild.Repo.Name == pkg.Repo
+	})
+	if len(own) == 0 {
+		return found
+	}
+
+	use := strings.Fields(c.db.Var(pkg, "USE"))
+	found = nil
+
+	for _, key := range slices.Sorted(maps.Keys(own[0].ebuild.Dependencies)) {
+		tree, err := atom.ParseDepString(own[0].ebuild.Dependencies[key])
+		if err == nil && followed(key, withBdeps) {
+			tree = tree.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
+			found = append(found, c.unsatisfied(tree)...)
+		}
+	}
+
+	return found
+}
+
+// unsatisfied are the atoms of node, outside of its "|| ( )" groups, that no installed package satisfies.
+func (c *Checker) unsatisfied(node atom.Node) []atom.Dep {
+	if node.Leaf == "" {
+		var found []atom.Dep
+
+		if !node.AnyOf {
+			for _, child := range node.Children {
+				found = append(found, c.unsatisfied(child)...)
+			}
+		}
+
+		return found
+	}
+
+	dep, err := parseLeaf(node.Leaf)
+	if err != nil {
+		return nil
+	}
+
+	if _, satisfied := c.matchLeaf(node.Leaf); satisfied {
+		return nil
+	}
+
+	if atom.BuiltSubSlot(node.Leaf) {
+		dep.SubSlot = ""
+	}
+
+	return []atom.Dep{dep}
 }
 
 // followed tells whether emerge follows the dependency variable key: those of the build only with --with-bdeps.

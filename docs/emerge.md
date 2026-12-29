@@ -53,7 +53,9 @@ in `@world`, satisfies the dependencies that it matches until a newer one is
 visible, even when its ebuild is gone. A dependency built against a sub-slot
 that an update left behind, such as `dev-libs/icu:0/77=` with icu now in
 `0/78`, is followed in its slot, as emerge rebuilds the package against the
-version that it chooses there.
+version that it chooses there. A dependency that no installed package satisfies,
+such as one removed by hand, is listed when emerge would install it, unless the
+package that needs it is updated; that of a `|| ( )` group is not.
 
 `--with-bdeps=n` leaves out `DEPEND` and `BDEPEND` when following installed
 dependencies and checking rebuilds. The default is `y`; both `--with-bdeps=y`

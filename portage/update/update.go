@@ -366,7 +366,15 @@ func (c *Checker) checkTarget(item target) []Result {
 
 	matched := c.installedMatches(dep)
 	if len(matched) == 0 {
-		return []Result{c.unmatched(dep)}
+		result := c.unmatched(dep)
+		result.Deep = item.deep
+
+		// emerge leaves a dependency of an installed package broken when it can install nothing for it.
+		if item.deep && result.Status == StatusUnavailable {
+			return nil
+		}
+
+		return []Result{result}
 	}
 
 	var added []Result

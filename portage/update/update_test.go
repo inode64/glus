@@ -813,3 +813,64 @@ func TestCheckDeepLeavesTheSlotThatAVersionInWorldLeaves(t *testing.T) {
 		t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// Portage's backtrack_depgraph installs the same on these trees with --deep --with-bdeps=y, and one of the group, which
+// glus emerge does not choose.
+func TestCheckDeepListsTheDependenciesThatAreNotInstalled(t *testing.T) {
+	t.Parallel()
+
+	const (
+		dep     = "app-misc/dep"
+		added   = "N app-misc/dep:0 -> 2::gentoo"
+		current = topCurrent + " @world"
+		newer   = ">=" + dep + "-2"
+		group   = "|| ( " + dep + " app-misc/other )"
+	)
+
+	for name, test := range map[string]struct {
+		variable  string
+		atom      string
+		installed string
+		newTop    string
+		ebuild    string
+		want      []string
+	}{
+		"removed":               {rdepend, dep, "", "", dep, []string{added, current}},
+		"build dependency":      {buildDeps, dep, "", "", dep, []string{added, current}},
+		"too old":               {rdepend, newer, "1", "", newer, []string{"U app-misc/dep:0 1 -> 2::gentoo", current}},
+		"no visible ebuild":     {rdepend, ">=" + dep + "-3", "", "", ">=" + dep + "-3", []string{current}},
+		"in a group":            {rdepend, group, "", "", group, []string{current}},
+		"no more in the ebuild": {rdepend, dep, "", "", "", []string{current}},
+		"of a slot that world leaves": {
+			rdepend, dep, "", "1", dep, []string{"NS app-misc/top:1 -> 2::gentoo @world"},
+		},
+		"of a replaced one": {rdepend, dep, "", "0", dep, []string{"U app-misc/top:0 1 -> 2::gentoo @world"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", map[string]string{
+				test.variable: test.atom, "repository": portagetest.Main,
+			})
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, test.variable: test.ebuild})
+			tree.Ebuild(portagetest.Main, dep+"-1", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, dep+"-2", map[string]string{keywordsVar: stable})
+			tree.Ebuild(portagetest.Main, dep+"-3", map[string]string{keywordsVar: testingKeyword})
+			tree.File("/var/lib/portage/world", top+"\n")
+
+			if test.installed != "" {
+				tree.Installed(dep+"-"+test.installed, "0", nil)
+			}
+
+			if test.newTop != "" {
+				tree.Ebuild(portagetest.Main, top+"-2", map[string]string{slotVar: test.newTop, keywordsVar: stable})
+			}
+
+			_, results := check(t, tree, true, world)
+			if got := describeAll(results); !slices.Equal(got, test.want) {
+				t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(test.want, "\n"))
+			}
+		})
+	}
+}
