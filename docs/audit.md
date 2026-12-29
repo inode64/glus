@@ -97,7 +97,9 @@ starts with `!` or `*`, which lock it; an empty one logs in without asking.
 the accounts that log in: those of services often have a home that does not
 exist, such as the `/var/spool/lpd` of `lp`, or one they share, such as
 `/var/spool/mail`. Their homes are those of their `acct-user` packages, which
-`packaged-accounts` compares.
+`packaged-accounts` compares. A system account with a login shell may also share
+the home of root, as `operator` does, which only root can write, or have a
+locked password and a home that does not exist: nothing logs in as it.
 
 `packaged-accounts` reads from the environment that Portage saved for each
 installed `acct-user` package what the eclass applies to its account when it

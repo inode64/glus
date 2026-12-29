@@ -83,7 +83,7 @@ func (a *audit) homeProblem(user account) (string, error) {
 			return "", err
 		}
 
-		if loginShell(user.shell) {
+		if loginShell(user.shell) && !a.lockedService(user) {
 			return "its home " + user.home + " does not exist", nil
 		}
 
@@ -104,7 +104,7 @@ func (a *audit) homeMisfit(user account, info fs.FileInfo) string {
 		}
 	case info.Mode()&othersWrite != 0:
 		return "everyone can write its home " + user.home
-	case login && user.uid != superuser:
+	case login && user.uid != superuser && !a.sharesRoot(user):
 		if uid, _ := a.sys.owner(info); uid != user.uid {
 			return "its home " + user.home + " belongs to " + a.userName(uid)
 		}
@@ -115,6 +115,22 @@ func (a *audit) homeMisfit(user account, info fs.FileInfo) string {
 	}
 
 	return ""
+}
+
+// lockedService tells whether user is a system account with a locked password: without a home, which would hold its
+// keys, nothing logs in as it. pcpqa has a shell and a home that only the tests of its package create.
+func (a *audit) lockedService(user account) bool {
+	password, known := a.accounts.password(user)
+
+	return user.uid < a.accounts.uidMin && known && !unlocked(password)
+}
+
+// sharesRoot tells whether user is a system account whose home is that of root, as Gentoo sets that of operator:
+// only root can write it.
+func (a *audit) sharesRoot(user account) bool {
+	return user.uid < a.accounts.uidMin && slices.ContainsFunc(a.accounts.list, func(other account) bool {
+		return other.uid == superuser && other.home == user.home
+	})
 }
 
 // statFollowed describes name with its links followed within the system, as a login follows them.

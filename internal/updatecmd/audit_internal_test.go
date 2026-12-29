@@ -233,7 +233,9 @@ func (tree *auditTree) brokenAccounts() {
 		"nobody:x:65534\n"+
 		"op:x:700:1000::/home/op:/bin/bash\n"+
 		"dev:x:701:1000::/home/dev:/bin/bash\n"+
-		"lp:x:4:7:lp:/var/spool/lpd:/bin/false\n", 0o644)
+		"lp:x:4:7:lp:/var/spool/lpd:/bin/false\n"+
+		"operator:x:11:0:operator:/root:/bin/bash\n"+
+		"qa:x:202:200::/var/lib/qa:/bin/bash\n", 0o644)
 	// With UID_MIN at 500, op and dev are people, not system accounts that log in with a password.
 	tree.file("/etc/login.defs", "# Accounts\nUID_MIN\t\t 500\nUID_MAX 60000\n", 0o644)
 	tree.file("/home/op", "", 0o644)
@@ -244,7 +246,7 @@ func (tree *auditTree) brokenAccounts() {
 	tree.file(shadowFile, strings.Replace(auditShadow, "$y$fixture$notahash", "$1$fixture$md5", 1)+
 		"carol:!:20000::::::\ndaemon::20000::::::\nweb:!:20000::::::\nold:$6$fixture$notahash:20000::::::\n"+
 		"stray:!:20000::::::\nop:$6$fixture$notahash:20000::::::\ndev:$6$fixture$notahash:20000::::::\n"+
-		"lp:*:20000::::::\n", 0o640)
+		"lp:*:20000::::::\noperator:*:20000::::::\nqa:!:20000::::::\n", 0o640)
 	tree.file("/usr/bin/sh", "sh", 0o755)
 	tree.mkdir("/home/carol", 0o770)
 	tree.own("carol", 1000, 1000)
