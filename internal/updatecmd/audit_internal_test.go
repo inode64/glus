@@ -980,6 +980,22 @@ func closedDirectory(t *testing.T, root, name string) {
 	})
 }
 
+// Debian's sudo installs /etc/sudoers.d with mode 0755, and its files with 0440.
+func TestSensitiveFilesTakeTheSudoersDirectoryOfDebian(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.mkdir("/etc/sudoers.d", 0o755)
+	tree.file("/etc/sudoers.d/README", "# local rules\n", 0o440)
+	assertContains(t, fix.audit(t, "--quick").stdout, "\n  ok         sensitive-files: ")
+
+	tree.file("/etc/sudoers.d/admins", "%admins ALL=(ALL) ALL\n", 0o644)
+	tree.chmod("/etc/sudoers.d", 0o775)
+	assertContains(t, fix.audit(t, "--quick").stdout, "\n  attention  sensitive-files: 2 files\n"+
+		"               /etc/sudoers.d/admins: mode 0644: others can read\n"+
+		"               /etc/sudoers.d: mode 0775: its group can write\n")
+}
+
 // A user runs glus audit, who cannot list /etc/sudoers.d or /var/spool/cron/crontabs: sensitive-files told "ok".
 func TestSensitiveFilesAreUnknownWithADirectoryThatCannotBeRead(t *testing.T) {
 	t.Parallel()

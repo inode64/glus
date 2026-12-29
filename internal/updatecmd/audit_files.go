@@ -79,8 +79,9 @@ func sensitivePaths() []sensitivePath {
 		},
 		sensitiveGroup([]string{"root", "shadow"}, privateBits, shadowFile, gshadowFile, shadowFile+"-",
 			gshadowFile+"-"),
-		sensitiveGroup(nil, privateBits, "/root", "/etc/sudoers", "/etc/sudoers.d", "/etc/sudoers.d/*",
-			"/etc/doas.conf"),
+		sensitiveGroup(nil, privateBits, "/root", "/etc/sudoers", "/etc/sudoers.d/*", "/etc/doas.conf"),
+		// Debian's sudo installs it with mode 0755: its names are no secret, and its files are private themselves.
+		sensitiveGroup(nil, writeBits, "/etc/sudoers.d"),
 		sensitiveGroup(nil, writeBits, rootFiles()...),
 	)
 }
