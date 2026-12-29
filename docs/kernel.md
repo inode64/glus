@@ -90,10 +90,10 @@ when `/boot/grub/grub.cfg` exists: `grub-mkconfig -o /boot/grub/grub.cfg`.
 `clean` refuses to run when `fstab` mounts `/boot` and it is not mounted, as
 with `noauto`: the kernels of `/boot` would not count, and clean would remove
 their modules. Mount `/boot` first. The same goes for an EFI partition, `/efi`,
-`/boot/efi` or `/boot/EFI`, that `fstab` mounts with `noauto`, when clean would
-remove a kernel without an image in `/boot`: the partition may hold it, as a
-unified kernel image. When it only holds GRUB, and `/boot` the images, it may
-stay unmounted. The same goes for one of the directories below that cannot be
+`/boot/efi` or `/boot/EFI`, that `fstab` mounts and that is not mounted, when
+clean would remove a kernel without an image in `/boot`: the partition may hold
+it, as a unified kernel image. When it only holds GRUB, and `/boot` the images,
+it may stay unmounted. The same goes for one of the directories below that cannot be
 read. `clean` refuses as well when the boot loader has entries, in
 `/boot/loader/entries`, `/efi/loader/entries`, `/boot/efi/loader/entries`, or
 `EFI/Linux` under `/boot`, `/efi`, `/boot/efi` or `/boot/EFI`, and when one of

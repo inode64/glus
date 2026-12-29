@@ -165,7 +165,7 @@ type system struct {
 	running string
 	// entries is a directory that holds entries of the boot loader or kernels that the firmware boots, or empty.
 	entries string
-	// partition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
+	// partition is the mount point of an EFI partition that fstab mounts and is not mounted, or empty.
 	partition string
 	// unread is what kept it from reading a directory that may hold what boots kernels, or nil.
 	unread   error
@@ -250,10 +250,11 @@ func open(root *fsroot.Root, opts *options) (*system, error) {
 	}, nil
 }
 
-// unmountedPartition is the mount point of an EFI partition that fstab mounts on demand and is not mounted, or empty.
+// unmountedPartition is the mount point of an EFI partition that fstab mounts and is not mounted, or empty: it does so
+// with noauto, or mounting it failed when the system started.
 func unmountedPartition(root *fsroot.Root, mountInfo string) string {
 	for _, point := range []string{"/efi", "/boot/efi", "/boot/EFI"} {
-		if errors.Is(fstab.Check(root, mountInfo, point), fstab.ErrNotMounted) {
+		if mount := kernels.MountOf(root, mountInfo, point); mount.Listed && mount.Known && !mount.Mounted {
 			return point
 		}
 	}

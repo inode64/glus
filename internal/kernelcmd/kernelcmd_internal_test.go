@@ -513,20 +513,24 @@ func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {
 	const note = "Note: /efi is not mounted"
 
 	dir := newSystem(t)
-	vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat noauto,noatime 0 2\n")
 	vdbtest.Dir(t, dir, "/efi")
 
-	got := runKernel(t, dir, "clean")
-	if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: 5.15.0-gentoo has no image in /boot, and "+
-		"/efi, which fstab mounts, is not mounted: mount it, so that the kernels that boot from it count\n" {
-		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	// Mounted only when asked, or when the system starts, which failed: clean removed the modules then.
+	for _, mountOptions := range []string{"noauto,noatime", "umask=0077"} {
+		vdbtest.File(t, dir, "/etc/fstab", "/dev/sda1 /efi vfat "+mountOptions+" 0 2\n")
+
+		got := runKernel(t, dir, "clean")
+		if got.status != cli.ExitIncomplete || got.stderr != "glus kernel: 5.15.0-gentoo has no image in /boot, "+
+			"and /efi, which fstab mounts, is not mounted: mount it, so that the kernels that boot from it count\n" {
+			t.Errorf("%s: status %d, stderr %q", mountOptions, got.status, got.stderr)
+		}
+
+		if !exists(t, dir, modules+withSources) {
+			t.Error("clean removed the modules of a kernel that may boot from /efi")
+		}
 	}
 
-	if !exists(t, dir, modules+withSources) {
-		t.Error("clean removed the modules of a kernel that may boot from /efi")
-	}
-
-	got = runKernel(t, dir, "list")
+	got := runKernel(t, dir, "list")
 	if got.status != cli.ExitOK || !strings.HasPrefix(got.stdout, note) {
 		t.Errorf("list: %d\n%s", got.status, got.stdout)
 	}

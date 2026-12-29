@@ -439,21 +439,26 @@ func releaseNumbers(release string) []int {
 	return numbers
 }
 
-// Mount tells how the system mounts /boot.
+// Mount tells how the system mounts a directory that holds kernels.
 type Mount struct {
-	// Listed tells that fstab mounts a file system on /boot, and OnDemand that it does with noauto, only when asked.
+	// Listed tells that fstab mounts a file system there, and OnDemand that it does with noauto, only when asked.
 	Listed, OnDemand bool
-	// Mounted tells that a file system is mounted on /boot now, and Known that the mount table could be read.
+	// Mounted tells that a file system is mounted there now, and Known that the mount table could be read.
 	Mounted, Known bool
 }
 
 // BootMount tells how fstab of the system at root mounts /boot, and whether the mount table at mountInfo, of the
 // running system, has it mounted.
 func BootMount(root *fsroot.Root, mountInfo string) Mount {
+	return MountOf(root, mountInfo, BootDir)
+}
+
+// MountOf is BootMount for the directory dir, as that of an EFI partition.
+func MountOf(root *fsroot.Root, mountInfo, dir string) Mount {
 	mount := Mount{Listed: false, OnDemand: false, Mounted: false, Known: false}
 
 	for _, entry := range lostfiles.Fstab(root) {
-		if entry.Point == BootDir {
+		if entry.Point == dir {
 			mount.Listed, mount.OnDemand = true, entry.OnDemand
 		}
 	}
@@ -461,9 +466,10 @@ func BootMount(root *fsroot.Root, mountInfo string) Mount {
 	table, known := lostfiles.ReadMountTable(mountInfo)
 	mount.Known = known
 
-	point := root.Host(BootDir)
+	// mount follows a point that is a link, and the mount table tells where it leads.
+	point, resolved := root.Host(dir), root.Host(root.RealDir(dir))
 	for _, mounted := range table {
-		if mounted.Point == point {
+		if mounted.Point == point || mounted.Point == resolved {
 			mount.Mounted = true
 		}
 	}
