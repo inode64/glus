@@ -475,18 +475,25 @@ func TestMountsThatSystemdWouldWaitForAreInTheWay(t *testing.T) {
 	}
 }
 
-func TestAMountWithNofailIsOnlyTold(t *testing.T) {
+func TestAMountThatDoesNotStopTheStartIsOnlyTold(t *testing.T) {
 	t.Parallel()
 
-	fix := newFixture(t)
-	fix.opts.pretend = true
-	fix.tree.File(fstabFile, dataDisk+" /srv xfs noatime,nofail 0 0\n")
+	// With _netdev, systemd mounts it for remote-fs.target, whose failure does not lead to the emergency mode.
+	for _, option := range []string{"nofail", "_netdev"} {
+		t.Run(option, func(t *testing.T) {
+			t.Parallel()
 
-	status, stdout, _ := fix.run(t)
-	if status != cli.ExitOK ||
-		!strings.Contains(stdout, "Note: The devices of these file systems are not there: systemd "+
-			"would wait for them, and go on:\n  /srv ("+dataDisk+")\n") {
-		t.Errorf("run() = %d, stdout\n%s", status, stdout)
+			fix := newFixture(t)
+			fix.opts.pretend = true
+			fix.tree.File(fstabFile, dataDisk+" /srv xfs noatime,"+option+" 0 0\n")
+
+			status, stdout, _ := fix.run(t)
+			if status != cli.ExitOK ||
+				!strings.Contains(stdout, "Note: The devices of these file systems are not there: systemd "+
+					"would wait for them, and go on:\n  /srv ("+dataDisk+")\n") {
+				t.Errorf("run() = %d, stdout\n%s", status, stdout)
+			}
+		})
 	}
 }
 

@@ -180,7 +180,7 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   `SYSTEMD_READY=0` when udev records it under `/run/udev/data`. Check how the
   initramfs activates the volumes. If it bypasses udev, use one that runs
   udev, restart with OpenRC, and run `glus rc2systemd -p` again. File systems with
-  `noauto` do not count, and those with `nofail` are only a note;
+  `noauto` do not count, and those with `nofail` or `_netdev` are only a note;
 * a service without a unit, and with a script that glus cannot follow to write
   one. The plan tells why no unit is for it, and what its script does that a unit
   written by glus would not. Give the unit with `--unit`, write one in

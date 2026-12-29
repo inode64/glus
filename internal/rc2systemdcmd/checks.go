@@ -214,7 +214,7 @@ func uncompressed(content []byte) ([]byte, error) {
 
 // mounts tells the file systems that fstab mounts when the system starts and whose devices systemd would wait for
 // in vain: it would then start in the emergency mode, without the network. OpenRC only tells that they failed.
-// Those with nofail do not stop the start.
+// Those with nofail do not stop the start, and neither do those of the network, which remote-fs.target waits for.
 func (s *system) mounts() ([]migration.Remark, []migration.Remark) {
 	var (
 		blocking = map[string][]string{}
@@ -233,7 +233,7 @@ func (s *system) mounts() ([]migration.Remark, []migration.Remark) {
 		}
 
 		faults := blocking
-		if entry.Option("nofail") {
+		if entry.Option("nofail") || entry.Option("_netdev") {
 			faults = waiting
 		}
 
