@@ -68,7 +68,7 @@ var (
 	// errorLine is a line of a build that tells an error: of a compiler, a linker, a build system or a tool.
 	errorLine = regexp.MustCompile(`(?i)(^|[\s:])(fatal )?error(\[\w+\])?:|undefined reference to|` +
 		`No space left on device|Killed signal terminated program|virtual memory exhausted|Cannot allocate memory|` +
-		`ACCESS DENIED|CMake Error|^\S+\.py", line \d+|Traceback \(most recent call last\)`)
+		`ACCESS DENIED|CMake Error|^\S+\.py", line \d+|Traceback \(most recent call last\)|Can't locate \S+ in @INC`)
 	// warningLine is a warning of a compiler, or a line of the program that it shows: none tells what happened.
 	warningLine = regexp.MustCompile(`: warning: |^ *\d* \| `)
 	// noiseLine is a line of a build tool that tells that a step failed, after the error itself.

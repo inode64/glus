@@ -259,6 +259,14 @@ func TestFailureCauses(t *testing.T) {
 		t.Errorf("details %q", got)
 	}
 
+	// The module that a script of Perl lacks, as help2man after an update of Perl: only the make after it was told.
+	missing := "Can't locate Locale/gettext.pm in @INC (@INC entries checked: /etc/perl) at /usr/bin/help2man line 30."
+
+	got := buildErrors([]string{missing, "make: *** [Makefile:4374: all] Error 2"})
+	if !slices.Equal(got, []string{missing}) {
+		t.Errorf("errors of a missing module of Perl %q", got)
+	}
+
 	// The cut falls within the ‘ that gcc writes, of three bytes.
 	quoted := strings.Repeat("x", lineWidth-1) + "‘name’"
 	long.lines = []string{quoted}
