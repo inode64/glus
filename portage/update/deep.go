@@ -47,7 +47,7 @@ func (d *dependency) target() (target, string) {
 
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
 // emerge --deep follows them, with the USE flags of each package; of a "|| ( )" group, the first member that installed
-// packages satisfy is followed, as emerge prefers.
+// packages satisfy is followed, as emerge prefers, or else what all of them ask for.
 func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Options) []target {
 	dynamic := !opts.recorded && c.dynamicDeps(opts.DynamicDeps)
 	seen := map[string]bool{}
@@ -375,20 +375,35 @@ func parseLeaf(text string) (atom.Dep, error) {
 	return atom.ParseDep(text, atom.DepOptions{Wildcards: false, Blockers: true})
 }
 
-// A partial all-of group still has installed dependencies to follow, but cannot win an any-of choice.
+// A partial all-of group still has installed dependencies to follow, but cannot win an any-of choice. Without a member
+// that wins it, as when the ebuild adds to all of them a package that is not installed, emerge chooses by what else it
+// installs, and needs in any case the installed packages that every member asks for.
 func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
 	if node.Leaf != "" {
 		return c.matchLeaf(node.Leaf)
 	}
 
 	if node.AnyOf {
-		for _, child := range node.Children {
-			if matched, satisfied := c.satisfying(child); satisfied {
+		var common []dependency
+
+		for index, child := range node.Children {
+			matched, satisfied := c.satisfying(child)
+			if satisfied {
 				return matched, true
 			}
+
+			if index == 0 {
+				common = matched
+			}
+
+			common = slices.DeleteFunc(common, func(item dependency) bool {
+				same := func(other dependency) bool { return other.pkg.CPV == item.pkg.CPV }
+
+				return !slices.ContainsFunc(matched, same)
+			})
 		}
 
-		return nil, false
+		return common, false
 	}
 
 	var found []dependency

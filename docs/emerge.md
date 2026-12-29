@@ -46,10 +46,11 @@ that the ebuild of each package names today (`DEPEND`, `RDEPEND`, `PDEPEND`,
 `BDEPEND`, `IDEPEND`), evaluated with the USE flags that the package was built
 with, and the sub-slots that it was built against. Those recorded when it was
 installed count when that ebuild is gone. Of a `|| ( )` group, the first member
-that installed packages satisfy is followed. Of the installed
-packages that an atom matches, only the version that emerge chooses is
-followed, as below, as emerge satisfies a dependency with one package: another
-slot kept installed, such as an older compiler, is not reached through it. A
+that installed packages satisfy is followed, or without one the installed
+packages that every member asks for. Of the installed packages that an atom
+matches, only the version that emerge chooses is followed, as below, as emerge
+satisfies a dependency with one package: another slot kept installed, such as an
+older compiler, is not reached through it. A
 version that a target names by its slot or version, such as `dev-lang/lua:5.5`
 in `@world`, satisfies the dependencies that it matches until a newer one is
 visible, even when its ebuild is gone. A dependency built against a sub-slot

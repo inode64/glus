@@ -947,6 +947,57 @@ func TestCheckReplacesTheVersionThatTheAtomLeavesOut(t *testing.T) {
 
 // The ebuild of the installed version changed after the installation. Portage's backtrack_depgraph installs the same on
 // these trees: it follows what the ebuild names now, and the recorded sub-slots.
+// The members of the group, one for each Python, ask for a package that is not installed since the ebuild changed:
+// whichever emerge takes, it needs what all of them ask for. The updates are those of emerge.
+func TestCheckDeepFollowsWhatEveryMemberOfAGroupAsksFor(t *testing.T) {
+	t.Parallel()
+
+	const (
+		libA, libB = "app-misc/a", "app-misc/b"
+		added      = "app-misc/new"
+		current    = "current app-misc/top:0 1 -> 1::gentoo @world"
+		updateA    = "U app-misc/a:0 1 -> 2::gentoo"
+		updateB    = "U app-misc/b:0 1 -> 2::gentoo"
+	)
+
+	for name, test := range map[string]struct {
+		group string
+		want  []string
+	}{
+		"in every member": {
+			"( " + libA + " " + added + " ) ( " + libB + " " + libA + " " + added + " )", []string{updateA, current},
+		},
+		"in a nested group": {
+			"( " + added + " || ( " + libA + " " + libB + " ) ) ( " + libA + " " + added + " )", []string{updateA, current},
+		},
+		"in one member":     {added + " ( " + libA + " " + added + " )", []string{current}},
+		"of a complete one": {"( " + libA + " " + added + " ) " + libB, []string{updateB, current}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", nil)
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{
+				keywordsVar: stable, rdepend: "|| ( " + test.group + " )",
+			})
+			tree.Ebuild(portagetest.Main, added+"-1", map[string]string{keywordsVar: stable})
+
+			for _, lib := range []string{libA, libB} {
+				tree.Installed(lib+"-1", "0", nil)
+				tree.Ebuild(portagetest.Main, lib+"-2", map[string]string{keywordsVar: stable})
+			}
+
+			tree.File("/var/lib/portage/world", top+"\n")
+
+			_, results := check(t, tree, true, world)
+			if got := describeAll(results); !slices.Equal(got, test.want) {
+				t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(test.want, "\n"))
+			}
+		})
+	}
+}
+
 func TestCheckDeepFollowsTheDependenciesThatTheEbuildNames(t *testing.T) {
 	t.Parallel()
 
