@@ -383,9 +383,10 @@ func CompareVersions(one, other string) int {
 }
 
 // candidate is the number of the release candidate that a release names, as 7 for 7.0.0-rc7, or the largest of
-// all for the release itself, which comes after its candidates.
+// all for the release itself, which comes after its candidates. setlocalversion of the kernel ends in "+" the release
+// of a git tree with commits after its tag, as 7.0.0-rc7+.
 func candidate(release string) int {
-	for part := range strings.SplitSeq(release, "-") {
+	for part := range strings.SplitSeq(strings.TrimSuffix(release, "+"), "-") {
 		if digits, found := strings.CutPrefix(part, "rc"); found {
 			number, err := strconv.Atoi(digits)
 			if err == nil {

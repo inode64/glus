@@ -505,6 +505,24 @@ func TestCleanNeedsTheRunningKernel(t *testing.T) {
 	}
 }
 
+// The kernels of a git tree in a home, whose release ends in "+" past the tag of a release candidate: 7.0.0-rc6+ and
+// 7.0.0-rc7+ counted as newer than 7.0.0-rc8, just installed, and clean removed it.
+func TestCleanKeepsTheNewestCandidate(t *testing.T) {
+	t.Parallel()
+
+	dir := newSystem(t)
+	for _, release := range []string{"7.0.0-rc6+", "7.0.0-rc7+", "7.0.0-rc8"} {
+		vdbtest.File(t, dir, "/boot/vmlinuz-"+release, "kernel")
+		vdbtest.File(t, dir, modules+release+"/kernel/a.ko", "module")
+	}
+
+	got := runKernel(t, dir, "clean")
+	if got.status != cli.ExitOK || !exists(t, dir, "/boot/vmlinuz-7.0.0-rc8") ||
+		!exists(t, dir, "/boot/vmlinuz-7.0.0-rc7+") || exists(t, dir, "/boot/vmlinuz-7.0.0-rc6+") {
+		t.Errorf("status %d, stdout:\n%s", got.status, got.stdout)
+	}
+}
+
 // The unified image of a kernel lies on the EFI partition: while that is not mounted, a kernel without an image in
 // /boot may still boot, and needs its modules.
 func TestCleanNeedsTheKernelsOfTheEFIPartition(t *testing.T) {
