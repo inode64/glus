@@ -289,6 +289,10 @@ func (j *job) releaseClient(host machine, mounted []string, sermo bool) bool {
 		j.clientMounts = append(j.clientMounts, clientMount{host: host, mounted: left, sermo: sermo})
 	case len(left) > 0:
 		j.run.error(host.destination + ": still mounted: " + strings.Join(left, " "))
+
+		for _, target := range left {
+			j.unmountFailed = append(j.unmountFailed, host.destination+":"+target)
+		}
 	}
 
 	return len(left) == 0

@@ -137,6 +137,18 @@ func TestClientRefusesUnknownMountState(t *testing.T) {
 	}
 }
 
+// Only the unmounts at the end of a run that a signal stopped told in the summary what stayed mounted on a client.
+func TestTheSummaryTellsWhatStaysMountedOnAClient(t *testing.T) {
+	t.Parallel()
+
+	fix := clientsFixture(t, clientsCommand, twoClients)
+	fix.write(t, "client.sh", `[ "$dest $*" != "`+vm1+` umount /usr/portage" ] || exit 32`)
+
+	got := fix.run(t, colorOff)
+	assertStatus(t, got, 1)
+	assertContains(t, got.stdout, "\nStill mounted: "+vm1+":/usr/portage\n")
+}
+
 func TestASignalUnmountsTheTreesOfTheClient(t *testing.T) {
 	t.Parallel()
 
