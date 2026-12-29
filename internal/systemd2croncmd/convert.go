@@ -99,6 +99,9 @@ func (c *conversion) plan() (*plan, error) {
 
 		c.packaged(item)
 
+		item.file = path.Join(crontab.Dir, writer.name(item.timer))
+		jobs = c.withoutOwn(jobs, item)
+
 		others := slices.DeleteFunc(slices.Clone(jobs), item.isJob)
 		if len(item.schedules) > 0 && len(jobs)-len(others) >= len(item.schedules) {
 			jobs = others
@@ -121,7 +124,6 @@ func (c *conversion) plan() (*plan, error) {
 			problems = append(problems, item.timer+": "+problem)
 		}
 
-		item.file = path.Join(crontab.Dir, writer.name(item.timer))
 		if _, taken := todo.texts[item.file]; taken || c.foreign(item.file, item.timer) {
 			foreign = append(foreign, item.file+", for "+item.timer)
 		}
@@ -134,6 +136,16 @@ func (c *conversion) plan() (*plan, error) {
 	todo.notes = c.notes(todo, writer, jobs, packaged)
 
 	return todo, nil
+}
+
+// withoutOwn takes out the jobs of the table that glus wrote for the timer: the unit can have changed since, and the
+// table is written again.
+func (c *conversion) withoutOwn(jobs []crontab.Job, item *task) []crontab.Job {
+	if c.foreign(item.file, item.timer) {
+		return jobs
+	}
+
+	return slices.DeleteFunc(jobs, func(job crontab.Job) bool { return job.Table == item.file })
 }
 
 func (t *task) refuse(text string) { t.problems = append(t.problems, text) }

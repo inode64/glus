@@ -486,6 +486,40 @@ func TestJobsOfTheTablesStay(t *testing.T) {
 	}
 }
 
+// TestAnotherRunWritesItsOwnTablesAgain takes the changes of a unit whose command is in the table as it is.
+func TestAnotherRunWritesItsOwnTablesAgain(t *testing.T) {
+	t.Parallel()
+
+	const home = "WorkingDirectory=~\n" + plain
+
+	fix := newFixture(t, crontab.Cronie, nightly, home+"\nEnvironment=LEVEL=1")
+	fix.convert(t, cli.ExitOK)
+	contains(t, fix.text(t, backup), "LEVEL=\"1\"\n", " root -n /opt/backup.sh\n")
+
+	fix.unit(t, "backup", nightly, home+"\nEnvironment=LEVEL=2")
+
+	got := fix.convert(t, cli.ExitOK)
+	if text := fix.text(t, backup); !strings.Contains(text, "LEVEL=\"2\"\n") || fix.enabled(link+backupTimer) {
+		t.Errorf("another run left the table =\n%s\nand told\n%s", text, got)
+	}
+}
+
+// TestTheTableThatATimerCameFromStays takes the job of a table that glus did not write for the one of the timer, even
+// when a table of glus would have its name.
+func TestTheTableThatATimerCameFromStays(t *testing.T) {
+	t.Parallel()
+
+	const line = "10 2 * * * root /opt/backup.sh\n"
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+	vdbtest.File(t, fix.dir, backup, line)
+	contains(t, fix.convert(t, cli.ExitOK), "in the tables of cronie already:\n  backup.timer\n")
+
+	if fix.text(t, backup) != line || fix.enabled(link+backupTimer) {
+		t.Errorf("run() changed the table to\n%s", fix.text(t, backup))
+	}
+}
+
 func TestTablesOfOthersStay(t *testing.T) {
 	t.Parallel()
 
