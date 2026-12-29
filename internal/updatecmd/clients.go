@@ -79,6 +79,7 @@ func (j *job) updateClients() int {
 		return 0
 	}
 
+	j.clientsFailed, j.clientsLeft = failed, left
 	j.run.error("Clients with errors: " + strings.Join(failed, " "))
 
 	if len(left) > 0 {
@@ -86,6 +87,26 @@ func (j *job) updateClients() int {
 	}
 
 	return refused
+}
+
+// clientSummary tells the summary the clients with errors, and those that were left out after a broken one: its list of
+// commands does not, as all of them are ssh.
+func (j *job) clientSummary() []string {
+	if len(j.clientsFailed) == 0 {
+		return nil
+	}
+
+	lines := []string{"Clients with errors: " + strings.Join(j.clientsFailed, " ")}
+	if len(j.clientsLeft) > 0 {
+		lines = append(lines, "Clients not updated, as glus revdep did not find the one before them consistent: "+
+			strings.Join(j.clientsLeft, " "))
+	}
+
+	for index, line := range lines {
+		lines[index] = j.run.colors.paint(j.run.colors.red, line)
+	}
+
+	return lines
 }
 
 // updateClient installs the binary packages of this system on a client: with the configuration of this system,

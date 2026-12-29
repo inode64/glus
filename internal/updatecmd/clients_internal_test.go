@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -353,6 +354,15 @@ func TestABrokenClientStopsTheOthers(t *testing.T) {
 	if remote(t, fix, vm2) != nil {
 		t.Errorf("updated %s", vm2)
 	}
+
+	// The mail and Healthchecks get only the summary, whose commands are all of ssh.
+	runs, err := filepath.Glob(filepath.Join(fix.dir, "logs", "clients-*", summaryTx))
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("summaries %q (%v)", runs, err)
+	}
+
+	assertContains(t, fix.read(t, strings.TrimPrefix(runs[0], fix.dir+"/")), "\nClients with errors: "+vm1+"\n"+
+		"Clients not updated, as glus revdep did not find the one before them consistent: "+vm2+"\n")
 }
 
 func TestAFailedClientDoesNotStopTheOthers(t *testing.T) {

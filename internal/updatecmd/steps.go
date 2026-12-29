@@ -95,6 +95,8 @@ type job struct {
 	skips, leftOut, unbuilt []string
 	// theirs are the packages that the clients have installed, once clientsRead.
 	theirs []string
+	// clientsFailed are the clients with errors, and clientsLeft those not updated after a broken one.
+	clientsFailed, clientsLeft []string
 	// elogPath is Portage's summary.log, which was elogFile and ended at elogOffset when the run started.
 	elogPath string
 	elogFile fs.FileInfo
