@@ -212,7 +212,7 @@ func (c *Checker) CheckWithOptions(ctx context.Context, args []string, opts Opti
 	}
 
 	if opts.Deep {
-		targets = c.addDependencies(targets, opts)
+		targets = c.addDependencies(ctx, targets, opts)
 	}
 
 	c.readEbuilds(ctx, targets)

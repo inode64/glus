@@ -120,7 +120,7 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 		return nil, err
 	}
 
-	packages, err := selectPackages(checker, opts)
+	packages, err := selectPackages(ctx, checker, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func packageAtoms(checker *update.Checker, words []string) ([]atom.Dep, error) {
 	return deps, nil
 }
 
-func selectPackages(checker *update.Checker, opts Options) ([]vdb.Package, error) {
+func selectPackages(ctx context.Context, checker *update.Checker, opts Options) ([]vdb.Package, error) {
 	deps, err := packageAtoms(checker, opts.Packages)
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func selectPackages(checker *update.Checker, opts Options) ([]vdb.Package, error
 		}
 
 		if opts.Deep {
-			packages = checker.WithDependencies(packages, opts.WithBdeps)
+			packages = checker.WithDependencies(ctx, packages, opts.WithBdeps)
 		}
 	}
 

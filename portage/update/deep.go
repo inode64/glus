@@ -1,6 +1,7 @@
 package update
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -47,7 +48,7 @@ func (d *dependency) target() (target, string) {
 // addDependencies adds the installed packages that the dependencies of the targets reach, recursively, as
 // emerge --deep follows them, with the USE flags of each package; of a "|| ( )" group, the first member that installed
 // packages satisfy is followed, as emerge prefers.
-func (c *Checker) addDependencies(targets []target, opts Options) []target {
+func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Options) []target {
 	dynamic := c.dynamicDeps(opts.DynamicDeps)
 	seen := map[string]bool{}
 	first := func(name string) bool {
@@ -57,23 +58,16 @@ func (c *Checker) addDependencies(targets []target, opts Options) []target {
 		return !known
 	}
 
-	var queue []visit
+	queue, read := c.visits(targets, first), 0
 
-	for _, item := range targets {
-		found := c.installedOf(item)
-		c.hold(item, found)
-
-		for _, pkg := range found {
-			if first(pkg.CPV.String()) {
-				queue = append(queue, visit{dep: item.choice(), pkg: pkg})
-			}
+	for next := 0; next < len(queue) && ctx.Err() == nil; next++ {
+		if next == read {
+			// Those that the packages before led to are read at once: one by one they take several times as long.
+			c.readEbuilds(ctx, installedTargets(queue[read:]))
+			read = len(queue)
 		}
-	}
 
-	for len(queue) > 0 {
-		item := queue[0]
-		queue = queue[1:]
-
+		item := queue[next]
 		trees := c.dependencyTrees(item.pkg, opts.WithBdeps, dynamic)
 		targets = append(targets, c.missing(item, trees)...)
 
@@ -88,6 +82,34 @@ func (c *Checker) addDependencies(targets []target, opts Options) []target {
 				targets = append(targets, item)
 			}
 		}
+	}
+
+	return targets
+}
+
+// visits are the installed packages that targets stand for, those that first has not seen.
+func (c *Checker) visits(targets []target, first func(name string) bool) []visit {
+	var queue []visit
+
+	for _, item := range targets {
+		found := c.installedOf(item)
+		c.hold(item, found)
+
+		for _, pkg := range found {
+			if first(pkg.CPV.String()) {
+				queue = append(queue, visit{dep: item.choice(), pkg: pkg})
+			}
+		}
+	}
+
+	return queue
+}
+
+// installedTargets are the installed packages of visits as targets.
+func installedTargets(visits []visit) []target {
+	targets := make([]target, 0, len(visits))
+	for index := range visits {
+		targets = append(targets, target{dep: nil, installed: &visits[index].pkg, deep: true, greedy: false})
 	}
 
 	return targets
@@ -108,7 +130,7 @@ func (c *Checker) hold(item target, found []vdb.Package) {
 
 // WithDependencies are the installed packages that packages and their dependencies reach, recursively, as
 // emerge --deep follows them, in the order of Installed. The dependencies that could not be read are in Problems.
-func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb.Package {
+func (c *Checker) WithDependencies(ctx context.Context, packages []vdb.Package, withBdeps bool) []vdb.Package {
 	targets := make([]target, 0, len(packages))
 	for position := range packages {
 		targets = append(targets, target{dep: nil, installed: &packages[position], deep: true, greedy: false})
@@ -120,7 +142,7 @@ func (c *Checker) WithDependencies(packages []vdb.Package, withBdeps bool) []vdb
 	}
 	reached := map[string]bool{}
 
-	for _, item := range c.addDependencies(targets, opts) {
+	for _, item := range c.addDependencies(ctx, targets, opts) {
 		if item.installed != nil {
 			reached[item.installed.CPV.String()] = true
 		}
