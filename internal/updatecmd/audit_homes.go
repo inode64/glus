@@ -207,7 +207,8 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 
 		switch {
 		case entry.Name() == "authorized_keys" || entry.Name() == "authorized_keys2":
-		case strings.HasPrefix(entry.Name(), "id_") && !strings.HasSuffix(entry.Name(), ".pub"):
+		// id_rsa.pub.old is a copy of a public key, which everyone may read.
+		case strings.HasPrefix(entry.Name(), "id_") && !strings.Contains(entry.Name()+".", ".pub."):
 			rule.forbidden = keyBits
 		default:
 			continue
