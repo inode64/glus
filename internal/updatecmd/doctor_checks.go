@@ -20,6 +20,7 @@ import (
 	"github.com/inode64/glus/internal/historycmd"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/internal/stale"
+	"github.com/inode64/glus/pkgdb"
 	"github.com/inode64/glus/portage/atom"
 	portageconfig "github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/eclean"
@@ -399,7 +400,8 @@ func (d *doctor) merges(ctx context.Context) finding {
 	}
 }
 
-// noEbuild tells the installed packages that no repository has any more: nothing updates them.
+// noEbuild tells the installed packages that no repository has any more: nothing updates them. The sources of a kernel
+// in use are left out: the tree drops them within weeks, and external modules need them until another kernel runs.
 func (d *doctor) noEbuild(ctx context.Context) finding {
 	const name = "no-ebuild"
 
@@ -412,7 +414,10 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		return unknown(name, err)
 	}
 
-	var items, unread []string
+	var (
+		gone   []vdb.Package
+		unread []string
+	)
 
 	for _, result := range results {
 		switch {
@@ -421,17 +426,73 @@ func (d *doctor) noEbuild(ctx context.Context) finding {
 		case result.Unread:
 			unread = append(unread, result.Installed.CPV.String())
 		default:
-			items = append(items, result.Installed.CPV.String())
+			gone = append(gone, *result.Installed)
 		}
 	}
 
-	if len(items) == 0 && len(unread) > 0 {
+	items, err := d.withoutKernelSources(gone)
+	if err != nil {
+		return unknown(name, err)
+	}
+
+	switch {
+	case len(items) == 0 && len(unread) > 0:
 		return found(name, stateUnknown, "the metadata of the ebuilds of "+cli.Plural(len(unread), "package",
 			"packages")+" could not be read", "", unread)
+	case len(items) == 0 && len(gone) > 0:
+		return found(name, stateOK, "only the sources of the running kernel or of the newest one have none", "", nil)
 	}
 
 	return tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
 		"packages without ebuild, which nothing updates", "replace or remove them", items)
+}
+
+// withoutKernelSources are the names of packages, but for those that installed the source tree of the running kernel or
+// of the newest one, which the next boot starts.
+func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) {
+	kernel := stale.ReadKernel(d.sys.root)
+
+	list, err := kernels.Find(d.root)
+	if err != nil {
+		return nil, err
+	}
+
+	var trees []string
+
+	for _, item := range list {
+		if item.Sources != "" && (item.Release == kernel.Running || item.Release == kernel.Newest) {
+			trees = append(trees, item.Sources)
+		}
+	}
+
+	database, err := vdb.Open(d.root)
+	if err != nil {
+		return nil, err
+	}
+
+	var names []string
+
+	for _, pkg := range packages {
+		used := false
+
+		_, err = database.Contents(pkg, func(entry pkgdb.Entry) error {
+			// Only the tree itself: the sources of a kernel are tens of thousands of files.
+			parent, name := path.Split(entry.Path)
+			used = used || path.Clean(parent) == kernels.SourcesDir &&
+				slices.Contains(trees, path.Join(d.root.RealDir(parent), name))
+
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		if !used {
+			names = append(names, pkg.CPV.String())
+		}
+	}
+
+	return names, nil
 }
 
 // compare compares the installed packages with the repositories, once for the checks that tell of them.

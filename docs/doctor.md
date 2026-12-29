@@ -149,6 +149,10 @@ the atom of the mask and its file, and what `emerge` would do: install another
 version that is visible, or nothing, as no version replaces it. A package
 without ebuild is left to `no-ebuild`.
 
+`no-ebuild` leaves out the sources of the running kernel and of the newest one
+installed, which the tree drops within weeks: external modules are built against
+them. Once another kernel took their place, it tells them.
+
 `profile` is the one of `/etc/portage/make.profile` or, as Portage still reads it without that,
 `/etc/make.profile`. `binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
 `category/`, or in `category/name/` with their build number, as

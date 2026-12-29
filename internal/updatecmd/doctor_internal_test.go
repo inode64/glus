@@ -929,6 +929,38 @@ func TestTheEAPIsOfAnUnreadLayoutAreUnknown(t *testing.T) {
 	assertContains(t, got.stdout, "\n  unknown    eapi: ", "layout.conf: permission denied\n")
 }
 
+// The tree drops the sources of a kernel within weeks: no-ebuild told to remove those of the running one, and of the
+// newest one, which external modules are built against.
+func TestTheSourcesOfTheKernelsInUseAreNotToRemove(t *testing.T) {
+	t.Parallel()
+
+	const newest = "6.12.10-gentoo"
+
+	fix, tree := doctorFixture(t, "")
+	tree.File("/boot/vmlinuz-"+newest, "")
+
+	for release, version := range map[string]string{healthyKernel: "6.12.9", newest: "6.12.10", "6.6.1-gentoo": "6.6.1"} {
+		sources := "/usr/src/linux-" + release
+		tree.File(sources+"/include/config/kernel.release", release+"\n")
+		vdbtest.Install(t, tree.Dir, "sys-kernel/gentoo-sources-"+version, version, "dir /usr", "dir /usr/src",
+			"dir "+sources)
+	}
+
+	got := fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; replace or remove them\n"+
+			"               sys-kernel/gentoo-sources-6.6.1\n")
+
+	err := os.RemoveAll(filepath.Join(tree.Dir, "var", "db", "pkg", "sys-kernel", "gentoo-sources-6.6.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = fix.doctor(t)
+	assertContains(t, got.stdout,
+		"\n  ok         no-ebuild: only the sources of the running kernel or of the newest one have none\n")
+}
+
 // The ebuild of an installed package has no metadata, as in an overlay without a cache: no-ebuild told that every
 // installed package has its ebuild, which it did not know.
 func TestAnEbuildWithoutMetadataIsUnknown(t *testing.T) {
