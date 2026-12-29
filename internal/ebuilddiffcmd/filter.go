@@ -5,16 +5,20 @@ import (
 	"strings"
 )
 
+// condition is a test before an assignment or a message on its line, such as [[ ${PV} != 9999 ]] &&, which does
+// nothing else. The ebuild of qemu gives its KEYWORDS so.
+const condition = `^[ \t]*(?:\[\[ (?:[^\]]|\][^\]])* \]\][ \t]*(?:&&|\|\|)[ \t]*)?`
+
 var (
 	// unneeded are the lines whose changes need no rebuild: the messages of the ebuild, and the assignments of the
 	// dependencies and of the metadata, which Portage reads from its cache and applies without one. The
 	// implementations that an ebuild supports, such as PYTHON_COMPAT, are USE flags of its metadata: a change of
 	// those built is a change of USE, which emerge --changed-use rebuilds.
-	unneeded = regexp.MustCompile(`^[ \t]*(?:(?:elog|einfo|ewarn)(?:[ \t]|$)|ruby_add_[a-z]*depend(?:[ \t]|$)|` +
+	unneeded = regexp.MustCompile(condition + `(?:(?:elog|einfo|ewarn)(?:[ \t]|$)|ruby_add_[a-z]*depend(?:[ \t]|$)|` +
 		`(?:[A-Z0-9_]*DEPEND|[A-Z0-9_]*_COMPAT|[A-Z0-9_]*_REQ_USE|USE_RUBY|KEYWORDS|DESCRIPTION|HOMEPAGE|LICENSE|IUSE|` +
 		`REQUIRED_USE|RESTRICT|PROPERTIES|SRC_URI)\+?=)`)
 	// keywords is a KEYWORDS assignment, on one line or more.
-	keywords = regexp.MustCompile(`(?m)^[ \t]*KEYWORDS="([^"]*)"`)
+	keywords = regexp.MustCompile(`(?m)` + condition + `KEYWORDS="([^"]*)"`)
 )
 
 // line is a line of an ebuild, without its trailing blanks, and its number in the file.

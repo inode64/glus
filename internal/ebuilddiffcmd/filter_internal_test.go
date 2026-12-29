@@ -50,6 +50,24 @@ pkg_postinst() {
 	}
 }
 
+func TestMeaningfulLeavesOutAnAssignmentAfterACondition(t *testing.T) {
+	t.Parallel()
+
+	const kept = `[[ ${PV} == 9999 ]] && inherit git-r3
+[[ -e a ]] && rm a; [[ -e b ]] || ewarn "no b"`
+
+	// As the ebuilds of qemu and autoconf write them.
+	got := meaningful(`[[ "${PV}" != *_rc* ]] && KEYWORDS="amd64 ~arm64"
+[[ ${PV} == 9999 ]] && BDEPEND+="
+	sys-apps/texinfo
+"
+[[ ${PV} == *_p* ]] || SRC_URI="https://example.org/${P}.tar.xz"
+` + kept)
+	if len(got) != 2 || joined(got) != kept+"\n" {
+		t.Fatalf("meaningful = %+v, want\n%s", got, kept)
+	}
+}
+
 func TestKeyword(t *testing.T) {
 	t.Parallel()
 
@@ -63,6 +81,7 @@ func TestKeyword(t *testing.T) {
 		{`KEYWORDS="~amd64"`, "", ""},
 		{"if [[ ${PV} != 9999 ]]; then\n\tKEYWORDS=\"~amd64\"\nfi", arch, unstable},
 		{"KEYWORDS=\"\n\t~amd64\n\"", arch, unstable},
+		{`[[ "${PV}" != *_rc* ]] && KEYWORDS="~amd64 ~arm64"`, arch, unstable},
 	}
 
 	for _, test := range tests {

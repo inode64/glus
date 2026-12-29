@@ -147,10 +147,12 @@ glus leaves out the lines whose changes do not:
   `emerge --changed-use` rebuilds.
 
 An assignment whose value goes on over several lines is left out up to the line
-that closes its quote, so a dependency dropped from a list does not count. What
-is left is compared line by line, as `diff -u` does. The ebuild may keep a
-block around an assignment left out, such as an `if` around `SRC_URI`: the
-`if`, `else` and `fi` lines show then without the lines between them.
+that closes its quote, so a dependency dropped from a list does not count. One
+after a condition on its line, as `[[ ${PV} != 9999 ]] && KEYWORDS="~amd64"`, is
+left out with it. What is left is compared line by line, as `diff -u` does. The
+ebuild may keep a block around an assignment left out, such as an `if` around
+`SRC_URI`: the `if`, `else` and `fi` lines show then without the lines between
+them.
 
 Each hunk begins with the line of each ebuild where it begins, `@@ -34 +34 @@`,
 without the number of lines: those left out would make it wrong.
