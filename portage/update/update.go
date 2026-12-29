@@ -453,10 +453,9 @@ func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
 }
 
 // newSlot reports the best visible version of a package when it is in a slot that is not installed and newer
-// than every installed version, as emerge --update installs it for an atom without a slot.
+// than every installed version, as emerge --update installs it for an atom without a slot. The slot may hold a version
+// that the atom leaves out, which the new one then replaces.
 func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
-	installed := c.byCP[name]
-
 	best := bestVisible(c.candidates(name, func(ebuild repo.Ebuild) bool {
 		return dep == nil || dep.Matches(ebuild.Match())
 	}))
@@ -464,9 +463,13 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 		return nil
 	}
 
-	for _, pkg := range installed {
+	replaces := false
+
+	for _, pkg := range c.byCP[name] {
 		// A version that the atom leaves out does not satisfy it, whatever its slot.
-		if dep != nil && pkg.Slot.Main != best.Slot.Main && !dep.Matches(pkg.Match()) {
+		if dep != nil && !dep.Matches(pkg.Match()) {
+			replaces = replaces || pkg.Slot.Main == best.Slot.Main
+
 			continue
 		}
 
@@ -474,6 +477,10 @@ func (c *Checker) newSlot(name string, dep *atom.Dep) []Result {
 		if pkg.Slot.Main == best.Slot.Main || (pkg.CPV.Compare(best.CPV) >= 0 && !c.replaceable(pkg)) {
 			return nil
 		}
+	}
+
+	if replaces {
+		return []Result{c.unmatched(*dep)}
 	}
 
 	result := newResult(name, best.Slot.Main)

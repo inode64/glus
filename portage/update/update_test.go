@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -866,6 +867,60 @@ func TestCheckDeepListsTheDependenciesThatAreNotInstalled(t *testing.T) {
 			if test.newTop != "" {
 				tree.Ebuild(portagetest.Main, top+"-2", map[string]string{slotVar: test.newTop, keywordsVar: stable})
 			}
+
+			_, results := check(t, tree, true, world)
+			if got := describeAll(results); !slices.Equal(got, test.want) {
+				t.Errorf("results\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(test.want, "\n"))
+			}
+		})
+	}
+}
+
+// Portage's backtrack_depgraph installs the same on these trees: the new version takes the slot of one that the atom
+// leaves out, though another slot satisfies it.
+func TestCheckReplacesTheVersionThatTheAtomLeavesOut(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lib   = "app-misc/lib"
+		newer = ">=" + lib + "-2"
+	)
+
+	for name, test := range map[string]struct {
+		installed [2]string
+		ebuild    string
+		atom      string
+		world     string
+		want      []string
+	}{
+		"in world": {
+			[2]string{"1", "2"}, "4", "", newer, []string{"U app-misc/lib:0 1 -> 4::gentoo @world"},
+		},
+		"of a dependency": {
+			[2]string{"1", "2"}, "4", newer, top, []string{"U app-misc/lib:0 1 -> 4::gentoo", topCurrent + " @world"},
+		},
+		"older": {
+			[2]string{"5", "2"}, "3", "", "<" + lib + "-4", []string{"UD app-misc/lib:0 5 -> 3::gentoo @world"},
+		},
+		"other slot newer": {
+			[2]string{"1", "5"}, "4", "", newer, []string{"current app-misc/lib:1 5 -> 5::gentoo @world"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := portagetest.New(t)
+			tree.Installed(top+"-1", "0", map[string]string{rdepend: test.atom})
+			tree.Ebuild(portagetest.Main, top+"-1", map[string]string{keywordsVar: stable, rdepend: test.atom})
+
+			for slot, version := range test.installed {
+				values := map[string]string{slotVar: strconv.Itoa(slot), keywordsVar: stable}
+				tree.Installed(lib+"-"+version, values[slotVar], nil)
+				tree.Ebuild(portagetest.Main, lib+"-"+version, values)
+			}
+
+			tree.Ebuild(portagetest.Main, lib+"-"+test.ebuild, map[string]string{keywordsVar: stable})
+			tree.File("/var/lib/portage/world", test.world+"\n")
 
 			_, results := check(t, tree, true, world)
 			if got := describeAll(results); !slices.Equal(got, test.want) {
