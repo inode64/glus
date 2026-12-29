@@ -617,8 +617,9 @@ directories only while `nfs-server.service` may run.
   is disabled or static and the units that start it (`WantedBy`, `RequiredBy`,
   `BoundBy`, `UpheldBy`, `TriggeredBy`, `OnFailureOf`, `OnSuccessOf`) do not
   run either, as `nfs-server.service` and `nfs-mountd.service`, which start
-  each other. A static unit that no other one starts may start on demand, as
-  D-Bus starts some, and keeps what it names, as does a failed one.
+  each other. A static unit that no other one starts may start on demand, and
+  keeps what it names, as does a failed one and a unit with a name on D-Bus
+  (`BusName`), which D-Bus starts even when it is disabled.
 
 What glus cannot tell keeps the path: a template of systemd such as
 `getty@.service`, whose instances run apart, the user units, a file of

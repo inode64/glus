@@ -253,3 +253,31 @@ func TestRemoveLeavesWhatSystemdUnitsThatDoNotRunName(t *testing.T) {
 		"/etc/systemd/system/old.service.d/override.conf:2 names "+strayPath+", but old.service is masked",
 		"/usr/lib/systemd/system/stray.service:2 names "+strayPath+", but stray.service is static"+noStarter)
 }
+
+// D-Bus starts a unit by its name on the bus, also one that is disabled, as accounts-daemon.service, or whose starters
+// do not run: what they name was deleted.
+func TestRemoveKeepsWhatAUnitOnDemandOfDBusNames(t *testing.T) {
+	t.Parallel()
+
+	tree := newFixture(t)
+	dir := tree.root.Dir()
+
+	vdbtest.Dir(t, dir, "/run/systemd/system")
+
+	scanner, seen := lostInfo(t, tree.config(t))
+	known := units{
+		"accounts.service": unitOf(unitLoaded, unitInactive, "disabled", "BusName", "org.example.Accounts"),
+		"refresh.service": unitOf(unitLoaded, unitInactive, unitStatic, "BusName", "org.example.Refresh",
+			"TriggeredBy", "refresh.timer"),
+		"refresh.timer": unitOf(unitLoaded, unitInactive, "disabled"),
+	}
+	lostfiles.ShowUnits(scanner, known.show)
+
+	for _, unit := range []string{"accounts.service", "refresh.service"} {
+		vdbtest.File(t, dir, "/usr/lib/systemd/system/"+unit, "[Service]\nExecStart="+strayPath+"\n")
+	}
+
+	refusedAsUsed(t, scanner, tree.root, strayPath, seen[strayPath],
+		"/usr/lib/systemd/system/accounts.service:2 names "+strayPath,
+		"/usr/lib/systemd/system/refresh.service:2 names "+strayPath)
+}
