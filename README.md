@@ -1004,7 +1004,7 @@ helper. Its tests cover malformed requests and replies, numeric precision,
 output redaction and limits, access levels and clients, cancellation, process
 cleanup and audit failures.
 
-Install the pinned analysis tools under `bin/` and run the gates that CI runs:
+With Go, Python 3, Node.js and pnpm 12, install the pinned analysis tools under `bin/` and run the gates that CI runs:
 
 ```sh
 make tools

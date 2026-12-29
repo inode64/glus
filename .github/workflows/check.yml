@@ -51,11 +51,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115  # v6.1.1
+        with:
+          version: '12.31.0'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         id: tools
         with:
           path: bin
-          key: tools-${{ steps.python.outputs.python-version }}-${{ hashFiles('go.mod', 'tools/versions.mk') }}
+          key: tools-pnpm-${{ steps.python.outputs.python-version }}-${{ hashFiles('go.mod', 'tools/versions.mk') }}
       - name: Install pinned analysis tools
         if: steps.tools.outputs.cache-hit != 'true'
         run: make tools
