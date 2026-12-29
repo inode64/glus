@@ -33,6 +33,8 @@ const (
 	buildLogTail = 512 << 10
 	// lineWidth bounds a line of a failure, as a command line of the compiler can take thousands of characters.
 	lineWidth = 200
+	// badChecksum is the cause of a file that is not the one that Portage expects.
+	badChecksum = "checksum mismatch"
 	// notBuilt is the cause of a package that emerge --keep-going did not build.
 	notBuilt = "not built, as it needs a package that failed"
 	// slackFailures are the failures that Slack gets, a line each.
@@ -535,7 +537,7 @@ func (p *failureParser) download(line string) {
 			if slices.ContainsFunc(p.fetchLines, func(fetched string) bool {
 				return strings.HasSuffix(fetched, "VERIFY FAILED!") || strings.Contains(fetched, "Digest verification")
 			}) {
-				cause = "checksum mismatch"
+				cause = badChecksum
 			}
 
 			p.found = append(p.found, failure{
@@ -544,7 +546,29 @@ func (p *failureParser) download(line string) {
 		}
 
 		p.fetchLines = nil
+	case failedBuild.MatchString(line):
+		p.unverified(failedBuild.FindStringSubmatch(line)[1])
 	}
+}
+
+// unverified notes pkg, which failed, when its binary package or its ebuild is not the one that the index of the
+// packages or the Manifest tells: emerge names no download of it.
+func (p *failureParser) unverified(pkg string) {
+	first := slices.IndexFunc(p.fetchLines, func(line string) bool {
+		return strings.HasPrefix(line, "!!! Digest verification failed")
+	})
+	if first < 0 {
+		return
+	}
+
+	if p.index(pkg) < 0 {
+		p.found = append(p.found, failure{
+			pkg: pkg, program: "", phase: fetchPhase, cause: badChecksum, log: "", lines: p.fetchLines[first:],
+			context: nil,
+		})
+	}
+
+	p.fetchLines = nil
 }
 
 // resolver notes a message that stops emerge before it builds anything.

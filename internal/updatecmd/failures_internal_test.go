@@ -530,6 +530,48 @@ func TestACompressedBuildLogTellsItsErrors(t *testing.T) {
 	}
 }
 
+// A binary package that is not the one that the index of the binary packages tells failed with a "build error", and the
+// reason went unsaid.
+func TestABinaryPackageThatIsNotTheOneOfTheIndex(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Emerging binary (1 of 1) dev-libs/foo-1.2::gentoo
+
+!!! Digest verification failed:
+!!! /var/cache/binpkgs/dev-libs/foo/foo-1.2-1.gpkg.tar
+!!! Reason: Failed on size verification
+!!! Got: 162
+!!! Expected: 51234
+File renamed to '/var/cache/binpkgs/dev-libs/foo/foo-1.2-1.gpkg.tar._checksum_failure_.x1'
+>>> Failed to emerge dev-libs/foo-1.2
+ *  (dev-libs/foo-1.2-1:0/0::gentoo, binary scheduled for merge)
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("found %+v (%v)", found, err)
+	}
+
+	found[0].classify()
+
+	got := append([]string{found[0].head()}, found[0].details()...)
+	want := []string{
+		"dev-libs/foo-1.2: checksum mismatch", "!!! Digest verification failed:",
+		"!!! Reason: Failed on size verification",
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("told %q, want %q", got, want)
+	}
+}
+
 func TestFailureCauses(t *testing.T) {
 	t.Parallel()
 
