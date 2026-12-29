@@ -162,6 +162,59 @@ emerge: there are no ebuilds to satisfy "dev-libs/gone".
 	}
 }
 
+// A build that a signal stops ends without die: glus told no more of it than "build error", as only the list at the end
+// of emerge named it. The next build, whose bash ended by itself, does not take the signal of the one before.
+func TestABuildThatASignalStopped(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Unpacking source...
+sandbox:stop  caught signal 15 in pid 4
+Terminated                 gtar -xof "${srcdir}${f}"
+`+" \x1b[31;01m*\x1b[0m"+` The ebuild phase 'unpack' has exited unexpectedly. This type of behavior
+ * is known to be triggered by things such as failed variable assignments
+
+>>> Failed to emerge dev-libs/foo-1.2, Log file:
+
+>>>  '/var/tmp/portage/dev-libs/foo-1.2/temp/build.log'
+ * The ebuild phase 'compile' has exited unexpectedly. This type of
+>>> Failed to emerge dev-libs/bar-3
+
+ * Messages for package dev-libs/foo-1.2:
+ * The ebuild phase 'unpack' has exited unexpectedly. This type of behavior
+ *  (dev-libs/foo-1.2:0/0::gentoo, ebuild scheduled for merge)
+ *  (dev-libs/bar-3:0/0::gentoo, ebuild scheduled for merge)
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var told []string
+
+	for _, item := range found {
+		item.classify()
+		told = append(append(told, item.head()), item.details()...)
+	}
+
+	want := []string{
+		"dev-libs/foo-1.2: stopped by a signal (unpack phase)",
+		"The ebuild phase 'unpack' has exited unexpectedly",
+		"dev-libs/bar-3: compile error",
+		"The ebuild phase 'compile' has exited unexpectedly",
+	}
+	if !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
 func TestFailureCauses(t *testing.T) {
 	t.Parallel()
 

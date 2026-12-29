@@ -471,9 +471,10 @@ output stays in the local logs. Failures show only the last 20 output lines.
 When a command of emerge fails, the summary tells why, from its log: each
 package that failed, with the cause, the phase, what `die` told, the first
 errors of the build, such as those of the compiler, and its build log. The
-causes are the disk filled, the memory exhausted, a sandbox violation, a file
-collision, a read-only file system, a download that failed or whose checksum
-differs, and otherwise the phase: `compile error`, `test failure` and such.
+causes are the disk filled, the memory exhausted, a sandbox violation, a signal
+that stopped the build, a file collision, a read-only file system, a download
+that failed or whose checksum differs, and otherwise the phase: `compile error`,
+`test failure` and such.
 A package that emerge did not build because it needs one that failed is told so.
 When emerge stops before building anything, the summary tells why: a slot
 conflict, blocked or masked packages, a package without an ebuild, or without a

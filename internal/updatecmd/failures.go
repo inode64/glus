@@ -50,6 +50,10 @@ var (
 	droppedPackage = regexp.MustCompile(`^ \* emerge --keep-going: ([^\s:]+)`)
 	// notMerged is what Portage tells of a package that it built but would not merge, as vartree.py writes it.
 	notMerged = regexp.MustCompile(`^\s*\* Package '([^']+)' NOT merged (.*)$`)
+	// brokenPhase is what Portage tells of a phase that ended without die, as one that a signal stopped, and failedBuild
+	// what emerge tells next of its package.
+	brokenPhase = regexp.MustCompile(`^\s*\* (The ebuild phase '(\w+)' has exited unexpectedly)\.`)
+	failedBuild = regexp.MustCompile(`^>>> Failed to (?:emerge|install) ([^\s,]+)`)
 	// buildLog is where die tells that the build log is.
 	buildLogLine = regexp.MustCompile(`The complete build log is located at '(.+)'\.$`)
 	// fetchFailed is what emerge tells of a package whose sources it could not download.
@@ -119,7 +123,7 @@ type resourceCause struct {
 	signs []string
 }
 
-// resourceCauses are the signs of the disk filled, the memory exhausted and the sandbox.
+// resourceCauses are the signs of the disk filled, the memory exhausted, the sandbox and a signal.
 func resourceCauses() []resourceCause {
 	return []resourceCause{
 		{cause: "out of disk space", signs: []string{
@@ -130,6 +134,8 @@ func resourceCauses() []resourceCause {
 			"virtual memory exhausted", "Cannot allocate memory", "std::bad_alloc", "out of memory",
 		}},
 		{cause: "sandbox violation", signs: []string{"ACCESS DENIED", "ACCESS VIOLATION SUMMARY"}},
+		// The sandbox tells the signals that end the build, as those of who stops it by hand.
+		{cause: "stopped by a signal", signs: []string{"sandbox:stop  caught signal"}},
 	}
 }
 
@@ -210,8 +216,8 @@ func (f *failure) same(other failure) bool {
 // readFailures reads the failures that the log of a command tells, line by line: the log of a build can be large.
 func readFailures(command commandRecord) ([]failure, error) {
 	parser := failureParser{
-		found: nil, stopped: nil, recent: nil, fetchLines: nil, dropped: nil, cutName: "", causes: resolverCauses(),
-		current: -1, listed: -1, inDie: false,
+		found: nil, stopped: nil, broken: nil, recent: nil, fetchLines: nil, dropped: nil, cutName: "",
+		causes: resolverCauses(), current: -1, listed: -1, inDie: false,
 	}
 	err := eachLine(command, parser.read)
 
@@ -267,6 +273,8 @@ func plainLine(line string) string {
 type failureParser struct {
 	// found are the packages that failed, and stopped why emerge itself did.
 	found, stopped []failure
+	// broken is the failure of a phase that ended without die, until emerge names its package.
+	broken *failure
 	// recent are the last lines read, which hold the errors of a build that emerge showed.
 	recent []string
 	// fetchLines are the lines of a download that failed, until emerge names its package.
@@ -310,6 +318,7 @@ func (p *failureParser) read(line string) {
 		p.stopped = nil
 	}
 
+	p.brokenBuild(line)
 	p.drop(line)
 	p.failedList(line)
 	p.refusedMerge(line)
@@ -338,6 +347,32 @@ func (p *failureParser) die(pkg, phase string) {
 		pkg: pkg, program: "", phase: phase, cause: "", log: "", lines: nil, context: slices.Clone(p.recent),
 	})
 	p.current, p.inDie = len(p.found)-1, true
+}
+
+// brokenBuild notes a package whose build ended in the middle of a phase, without die, with the lines read before as
+// its context. emerge tells it at once, and again at its end without the name of the package next to it.
+func (p *failureParser) brokenBuild(line string) {
+	if match := brokenPhase.FindStringSubmatch(line); match != nil {
+		p.broken = &failure{
+			pkg: "", program: "", phase: match[2], cause: "", log: "", lines: []string{match[1]},
+			context: slices.Clone(p.recent),
+		}
+
+		return
+	}
+
+	match := failedBuild.FindStringSubmatch(line)
+	if match == nil {
+		return
+	}
+
+	if p.broken != nil && p.index(match[1]) < 0 {
+		p.broken.pkg = match[1]
+		p.found = append(p.found, *p.broken)
+	}
+
+	// What follows is of another package.
+	p.broken, p.recent = nil, nil
 }
 
 // index is the position in found of the failure of pkg, or -1.
