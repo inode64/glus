@@ -313,9 +313,10 @@ func (p *failureParser) read(line string) {
 		p.found[p.current].log = match[1]
 	}
 
-	// What emerge told before it went on did not stop it, as the changes that --autounmask-continue makes.
+	// What emerge told before it went on did not stop it, as the changes that --autounmask-continue makes, and what a
+	// package that it merged wrote is not of the next one.
 	if buildStarted.MatchString(line) {
-		p.stopped = nil
+		p.stopped, p.recent = nil, nil
 	}
 
 	p.brokenBuild(line)

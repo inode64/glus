@@ -215,6 +215,41 @@ Terminated                 gtar -xof "${srcdir}${f}"
 	}
 }
 
+// The lines of the package merged before gave their errors, and the cause, to one whose patch failed.
+func TestAFailureIsNotToldByThePackageBefore(t *testing.T) {
+	t.Parallel()
+
+	log := filepath.Join(t.TempDir(), "command.log")
+
+	err := os.WriteFile(log, []byte(`>>> Emerging (1 of 2) dev-libs/foo-1.2::gentoo
+docs/api.rst:12: ERROR: Unexpected indentation.
+test_mmap: Cannot allocate memory (expected) ... ok
+>>> Completed (1 of 2) dev-libs/foo-1.2::gentoo
+>>> Emerging (2 of 2) dev-libs/bar-3::gentoo
+ * ERROR: dev-libs/bar-3::gentoo failed (prepare phase):
+ *   patch -p1 failed with bar.patch
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := readFailures(commandRecord{
+		label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+	})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("found %+v (%v)", found, err)
+	}
+
+	found[0].classify()
+
+	got := append([]string{found[0].head()}, found[0].details()...)
+	want := []string{"dev-libs/bar-3: unpack or patch error (prepare phase)", "patch -p1 failed with bar.patch"}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("told %q, want %q", got, want)
+	}
+}
+
 func TestFailureCauses(t *testing.T) {
 	t.Parallel()
 
