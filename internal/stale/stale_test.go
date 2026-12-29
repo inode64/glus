@@ -135,6 +135,27 @@ func TestProcessesThatRunReplacedFilesAreFound(t *testing.T) {
 	}
 }
 
+// bpfilter_umh, a helper that the kernel starts, maps the libc that an update replaced: glus told to restart it, which
+// nothing does. In a container, the process 2 is any other, and its children count.
+func TestAHelperOfTheKernelIsNotToRestart(t *testing.T) {
+	t.Parallel()
+
+	for parent, want := range map[string][]stale.Process{
+		"kthreadd": nil,
+		"runner":   {{PID: 468, Name: "bpfilter_umh", Service: ""}},
+	} {
+		root := t.TempDir()
+		write(t, filepath.Join(root, "proc", "2", "stat"), "2 ("+parent+") S 0 0 0 0\n")
+		write(t, filepath.Join(root, "proc", "468", "stat"), "468 (bpfilter_umh) S 2 0 0 0\n")
+		write(t, filepath.Join(root, "proc", "468", "maps"),
+			"7f8a5778f000-7f8a577b3000 r-xp 00000000 fd:00 1384954    /usr/lib64/libc.so.6 (deleted)\n")
+
+		if got := stale.Processes(root); !slices.Equal(got, want) {
+			t.Errorf("a child of %s: got %+v, want %+v", parent, got, want)
+		}
+	}
+}
+
 const (
 	oldKernel     = "6.12.9-gentoo"
 	currentKernel = "7.0.2-gentoo"

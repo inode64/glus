@@ -165,7 +165,9 @@ hint asks the host that makes the binary packages to build the others. Each
 item names the versions that have a binary package, oldest first: an update
 waits to be installed, or the package never had one. As for emerge, the option takes one word:
 quote a list of several atoms, as in
-`--buildpkg-exclude 'virtual/* sys-kernel/*-sources'`. `restart`, `kernel` and `free-space` are
+`--buildpkg-exclude 'virtual/* sys-kernel/*-sources'`. `restart` leaves out the
+helpers that the kernel starts, as `bpfilter_umh`, which no service restarts.
+`restart`, `kernel` and `free-space` are
 those that end the summary of `glus update` (see
 [run logs](../README.md#run-logs-and-summaries)).
 

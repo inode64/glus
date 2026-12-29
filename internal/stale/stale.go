@@ -28,12 +28,21 @@ const Deleted = " (deleted)"
 
 // The fields of the files of /proc/PID that stale reads.
 const (
-	// sessionField is the session among the fields of stat after the command: state, ppid, pgrp and session.
+	// parentField and sessionField are the parent and the session among the fields of stat after the command: state,
+	// ppid, pgrp and session.
+	parentField  = 1
 	sessionField = 3
 	// mapsFields are those of a line of maps: address, perms, offset, dev, inode and the path, which may hold spaces.
 	mapsFields = 6
 	// cgroupFields are those of a line of cgroup: hierarchy, controllers and the path, which may hold colons.
 	cgroupFields = 3
+)
+
+// The thread that starts those of the kernel, and the helpers that it runs as processes. In a container, its PID may be
+// that of any process.
+const (
+	kernelThread    = "kthreadd"
+	kernelThreadPID = 2
 )
 
 // Process is a process that runs or maps replaced files.
@@ -47,7 +56,8 @@ type Process struct {
 
 // Processes are those of the system at root that run or map a replaced program or shared library, by PID. The
 // session of the caller is left out: it ends with the caller, as the shell of a cron job that runs glus. So is a
-// process that cannot be read, as those of other users are for a user.
+// process that cannot be read, as those of other users are for a user, and a helper of the kernel, as bpfilter_umh:
+// its program comes with the kernel, and no service restarts it.
 func Processes(root string) []Process {
 	dir := filepath.Join(root, "proc")
 
@@ -56,20 +66,21 @@ func Processes(root string) []Process {
 		return nil
 	}
 
-	_, own := stat(filepath.Join(dir, "self"))
+	own := stat(filepath.Join(dir, "self")).session
+	hasKernel := stat(filepath.Join(dir, strconv.Itoa(kernelThreadPID))).name == kernelThread
 
 	var processes []Process
 
 	for _, pid := range pids {
 		processDir := filepath.Join(dir, strconv.Itoa(pid))
 
-		name, session := stat(processDir)
-		if own != 0 && session == own {
+		process := stat(processDir)
+		if own != 0 && process.session == own || hasKernel && process.parent == kernelThreadPID {
 			continue
 		}
 
 		if replaced(processDir) {
-			processes = append(processes, Process{PID: pid, Name: name, Service: service(processDir)})
+			processes = append(processes, Process{PID: pid, Name: process.name, Service: service(processDir)})
 		}
 	}
 
@@ -119,12 +130,20 @@ func PIDs(proc string) ([]int, error) {
 	return pids, nil
 }
 
-// stat is the command and the session of the process at dir, from its stat, "pid (comm) state ppid pgrp session
-// …", where the command may hold spaces and parentheses.
-func stat(dir string) (string, int) {
+// status is what stat tells of a process.
+type status struct {
+	name            string
+	parent, session int
+}
+
+// stat reads the stat of the process at dir, "pid (comm) state ppid pgrp session …", where the command may hold
+// spaces and parentheses. What it cannot read is empty.
+func stat(dir string) status {
+	var read status
+
 	content, err := os.ReadFile(filepath.Join(dir, "stat")) //nolint:gosec // A file of /proc.
 	if err != nil {
-		return "", 0
+		return read
 	}
 
 	text := string(content)
@@ -133,20 +152,24 @@ func stat(dir string) (string, int) {
 	name, rest, closed := strings.CutLast(command, ")")
 
 	if !opened || !closed {
-		return "", 0
+		return read
 	}
+
+	read.name = name
 
 	fields := strings.Fields(rest)
 	if len(fields) <= sessionField {
-		return name, 0
+		return read
 	}
 
-	session, err := strconv.Atoi(fields[sessionField])
-	if err != nil {
-		return name, 0
+	parent, parentErr := strconv.Atoi(fields[parentField])
+	session, sessionErr := strconv.Atoi(fields[sessionField])
+
+	if parentErr == nil && sessionErr == nil {
+		read.parent, read.session = parent, session
 	}
 
-	return name, session
+	return read
 }
 
 // A single replaced executable or library is enough to recommend a restart.
