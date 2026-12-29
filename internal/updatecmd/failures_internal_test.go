@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -444,6 +445,49 @@ func TestABuildKilledOrHiddenByJobs(t *testing.T) {
 	}
 	if !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
+// A mirror with a bad file, which emerge downloaded again from the next one, gave its checksum to the next package
+// whose download failed.
+func TestADownloadIsNotToldByThePackageBefore(t *testing.T) {
+	t.Parallel()
+
+	const downloads = `!!! Fetched file: foo-1.2.tar.gz VERIFY FAILED!
+!!! Reason: Filesize does not match recorded size
+!!! Got:      162
+!!! Expected: 51234
+Refetching... File renamed to '/var/cache/distfiles/foo-1.2.tar.gz._checksum_failure_.x1'
+
+ * foo-1.2.tar.gz BLAKE2B SHA512 size ;-) ... [ ok ]
+%s dev-libs/bar-3::gentoo
+!!! Couldn't download 'bar-3.tar.gz'. Aborting.
+ * Fetch failed for 'dev-libs/bar-3', Log file:
+`
+
+	for _, next := range []string{">>> Emerging (2 of 2)", ">>> Fetching (2 of 2)"} {
+		log := filepath.Join(t.TempDir(), "command.log")
+
+		err := os.WriteFile(log, fmt.Appendf(nil, downloads, next), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found, err := readFailures(commandRecord{
+			label: emergeProgram, log: log, seconds: 0, status: 1, remote: false, step: "",
+		})
+		if err != nil || len(found) != 1 {
+			t.Fatalf("found %+v (%v)", found, err)
+		}
+
+		found[0].classify()
+
+		got := append([]string{found[0].head()}, found[0].details()...)
+		want := []string{"dev-libs/bar-3: download failed", "!!! Couldn't download 'bar-3.tar.gz'. Aborting."}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("after %q, told %q, want %q", next, got, want)
+		}
 	}
 }
 

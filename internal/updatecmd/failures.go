@@ -78,6 +78,9 @@ var (
 	warningLine = regexp.MustCompile(`: warning: |^ *\d* \| `)
 	// noiseLine is a line of a build tool that tells that a step failed, after the error itself.
 	noiseLine = regexp.MustCompile(`^(g?make(\[\d+\])?: \*{3}|ninja: build stopped|FAILED: )`)
+	// packageBegun is what emerge tells of each package that it begins to build, to merge from its binary package, or to
+	// download with --fetchonly.
+	packageBegun = regexp.MustCompile(`^>>> (?:Emerging(?: binary)?|Fetching) \(\d+ of \d+\) `)
 )
 
 // failure is a failure of emerge that the summary tells: a package, or emerge itself when it stopped before any
@@ -331,9 +334,9 @@ func (p *failureParser) read(line string) {
 	}
 
 	// What emerge told before it went on did not stop it, as the changes that --autounmask-continue makes, and what a
-	// package that it merged wrote is not of the next one.
-	if buildStarted.MatchString(line) {
-		p.stopped, p.recent = nil, nil
+	// package that it merged wrote, or a mirror with a bad file of its sources, is not of the next one.
+	if packageBegun.MatchString(line) {
+		p.stopped, p.recent, p.fetchLines = nil, nil, nil
 	}
 
 	p.brokenBuild(line)
