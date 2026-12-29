@@ -4,9 +4,9 @@ All notable changes to glus are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-29
 
-This will be the first published version. Until now, glus was installed from its repository.
+The first published version. Until now, glus was installed from its repository.
 
 - `glus doctor` tells what a system needs, and `glus update` maintains it unattended, with logs, a summary and
   notifications.
@@ -17,4 +17,4 @@ This will be the first published version. Until now, glus was installed from its
 - Gentoo is supported with Portage, and Debian and Ubuntu with apt.
 - Archives and `.deb` packages for amd64 and arm64.
 
-[Unreleased]: https://github.com/inode64/glus/commits/main
+[1.0.0]: https://github.com/inode64/glus/releases/tag/v1.0.0
