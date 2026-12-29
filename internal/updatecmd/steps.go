@@ -110,9 +110,11 @@ type job struct {
 	cutMount      *clientMount
 	unmountFailed []string
 	// oomKilled are the processes that the OOM killer killed during the builds.
-	oomKilled  []oomKill
-	elogOffset int64
-	active     int
+	oomKilled []oomKill
+	// retriedLogs are the logs of the commands that failed and ran again.
+	retriedLogs []string
+	elogOffset  int64
+	active      int
 	// oomRetried tells that a build ran again after the OOM killer killed its processes.
 	oomRetried  bool
 	clientsRead bool
@@ -598,7 +600,9 @@ func (j *job) retryable(status int) bool {
 	return !badInvocation.Match(atomWarning.ReplaceAll(content, nil))
 }
 
+// logRetry records in retries.log that the last command, which failed, runs again.
 func (j *job) logRetry(text string) {
+	j.retriedLogs = append(j.retriedLogs, j.run.currentLog())
 	j.run.appendLog("retries.log", text, "retry")
 }
 

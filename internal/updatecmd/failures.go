@@ -172,12 +172,12 @@ func (j *job) failureSummary() ([]string, []string) {
 
 // failures are those that the logs of the commands that failed tell, each package once, with the end of its build
 // log when the command ran on this host. A command whose step ended well, as a download that passed when retried,
-// tells none.
+// tells none, nor does one that ran again: what failed then too is told by the last time.
 func (j *job) failures() []failure {
 	var found []failure
 
-	for _, command := range j.run.commands {
-		if command.status == 0 || command.log == "" || j.stepPassed(command.step) {
+	for index, command := range j.run.commands {
+		if command.status == 0 || command.log == "" || j.stepPassed(command.step) || j.ranAgain(index) {
 			continue
 		}
 
@@ -199,6 +199,15 @@ func (j *job) failures() []failure {
 
 	// The run stopped the builds that glus queue left out.
 	return slices.DeleteFunc(found, func(item failure) bool { return slices.Contains(j.leftOut, item.pkg) })
+}
+
+// ranAgain tells whether the command of the run at index failed and ran again until it ended: a signal may have stopped
+// the run before.
+func (j *job) ranAgain(index int) bool {
+	commands := j.run.commands
+
+	return slices.Contains(j.retriedLogs, commands[index].log) && index+1 < len(commands) &&
+		commands[index+1].step == commands[index].step
 }
 
 // stepPassed tells whether the step of the plan with that index ended well.

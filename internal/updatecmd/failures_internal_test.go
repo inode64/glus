@@ -122,6 +122,43 @@ func TestADownloadThatPassedWhenRetriedIsNoFailure(t *testing.T) {
 	}
 }
 
+// The first attempt failed for a package that the second one downloaded, or built: the summary told that it failed.
+func TestAPackageThatPassedWhenRetriedIsNoFailure(t *testing.T) {
+	t.Parallel()
+
+	const recovered, broken = "dev-libs/recovered-1", "dev-libs/broken-2"
+
+	download := newFixture(t, "")
+	download.behave(t, emergeFn, `[ "$1" = -f ] || exit 0
+[ -e "$FAKES/first" ] || printf '%s\n' " * Fetch failed for '`+recovered+`'"
+: >"$FAKES/first"
+printf '%s\n' " * Fetch failed for '`+broken+`'"
+exit 1`)
+
+	build := oomFixture(t, parallelOption, true)
+	build.behave(t, emergeFn, `[ "$1" = -v ] || exit 0
+case " $* " in
+*" `+alone+` "*) ;;
+*)
+	printf 'nr_free_pages 1\noom_kill 5\n' >"$FAKES/root/proc/vmstat"
+	printf '%s\n' " * ERROR: `+recovered+`::gentoo failed (compile phase):" " *   emake failed"
+	;;
+esac
+printf '%s\n' " * ERROR: `+broken+`::gentoo failed (compile phase):" " *   emake failed"
+exit 1`)
+
+	for want, fix := range map[string]*fixture{
+		broken + ": download failed\n": download, broken + ": compile error\n": build,
+	} {
+		got := fix.run(t, noSync, noSec, colorOff, quietFlag, "--fetch-attempts", "2")
+		assertStatus(t, got, 1)
+
+		summary := fix.runFile(t, summaryTx)
+		assertContains(t, summary, "\nFailures (the logs of the commands tell the rest):\n  "+want)
+		assertLacks(t, summary, recovered)
+	}
+}
+
 func TestFailuresTellWhyEmergeStopped(t *testing.T) {
 	t.Parallel()
 

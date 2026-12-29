@@ -476,6 +476,8 @@ that stopped the build, a file collision, a read-only file system, a download
 that failed or whose checksum differs, and otherwise the phase: `compile error`,
 `test failure` and such.
 A package that emerge did not build because it needs one that failed is told so.
+Of a command that ran again, as a download or a build without packages in
+parallel, only the last time counts.
 When emerge stops before building anything, the summary tells why: a slot
 conflict, blocked or masked packages, a package without an ebuild, or without a
 binary package when emerge only installs those, unmet `REQUIRED_USE`,
