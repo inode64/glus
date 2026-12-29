@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"bufio"
 	"cmp"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -594,6 +595,11 @@ func (f *failure) readBuildLog() {
 
 // logTail is the end of the build log file, where it starts, and whether it could be read.
 func logTail(file *os.File) ([]byte, int64, bool) {
+	// FEATURES=compress-build-logs.
+	if strings.HasSuffix(file.Name(), ".gz") {
+		return unzippedTail(file)
+	}
+
 	info, err := file.Stat()
 	if err != nil {
 		return nil, 0, false
@@ -604,6 +610,35 @@ func logTail(file *os.File) ([]byte, int64, bool) {
 	content, err := io.ReadAll(io.NewSectionReader(file, start, info.Size()-start))
 
 	return content, start, err == nil
+}
+
+// unzippedTail is logTail of a compressed log, of which it reads what it can: a build that was killed may have left it
+// without its end.
+func unzippedTail(file io.Reader) ([]byte, int64, bool) {
+	reader, err := gzip.NewReader(file)
+	if err != nil {
+		return nil, 0, false
+	}
+
+	var (
+		content []byte
+		start   int64
+	)
+
+	chunk := make([]byte, buildLogTail)
+
+	for err == nil {
+		var size int
+
+		size, err = io.ReadFull(reader, chunk)
+		content = append(content, chunk[:size]...)
+
+		if over := len(content) - buildLogTail; over > 0 {
+			content, start = slices.Delete(content, 0, over), start+int64(over)
+		}
+	}
+
+	return content, start, len(content) > 0
 }
 
 // classify sets the cause of the failure, unless the output of emerge told it: the disk, the memory, the sandbox

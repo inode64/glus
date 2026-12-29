@@ -1,6 +1,8 @@
 package updatecmd
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -346,6 +348,45 @@ func TestABuildKilledOrHiddenByJobs(t *testing.T) {
 	}
 	if !slices.Equal(told, want) {
 		t.Errorf("told %q, want %q", told, want)
+	}
+}
+
+// With FEATURES=compress-build-logs, the bytes of the compressed log took the place of the lines that emerge showed.
+func TestACompressedBuildLogTellsItsErrors(t *testing.T) {
+	t.Parallel()
+
+	const broken = "foo.c:12:5: error: expected ';'"
+
+	for lines, whole := range map[int]bool{0: true, 1: false, buildLogTail: true} {
+		var packed bytes.Buffer
+
+		writer := gzip.NewWriter(&packed)
+
+		_, err := writer.Write([]byte(strings.Repeat("x\n", lines) + broken + "\n"))
+		if err == nil {
+			err = writer.Flush()
+		}
+
+		if whole {
+			err = errors.Join(err, writer.Close())
+		}
+
+		log := filepath.Join(t.TempDir(), "dev-libs:foo-1:20261229-083511.log.gz")
+
+		err = errors.Join(err, os.WriteFile(log, packed.Bytes(), 0o600))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		item := failure{
+			pkg: "dev-libs/foo-1", program: "", phase: "compile", cause: "", log: log, lines: nil,
+			context: []string{"shown: error: by emerge"},
+		}
+		item.readBuildLog()
+
+		if got, want := item.details(), []string{broken, "Build log: " + log}; !slices.Equal(got, want) {
+			t.Errorf("after %d lines: told %q, want %q", lines, got, want)
+		}
 	}
 }
 
