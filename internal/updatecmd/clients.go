@@ -25,8 +25,8 @@ type clientResult int
 const (
 	clientUpdated clientResult = iota
 	clientFailed
-	// clientBroken is a client where glus revdep finds broken libraries: the clients after it would get the
-	// same packages.
+	// clientBroken is a client that glus revdep does not find consistent, or cannot check, as one that no longer answers:
+	// the clients after it would get the same packages.
 	clientBroken
 )
 
@@ -83,7 +83,7 @@ func (j *job) updateClients() int {
 	j.run.error("Clients with errors: " + strings.Join(failed, " "))
 
 	if len(left) > 0 {
-		j.run.error("Not updated, as glus revdep found broken libraries: " + strings.Join(left, " "))
+		j.run.error("Not updated, as glus revdep did not find the client before consistent: " + strings.Join(left, " "))
 	}
 
 	return refused
@@ -140,7 +140,7 @@ func (j *job) updateClient(host machine, slot string) clientResult {
 
 	switch {
 	case !sound:
-		j.run.error(host.destination + ": glus revdep finds broken libraries")
+		j.run.error(host.destination + ": glus revdep does not find it consistent")
 
 		return clientBroken
 	case failed:

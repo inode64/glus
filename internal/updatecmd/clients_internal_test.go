@@ -343,26 +343,30 @@ esac`)
 func TestABrokenClientStopsTheOthers(t *testing.T) {
 	t.Parallel()
 
-	fix := clientsFixture(t, clientsCommand, twoClients)
-	fix.write(t, "client.sh", `[ "$dest $*" != "`+vm1+` `+revdepCheck+`" ] || { echo 'Broken files'; exit 1; }`)
+	// Broken libraries, a client without glus, and one whose connection is lost, which glus told as broken libraries.
+	for _, status := range []string{"1", "127", "255"} {
+		fix := clientsFixture(t, clientsCommand, twoClients)
+		fix.write(t, "client.sh", `[ "$dest $*" != "`+vm1+` `+revdepCheck+`" ] || exit `+status)
 
-	got := fix.run(t, colorOff, quietFlag)
-	assertStatus(t, got, refused)
-	assertContains(t, got.stderr, vm1+": glus revdep finds broken libraries",
-		"Not updated, as glus revdep found broken libraries: "+vm2)
+		got := fix.run(t, colorOff, quietFlag)
+		assertStatus(t, got, refused)
+		assertContains(t, got.stderr, vm1+": glus revdep does not find it consistent",
+			"Not updated, as glus revdep did not find the client before consistent: "+vm2)
+		assertLacks(t, got.stderr, "broken libraries")
 
-	if remote(t, fix, vm2) != nil {
-		t.Errorf("updated %s", vm2)
+		if remote(t, fix, vm2) != nil {
+			t.Errorf("updated %s", vm2)
+		}
+
+		// The mail and Healthchecks get only the summary, whose commands are all of ssh.
+		runs, err := filepath.Glob(filepath.Join(fix.dir, "logs", "clients-*", summaryTx))
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("summaries %q (%v)", runs, err)
+		}
+
+		assertContains(t, fix.read(t, strings.TrimPrefix(runs[0], fix.dir+"/")), "\nClients with errors: "+vm1+"\n"+
+			"Clients not updated, as glus revdep did not find the one before them consistent: "+vm2+"\n")
 	}
-
-	// The mail and Healthchecks get only the summary, whose commands are all of ssh.
-	runs, err := filepath.Glob(filepath.Join(fix.dir, "logs", "clients-*", summaryTx))
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("summaries %q (%v)", runs, err)
-	}
-
-	assertContains(t, fix.read(t, strings.TrimPrefix(runs[0], fix.dir+"/")), "\nClients with errors: "+vm1+"\n"+
-		"Clients not updated, as glus revdep did not find the one before them consistent: "+vm2+"\n")
 }
 
 func TestAFailedClientDoesNotStopTheOthers(t *testing.T) {
