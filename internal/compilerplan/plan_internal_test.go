@@ -451,6 +451,7 @@ func TestCompilerPlanFollowsTheRecordedDependencies(t *testing.T) {
 
 	const (
 		top, lib = "app-misc/top", "app-misc/lib"
+		slots    = "app-misc/slots"
 		rdepend  = "RDEPEND"
 		md5      = "_md5_"
 	)
@@ -465,13 +466,18 @@ func TestCompilerPlanFollowsTheRecordedDependencies(t *testing.T) {
 			top + "-2": {keywordsVar: stable, md5: portagetest.StaleDigest},
 		},
 		"damaged dependencies in the ebuild": {top + "-1": {keywordsVar: stable, rdepend: "|| ( " + lib}},
+		"stale version of a dependency with two slots": {
+			slots + "-3": {keywordsVar: stable, "SLOT": "3", md5: portagetest.StaleDigest},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			tree := portagetest.New(t)
-			tree.Installed(top+"-1", "0", map[string]string{rdepend: lib + " app-misc/missing"})
+			tree.Installed(top+"-1", "0", map[string]string{rdepend: lib + " " + slots + " app-misc/missing"})
 			tree.Installed(lib+"-1", "0", nil)
+			tree.Installed(slots+"-1", "1", nil)
+			tree.Installed(slots+"-2", "2", nil)
 
 			for ebuild, vars := range ebuilds {
 				tree.Ebuild(portagetest.Main, ebuild, vars)
@@ -486,8 +492,9 @@ func TestCompilerPlanFollowsTheRecordedDependencies(t *testing.T) {
 			}
 
 			_, err = plan.Targets()
-			if err != nil || len(plan.Records) != 2 {
-				t.Fatalf("%d packages, %v: %q; want %s and %s", len(plan.Records), err, plan.Problems, top, lib)
+			if err != nil || len(plan.Records) != 3 {
+				t.Fatalf("%d packages, %v: %q; want %s, %s and one slot of %s", len(plan.Records), err, plan.Problems,
+					top, lib, slots)
 			}
 		})
 	}

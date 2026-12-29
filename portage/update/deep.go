@@ -71,7 +71,7 @@ func (c *Checker) addDependencies(ctx context.Context, targets []target, opts Op
 		trees := c.dependencyTrees(item.pkg, opts.WithBdeps, dynamic)
 		targets = append(targets, c.missing(item, trees, opts)...)
 
-		for _, found := range c.dependencies(trees) {
+		for _, found := range c.dependencies(trees, opts.recorded) {
 			name := found.pkg.CPV.String()
 			if first(name) {
 				queue = append(queue, visit{dep: &found.dep, pkg: found.pkg})
@@ -291,11 +291,11 @@ func bind(node atom.Node, bindings []string) atom.Node {
 }
 
 // dependencies are the installed packages that satisfy trees, the dependencies of a package.
-func (c *Checker) dependencies(trees []atom.Node) []dependency {
+func (c *Checker) dependencies(trees []atom.Node, recorded bool) []dependency {
 	found := make([]dependency, 0, len(trees))
 
 	for _, tree := range trees {
-		matched, _ := c.satisfying(tree)
+		matched, _ := c.satisfying(tree, recorded)
 		found = append(found, matched...)
 	}
 
@@ -349,7 +349,7 @@ func (c *Checker) unsatisfied(node atom.Node) []atom.Dep {
 		return nil
 	}
 
-	if _, satisfied := c.matchLeaf(node.Leaf); satisfied {
+	if _, satisfied := c.matchLeaf(node.Leaf, false); satisfied {
 		return nil
 	}
 
@@ -378,16 +378,16 @@ func parseLeaf(text string) (atom.Dep, error) {
 // A partial all-of group still has installed dependencies to follow, but cannot win an any-of choice. Without a member
 // that wins it, as when the ebuild adds to all of them a package that is not installed, emerge chooses by what else it
 // installs, and needs in any case the installed packages that every member asks for.
-func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
+func (c *Checker) satisfying(node atom.Node, recorded bool) ([]dependency, bool) {
 	if node.Leaf != "" {
-		return c.matchLeaf(node.Leaf)
+		return c.matchLeaf(node.Leaf, recorded)
 	}
 
 	if node.AnyOf {
 		var common []dependency
 
 		for index, child := range node.Children {
-			matched, satisfied := c.satisfying(child)
+			matched, satisfied := c.satisfying(child, recorded)
 			if satisfied {
 				return matched, true
 			}
@@ -411,7 +411,7 @@ func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
 	complete := true
 
 	for _, child := range node.Children {
-		matched, satisfied := c.satisfying(child)
+		matched, satisfied := c.satisfying(child, recorded)
 		found = append(found, matched...)
 		complete = complete && satisfied
 	}
@@ -420,8 +420,9 @@ func (c *Checker) satisfying(node atom.Node) ([]dependency, bool) {
 }
 
 // A blocker pulls in no package, and rules no alternative out: the dep_zapdeps of Portage leaves the blockers out of
-// its choice. An atom that package.provided satisfies pulls in none either.
-func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
+// its choice. An atom that package.provided satisfies pulls in none either. With recorded the highest of the installed
+// versions that match is taken, as the choice of emerge depends on the ebuilds.
+func (c *Checker) matchLeaf(text string, recorded bool) ([]dependency, bool) {
 	dep, err := parseLeaf(text)
 	if err != nil {
 		return nil, false
@@ -444,7 +445,7 @@ func (c *Checker) matchLeaf(text string) ([]dependency, bool) {
 	}
 
 	for _, pkg := range highest(matched) {
-		if c.held[pkg.CPV.String()] && !c.newer(pkg, &dep) {
+		if recorded || (c.held[pkg.CPV.String()] && !c.newer(pkg, &dep)) {
 			return []dependency{{pkg: pkg, dep: dep, held: true}}, true
 		}
 	}
