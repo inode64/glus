@@ -1040,6 +1040,28 @@ func TestScanKeepsEveryKernelWithAnImageThatTellsNoRelease(t *testing.T) {
 	}
 }
 
+// Trigger: a kernel copied to /boot by hand under a shorter name than its release, as kernel-6.6.2 for 6.6.2-gentoo, or
+// without the hyphen: the modules of a kernel that boots, other than the running one, read as lost.
+func TestScanKeepsEveryKernelWithAnImageThatTellsPartOfItsRelease(t *testing.T) {
+	t.Parallel()
+
+	const modules = "dir /usr/lib/modules/6.6.2-gentoo"
+
+	for image, kept := range map[string]bool{
+		"kernel-6.6.2": true, "vmlinuz-6.6.2.old": true, "bzImage-6.6": true, "kernel6.6.2-gentoo": true,
+		"kernel-6.6.23": false, "kernel-6.6.2-gentoo": true, "kernel-5.4": false,
+	} {
+		tree := newFixture(t)
+		vdbtest.File(t, tree.root.Dir(), "/usr/lib/modules/6.6.2-gentoo/modules.dep", "")
+		vdbtest.File(t, tree.root.Dir(), "/boot/"+image, "")
+
+		events, _ := scan(t, tree.config(t), "/usr/lib/modules")
+		if slices.Contains(events.lost, modules) == kept {
+			t.Errorf("/boot/%s: lost %q; want the modules of 6.6.2-gentoo kept: %t", image, events.lost, kept)
+		}
+	}
+}
+
 // Trigger: a file system that fstab mounts at boot is not mounted, as the disk of a nofail entry that is missing, or
 // any of the tree of --root: its mount point, an empty directory that no package records, read as lost.
 func TestScanKeepsTheMountPointsThatFstabMountsAtBoot(t *testing.T) {

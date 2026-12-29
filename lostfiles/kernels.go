@@ -28,8 +28,8 @@ const (
 var (
 	// imageName matches the name of an image in /boot, with a release or without one.
 	imageName = regexp.MustCompile(`^(vmlinuz|vmlinux|kernel|bzImage)\w*([.-].*)?$`)
-	// versionNumbers are the first two numbers of the release of a kernel.
-	versionNumbers = regexp.MustCompile(`\d\.\d`)
+	// versionNumbers are the numbers that the release of a kernel starts with, two at least.
+	versionNumbers = regexp.MustCompile(`\d+(\.\d+)+`)
 )
 
 // noteKernels prunes the modules and the build trees of the kernels the system can boot: the running one and
@@ -133,7 +133,7 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 		return nil, false
 	}
 
-	images, told := s.namedImages()
+	images, told := s.namedImages(releases)
 	if !told {
 		return nil, false
 	}
@@ -164,9 +164,9 @@ func (s *Scanner) bootImages(releases []fs.DirEntry) ([]string, bool) {
 }
 
 // namedImages lists the kernel images in /boot, and tells whether it could be read and the name of each tells its
-// release. The vmlinuz that "make install" writes without installkernel, or a bzImage copied by hand, boots any of
-// them.
-func (s *Scanner) namedImages() ([]string, bool) {
+// release, as tellsRelease does with releases. The vmlinuz that "make install" writes without installkernel, or a
+// bzImage copied by hand, boots any of them.
+func (s *Scanner) namedImages(releases []fs.DirEntry) ([]string, bool) {
 	files, err := s.cfg.Root.ReadDir(bootfiles.Dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, false
@@ -175,7 +175,7 @@ func (s *Scanner) namedImages() ([]string, bool) {
 	var images []string
 
 	for _, file := range files {
-		if file.Type().IsRegular() && imageName.MatchString(file.Name()) && !versionNumbers.MatchString(file.Name()) {
+		if file.Type().IsRegular() && imageName.MatchString(file.Name()) && !tellsRelease(file.Name(), releases) {
 			return nil, false
 		}
 
@@ -185,6 +185,23 @@ func (s *Scanner) namedImages() ([]string, bool) {
 	}
 
 	return images, true
+}
+
+// tellsRelease tells whether the name of an image tells the release of its kernel: it ends with one of releases, or
+// holds the numbers of none. A kernel-6.6.13 copied by hand may boot 6.6.13-gentoo.
+func tellsRelease(image string, releases []fs.DirEntry) bool {
+	numbers := versionNumbers.FindString(image)
+	if numbers == "" {
+		return false
+	}
+
+	return slices.ContainsFunc(releases, func(release fs.DirEntry) bool {
+		return bootable([]string{image}, release.Name())
+	}) || !slices.ContainsFunc(releases, func(release fs.DirEntry) bool {
+		rest, found := strings.CutPrefix(release.Name(), numbers)
+
+		return found && strings.TrimLeft(rest, "0123456789") == rest
+	})
 }
 
 // unread tells whether dir lies on a file system that is not there to read: one that a scan would not enter, as an

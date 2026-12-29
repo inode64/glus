@@ -210,7 +210,8 @@ These hide paths that are expected but that no rule could describe in general.
   trees they were built from, are not reported. When `/boot` cannot be read,
   as when it is in fstab and not mounted, or holds an image whose name tells no
   release, such as the `vmlinuz` of a `make install` without `installkernel`,
-  none of the kernels is reported. The entries of the boot loader and the unified kernel images, in
+  or only the numbers of one, as a `kernel-6.6.13` that may boot
+  `6.6.13-gentoo`, none of the kernels is reported. The entries of the boot loader and the unified kernel images, in
   `loader/entries` under `/boot`, `/efi` or `/boot/efi`, or in `EFI/Linux` under
   these or `/boot/EFI`, count as images when their names end with the release,
   as those of `kernel-install` do, and so do the kernels that the firmware boots
