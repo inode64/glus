@@ -40,7 +40,7 @@ func (a *audit) homes() finding {
 
 	var problems []string
 
-	unread := 0
+	unread, unsure := 0, false
 
 	for _, user := range a.accounts.list {
 		if removed(user) {
@@ -48,7 +48,12 @@ func (a *audit) homes() finding {
 		}
 
 		problem, err := a.homeProblem(user)
-		if err != nil {
+
+		switch {
+		case err == nil:
+		case errors.Is(err, a.accounts.shadowErr):
+			unsure = true
+		default:
 			unread++
 		}
 
@@ -59,6 +64,10 @@ func (a *audit) homes() finding {
 
 	result := tally(name, "every account that logs in has its home, and no one else can write any home", "account",
 		"accounts", "", problems)
+	if unsure {
+		result = incomplete(result, "the passwords of the system accounts without a home could not be read")
+	}
+
 	if unread > 0 {
 		return incomplete(result, cli.Plural(unread, "home", "homes")+" could not be read")
 	}
@@ -67,7 +76,8 @@ func (a *audit) homes() finding {
 }
 
 // homeProblem tells what is wrong with the home of user, or is empty. A home that cannot be read, as one below a
-// directory that only its owner enters is for a user, or one on a server that is gone, is an error.
+// directory that only its owner enters is for a user, or one on a server that is gone, is an error, and so is the
+// password of a system account without its home.
 func (a *audit) homeProblem(user account) (string, error) {
 	if user.home == "" {
 		if loginShell(user.shell) {
@@ -83,11 +93,7 @@ func (a *audit) homeProblem(user account) (string, error) {
 			return "", err
 		}
 
-		if loginShell(user.shell) && !a.lockedService(user) {
-			return "its home " + user.home + " does not exist", nil
-		}
-
-		return "", nil
+		return a.missingHome(user)
 	}
 
 	return a.homeMisfit(user, info), nil
@@ -117,12 +123,26 @@ func (a *audit) homeMisfit(user account, info fs.FileInfo) string {
 	return ""
 }
 
-// lockedService tells whether user is a system account with a locked password: without a home, which would hold its
-// keys, nothing logs in as it. pcpqa has a shell and a home that only the tests of its package create.
-func (a *audit) lockedService(user account) bool {
-	password, known := a.accounts.password(user)
+// missingHome tells that user logs in without its home, which does not exist, or is empty. Nothing logs in as a system
+// account with a locked password then, for the home would hold its keys: pcpqa has a shell, and a home that only the
+// tests of its package create.
+func (a *audit) missingHome(user account) (string, error) {
+	if !loginShell(user.shell) {
+		return "", nil
+	}
 
-	return user.uid < a.accounts.uidMin && known && !unlocked(password)
+	if user.uid < a.accounts.uidMin {
+		password, known := a.accounts.password(user)
+
+		switch {
+		case !known:
+			return "", a.accounts.shadowErr
+		case !unlocked(password):
+			return "", nil
+		}
+	}
+
+	return "its home " + user.home + " does not exist", nil
 }
 
 // sharesRoot tells whether user is a system account whose home is that of root, as Gentoo sets that of operator:

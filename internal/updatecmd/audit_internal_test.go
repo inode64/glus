@@ -1000,6 +1000,28 @@ func TestLoginShellsAreUnknownWithoutShadow(t *testing.T) {
 	)
 }
 
+// Only root reads shadow, which tells that nothing logs in as a system account without its home: homes told a user that
+// the account needed attention.
+func TestAMissingHomeOfAServiceIsUnknownWithoutShadow(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file(passwdFile,
+		strings.Replace(auditPasswd, "/var/lib/svc:/sbin/nologin", "/var/lib/gone:/bin/bash", 1), 0o644)
+
+	got := fix.audit(t, "--quick")
+	assertContains(t, got.stdout, "\n  ok         homes: ")
+
+	err := os.Remove(filepath.Join(tree.dir, shadowFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = fix.audit(t, "--quick")
+	assertContains(t, got.stdout, "\n  unknown    homes: every account that logs in has its home, and no one else can "+
+		"write any home, but the passwords of the system accounts without a home could not be read; run it as root\n")
+}
+
 // The home of an account lies below a directory that only its owner enters, or on a server that is gone: homes told
 // that it does not exist.
 func TestAHomeThatCannotBeReadIsNoMissingHome(t *testing.T) {
