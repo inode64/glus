@@ -48,6 +48,9 @@ type Kernel struct {
 	// Sources is the source tree it was built from, within /usr/src, or empty: the tree that the build link of its
 	// modules leads to, or one whose build records its release.
 	Sources string
+	// Origin is the source tree within /usr/src that Sources, a directory where it was built with O=, takes its files
+	// from, or empty: its external modules build against both.
+	Origin string
 	// Boot are the files of /boot named after the release: its image, System.map, config and initramfs, and the
 	// .old copies that make install keeps of them, or the -old.efi one that installkernel keeps.
 	Boot []string
@@ -84,7 +87,7 @@ func Find(root *fsroot.Root) ([]Kernel, error) {
 	kernel := func(release string) *Kernel {
 		if found[release] == nil {
 			found[release] = &Kernel{
-				Release: release, Modules: "", Sources: "", Boot: nil, Links: nil, Selected: false,
+				Release: release, Modules: "", Sources: "", Origin: "", Boot: nil, Links: nil, Selected: false,
 			}
 		}
 
@@ -285,8 +288,18 @@ func readModules(root *fsroot.Root, kernel func(string) *Kernel) error {
 		owner.Modules = path.Join(dir, entry.Name())
 
 		tree, err := root.Realpath(path.Join(owner.Modules, "build"))
-		if err == nil && tree != sources && fsroot.Within(tree, sources) {
+		if err != nil {
+			continue
+		}
+
+		if tree != sources && fsroot.Within(tree, sources) {
 			owner.Sources = tree
+		}
+
+		// kbuild links the sources there from the directory of a build with O=, which may lie elsewhere.
+		origin, err := root.Realpath(path.Join(tree, "source"))
+		if err == nil && origin != sources && fsroot.Within(origin, sources) {
+			owner.Origin = origin
 		}
 	}
 

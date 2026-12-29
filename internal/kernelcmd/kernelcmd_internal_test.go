@@ -304,6 +304,25 @@ func TestCleanKeepsTheSourcesOfAKeptKernel(t *testing.T) {
 	}
 }
 
+// The directory of a build with O= takes the sources from the tree that its source link leads to, which may have built
+// an older kernel in place before.
+func TestCleanKeepsTheTreeOfABuildElsewhere(t *testing.T) {
+	t.Parallel()
+
+	for _, output := range []string{"/usr/src/build", "/var/build/linux"} {
+		dir := newSystem(t)
+		vdbtest.File(t, dir, output+"/Makefile", "include "+sources+"/Makefile\n")
+		vdbtest.Link(t, dir, output+"/source", sources)
+		vdbtest.Link(t, dir, modules+running+"/build", output)
+
+		got := runKernel(t, dir, "clean")
+		if got.status != cli.ExitOK || !exists(t, dir, sources+"/Makefile") || exists(t, dir, modules+removed) ||
+			!strings.Contains(got.stdout, "  "+sources+" (5), which "+running+" uses as well: left\n") {
+			t.Errorf("%s: status %d, stderr %q, stdout:\n%s", output, got.status, got.stderr, got.stdout)
+		}
+	}
+}
+
 // Kernels that go may share a source tree, or have been built with O= in that of another: its room frees once.
 func TestCleanCountsATreeOfSeveralKernelsOnce(t *testing.T) {
 	t.Parallel()

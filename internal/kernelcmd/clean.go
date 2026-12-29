@@ -37,7 +37,9 @@ type kernelPlan struct {
 	reasons []string
 	// modulesOwner is the package whose files its modules hold, which keeps it whole.
 	modulesOwner string
-	paths        []kernelPath
+	// origin is the source tree that the directory where it was built with O= needs, or empty.
+	origin string
+	paths  []kernelPath
 }
 
 // plan tells what clean does with each kernel, the newest first.
@@ -48,7 +50,7 @@ func (s *system) plan(keep int) []kernelPlan {
 	for position, item := range s.kernels {
 		plan := kernelPlan{
 			release: item.Release, reasons: s.reasons(item, s.newReason(position, newest, keep)), modulesOwner: "",
-			paths: s.kernelPaths(item),
+			origin: item.Origin, paths: s.kernelPaths(item),
 		}
 
 		if item.Modules != "" {
@@ -83,11 +85,12 @@ func decide(plans []kernelPlan) {
 }
 
 // user is the newest of the kernels of plans that clean keeps whole and that use name or a path below it, as the
-// directory of a build with O= in its source tree, or empty.
+// directory of a build with O= in its source tree, or whose build with O= took its files from there, or empty.
 func user(plans []kernelPlan, name string) string {
 	for _, plan := range plans {
 		uses := func(item kernelPath) bool { return fsroot.Within(item.name, name) }
-		if plan.whole() && slices.ContainsFunc(plan.paths, uses) {
+		if plan.whole() && (slices.ContainsFunc(plan.paths, uses) ||
+			plan.origin != "" && fsroot.Within(plan.origin, name)) {
 			return plan.release
 		}
 	}
