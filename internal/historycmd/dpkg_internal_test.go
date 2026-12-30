@@ -101,7 +101,9 @@ func TestHistoryOnDebianRefusesWhatDpkgDoesNotLog(t *testing.T) {
 
 	dir := debianSystem(t)
 
-	for _, args := range [][]string{{"--average"}, {"--running"}, {"--predict", "nano"}, {"--autoclean"}, {"nano["}} {
+	for _, args := range [][]string{
+		{timesFlag}, {"--average"}, {"--running"}, {"--predict", "nano"}, {"--autoclean"}, {"nano["},
+	} {
 		status, _, stderr := runAt(t, append([]string{rootFlag, dir}, args...)...)
 		if status != cli.ExitUsage || !strings.Contains(stderr, "usage: glus history") {
 			t.Errorf("history %q = %d, stderr %q", args, status, stderr)

@@ -10,7 +10,7 @@ glus history --last                # what the last emerge run did
 glus history --limit 20 --reverse  # the 20 most recently completed operations
 glus history --limit 20 --reverse gcc # the last 20 operations for gcc
 glus history --since 3d            # what the last three days did
-glus history -t --date "3 days ago" # genlop-style date and timing options
+glus history -t --date "3 days ago" # with readable times, and the build time in all
 glus history --date 2026-12-01 --date 2026-12-09
 glus history -c                    # current builds; also accepts -ct and -tc
 glus history gcc dev-lang/rust     # every merge and unmerge of these packages
@@ -60,7 +60,7 @@ usage error.
 | `--since WHEN` | Only what began at `WHEN` or later. |
 | `--until WHEN` | Only what began before `WHEN`. |
 | `--date WHEN` | Start date; repeat once for the end date, which defaults to `now`. |
-| `-t` | Include elapsed seconds, already shown by default. |
+| `-t`, `--time` | Tell [how long the builds took](#build-times), as `1h2m3s` instead of in seconds, and in all. |
 | `--last` | Only what the last emerge run that merged or unmerged packages did. |
 | `--limit N` | Show at most `N` actions after filtering and ordering; `0` (the default) means no limit. |
 | `--reverse` | Reverse completion order, showing the most recently completed actions first. |
@@ -72,7 +72,8 @@ usage error.
 
 `--average`, `--running` and `--predict` go one at a time. `--since`, `--until`,
 `--date` and `--last` also choose the merges that `--running` and `--predict` go
-by. `-ct` and `-tc` are accepted as `-c -t`.
+by. `-ct` and `-tc` are accepted as `-c -t`. `--average` and `--predict` tell
+readable times without `-t`.
 
 `--limit` and `--reverse` apply to completed actions, in text and JSON output.
 Date, package and `--last` filters are applied first, then `--reverse`, then
@@ -110,6 +111,25 @@ many `seconds` it took, and whether it merged a `binary` package:
 With `--average` and `--json`, `packages` holds each package with its number of
 `merges`, its `average_seconds`, the `last_seconds` and when the last merge
 began, `last_started`.
+
+## Build times
+
+With `-t`, or `--time`, each line tells its time as a duration, `binary` before
+that of a binary package, which built nothing. A last line, on standard error,
+adds up the builds told, without binary packages and removals:
+
+```text
+$ glus history -t --last
+Wed Dec  9 09:43:04 2026 (1/3) 1h12m5s dev-lang/rust 1.98.0 -> 1.99.1
+Wed Dec  9 10:55:09 2026 (2/3) binary 14s app-editors/vim 9.2.1342 -> 9.2.1616
+Wed Dec  9 10:55:23 2026 (3/3) 40s app-misc/screen 4.9.1 -> 4.9.1-r2
+glus history: build time: 1h12m45s
+```
+
+The total is that of the builds one after another: with `--jobs`, they took
+less. The time of a build is that of the whole merge, as without `-t`. `--json`
+holds the `seconds` and `binary` of each action with or without the option, and
+no total.
 
 ## How long is left, and how long it would take
 
@@ -214,8 +234,8 @@ Thu Nov 16 22:13:21 2023 nano 8.4-1 -> remove
   upgrade, to unpack and configure the packages in turns: a pause of more than
   five minutes in the log begins a run, so those runs make one.
 * dpkg logs no durations nor batches, and replaces a version in one action:
-  `--average`, `--running`, `--predict` and `--autoclean` are only for Gentoo.
-  `--json` gives `action` (`install`, `upgrade`, `remove` or `purge`),
+  `--time`, `--average`, `--running`, `--predict` and `--autoclean` are only for
+  Gentoo. `--json` gives `action` (`install`, `upgrade`, `remove` or `purge`),
   `package`, `architecture`, `previous`, `version` and `started`.
 
 ## Exit status

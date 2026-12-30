@@ -16,8 +16,8 @@ import (
 )
 
 // errOnDebian refuses what dpkg.log cannot tell.
-var errOnDebian = errors.New("--average, --running, --predict and --autoclean are only for Gentoo: dpkg.log tells " +
-	"neither how long an action took nor what dpkg does now, and an upgrade replaces its version in one action")
+var errOnDebian = errors.New("--time, --average, --running, --predict and --autoclean are only for Gentoo: dpkg.log " +
+	"tells neither how long an action took nor what dpkg does now, and an upgrade replaces its version in one action")
 
 type dpkgReport struct {
 	Action       string `json:"action"`
@@ -147,7 +147,7 @@ func dpkgReports(actions []dpkglog.Action, location *time.Location) []dpkgReport
 
 // checkDpkg checks the options and package patterns before reading dpkg.log.
 func checkDpkg(opts options) error {
-	if opts.average || opts.running || opts.predict || opts.autoclean {
+	if opts.times || opts.average || opts.running || opts.predict || opts.autoclean {
 		return errOnDebian
 	}
 

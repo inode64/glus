@@ -239,10 +239,12 @@ func TestCurrentAliases(t *testing.T) {
 	t.Parallel()
 
 	dir, proc := buildsTree(t), fakeProc(t)
-	for _, flag := range []string{"-c", "-ct", "-tc"} {
+	timed := strings.Replace(runningGCC, " 6500 ", " 1h48m20s ", 1)
+
+	for flag, want := range map[string]string{"-c": runningGCC, "-ct": timed, "-tc": timed} {
 		status, stdout, stderr := runOn(t, builds(t, "", proc, true), rootFlag, dir, flag, "gcc")
-		if status != cli.ExitOK || stdout != runningGCC || stderr != "" {
-			t.Errorf("history %s = %d, stdout %q, stderr %q", flag, status, stdout, stderr)
+		if status != cli.ExitOK || stdout != want || stderr != "" {
+			t.Errorf("history %s = %d, stdout %q, stderr %q; want %q", flag, status, stdout, stderr, want)
 		}
 	}
 }

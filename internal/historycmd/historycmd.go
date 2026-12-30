@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,7 +57,8 @@ Options:
   --reverse       show actions in reverse completion order, newest first
   --autoclean     also the unmerges of the versions that merges replaced
   --average       for each package, how many times it merged, how long it took on average and the last time
-  -t              include elapsed seconds (already shown by default)
+  -t, --time      tell how long each took as 1h2m3s instead of in seconds, "binary" before the time of a binary
+                  package, and how long all the builds took, one after another
   -c, --running   what emerge is merging and unmerging now; -ct and -tc also work
   --predict       how long merging PACKAGE would take
   --json          write one JSON object
@@ -69,9 +71,9 @@ On Debian and Ubuntu, it tells what dpkg installed, upgraded, removed and purged
 that logrotate keeps beside it, or from --log alone, one line per package in the order dpkg began them:
 date package previous-version -> version
 Removals end in "version -> remove" or "version -> purge". PACKAGE holds the wildcards of the shell and may end in
-:ARCH, as dpkg-query takes it. dpkg.log tells no durations, so --average, --running, --predict and --autoclean are
-only for Gentoo. --last takes the last run, and the runs of dpkg less than five minutes apart, as apt starts them
-for one upgrade, make one.
+:ARCH, as dpkg-query takes it. dpkg.log tells no durations, so --time, --average, --running, --predict and
+--autoclean are only for Gentoo. --last takes the last run, and the runs of dpkg less than five minutes apart, as apt
+starts them for one upgrade, make one.
 
 Exit status: 0 success, 1 a PACKAGE that nothing merged or unmerged matches, that is not merging with --running,
 or with no merge to go by with --predict, 2 usage errors or a log that cannot be read, 3 incomplete: the output
@@ -109,6 +111,8 @@ type options struct {
 	average   bool
 	running   bool
 	predict   bool
+	// times tells how long each action took as a duration, and how long the builds took in all.
+	times bool
 	// pretend reads the packages that emerge --pretend lists from the standard input.
 	pretend bool
 	asJSON  bool
@@ -223,8 +227,12 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 			func() string { return describeAverages(found) }, messages, status)
 	}
 
+	if opts.times && !opts.asJSON {
+		messages += buildTotal(actions)
+	}
+
 	return answer(stdout, stderr, opts.asJSON, map[string][]actionReport{"actions": reports(actions, location)},
-		func() string { return describe(actions, location) }, messages, status)
+		func() string { return describe(actions, opts, location) }, messages, status)
 }
 
 // answer writes value as JSON with asJSON, or else the text that words returns, and then notes on standard error.
@@ -267,24 +275,29 @@ func unmatchedNotes(names []string, unmatched []int, what string) (string, int) 
 }
 
 func parse(args []string, now time.Time) (options, error) {
+	var (
+		opts         options
+		since, until string
+		dates        []string
+		// runningTimes is of the short forms of both options together, as genlop takes them.
+		runningTimes bool
+	)
+
 	flags := cli.Flags(command)
-	root := flags.String("root", "/", "")
-	log := flags.String("log", "", "")
-	since := flags.String("since", "", "")
-	until := flags.String("until", "", "")
-	last := flags.Bool("last", false, "")
-	limit := flags.Int("limit", 0, "")
-	reverse := flags.Bool("reverse", false, "")
-	autoclean := flags.Bool("autoclean", false, "")
-	average := flags.Bool("average", false, "")
-	running := flags.Bool("running", false, "")
-	cli.BoolFlag(flags, running, "c", "ct", "tc")
-	flags.Bool("t", false, "")
-	predict := flags.Bool("predict", false, "")
-	asJSON := flags.Bool("json", false, "")
-
-	var dates []string
-
+	flags.StringVar(&opts.root, "root", "/", "")
+	flags.StringVar(&opts.log, "log", "", "")
+	flags.StringVar(&since, "since", "", "")
+	flags.StringVar(&until, "until", "", "")
+	flags.BoolVar(&opts.last, "last", false, "")
+	flags.IntVar(&opts.limit, "limit", 0, "")
+	flags.BoolVar(&opts.reverse, "reverse", false, "")
+	flags.BoolVar(&opts.autoclean, "autoclean", false, "")
+	flags.BoolVar(&opts.average, "average", false, "")
+	flags.BoolVar(&opts.predict, "predict", false, "")
+	flags.BoolVar(&opts.asJSON, "json", false, "")
+	cli.BoolFlag(flags, &opts.running, "c", "running")
+	cli.BoolFlag(flags, &opts.times, "t", "time")
+	cli.BoolFlag(flags, &runningTimes, "ct", "tc")
 	flags.Func("date", "", func(value string) error {
 		dates = append(dates, value)
 
@@ -296,19 +309,16 @@ func parse(args []string, now time.Time) (options, error) {
 		return options{}, err //nolint:wrapcheck // cli.Usage tells the error of flag as it is.
 	}
 
-	opts := options{
-		root: *root, log: *log, last: *last, autoclean: *autoclean, average: *average, running: *running,
-		predict: *predict, asJSON: *asJSON, names: flags.Args(), since: time.Time{}, until: time.Time{},
-		lastRun: time.Time{}, packages: nil, pretend: false,
-		limit: *limit, reverse: *reverse,
-	}
+	opts.names = flags.Args()
+	opts.running = opts.running || runningTimes
+	opts.times = opts.times || runningTimes
 
 	err = checkOptions(&opts)
 	if err != nil {
 		return options{}, err
 	}
 
-	err = setDates(&opts, *since, *until, dates, now)
+	err = setDates(&opts, since, until, dates, now)
 	if err != nil {
 		return options{}, err
 	}
@@ -481,16 +491,54 @@ func reports(actions []emergelog.Action, location *time.Location) []actionReport
 }
 
 // describe keeps each action on one line, including its batch position and version transition.
-func describe(actions []emergelog.Action, location *time.Location) string {
+func describe(actions []emergelog.Action, opts options, location *time.Location) string {
 	lines := make([]string, 0, len(actions))
 	for _, action := range actions {
-		lines = append(lines, describeAction(action, int64(action.Elapsed/time.Second), location)+"\n")
+		lines = append(
+			lines,
+			describeAction(action, opts.took(action, int64(action.Elapsed/time.Second)), location)+"\n",
+		)
 	}
 
 	return strings.Join(lines, "")
 }
 
-func describeAction(action emergelog.Action, seconds int64, location *time.Location) string {
+// took tells that action took seconds, or with --time, how long that is, as the other commands tell build times.
+func (opts *options) took(action emergelog.Action, seconds int64) string {
+	if !opts.times {
+		return strconv.FormatInt(seconds, 10)
+	}
+
+	took := (time.Duration(seconds) * time.Second).String()
+	if action.Binary {
+		return binaryTime + took
+	}
+
+	return took
+}
+
+// buildTotal tells how long the builds of actions took, one after another, or nothing without any: neither a binary
+// package nor an unmerge builds.
+func buildTotal(actions []emergelog.Action) string {
+	var took time.Duration
+
+	built := false
+
+	for _, action := range actions {
+		if action.Kind == emergelog.Merge && !action.Binary {
+			took += action.Elapsed
+			built = true
+		}
+	}
+
+	if !built {
+		return ""
+	}
+
+	return command + ": build time: " + took.String() + "\n"
+}
+
+func describeAction(action emergelog.Action, took string, location *time.Location) string {
 	progress := "(-/-)"
 	if action.Step > 0 && action.Total > 0 {
 		progress = fmt.Sprintf("(%d/%d)", action.Step, action.Total)
@@ -501,8 +549,8 @@ func describeAction(action emergelog.Action, seconds int64, location *time.Locat
 		previous, next = next, "delete"
 	}
 
-	return fmt.Sprintf("%s %s %d %s %s -> %s", action.Started.In(location).Format(time.ANSIC), progress,
-		seconds, action.CPV.CP(), previous, next)
+	return fmt.Sprintf("%s %s %s %s %s -> %s", action.Started.In(location).Format(time.ANSIC), progress,
+		took, action.CPV.CP(), previous, next)
 }
 
 // averages are the merges of each package, sorted by name.

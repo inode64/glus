@@ -18,6 +18,8 @@ const (
 	timesKey = "t"
 	// unknownTime is what the column tells of a package that never merged.
 	unknownTime = "unknown"
+	// binaryTime goes before the time of a merge from a binary package, which built nothing.
+	binaryTime = "binary "
 )
 
 // ErrTimesJSON refuses the build times in JSON, whose documents have no field for them.
@@ -235,7 +237,7 @@ func timeOf(merges []emergelog.Action, wanted target) buildTime {
 	predicted := predict(merges, wanted)
 
 	if predicted.missing != "" {
-		how, wanted.build = "binary ", fromBinary
+		how, wanted.build = binaryTime, fromBinary
 		predicted = predict(merges, wanted)
 	}
 

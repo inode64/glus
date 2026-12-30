@@ -18,6 +18,7 @@ const (
 	sinceFlag = "--since"
 	untilFlag = "--until"
 	lastFlag  = "--last"
+	timesFlag = "--time"
 	logFile   = "/var/log/emerge.log"
 	// The actions of the log, as the text tells them.
 	fooFirst = "Tue Nov 14 22:15:10 2023 (1/2) 45 app-misc/foo 1 -> 2\n"
@@ -89,7 +90,6 @@ func TestHistory(t *testing.T) {
 		args []string
 	}{
 		{args: nil, want: fooFirst + bar + qux + fooLast},
-		{args: []string{"-t"}, want: fooFirst + bar + qux + fooLast},
 		{args: []string{dateFlag, "3 days ago"}, want: qux + fooLast},
 		{args: []string{"--date=2023-11-15", "--date=2023-11-17"}, want: qux},
 		{args: []string{dateFlag, "yesterday"}, want: fooLast},
@@ -102,7 +102,7 @@ func TestHistory(t *testing.T) {
 		{args: []string{sinceFlag, "2023-11-15", untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{sinceFlag, "1d"}, want: fooLast},
 		{args: []string{lastFlag}, want: fooLast},
-		{args: []string{"bar", "app-misc/qux"}, want: bar + qux},
+		{args: []string{barName, "app-misc/qux"}, want: bar + qux},
 		{args: []string{averageFlag}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
 			"app-misc/foo: 2 merges, 37s on average, 30s the last time\n"},
 	} {
@@ -144,6 +144,63 @@ func TestHistoryAsJSON(t *testing.T) {
 	status, stdout, _ = runAt(t, rootFlag, dir, jsonFlag, sinceFlag, "1h")
 	if status != cli.ExitOK || stdout != `{"actions":[]}`+"\n" {
 		t.Fatalf("history --json of nothing = %d, stdout %q", status, stdout)
+	}
+}
+
+// The time of a binary package is not a build time: its line says so, and the total leaves it out.
+func TestHistoryTellsBuildTimes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pip = "Sat Nov 18 02:00:10 2023 (1/1) binary 8s app-misc/pip - -> 1\n"
+		// The other actions of the log, as --time tells them.
+		foo  = "Tue Nov 14 22:15:10 2023 (1/2) 45s app-misc/foo 1 -> 2\n"
+		long = "Tue Nov 14 22:15:55 2023 (2/2) 1h0m0s app-misc/bar - -> 2\n"
+		gone = "Thu Nov 16 22:13:25 2023 (-/-) 2s app-misc/qux 3 -> delete\n"
+		last = "Fri Nov 17 22:13:30 2023 (1/1) 30s app-misc/foo 2 -> 2\n"
+	)
+
+	tree := portagetest.New(t)
+	tree.File(logFile, log+`1700272800:  *** emerge --usepkg app-misc/pip
+1700272810:  >>> emerge (1 of 1) app-misc/pip-1 to /
+1700272811:  === (1 of 1) Merging Binary (app-misc/pip-1::/var/cache/binpkgs/app-misc/pip/pip-1-1.gpkg.tar)
+1700272818:  ::: completed emerge (1 of 1) app-misc/pip-1 to /
+1700272819:  *** terminating.
+`)
+
+	for _, test := range []struct {
+		stdout, stderr string
+		args           []string
+		status         int
+	}{
+		{
+			args: []string{timesFlag}, stdout: foo + long + gone + last + pip,
+			stderr: "glus history: build time: 1h1m15s\n", status: cli.ExitOK,
+		},
+		{args: []string{"-t", fooName}, stdout: foo + last, stderr: "glus history: build time: 1m15s\n", status: cli.ExitOK},
+		// The total is of the actions told.
+		{
+			args: []string{"-t", limitFlag, "1"}, stdout: foo, stderr: "glus history: build time: 45s\n",
+			status: cli.ExitOK,
+		},
+		{args: []string{"-t", "qux", "pip"}, stdout: gone + pip, stderr: "", status: cli.ExitOK},
+		{
+			args: []string{"-t", barName, "none"}, stdout: long,
+			stderr: "glus history: nothing merged or unmerged matches none\nglus history: build time: 1h0m0s\n",
+			status: cli.ExitFound,
+		},
+		// JSON has the seconds already.
+		{
+			args: []string{"-t", jsonFlag, barName}, stdout: `{"actions":[{"action":"merge","package":"app-misc/bar-2",` +
+				`"started":"2023-11-14T22:15:55Z","seconds":3600,"binary":false}]}` + "\n",
+			stderr: "", status: cli.ExitOK,
+		},
+	} {
+		status, stdout, stderr := runAt(t, append([]string{rootFlag, tree.Dir}, test.args...)...)
+		if status != test.status || stdout != test.stdout || stderr != test.stderr {
+			t.Errorf("history %q = %d, stdout\n%s\nstderr %q; want %d,\n%s\n%q", test.args, status, stdout, stderr,
+				test.status, test.stdout, test.stderr)
+		}
 	}
 }
 
@@ -245,7 +302,7 @@ func TestHistoryKeepsRevisions(t *testing.T) {
 
 	tree := portagetest.New(t)
 	tree.File(logFile, strings.ReplaceAll(log, "app-misc/foo-2", "app-misc/foo-2-r1"))
-	status, stdout, stderr := runAt(t, rootFlag, tree.Dir, "-t", "--last", fooName)
+	status, stdout, stderr := runAt(t, rootFlag, tree.Dir, "--last", fooName)
 
 	want := "Fri Nov 17 22:13:30 2023 (1/1) 30 app-misc/foo 2-r1 -> 2-r1\n"
 	if status != cli.ExitOK || stdout != want || stderr != "" {

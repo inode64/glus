@@ -49,7 +49,7 @@ func historyDefinition() Definition {
 				"average and predict.",
 			"predict": "Gentoo only: predict merge times; requires packages; mutually exclusive with average and " +
 				"running.",
-			"t":  "CLI -t: elapsed seconds are already included by default.",
+			"t":  "Gentoo only: CLI -t, which changes the text alone: the JSON always holds the seconds.",
 			"c":  "Alias of running, like CLI -c.",
 			"ct": "Alias of running, like CLI -ct.",
 			"tc": "Alias of running, like CLI -tc.",

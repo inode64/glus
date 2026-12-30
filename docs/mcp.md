@@ -83,7 +83,7 @@ time and output limits still apply.
 | `limit`, `reverse` | `--limit`, `--reverse`; filter first, order next, then limit. |
 | `last`, `autoclean`, `average` | The corresponding CLI flags. |
 | `running`, `c`, `ct`, `tc` | `--running`, `-c`, `-ct`, `-tc`; aliases must agree when supplied together. |
-| `t` | `-t`; elapsed seconds are already included by default. |
+| `t` | `-t`, only on Gentoo; it changes the text of the CLI alone: the JSON always holds the seconds. |
 | `predict` | `--predict`; requires `packages`. |
 
 Dates accept all [CLI formats](history.md#options), including `today`,
@@ -139,9 +139,9 @@ configuration write, service restart or SSH execution tool.
 On Debian and Ubuntu, the server checks each request for the system it runs on,
 as the CLI does: `packages` and `target` take package names with the wildcards
 of the shell and an optional `:ARCH`, such as `postgresql-16 libc6:i386`;
-`query` refuses `uses`; `history` refuses `average`, `running` and its aliases,
-`predict` and `autoclean`, which dpkg.log cannot tell; and `plan` refuses
-`scope`. The policy is `/etc/glus/glus-mcp.json`.
+`query` refuses `uses`; `history` refuses `t`, `average`, `running` and its
+aliases, `predict` and `autoclean`, which dpkg.log cannot tell; and `plan`
+refuses `scope`. The policy is `/etc/glus/glus-mcp.json`.
 
 ## Results and failures
 

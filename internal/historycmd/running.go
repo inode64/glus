@@ -89,7 +89,7 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 		stderr,
 		opts.asJSON,
 		map[string][]runningReport{"running": reports},
-		func() string { return describeRunning(reports, candidates, sys.now.Location()) },
+		func() string { return describeRunning(reports, candidates, opts, sys.now.Location()) },
 		strings.Join(notes, ""),
 		status,
 	)
@@ -159,13 +159,19 @@ func reportRunning(action emergelog.Action, history []emergelog.Action, now time
 	return report
 }
 
-func describeRunning(reports []runningReport, actions []emergelog.Action, location *time.Location) string {
+func describeRunning(reports []runningReport, actions []emergelog.Action, opts options,
+	location *time.Location,
+) string {
 	lines := make([]string, 0, len(reports))
 
 	for index, report := range reports {
 		lines = append(
 			lines,
-			describeAction(actions[index], report.Seconds, location)+" (running), "+report.left()+"\n",
+			describeAction(
+				actions[index],
+				opts.took(actions[index], report.Seconds),
+				location,
+			)+" (running), "+report.left()+"\n",
 		)
 	}
 

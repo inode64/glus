@@ -11,6 +11,7 @@ import (
 const (
 	todayDate   = "today"
 	fooName     = "foo"
+	barName     = "bar"
 	averageFlag = "--average"
 	orderUsage  = "glus history: --limit and --reverse cannot be combined"
 
@@ -32,7 +33,7 @@ func TestHistoryLimitAndReverse(t *testing.T) {
 		{args: []string{reverseFlag}, want: fooLast + qux + bar + fooFirst},
 		{args: []string{limitFlag, "2", reverseFlag}, want: fooLast + qux},
 		{args: []string{limitFlag, "1", reverseFlag, fooName}, want: fooLast},
-		{args: []string{limitFlag, "1", reverseFlag, fooName, "bar"}, want: fooLast},
+		{args: []string{limitFlag, "1", reverseFlag, fooName, barName}, want: fooLast},
 		{args: []string{limitFlag, "1", reverseFlag, untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{limitFlag, "1", reverseFlag, dateFlag, todayDate}, want: ""},
 		{args: []string{limitFlag, "20", reverseFlag, lastFlag}, want: fooLast},
