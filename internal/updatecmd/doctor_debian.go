@@ -31,9 +31,8 @@ func (d *doctor) debianChecks(ctx context.Context) []finding {
 
 	return []finding{
 		d.support(), d.lists(), d.lastUpdate(), upgrades(plan, err), securityUpgrades(plan, err),
-		d.unfinished(), d.dpkgUpdates(ctx), d.held(), d.removedConfig(), d.unattended(ctx), d.restart(), d.kernel(),
-		d.boot(),
-		d.freeSpace(),
+		d.unfinished(), d.dpkgUpdates(ctx), d.held(), d.removedConfig(), d.unattended(ctx), d.restart(),
+		d.postgresql(ctx), d.kernel(), d.boot(), d.freeSpace(),
 	}
 }
 

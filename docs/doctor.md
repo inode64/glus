@@ -29,6 +29,7 @@ GLUS doctor on host: 4 checks need attention
   skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is false
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
+  skipped    postgresql: no server has its socket in /run/postgresql
   ok         kernel: 6.12.58-gentoo runs, the newest installed
   ok         modules: 1 package builds kernel modules for 6.12.58-gentoo
   ok         boot: 412.0M free, and a kernel takes 107.9M
@@ -66,6 +67,7 @@ restricted helper while the MCP server remains unprivileged.
 | `old-slots` | an older slot of gcc, Python or LLVM that nothing needs, or `gcc-config` selects an older gcc |
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
+| `postgresql` | another version of glibc or ICU sorted the text of a PostgreSQL database |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none that the newest kernel loads |
 | `boot` | fstab mounts `/boot` at boot and it is not mounted, or it lacks the room of another kernel |
@@ -81,7 +83,8 @@ count, as the log does not tell which of them ended well.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
-`eapi` when the main repository bans and deprecates no EAPI, `boot` without
+`eapi` when the main repository bans and deprecates no EAPI, `postgresql`
+without a server or with one older than PostgreSQL 15, `boot` without
 `/boot`, `binpkgs` on a system that neither makes binary packages, without `buildpkg` or
 `buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, nor installs
 them, with `binary: false`, or with `binary: auto` or `autoonly` and no
@@ -118,6 +121,25 @@ not count, nor one that a newer slot satisfies as well. A slot that nothing
 keeps asks for attention, and so does a `gcc-config` that selects an older
 installed gcc than the newest; the items still list the slots that are kept.
 `emerge --depclean` removes a slot that nothing keeps.
+
+`postgresql` asks each server with a socket in `/run/postgresql`, as the account
+that runs it, for the databases whose text was sorted by another version of
+glibc or ICU than the one that it uses now. PostgreSQL records it since version 15,
+and warns about it when a client connects. A new version may sort some words
+otherwise, and an index that was built in the old order may then miss rows or
+accept a duplicate. Building PostgreSQL again changes nothing. In each database,
+build the indexes again, and only then record the new version:
+
+```sql
+REINDEX DATABASE name;
+ALTER DATABASE name REFRESH COLLATION VERSION;
+```
+
+`REINDEX` blocks the writes to each table meanwhile; `REINDEX DATABASE
+CONCURRENTLY name` does not, but takes longer. A standby repeats what its primary
+does, so run both there; the versions of glibc of the two should match. The check
+does not see the servers in containers without a socket there, nor the
+collations that single columns name.
 
 `modules` compares the packages that inherit `linux-mod-r1` or `linux-mod` with
 the newest kernel, the one that boots next, as [glus kernel
@@ -200,6 +222,7 @@ GLUS doctor on host: 4 checks need attention
                postfix
   ok         unattended-upgrades: not enabled: only glus update upgrades the system
   ok         restart: no process runs replaced files
+  skipped    postgresql: no server has its socket in /run/postgresql
   attention  kernel: Reboot required by the packages linux-image-4.15.0-213-generic; reboot
   ok         boot: 512.0M free, and a kernel takes 96.4M
   ok         free-space: /var/cache/apt/archives (archives): 18.4 GiB, / (installed): 18.4 GiB
@@ -215,6 +238,7 @@ GLUS doctor on host: 4 checks need attention
 | `unfinished` | dpkg left packages between two states, as an interrupted upgrade does; `glus maintain` ends them |
 | `etc-update` | dpkg or ucf left new versions of edited configuration files in `/etc`; `glus etc-update` |
 | `restart`, `kernel` | as on Gentoo; `kernel` also when packages ask for a reboot in `/run/reboot-required` |
+| `postgresql` | as on Gentoo |
 | `boot`, `free-space` | as on Gentoo, with the free space of `/var/cache/apt/archives` and of `/` |
 
 `held`, `removed` and `unattended-upgrades` tell, without asking for attention,

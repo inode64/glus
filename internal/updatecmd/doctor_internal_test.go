@@ -99,6 +99,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is "+
 			"false\n",
 		"\n  ok         restart: no process runs replaced files\n",
+		"\n  skipped    postgresql: no server has its socket in /run/postgresql\n",
 		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
 		"\n  ok         modules: no package builds kernel modules\n",
 		"\n  ok         boot: 1.0T free\n",
@@ -396,7 +397,8 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 
 	want := []string{
 		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "ebuild-permissions",
-		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "kernel", "modules", "boot", "free-space",
+		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "postgresql",
+		"kernel", "modules", "boot", "free-space",
 	}
 	if report.Attention != 13 || report.Host == "" || !slices.Equal(names, want) ||
 		!slices.Equal(report.Checks[12].Items, []string{"=app-misc/gone-1"}) {

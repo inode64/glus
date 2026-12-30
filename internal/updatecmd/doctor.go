@@ -26,10 +26,11 @@ Tells what the system needs, without changing anything: a deprecated profile, a 
 too old, unread news, pending configuration updates, preserved libraries, interrupted merges, ebuilds the
 build user cannot read, installed packages missing from the repositories, masked, built with a banned EAPI or
 without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run
-replaced files, a newer kernel to boot, a /boot that is not mounted or has no room for another kernel, and too
-little free space for the builds. On Debian and Ubuntu, it reports a release past its support, outdated package
-lists, pending upgrades and security upgrades, packages that dpkg left unfinished, held or removed with their
-configuration files, whether unattended-upgrades runs, and the reboot that packages ask for.
+replaced files, PostgreSQL databases that another version of glibc or ICU sorted, a newer kernel to boot, a /boot
+that is not mounted or has no room for another kernel, and too little free space for the builds. On Debian and
+Ubuntu, it reports a release past its support, outdated package lists, pending upgrades and security upgrades,
+packages that dpkg left unfinished, held or removed with their configuration files, whether unattended-upgrades
+runs, and the reboot that packages ask for.
 
 Options:
   --json          write one JSON object: the host, how many checks need attention, and each check
@@ -280,17 +281,27 @@ func notMounted(name, tree string) finding {
 // runOutput runs program, found in the PATH of env, with args, and returns what it writes and whether it
 // succeeded.
 func runOutput(ctx context.Context, env []string, program string, args ...string) (string, bool) {
-	found, err := lookPath(program, searchPath(env))
+	command, err := toolCommand(ctx, env, program, args...)
 	if err != nil {
 		return "", false
+	}
+
+	output, err := command.Output()
+
+	return string(output), err == nil
+}
+
+// toolCommand is program, found in the PATH of env, with args.
+func toolCommand(ctx context.Context, env []string, program string, args ...string) (*exec.Cmd, error) {
+	found, err := lookPath(program, searchPath(env))
+	if err != nil {
+		return nil, err
 	}
 
 	command := exec.CommandContext(ctx, found, args...) //nolint:gosec // The tools of the system.
 	command.Env = env
 
-	output, err := command.Output()
-
-	return string(output), err == nil
+	return command, nil
 }
 
 // checks are the checks of the system, in the order that the report gives them.
@@ -302,7 +313,7 @@ func (d *doctor) checks(ctx context.Context) []finding {
 	return []finding{
 		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
 		d.ebuildPermissions(ctx), d.noEbuild(ctx), d.masked(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(),
-		d.restart(), d.kernel(), d.modules(ctx), d.boot(), d.freeSpace(),
+		d.restart(), d.postgresql(ctx), d.kernel(), d.modules(ctx), d.boot(), d.freeSpace(),
 	}
 }
 
