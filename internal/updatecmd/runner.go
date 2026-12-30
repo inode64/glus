@@ -165,30 +165,84 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	}
 
 	text := formatCommand(args)
-	if r.dryRun {
-		r.info("Plan command: " + text)
-
+	if r.onlyShows(text, flags.pretendSafe) {
 		return 0
 	}
 
-	r.info(text)
-
-	switch {
-	case r.debug:
-		return 0
-	case r.pretend && !flags.pretendSafe:
-		r.info("Skipping command in pretend mode")
-
-		return 0
-	}
-
-	log, err := os.CreateTemp(r.logs, commandLogPrefix+r.stepID()+"-*"+commandLogSuffix)
+	log, err := r.createLog(text)
 	if err != nil {
-		r.error("Unable to create a command log; command was not executed")
+		r.error("Unable to " + err.Error() + "; command was not executed")
 
 		return refused
 	}
 
+	return r.logged(flags, args, internal, log)
+}
+
+// release runs args, which undo what the run did, as pretendCommand does, but also when a full disk takes no log for
+// them: what a run leaves mounted stays so until somebody looks.
+func (r *runner) release(args []string) int {
+	if r.isStopped() {
+		return refused
+	}
+
+	text := formatCommand(args)
+	if r.onlyShows(text, true) {
+		return 0
+	}
+
+	log, err := r.createLog(text)
+	if err == nil {
+		return r.logged(commandFlags{pretendSafe: true, discard: false}, args, nil, log)
+	}
+
+	r.warn("Unable to " + err.Error() + "; running the command without one")
+
+	status := r.exec(args, nil, r.errOut, r.errOut)
+	if status != 0 {
+		r.error(fmt.Sprintf("Command failed (exit %d): %s", status, text))
+	}
+
+	return status
+}
+
+// onlyShows shows the command text, and tells whether the run stops there: it plans or debugs, or pretends and the
+// command is not pretendSafe.
+func (r *runner) onlyShows(text string, pretendSafe bool) bool {
+	if r.dryRun {
+		r.info("Plan command: " + text)
+
+		return true
+	}
+
+	r.info(text)
+
+	if r.pretend && !r.debug && !pretendSafe {
+		r.info("Skipping command in pretend mode")
+
+		return true
+	}
+
+	return r.debug
+}
+
+// createLog creates the log of the command text, and the file that describes it.
+func (r *runner) createLog(text string) (*os.File, error) {
+	log, err := os.CreateTemp(r.logs, commandLogPrefix+r.stepID()+"-*"+commandLogSuffix)
+	if err != nil {
+		return nil, fmt.Errorf("create a command log: %w", err)
+	}
+
+	err = appendFile(log.Name()+metaSuffix, "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
+	if err != nil {
+		return nil, fmt.Errorf("record the command in its log: %w", errors.Join(err, log.Close()))
+	}
+
+	return log, nil
+}
+
+// logged runs args, or internal when it is set, with their output in log, which it closes.
+func (r *runner) logged(flags commandFlags, args []string, internal func(io.Writer) int, log *os.File) int {
 	defer func() {
 		if log.Close() != nil {
 			r.error("Unable to save command output")
@@ -199,13 +253,6 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 
 	started := time.Now()
 
-	err = appendFile(log.Name()+metaSuffix, "Step: "+r.stepID()+"\nCommand: "+text+"\nStatus: running\n")
-	if err != nil {
-		r.error("Unable to record the command in its log; command was not executed: " + err.Error())
-
-		return refused
-	}
-
 	status := r.capture(flags, args, internal, log)
 	if r.isStopped() {
 		// The run is being cancelled: as glus.sh's stopped worker, the command leaves its log unfinished.
@@ -213,7 +260,7 @@ func (r *runner) command(flags commandFlags, args []string, internal func(io.Wri
 	}
 
 	r.finish(log.Name(), args, status, int(time.Since(started).Seconds()))
-	r.reportFailure(flags, status, text, log.Name())
+	r.reportFailure(flags, status, formatCommand(args), log.Name())
 
 	return status
 }

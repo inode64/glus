@@ -151,6 +151,38 @@ func TestARunUnmountsOnlyWhatItMounted(t *testing.T) {
 	}
 }
 
+func TestARunUnmountsWithoutRoomForTheLog(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in any directory")
+	}
+
+	fix := newFixture(t, "")
+	fix.shares(t, portageTree)
+	fix.behave(t, emergeFn, `chmod 500 "$FAKES"/logs/run-*; exit 1`)
+
+	got := fix.run(t, noSec, colorOff, quietFlag)
+
+	info, err := os.Stat(fix.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(filepath.Join(fix.dir, fix.runDir(t)), info.Mode())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertStatus(t, got, 1)
+	assertContains(t, got.stderr, "[WARN] Unable to create a command log: ", "; running the command without one\n")
+	assertLacks(t, got.stdout, "Still mounted")
+
+	if calls := fix.calls(t, umountFn); !slices.Equal(calls, []string{"umount " + portageTree}) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
 func TestAMountLeftBehindFailsTheRun(t *testing.T) {
 	t.Parallel()
 

@@ -172,7 +172,7 @@ func (j *job) releaseOn(host machine, mounted []string, sermo bool) []string {
 			args = host.argv(sermoctl, "umount", target)
 		}
 
-		if j.run.pretendCommand(args) != 0 {
+		if j.run.release(args) != 0 {
 			failed = append(failed, target)
 		}
 	}
