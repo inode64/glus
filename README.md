@@ -451,7 +451,8 @@ run before maintenance begins.
 
 * `summary.txt`: final status, exit code, total duration and each step's result,
   then why the builds failed and the warnings and errors that the packages of
-  the run told (see below).
+  the run told (see below). It is empty until the run ends: glus creates it at the
+  start, with its room on the disk, so that a build that fills the disk leaves it.
 * `messages.txt`: every message that the packages merged or removed during the
   run told, as Portage appended them to `/var/log/portage/elog/summary.log`.
 * `steps.tsv`: step index, result, exit code, seconds and title. Remaining steps

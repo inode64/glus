@@ -511,14 +511,24 @@ func (r *runner) appendLog(name, text, what string) {
 
 // appendFile adds text to the end of a log file.
 func appendFile(name, text string) error {
-	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, logMode) //nolint:gosec // A log file.
+	file, err := openLog(name)
 	if err != nil {
-		return fmt.Errorf("open %s: %w", name, err)
+		return err
 	}
 
 	_, err = file.WriteString(text)
 
 	return errors.Join(err, file.Close())
+}
+
+// openLog opens a log file to write at its end, and creates it when it does not exist.
+func openLog(name string) (*os.File, error) {
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND|os.O_CREATE, logMode) //nolint:gosec // A log file.
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", name, err)
+	}
+
+	return file, nil
 }
 
 // say writes text, as echo does: a message that cannot be written is lost.

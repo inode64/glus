@@ -188,8 +188,8 @@ func newFixture(t *testing.T, conf string) *fixture {
 	fix.write(t, "no-root/etc/fstab", "")
 	fix.link(t, "python-exec/python3.13/emerge", fakeProgram())
 
-	// The runs need a shell and env, and the fakes cat and sleep.
-	for _, name := range []string{bashFn, envProgram, "cat", "sleep"} {
+	// The runs need a shell and env, and the fakes cat, chmod and sleep.
+	for _, name := range []string{bashFn, envProgram, "cat", "chmod", "sleep"} {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			t.Fatal(err)

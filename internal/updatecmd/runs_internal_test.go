@@ -60,6 +60,7 @@ func runningRun(t *testing.T, fix *fixture, started time.Time) string {
 	dir := filepath.Join("logs", name)
 
 	fix.write(t, filepath.Join(dir, marker), "")
+	fix.write(t, filepath.Join(dir, summaryTx), "")
 	fix.write(t, filepath.Join(dir, "steps.tsv"), "0\tcompleted\t0\t33\tSync portage\n")
 	fix.write(t, filepath.Join(dir, "commands.tsv"), "0\tcommand-standalone-1.log\t0\tstandalone\t"+
 		"sermoctl mount /usr/portage \tsermoctl\n0\tcommand-0-1.log\t33\t0\temaint -a sync \temaint\n")

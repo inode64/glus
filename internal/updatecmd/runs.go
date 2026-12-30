@@ -488,7 +488,7 @@ func readRun(dir, command string, started time.Time) runRecord {
 	}
 
 	content, err := os.ReadFile(filepath.Join(dir, summary)) //nolint:gosec // A summary of the run logs.
-	if err != nil {
+	if err != nil || len(content) == 0 {
 		return run
 	}
 
@@ -800,7 +800,7 @@ func showRun(run runRecord, logs []commandLog) string {
 	var lines []string
 
 	content, err := os.ReadFile(filepath.Join(run.dir, summary))
-	if err == nil {
+	if err == nil && len(content) > 0 {
 		lines = append(lines, strings.TrimSuffix(string(content), "\n"))
 	} else {
 		lines = append(lines, fmt.Sprintf("%s %s: %s, started %s", run.name(), filepath.Base(run.dir), run.state,

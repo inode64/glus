@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inode64/glus/internal/cli"
 )
 
@@ -40,6 +42,54 @@ func TestRunKeepsLogsAndASummary(t *testing.T) {
 			assertContains(t, summary, "failed (exit 2)", "; failed/interrupted: 1; ",
 				"\n  skipped: Rebuild preserved packages (previous step failed) (0s, exit 0)\n")
 		}
+	}
+}
+
+// A full disk takes no new files, as a directory that cannot be written.
+func TestARunThatCannotCreateFilesAnyMoreKeepsItsSummary(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, `chmod 500 "$FAKES"/logs/run-*; exit 1`)
+
+	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+	assertStatus(t, got, 1)
+
+	info, err := os.Stat(fix.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(filepath.Join(fix.dir, fix.runDir(t)), info.Mode())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertLacks(t, got.stderr, "Unable to write the summary")
+	assertContains(t, fix.runFile(t, summaryTx), ": failed (exit 1)\n", "\n  failed: Update portage (")
+	assertContains(t, fix.show(t, showStatus).stdout, "\nLast run: update, failed, started ")
+}
+
+func TestTheSummaryHasItsRoomOnTheDiskFromTheStart(t *testing.T) {
+	t.Parallel()
+
+	name := filepath.Join(t.TempDir(), summary)
+
+	err := reserve(name, summarySpace)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stat unix.Stat_t
+
+	err = unix.Stat(name, &stat)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Blocks counts units of 512 bytes; a file system without fallocate gives none.
+	if stat.Size != 0 || stat.Blocks != 0 && stat.Blocks*512 < summarySpace {
+		t.Errorf("size %d, blocks %d", stat.Size, stat.Blocks)
 	}
 }
 
@@ -223,7 +273,7 @@ func oldRun(t *testing.T, fix *fixture, name string, marked, finished bool, age 
 	}
 
 	if finished {
-		fix.write(t, filepath.Join(dir, summaryTx), "")
+		fix.write(t, filepath.Join(dir, summaryTx), "GLUS on host: success (exit 0)\n")
 	}
 
 	when := time.Now().Add(-age)

@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/inode64/glus/internal/cli"
 )
 
@@ -23,7 +25,10 @@ const (
 	// that does not bring the whole system up to date.
 	marker     = ".glus-run"
 	partialRun = "partial\n"
-	summary    = "summary.txt"
+	// summary is empty until the run ends.
+	summary = "summary.txt"
+	// summarySpace is the room that a run keeps on the disk for its summary.
+	summarySpace = 64 << 10
 	// stepsFile and commandsFile list the steps and the commands of a run, one per line, as they end.
 	stepsFile    = "steps.tsv"
 	commandsFile = "commands.tsv"
@@ -102,6 +107,7 @@ func (j *job) createLogs() int {
 		err = errors.Join(err, appendFile(filepath.Join(logs, name), content))
 	}
 
+	err = errors.Join(err, reserve(filepath.Join(logs, summary), summarySpace))
 	if err != nil {
 		j.run.error("Unable to initialize the run logs: " + err.Error())
 
@@ -113,6 +119,26 @@ func (j *job) createLogs() int {
 	j.run.info("Run logs: " + logs)
 
 	return 0
+}
+
+// reserve creates the empty file name with room for size bytes: the build that fills the disk is the one whose summary
+// is needed most. A file system that cannot reserve space keeps the empty file alone.
+func reserve(name string, size int64) error {
+	file, err := openLog(name)
+	if err != nil {
+		return err
+	}
+
+	err = unix.Fallocate(int(file.Fd()), unix.FALLOC_FL_KEEP_SIZE, 0, size)
+	for errors.Is(err, unix.EINTR) {
+		err = unix.Fallocate(int(file.Fd()), unix.FALLOC_FL_KEEP_SIZE, 0, size)
+	}
+
+	if errors.Is(err, unix.EOPNOTSUPP) {
+		err = nil
+	}
+
+	return errors.Join(err, file.Close())
 }
 
 // finalize ends a run: it unmounts, completes the record of the steps, writes the summary, shows it and sends
@@ -313,7 +339,7 @@ func (j *job) finishedRuns() []logRun {
 	for _, entry := range entries {
 		name := filepath.Join(j.set.logDir, entry.Name())
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), j.set.logPrefix()) || name == j.run.logs ||
-			!isRegular(filepath.Join(name, marker)) || !isRegular(filepath.Join(name, summary)) {
+			!isRegular(filepath.Join(name, marker)) || !hasSummary(name) {
 			continue
 		}
 
@@ -324,6 +350,16 @@ func (j *job) finishedRuns() []logRun {
 	}
 
 	return runs
+}
+
+// hasSummary tells whether the run of the log directory dir ended.
+func hasSummary(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, summary))
+	if err != nil {
+		return false
+	}
+
+	return info.Mode().IsRegular() && info.Size() > 0
 }
 
 func (j *job) removeRun(name string) {
