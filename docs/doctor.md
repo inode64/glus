@@ -29,6 +29,7 @@ GLUS doctor on host: 4 checks need attention
   skipped    binpkgs: no binary packages made or used: no buildpkg in FEATURES, no clients, and binary is false
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
+  ok         static-libc: no program holds a glibc older than 2.42-r5
   skipped    postgresql: no server has its socket in /run/postgresql
   ok         kernel: 6.12.58-gentoo runs, the newest installed
   ok         modules: 1 package builds kernel modules for 6.12.58-gentoo
@@ -67,6 +68,7 @@ restricted helper while the MCP server remains unprivileged.
 | `old-slots` | an older slot of gcc, Python or LLVM that nothing needs, or `gcc-config` selects an older gcc |
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
+| `static-libc` | a package built here has programs that hold a glibc older than the installed one |
 | `postgresql` | another version of glibc or ICU sorted the text of a PostgreSQL database |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none that the newest kernel loads |
@@ -83,8 +85,8 @@ count, as the log does not tell which of them ended well.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
-`eapi` when the main repository bans and deprecates no EAPI, `postgresql`
-without a server or with one older than PostgreSQL 15, `boot` without
+`eapi` when the main repository bans and deprecates no EAPI, `static-libc`
+without glibc, `postgresql` without a server or with one older than PostgreSQL 15, `boot` without
 `/boot`, `binpkgs` on a system that neither makes binary packages, without `buildpkg` or
 `buildsyspkg` in `FEATURES` and without `clients` in `glus.yml`, nor installs
 them, with `binary: false`, or with `binary: auto` or `autoonly` and no
@@ -121,6 +123,15 @@ not count, nor one that a newer slot satisfies as well. A slot that nothing
 keeps asks for attention, and so does a `gcc-config` that selects an older
 installed gcc than the newest; the items still list the slots that are kept.
 `emerge --depclean` removes a slot that nothing keeps.
+
+`static-libc` looks for programs that link glibc statically, as `tini` does: an
+update of glibc reaches the other programs with its library, but these keep the
+old code, with its defects, until they are built again. It takes the glibc of
+each package from the `RDEPEND` that Portage recorded, where it adds the one that
+it built with, or from the dates of both when there is none. A binary package
+brings the glibc of the host that built it, so build the package again from
+source, on that host if there is one. Programs that the ebuild takes prebuilt
+(`QA_PREBUILT`) do not count: only their vendor can link them again.
 
 `postgresql` asks each server with a socket in `/run/postgresql`, as the account
 that runs it, for the databases whose text was sorted by another version of
