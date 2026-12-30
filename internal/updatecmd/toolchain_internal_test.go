@@ -211,6 +211,19 @@ func TestASignalStopsTheCommandAndWhatItStarted(t *testing.T) {
 	}
 }
 
+// emerge ends itself with SIGTERM when it cannot write its log, as on a full disk.
+func TestACommandThatASignalEndedFailsTheRun(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.behave(t, emergeFn, `kill -TERM "$$"`)
+
+	got := fix.run(t, noSync, noSec, colorOff, quietFlag)
+	assertStatus(t, got, 143)
+	assertContains(t, got.stdout, ": failed (exit 143)\n", "\n  failed: Update portage (", "(previous step failed)")
+	assertLacks(t, got.stdout, "interrupted (exit", "interrupted: Update")
+}
+
 func TestASignalDoesNotWaitForADaemonThatACommandLeft(t *testing.T) {
 	t.Parallel()
 

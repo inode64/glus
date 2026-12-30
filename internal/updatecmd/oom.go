@@ -37,7 +37,7 @@ func (j *job) oomKills() int {
 // gives each package, as one in the environment would override the limits of package.env.
 func (j *job) buildWatchingOOM(options []string, build func(extra ...string) int) int {
 	status, killed := j.watchedBuild(build)
-	if killed == 0 || status == 0 || status >= signalBase {
+	if killed == 0 || status == 0 || j.run.isStopped() {
 		return status
 	}
 

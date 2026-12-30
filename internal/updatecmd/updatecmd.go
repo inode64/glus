@@ -169,7 +169,7 @@ func newJob(set *settings, sys *system, runner *runner, stdout io.Writer) *job {
 		packageArgs: fields(set.packages), theirs: nil, mounted: nil, clientMounts: nil, cutMount: nil,
 		unmountFailed: nil, active: -1, clientsRead: false, notes: nil, elogPath: "", elogFile: nil, elogOffset: 0,
 		newsBefore: nil, oomKilled: nil, oomRetried: false, retriedLogs: nil, skips: nil, leftOut: nil, unbuilt: nil,
-		clientsFailed: nil, clientsLeft: nil,
+		clientsFailed: nil, clientsLeft: nil, signalled: false,
 	}
 
 	_, noColor := set.vars["NO_COLOR"]
@@ -289,9 +289,11 @@ func (j *job) supervise(signals <-chan os.Signal, work func() int) int {
 		<-done
 		j.run.resume()
 
+		j.signalled = true
+
 		number, isSignal := received.(syscall.Signal)
 		if !isSignal {
-			return terminateStatus
+			number = syscall.SIGTERM
 		}
 
 		return signalBase + int(number)

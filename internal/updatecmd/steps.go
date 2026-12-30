@@ -118,6 +118,8 @@ type job struct {
 	// oomRetried tells that a build ran again after the OOM killer killed its processes.
 	oomRetried  bool
 	clientsRead bool
+	// signalled tells that a signal to glus stopped the run.
+	signalled bool
 }
 
 // buildPlan lists the steps of the run, as glus.sh's build_plan did; the commands besides update run some of

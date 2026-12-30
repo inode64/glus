@@ -26,6 +26,13 @@ const (
 func oomFixture(t *testing.T, defaults string, oom bool) *fixture {
 	t.Helper()
 
+	return oomFixtureEnding(t, defaults, oom, "exit 1")
+}
+
+// oomFixtureEnding is oomFixture with a first build that ends as ending tells.
+func oomFixtureEnding(t *testing.T, defaults string, oom bool, ending string) *fixture {
+	t.Helper()
+
 	fix := newFixture(t, "")
 	fix.sys.root = fix.dir + "/root"
 	fix.write(t, "root/proc/vmstat", "nr_free_pages 1\noom_kill 3\n")
@@ -40,7 +47,7 @@ case " $* " in *" `+alone+` "*) exit 0 ;; esac
 if [ "$1 $2" = "-v -1" ] && [ ! -e "$FAKES/built" ]; then
 	: >"$FAKES/built"
 	`+kill+`
-	exit 1
+	`+ending+`
 fi`)
 	fix.write(t, "root/etc/portage/make.conf", "EMERGE_DEFAULT_OPTS=\""+defaults+"\"\n")
 
@@ -92,6 +99,15 @@ func TestABuildThatRanOutOfMemoryIsBuiltAgainWithoutPackagesInParallel(t *testin
 	if builds := builtAlone(t, fix); len(builds) != 1 || !strings.HasSuffix(builds[0], " --jobs=1 -u portage") {
 		t.Errorf("built alone %q", builds)
 	}
+}
+
+func TestABuildWhoseEmergeRanOutOfMemoryIsBuiltAgain(t *testing.T) {
+	t.Parallel()
+
+	fix := oomFixtureEnding(t, parallelOption, true, `kill -KILL "$$"`)
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+	assertContains(t, fix.runFile(t, "retries.log"), "after exit 137 and 2 processes killed by the OOM killer\n")
 }
 
 func TestASerialBuildThatRanOutOfMemoryTellsToLowerMakeopts(t *testing.T) {

@@ -28,10 +28,8 @@ const (
 	stepsFile    = "steps.tsv"
 	commandsFile = "commands.tsv"
 	day          = 24 * time.Hour
-	// Signals end a run with these statuses.
-	hangupStatus    = 129
+	// interruptStatus ends a run whose list of -i was closed, as a Ctrl-C does.
 	interruptStatus = 130
-	terminateStatus = 143
 )
 
 // initialize takes the lock and creates the log directory of a run that changes the system, as glus.sh's
@@ -133,9 +131,10 @@ func (j *job) finalize(ctx context.Context, status int) int {
 
 	state := "success"
 
-	switch status {
-	case 0:
-	case hangupStatus, interruptStatus, terminateStatus:
+	switch {
+	case status == 0:
+	// The status of a signal does not tell one: emerge ends itself with SIGTERM when it cannot write its log.
+	case j.signalled, status == interruptStatus:
 		state = stepInterrupted
 	default:
 		state = stepFailed

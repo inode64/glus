@@ -466,7 +466,7 @@ esac`)
 
 	select {
 	case status := <-done:
-		if status != hangupStatus {
+		if status != signalBase+int(syscall.SIGHUP) {
 			t.Errorf("status %d", status)
 		}
 	case <-time.After(20 * time.Second):
