@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"path"
 	"strings"
 
@@ -19,6 +20,11 @@ import (
 const (
 	glibcPackage = "sys-libs/glibc"
 	buildTimeVar = "BUILD_TIME"
+	// prebuiltVar are the files that nobody compiled here, and librariesVar the ELF files with their libraries.
+	prebuiltVar  = "QA_PREBUILT"
+	librariesVar = "NEEDED.ELF.2"
+	// rebuildThem is the hint of what only another build corrects: a binary package holds what its host built.
+	rebuildThem = "emerge --oneshot --usepkg=n --getbinpkg=n them again"
 	// glibcTunable is the name of a setting of glibc. Its table is part of the start code of every static program,
 	// in the section tunablesSection.
 	glibcTunable    = "glibc.malloc.arena_max"
@@ -51,11 +57,11 @@ func (d *doctor) staticLibc(ctx context.Context) finding {
 
 		version, older := olderGlibc(database, pkg, glibcs[0])
 		// Whoever built a prebuilt program linked it: building the package again changes nothing.
-		if !older || database.Var(pkg, "QA_PREBUILT") != "" {
+		if !older || database.Var(pkg, prebuiltVar) != "" {
 			continue
 		}
 
-		programs, err := d.staticPrograms(database.Var(pkg, "NEEDED.ELF.2"))
+		programs, err := d.staticPrograms(database.Var(pkg, librariesVar))
 		if err != nil {
 			unread = append(unread, err.Error())
 		}
@@ -67,14 +73,19 @@ func (d *doctor) staticLibc(ctx context.Context) finding {
 
 	result := tally(name, "no program holds a glibc older than "+glibcs[0].CPV.VR(),
 		"package holds a glibc older than "+glibcs[0].CPV.VR(), "packages hold a glibc older than "+glibcs[0].CPV.VR(),
-		"emerge --oneshot --usepkg=n --getbinpkg=n them again", items)
+		rebuildThem, items)
 
-	if len(unread) > 0 {
-		return incomplete(result, "programs of "+cli.Plural(len(unread), "package", "packages")+
-			" could not be read: "+unread[0])
+	return unreadPrograms(result, unread)
+}
+
+// unreadPrograms is result when unread, an error for each package, kept the check from some programs.
+func unreadPrograms(result finding, unread []string) finding {
+	if len(unread) == 0 {
+		return result
 	}
 
-	return result
+	return incomplete(result, "programs of "+cli.Plural(len(unread), "package", "packages")+" could not be read: "+
+		unread[0])
 }
 
 // olderGlibc tells whether pkg was built with an older glibc than the installed one, and words which. Portage adds to
@@ -112,37 +123,55 @@ func olderGlibc(database *vdb.DB, pkg, glibc vdb.Package) (string, bool) {
 // staticPrograms are the programs of libraries, the NEEDED.ELF.2 of a package, that hold glibc. The error is that of
 // the first one that could not be read.
 func (d *doctor) staticPrograms(libraries string) ([]string, error) {
-	// Each line is "machine;file;soname;runpath;needed,needed;ABI".
+	var (
+		programs []string
+		problem  error
+	)
+
+	for file := range linkedFiles(libraries) {
+		if file.soname != "" || file.needed != "" {
+			continue
+		}
+
+		holds, err := d.holdsGlibc(file.name)
+		if err != nil && problem == nil {
+			problem = err
+		}
+
+		if holds {
+			programs = append(programs, cli.Quote(file.name))
+		}
+	}
+
+	return programs, problem
+}
+
+// linkedFile is an ELF file of a package, with the libraries that it needs, separated by commas.
+type linkedFile struct {
+	name   string
+	soname string
+	needed string
+}
+
+// linkedFiles yields the files of libraries, the NEEDED.ELF.2 of a package, whose lines are
+// "machine;file;soname;runpath;needed,needed;ABI".
+func linkedFiles(libraries string) iter.Seq[linkedFile] {
 	const (
 		fileField   = 1
 		sonameField = 2
 		neededField = 4
 	)
 
-	var (
-		programs []string
-		problem  error
-	)
-
-	for line := range strings.Lines(libraries) {
-		fields := strings.Split(line, ";")
-		if len(fields) <= neededField || fields[sonameField] != "" || fields[neededField] != "" {
-			continue
-		}
-
-		name := path.Clean("/" + fields[fileField])
-
-		holds, err := d.holdsGlibc(name)
-		if err != nil && problem == nil {
-			problem = fmt.Errorf("%s: %w", cli.Quote(name), err)
-		}
-
-		if holds {
-			programs = append(programs, cli.Quote(name))
+	return func(yield func(linkedFile) bool) {
+		for line := range strings.Lines(libraries) {
+			fields := strings.Split(line, ";")
+			if len(fields) > neededField && !yield(linkedFile{
+				name: path.Clean("/" + fields[fileField]), soname: fields[sonameField], needed: fields[neededField],
+			}) {
+				return
+			}
 		}
 	}
-
-	return programs, problem
 }
 
 // holdsGlibc tells whether name is a program with glibc in it. Most of the files without libraries are something
@@ -162,32 +191,48 @@ func (d *doctor) holdsGlibc(name string) (bool, error) {
 		return false, nil
 	}
 
-	file, err := d.root.Open(name)
-	if err != nil {
-		return false, fmt.Errorf("%w", err)
-	}
+	tunables, err := d.section(name, tunablesSection, maxTunables)
 
-	holds, err := hasTunables(file)
-
-	return holds, errors.Join(err, file.Close())
+	return bytes.Contains(tunables, []byte(glibcTunable)), err
 }
 
-// hasTunables tells whether the program in file holds the table of the tunables of glibc.
-func hasTunables(file io.ReaderAt) (bool, error) {
-	program, err := elf.NewFile(file)
-	if err != nil {
-		return false, fmt.Errorf("%w", err)
+// section is the content of a section of the ELF file name, or nothing when it has none, when it is larger than
+// limit or when the file is gone.
+func (d *doctor) section(name, section string, limit uint64) ([]byte, error) {
+	file, err := d.root.Open(name)
+	if fsroot.Absent(err) {
+		return nil, nil
 	}
 
-	section := program.Section(tunablesSection)
-	if section == nil || section.Type != elf.SHT_PROGBITS || section.Size > maxTunables {
-		return false, nil
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	content, err := readSection(file, section, limit)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cli.Quote(name), err)
+	}
+
+	return content, nil
+}
+
+func readSection(file io.ReaderAt, name string, limit uint64) ([]byte, error) {
+	program, err := elf.NewFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	section := program.Section(name)
+	if section == nil || section.Type != elf.SHT_PROGBITS || section.Size > limit {
+		return nil, nil
 	}
 
 	content, err := section.Data()
 	if err != nil {
-		return false, fmt.Errorf("%w", err)
+		return nil, fmt.Errorf("%w", err)
 	}
 
-	return bytes.Contains(content, []byte(glibcTunable)), nil
+	return content, nil
 }

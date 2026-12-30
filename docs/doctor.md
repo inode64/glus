@@ -11,7 +11,7 @@ glus doctor --log-dir /srv/log # the runs of glus update kept elsewhere
 ```
 
 ```text
-GLUS doctor on host: 4 checks need attention
+GLUS doctor on host: 5 checks need attention
   ok         profile: default/linux/amd64/23.0
   ok         tree: gentoo synced 2026-12-05 09:31, 4 hours ago
   attention  update: the last one, started 2026-12-04 03:10:00 CET, ended failed (exit 1); glus logs update
@@ -30,6 +30,8 @@ GLUS doctor on host: 4 checks need attention
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
   ok         static-libc: no program holds a glibc older than 2.42-r5
+  attention  built-with: 1 package built with another version of its libraries; emerge --oneshot --usepkg=n …
+               =net-dns/bind-9.20.30: libxml2 2.15.3, and 2.15.4 now; openssl 3.5.9, and 3.5.10 now
   skipped    postgresql: no server has its socket in /run/postgresql
   ok         kernel: 6.12.58-gentoo runs, the newest installed
   ok         modules: 1 package builds kernel modules for 6.12.58-gentoo
@@ -69,6 +71,7 @@ restricted helper while the MCP server remains unprivileged.
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `static-libc` | a package built here has programs that hold a glibc older than the installed one |
+| `built-with` | programs tell that they were built with another version of a library than the installed one |
 | `postgresql` | another version of glibc or ICU sorted the text of a PostgreSQL database |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none that the newest kernel loads |
@@ -132,6 +135,25 @@ it built with, or from the dates of both when there is none. A binary package
 brings the glibc of the host that built it, so build the package again from
 source, on that host if there is one. Programs that the ebuild takes prebuilt
 (`QA_PREBUILT`) do not count: only their vendor can link them again.
+
+`built-with` looks for the version of OpenSSL, libxml2, libxslt, SQLite and
+ImageMagick that some programs keep from the headers they were built with. An
+update of the library within the same soname does not build them again, and they
+tell it in their own ways:
+
+- `nokogiri` warns of any difference, and `ntpd` of another minor release of
+  OpenSSL.
+- ProFTPD and Apache warn when the library is older than the one of the build.
+- `named` writes both versions in its log at each start, and `nginx -V`,
+  `exim -bV` and `haproxy -vv` print them.
+- PHP, Python's cryptography, Ruby or Erlang only give it to who asks.
+
+With a newer library this is mostly noise that building the package again
+removes: no fix is missing, as the library is shared. An older library is what
+breaks programs, after a downgrade or with a binary package of a host that is
+ahead of this one, and its item says so. It does not see the programs that keep
+only the number of the version, as OpenSSH and `lxml`, those that link the library
+into themselves, nor what a vendor built.
 
 `postgresql` asks each server with a socket in `/run/postgresql`, as the account
 that runs it, for the databases whose text was sorted by another version of

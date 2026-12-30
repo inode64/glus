@@ -100,6 +100,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 			"false\n",
 		"\n  ok         restart: no process runs replaced files\n",
 		"\n  skipped    static-libc: no sys-libs/glibc installed\n",
+		"\n  ok         built-with: no program tells that it was built with another version of a library\n",
 		"\n  skipped    postgresql: no server has its socket in /run/postgresql\n",
 		"\n  ok         kernel: "+healthyKernel+" runs, the newest installed\n",
 		"\n  ok         modules: no package builds kernel modules\n",
@@ -398,7 +399,7 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 
 	want := []string{
 		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "ebuild-permissions",
-		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "static-libc", "postgresql",
+		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "static-libc", "built-with", "postgresql",
 		"kernel", "modules", "boot", "free-space",
 	}
 	if report.Attention != 13 || report.Host == "" || !slices.Equal(names, want) ||

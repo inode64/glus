@@ -19,7 +19,6 @@ const (
 	staticFile     = "/usr/bin/static"
 	goFile         = "/usr/bin/go"
 	rdependVar     = "RDEPEND"
-	neededELF      = "NEEDED.ELF.2"
 )
 
 // staticProgram is an ELF file whose section name holds content.
@@ -91,19 +90,19 @@ func TestDoctorTellsProgramsWithAnOlderGlibc(t *testing.T) {
 
 	// Portage adds to glibc itself the one before it.
 	tree.Installed(glibcPackage+"-"+installedGlibc, "2.2", map[string]string{
-		rdependVar: needs("2.41-r1"), neededELF: line("/sbin/ldconfig"), buildTimeVar: "2000",
+		rdependVar: needs("2.41-r1"), librariesVar: line("/sbin/ldconfig"), buildTimeVar: "2000",
 	})
 
 	for cpv, vars := range map[string]map[string]string{
-		"app-misc/older-1":    {rdependVar: needs("2.9") + " >=" + glibcPackage + "-2.42-r5", neededELF: line(staticFile)},
-		"app-misc/current-1":  {rdependVar: needs(installedGlibc), neededELF: line(staticFile)},
-		"app-misc/prebuilt-1": {rdependVar: needs("2.42"), neededELF: line(staticFile), "QA_PREBUILT": "*"},
-		"app-misc/undated-1":  {neededELF: line(staticFile)},
-		"app-misc/dated-1":    {neededELF: line(staticFile), buildTimeVar: "1000"},
-		"app-misc/later-1":    {neededELF: line(staticFile), buildTimeVar: "3000"},
+		"app-misc/older-1":    {rdependVar: needs("2.9") + " >=" + glibcPackage + "-2.42-r5", librariesVar: line(staticFile)},
+		"app-misc/current-1":  {rdependVar: needs(installedGlibc), librariesVar: line(staticFile)},
+		"app-misc/prebuilt-1": {rdependVar: needs("2.42"), librariesVar: line(staticFile), prebuiltVar: "*"},
+		"app-misc/undated-1":  {librariesVar: line(staticFile)},
+		"app-misc/dated-1":    {librariesVar: line(staticFile), buildTimeVar: "1000"},
+		"app-misc/later-1":    {librariesVar: line(staticFile), buildTimeVar: "3000"},
 		// A program of Go, one that is gone, a module of GRUB and a library with an older glibc hold none.
 		"app-misc/others-1": {
-			rdependVar: needs("2.42"), neededELF: line(goFile, "/usr/bin/gone", "/usr/lib/grub.mod") +
+			rdependVar: needs("2.42"), librariesVar: line(goFile, "/usr/bin/gone", "/usr/lib/grub.mod") +
 				"\nx86_64;/usr/lib64/libshared.so.1;libshared.so.1;;libc.so.6;x86_64",
 		},
 	} {
@@ -128,7 +127,7 @@ func TestDoctorTellsProgramsWithAnOlderGlibc(t *testing.T) {
 	assertContains(t, got.stdout, "\n  attention  static-libc: 2 packages hold a glibc older than 2.43-r8; "+
 		"emerge --oneshot --usepkg=n --getbinpkg=n them again\n"+
 		"               =app-misc/dated-1 (an earlier glibc): "+staticFile+"\n"+
-		"               =app-misc/older-1 (glibc 2.42-r5): "+staticFile+"\n  skipped    postgresql: ")
+		"               =app-misc/older-1 (glibc 2.42-r5): "+staticFile+"\n  ok         built-with: ")
 
 	// What it cannot read is told beside the rest, and nobody takes it for a program without glibc.
 	tree.File(goFile, "damaged, and no program")
