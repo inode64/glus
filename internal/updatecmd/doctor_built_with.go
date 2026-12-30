@@ -22,9 +22,12 @@ const (
 var (
 	opensslVersion = regexp.MustCompile(`OpenSSL (\d+\.\d+\.\d+[a-z]*) +\d+ [A-Z][a-z]{2} \d{4}`)
 	magickVersion  = regexp.MustCompile(`ImageMagick (\d+\.\d+\.\d+)`)
-	libxml2Version = regexp.MustCompile(`\x00(2\.(?:9|[1-9]\d)\.\d{1,2})\x00`)
-	libxsltVersion = regexp.MustCompile(`\x00(1\.1\.[2-9]\d)\x00`)
-	sqliteVersion  = regexp.MustCompile(`\x00(3\.[3-9]\d\.\d{1,2})\x00`)
+	// libxml2 2.14 changed its soname, so what a program links tells which releases it may be built with: Asterisk
+	// holds the 2.10.6 of its own protocol.
+	libxml2Version    = regexp.MustCompile(`\x00(2\.(?:1[4-9]|[2-9]\d)\.\d{1,2})\x00`)
+	oldLibxml2Version = regexp.MustCompile(`\x00(2\.(?:9|1[0-3])\.\d{1,2})\x00`)
+	libxsltVersion    = regexp.MustCompile(`\x00(1\.1\.[2-9]\d)\x00`)
+	sqliteVersion     = regexp.MustCompile(`\x00(3\.[3-9]\d\.\d{1,2})\x00`)
 )
 
 // toldLibrary is a library whose version some programs keep from their build, to tell it or to compare it with the
@@ -52,15 +55,15 @@ func toldLibraries(packages map[string][]vdb.Package) []toldLibrary {
 		return found
 	}
 
+	libxml2 := versions("dev-libs/libxml2", "dev-libs/libxml2-compat")
+
 	return slices.DeleteFunc([]toldLibrary{
 		{
 			name: "openssl", sonames: []string{"libssl.so", "libcrypto.so"}, version: opensslVersion,
 			installed: versions("dev-libs/openssl", "dev-libs/openssl-compat"),
 		},
-		{
-			name: "libxml2", sonames: []string{"libxml2.so"}, version: libxml2Version,
-			installed: versions("dev-libs/libxml2", "dev-libs/libxml2-compat"),
-		},
+		{name: "libxml2", sonames: []string{"libxml2.so.16"}, version: libxml2Version, installed: libxml2},
+		{name: "libxml2", sonames: []string{"libxml2.so.2"}, version: oldLibxml2Version, installed: libxml2},
 		{
 			name: "libxslt", sonames: []string{"libxslt.so"}, version: libxsltVersion,
 			installed: versions("dev-libs/libxslt"),
