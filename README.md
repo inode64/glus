@@ -913,48 +913,23 @@ check alert when the grace time of the check ends.
 
 ## Usage
 
-The default behavior of Glus can be adjusted with multiple options. Use the --help option for the full list.
-By default, Glus sync the portage and update the security packages with:
+On Gentoo, `glus update` uses automatic sync and updates the security set by default.
+Run `glus update --help` to see the settings in effect. Preview the commands first, especially before a full rebuild.
+Neither of these examples runs the commands it prints.
 
 ```sh
-glus update
+glus update --plan           # preview the configured run
+glus update --full --debug   # preview a rebuild of the entire world set
 ```
 
-* Update security and live packages, and build the kernel modules that the
-  newest kernel lacks
+With the default settings, each of the following commands starts a maintenance run.
 
 ```sh
-glus update --security --modules --live
-```
-
-* Update security packages and system
-
-```sh
-glus update --system
-```
-
-* Update world
-
-```sh
-glus update --world
-```
-
-* Update empty tree world and debug
-
-```sh
-glus update --full --debug
-```
-
-* Show the update plan without executing commands
-
-```sh
-glus update --plan
-```
-
-* Run the regular checks and verify installed package file integrity with glus qcheck
-
-```sh
-glus update --qcheck
+glus update                              # update the security set
+glus update --security --modules --live  # also update live packages and build missing modules for the newest kernel
+glus update --system                     # also update the system set
+glus update --world                      # update the world set and its dependencies
+glus update --qcheck                     # also check the integrity of installed files
 ```
 
 ## Go packages
