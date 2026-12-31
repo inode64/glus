@@ -5,9 +5,7 @@ package perlclean
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"regexp"
 	"slices"
@@ -42,11 +40,11 @@ const (
 
 var (
 	// perlModule is a path where Perl modules go.
-	perlModule = regexp.MustCompile(`^/usr/(?:share|lib(?:32|64|x32)?)/perl5`)
+	perlModule = regexp.MustCompile(`^/usr/(?:share|lib(?:32|64|x32)?)/perl5/`)
 	// linked is a path where programs and libraries go, which may link to libperl.
 	linked = regexp.MustCompile(`/(?:s?bin|lib(?:32|64|x32)?)/`)
 	// libperl is the name of a libperl that a program or library needs.
-	libperl = regexp.MustCompile(`libperl\.(?:so|dylib)\.[0-9.]*`)
+	libperl = regexp.MustCompile(`^libperl\.(?:so|dylib)\.\d+(?:\.\d+)*$`)
 )
 
 // Perl is the installed Perl, as perl tells of itself.
@@ -281,7 +279,7 @@ func (f rebuildFinder) scan(pkg vdb.Package) (bool, []string, error) {
 		files  []string
 	)
 
-	_, err := f.database.Contents(pkg, func(entry pkgdb.Entry) error {
+	skipped, err := f.database.Contents(pkg, func(entry pkgdb.Entry) error {
 		if entry.Type != pkgdb.Obj && entry.Type != pkgdb.Sym {
 			return nil
 		}
@@ -296,12 +294,16 @@ func (f rebuildFinder) scan(pkg vdb.Package) (bool, []string, error) {
 
 		return nil
 	})
-	// perl-cleaner reads the packages that have a CONTENTS file.
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil, nil
+	if err != nil {
+		return false, nil, err
 	}
 
-	return module, files, err
+	// A missing record can hide the package that must replace a file before cleanup.
+	if skipped > 0 {
+		return false, nil, fmt.Errorf("%s: %w", pkg.CPV.String(), vdb.ErrMalformed)
+	}
+
+	return module, files, nil
 }
 
 // needsOtherLibperl tells whether one of the programs and libraries files needs a libperl that the system does not
@@ -314,8 +316,8 @@ func (f rebuildFinder) needsOtherLibperl(files []string) bool {
 		}
 
 		for _, library := range needed {
-			soname := libperl.FindString(library)
-			if soname != "" && !f.sonames[soname] {
+			soname := path.Base(library)
+			if libperl.MatchString(soname) && !f.sonames[soname] {
 				return true
 			}
 		}

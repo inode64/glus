@@ -3,6 +3,7 @@ package perlcleanercmd
 import (
 	"bytes"
 	"context"
+	"debug/elf"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/revdep/revdeptest"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
@@ -308,6 +310,53 @@ func TestAFailedEmergeEndsTheCleaningAfterTheRebuild(t *testing.T) {
 		if removed := !fix.exists(ioctl); removed != test.removed {
 			t.Errorf("%s: removed %t; want %t", test.fails, removed, test.removed)
 		}
+	}
+}
+
+func TestIncompletePerlRecordsStopCleanup(t *testing.T) {
+	t.Parallel()
+
+	const contents = "/var/db/pkg/dev-perl/Old-1/CONTENTS"
+
+	for _, missing := range []bool{false, true} {
+		fix := newFixture(t, "never", perl5_44)
+		want := "glus perl-cleaner: dev-perl/Old-1: malformed CONTENTS line\n"
+
+		if missing {
+			err := os.Remove(filepath.Join(fix.tree.Dir, contents))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			vdbtest.Link(t, fix.tree.Dir, contents, "gone")
+			want = "glus perl-cleaner: read contents of dev-perl/Old-1: open " + contents + ": no such file or directory\n"
+		} else {
+			fix.tree.File(contents, "obj "+ioctl+" 0 1")
+		}
+
+		got := fix.run(t)
+		if got.status != cli.ExitIncomplete || got.stdout != "" || got.stderr != want ||
+			len(fix.calls(t)) != 0 || !fix.exists(ioctl) {
+			t.Errorf("missing %t: got %+v, calls %q, header kept %t", missing, got, fix.calls(t), fix.exists(ioctl))
+		}
+	}
+}
+
+func TestSimilarNamesDoNotRequireAPerlRebuild(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	vdbtest.Install(t, tree.Dir, "app-misc/docs-1", "0", "obj /usr/share/perl5-doc/examples/Hello.pm 0 1")
+	vdbtest.Install(t, tree.Dir, "app-misc/tool-1", "0", "obj /usr/bin/tool 0 1")
+	revdeptest.Object(t, tree.Dir, "/usr/bin/tool", elf.ELFCLASS64, "", "libotherlibperl.so.1", "libperl.so.1-helper")
+
+	fix := newFixture(t, "never", perl5_44)
+	fix.opts.root = tree.Dir
+
+	got := fix.run(t)
+	if got.status != cli.ExitOK || got.stdout != "No package needs to be built again\n" ||
+		got.stderr != "" || len(fix.calls(t)) != 0 {
+		t.Errorf("got %+v, calls %q", got, fix.calls(t))
 	}
 }
 
