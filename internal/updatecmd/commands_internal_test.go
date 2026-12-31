@@ -92,7 +92,7 @@ func TestEachCommandRunsItsPartOfTheUpdate(t *testing.T) {
 					" -- -v --fail-clean=y --ask=n --color n\n" + revdepCall + " -- -v --fail-clean y --ask=n --color n\n" + glusFn +
 					" qcheck\nhook after-compile\nglus world --fix",
 			},
-			// The clean key of glus.yml is update's: glus maintain removes nothing.
+			// Only glus update takes the clean setting from glus.yml.
 			lack: []string{"hook before-sync", syncCall, "--depclean", ecleanCall, "-u portage", "emaint --fix merges"},
 		},
 	} {

@@ -46,6 +46,22 @@ the plan says that it is not estimated: below the mount point is no tree, or an
 old one. The plan also leaves out the free space of directories on a share
 that it would mount. The run checks their space after mounting it.
 
+## Updating selected packages
+
+`--packages-only` asks emerge to update the selected packages with `-u`.
+The build uses `-1` (`--oneshot`) to leave the world set alone. If the installed
+version is current, Portage may have nothing to build, even when
+[`glus doctor`](doctor.md) recommends a rebuild against a changed library.
+
+```sh
+glus update --packages-only app-backup/restic --plan
+glus update --packages-only app-backup/restic --pretend
+```
+
+The plan prints the commands without running them. The second command asks
+Portage to resolve the dependencies. It takes the lock, keeps logs and can
+mount shared trees. Neither command installs packages.
+
 Use `--deep` (`-D`) with selected packages to update their installed
 dependencies too. `--with-bdeps=y` includes build dependencies, so an update
 of Go can rebuild an otherwise current application. These options reach both
@@ -266,8 +282,10 @@ glus maintain --plan
   `glus webapps` (unless `--no-webapps`), `@preserved-rebuild`, the build of
   Nokogiri when it warns that libxml2 or libxslt changed, `glus perl-cleaner`,
   `glus revdep` when `--check` is on, `glus qcheck` when `--qcheck` is on too,
-  `GLUS_AFTER_COMPILE`, [`glus world --fix`](world.md) and the check of systemd. It removes
-  nothing, whatever `GLUS_CLEAN` says.
+  `GLUS_AFTER_COMPILE`, [`glus world --fix`](world.md) and the check of systemd.
+  It skips depclean and archive cleanup even with `GLUS_CLEAN=true`.
+  [Perl maintenance](perl-cleaner.md) can still remove known leftovers, and
+  `glus world --fix` can drop invalid or uninstalled selections.
 
 Each command checks only the hooks that it runs. Its run directories are named
 after it, `sync-…`, `clean-…`, `maintain-…` and `clients-…`, beside the `run-…` of the

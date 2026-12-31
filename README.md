@@ -646,7 +646,9 @@ This mode only fetches and updates the selected packages and any dependencies
 Portage requires. It skips synchronization, the automatic Portage update,
 toolchain selection, hooks, Perl maintenance, rebuilds and cleanup, even when
 those are enabled in the configuration. Locks, retries, logs and notifications
-remain active. Preview the exact scope with `--plan` or `--pretend`.
+remain active. Use `--plan` to see the commands or `--pretend` to ask Portage
+what it would install. A [targeted update](docs/update.md#updating-selected-packages)
+does not force a rebuild of the installed version.
 It cannot be combined with `--system`, `--world` or `--full`.
 
 To rebuild every installed package of some categories, such as after a change

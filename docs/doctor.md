@@ -141,8 +141,8 @@ ImageMagick that some programs keep from the headers they were built with. An
 update of the library within the same soname does not build them again, and they
 tell it in their own ways:
 
-- `nokogiri` warns of any difference, and `ntpd` of another minor release of
-  OpenSSL.
+- `nokogiri` warns of a change in libxml2 or libxslt. For `ntpd`, the check
+  looks for a change in the major or minor release of OpenSSL.
 - ProFTPD and Apache warn when the library is older than the one of the build.
 - `named` writes both versions in its log at each start, and `nginx -V`,
   `exim -bV` and `haproxy -vv` print them.
@@ -154,7 +154,10 @@ than at build time or that warn about the change (NTP with another OpenSSL major
 or minor release, Nokogiri with another libxml2 or libxslt). An older library can
 break a program after a downgrade or when a binary package came from a system
 with a newer library. Build those packages again from source on the system that
-makes the binary packages.
+makes the binary packages. A [targeted update](update.md#updating-selected-packages)
+can leave the same version installed without rebuilding it. During maintenance,
+glus checks Nokogiri directly with Ruby and rebuilds it if it warns and source
+builds are allowed. Other `built-with` findings do not trigger this step.
 
 `glus doctor --json` lists the packages that need a rebuild first, followed by
 the other differences. For libxml2 and OpenSSL the check compares versions of
