@@ -188,6 +188,23 @@ func TestStatusTellsHowTheLastRunEnded(t *testing.T) {
 	assertContains(t, fix.show(t, showLogs).stdout, "  unfinished  -     -         "+name)
 }
 
+func TestRunResultComesFromTheSummaryHeader(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	endedRun(t, fix, "run-20261204T150000Z-sample", "", failedUpdate+
+		"Logs: /var/log/glus\nGLUS sync on host: success (exit 0)\nDuration: 1s\n")
+
+	assertContains(t, fix.show(t, showStatus).stdout, "Last run: update, failed,", ", 3600s\n")
+	assertContains(t, fix.doctor(t).stdout, "ended failed (exit 1)")
+
+	got := fix.metrics(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, `glus_last_run_success{command="update"} 0`,
+		`glus_last_run_duration_seconds{command="update"} 3600`)
+	assertLacks(t, got.stdout, "glus_last_system_update_timestamp_seconds")
+}
+
 func TestAnUnreadableSummaryDoesNotMeanTheRunWasKilled(t *testing.T) {
 	t.Parallel()
 

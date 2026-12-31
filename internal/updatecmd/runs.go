@@ -526,15 +526,15 @@ func readRun(dir, command string, started time.Time) runRecord {
 
 	run.finished, run.state = true, "?"
 
-	for line := range strings.Lines(string(content)) {
-		line = strings.TrimSuffix(line, "\n")
-		if match := headline.FindStringSubmatch(line); match != nil {
-			run.state, run.status = match[1], match[2]
-		}
+	// Only the first two lines describe this run. The rest can quote other output.
+	title, rest, _ := strings.Cut(string(content), "\n")
+	if match := headline.FindStringSubmatch(title); match != nil {
+		run.state, run.status = match[1], match[2]
+	}
 
-		if seconds, found := strings.CutPrefix(line, "Duration: "); found {
-			run.duration = seconds
-		}
+	duration, _, _ := strings.Cut(rest, "\n")
+	if seconds, found := strings.CutPrefix(duration, "Duration: "); found {
+		run.duration = seconds
 	}
 
 	return run
