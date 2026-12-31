@@ -28,13 +28,13 @@ removed by hand.
 
 Options:
   --root DIR     check the system mounted at DIR instead of /
-  --checksums    also compute the checksums that the index records for each package, such as MD5 and SHA1
-  --json         write one JSON object: the problems, the packages and entries checked, and the packages unread
+  --checksums    verify recorded checksums when the size and modification time match the index
+  --json         write one JSON object with problems, package and entry counts, and unread paths
 
 Each problem is a line: the path, below PKGDIR, and what is wrong; a summary follows on standard error.
 
-Exit status: 0 nothing to fix, 1 some problems, 2 usage or configuration errors, 3 incomplete: some packages could
-not be read.
+Exit status: 0 nothing to fix, 1 some problems, 2 usage or configuration errors, 3 incomplete.
+If some packages or directories could not be checked, status 3 takes precedence over 1. See unread in the JSON output.
 `
 
 type report struct {

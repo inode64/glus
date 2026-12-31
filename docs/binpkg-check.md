@@ -8,15 +8,19 @@ describe is never offered.
 
 ```sh
 glus binpkg-check              # the index against the files
-glus binpkg-check --checksums  # also the checksums of each package
+glus binpkg-check --checksums  # also verify recorded checksums when size and time match
 glus binpkg-check --json       # as one JSON object
 ```
+
+For example, one of two indexed packages is missing and two temporary files
+remain. The command exits with 1. The first three lines go to standard output
+and the last two to standard error.
 
 ```text
 /var/cache/binpkgs/Packagesyvir9m17: neither a binary package nor the index
 /var/cache/binpkgs/acct-group/dhcp-0-r3.tbz2: the index names it, but there is no such file
 /var/cache/binpkgs/sys-apps/vgabios-0.6c.tbz2.10577: neither a binary package nor the index
-glus binpkg-check: 3 problems in /var/cache/binpkgs, of 370 binary packages and 581 entries of the index
+glus binpkg-check: 3 problems in /var/cache/binpkgs, of 1 binary package and 2 entries of the index
 glus binpkg-check: emaint binhost --fix brings the index up to date
 ```
 
@@ -32,8 +36,9 @@ glus binpkg-check: emaint binhost --fix brings the index up to date
   time: the file changed after Portage wrote the index;
 * `checksum`, with `--checksums`: a binary package whose MD5, SHA1, SHA256 or
   SHA512 is not the one that its entry records;
-* `index`: no index while there are binary packages, or a `Packages.gz` that was
-  not written with `Packages`, as Portage writes both;
+* `index`: `Packages` is missing while binary packages or `Packages.gz` exist,
+  or the modification times of the two indexes differ when compared to the
+  second;
 * `stray`: a file that is neither a binary package nor the index, as the
   temporary copy of an index that was not written whole, a download that did
   not end, or a package that failed its checksum when it was fetched;
@@ -48,7 +53,8 @@ glus binpkg-check: emaint binhost --fix brings the index up to date
   for a binary package in the directory of its category, and indexes none of
   them.
 
-The kind is in the JSON answer; the text tells the reason alone.
+The JSON answer includes the kind and reason. Text output gives the reason
+and escapes control characters in both the path and the reason.
 
 `emaint binhost --fix` brings the index up to date for `missing`, `unindexed`,
 `outdated` and `index`, and `glus eclean packages` runs it after it removes
@@ -59,19 +65,48 @@ or removed by hand. `glus eclean packages` removes the invalid ones.
 
 A package and its entry go together when the entry has the path of the package,
 as `PATH`, or its version followed by `.tbz2` without it; the size and time are
-compared as `emaint` compares them, to the second.
+compared as `emaint` compares them, to the second. Glus follows symbolic links
+to `Packages` and `Packages.gz` within the selected root. The package scan
+counts regular files and skips symbolic links below `PKGDIR`.
 
 ## Options
 
 | Option | Meaning |
 | --- | --- |
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`. |
-| `--checksums` | Also compute the checksums that the index records, reading every package. |
+| `--checksums` | Verify recorded checksums for packages whose size and modification time match the index. |
 | `--json` | Write one JSON object. |
 
-With `--json`, the object has the `pkgdir`, the `problems`, each with its
-`path` below `PKGDIR`, `kind` and `reason`, the `packages` and `entries`
-checked, and the packages that could not be read, `unread`.
+With `--json`, each item in `problems` has a `path` relative to `pkgdir`, a
+`kind` and a `reason`. The `packages` count excludes packages in nested trees.
+The `entries` count includes all records read from the main index, including
+those under a nested tree. Those records do not produce extra `missing` reports.
+
+## When the check is incomplete
+
+Check the exit status even when `problems` is empty. Suppose the index on a
+mounted system lists one package and glus cannot list its category directory.
+
+```sh
+glus binpkg-check --root /mnt/gentoo --json
+```
+
+The command exits with 3. Here is the result formatted for readability.
+
+```json
+{
+  "pkgdir": "/var/cache/binpkgs",
+  "problems": [],
+  "unread": ["app-misc/foo-1.tbz2: readdir /var/cache/binpkgs/app-misc: permission denied"],
+  "packages": 0,
+  "entries": 1
+}
+```
+
+`unread` names the affected entries or the directory itself if the index
+lists no packages under it. It also reports errors reading package metadata
+or checksums. Confirmed problems elsewhere still appear in `problems`.
+Restore access and repeat the check before deciding whether to repair the index.
 
 ## Against emaint
 
@@ -95,4 +130,4 @@ without `noauto` are mounted when the system boots, and are not checked.
 | 0 | Nothing to fix. |
 | 1 | Some problems. |
 | 2 | Usage or configuration errors, such as a `PKGDIR` or an index that cannot be read, or a `PKGDIR` not mounted. |
-| 3 | Incomplete: some packages could not be read, for their checksums or to tell whether they are missing. |
+| 3 | Some packages or directories could not be checked. This takes precedence over status 1. |
