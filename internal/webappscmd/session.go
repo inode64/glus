@@ -147,9 +147,13 @@ func (s *session) upgradeCopy(ctx context.Context, install *webapps.Install, def
 	// A failed step has its note; the copy waits for a version only once it reached the last one it could.
 	if blocked != "" && (len(steps) == 0 || reached == steps[len(steps)-1]) {
 		next := webapps.NextMajor(reached)
-		s.notef(heldNote, "%s %s in %s: %s is installed, but %s upgrades one major version at a time; "+
-			"install %d first: emerge --oneshot '=%s-%d*'", install.App, reached, install.Dir, blocked, install.App,
-			next, definition.Package, next)
+		if next == 0 {
+			s.notef(heldNote, "%s %s in %s: cannot determine the next major version", install.App, reached, install.Dir)
+		} else {
+			s.notef(heldNote, "%s %s in %s: %s is installed, but %s upgrades one major version at a time; "+
+				"install %d first: emerge --oneshot '=%s-%d*'", install.App, reached, install.Dir, blocked, install.App,
+				next, definition.Package, next)
+		}
 	}
 
 	s.checkConfig(install, reached)

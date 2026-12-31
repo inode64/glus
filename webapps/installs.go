@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -142,6 +143,8 @@ func shellVars(text string) map[string]string {
 		unquoted, err := strconv.Unquote(value)
 		if err == nil {
 			value = unquoted
+		} else if (name == "WEB_PN" || name == "WEB_PVR") && strings.HasPrefix(value, `"`) {
+			value = ""
 		}
 
 		vars[name] = value
@@ -209,6 +212,8 @@ func (i *Install) PendingConfig(root *fsroot.Root, version string) []string {
 	return pending
 }
 
+var errIdentity = errors.New(".webapp has an incomplete WEB_PN or WEB_PVR")
+
 // read fills in what the .webapp of the copy says, and returns why the copy does not match its record, if it does not,
 // or what kept it from being read.
 func (i *Install) read(root *fsroot.Root) (string, error) {
@@ -231,6 +236,11 @@ func (i *Install) read(root *fsroot.Root) (string, error) {
 	}
 
 	vars := shellVars(string(content))
+	// Only a known identity can show that a record is stale and safe to prune.
+	if vars["WEB_PN"] == "" || vars["WEB_PVR"] == "" {
+		return "", errIdentity
+	}
+
 	if vars["WEB_PN"] != i.App || vars["WEB_PVR"] != i.Version {
 		return "the directory holds " + vars["WEB_PN"] + " " + vars["WEB_PVR"], nil
 	}
@@ -279,12 +289,17 @@ func Path(current string, available []string, step string) ([]string, string) {
 // Finish the current major's maintenance updates before entering the next major.
 func nextMajorStep(from string, newer []string) string {
 	current := major(from)
+	if current < 0 {
+		return ""
+	}
+
 	next := ""
 
 	for _, version := range newer {
 		candidate := major(version)
-		if candidate > current+1 {
-			continue
+		// Adding one to the last representable major would reject its own maintenance releases.
+		if candidate < 0 || candidate-current > 1 {
+			break
 		}
 
 		if next != "" && major(next) == current && candidate > current {
@@ -297,7 +312,7 @@ func nextMajorStep(from string, newer []string) string {
 	return next
 }
 
-// major is the first number of version, or -1 when it does not start with one.
+// major is the first number of version, or -1 when it is missing or out of range.
 func major(version string) int {
 	digits := version[:len(version)-len(strings.TrimLeft(version, "0123456789"))]
 
@@ -309,7 +324,12 @@ func major(version string) int {
 	return number
 }
 
-// NextMajor is the major version that follows the one of version.
+// NextMajor is the next major version, or zero when it cannot be determined or represented.
 func NextMajor(version string) int {
-	return major(version) + 1
+	current := major(version)
+	if current == math.MaxInt {
+		return 0
+	}
+
+	return current + 1
 }

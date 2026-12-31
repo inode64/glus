@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -819,6 +820,61 @@ func TestAFailedPingKeepsTheExitStatus(t *testing.T) {
 		!strings.Contains(got.stderr, "the Healthchecks start ping failed: the Healthchecks server answered 404") ||
 		!strings.Contains(got.stderr, "the Healthchecks end ping failed") {
 		t.Errorf("status %d, stderr %q", got.status, got.stderr)
+	}
+}
+
+func TestAnIncompleteWebappIdentityIsNotStale(t *testing.T) {
+	t.Parallel()
+
+	for _, record := range []string{
+		"WEB_PN=\"roundcube\"\n", "WEB_PVR=\"1.6.14\"\n",
+		"WEB_PN=\"roundcube\"\nWEB_PVR=\"1.6", "WEB_PN=\"roundcube\nWEB_PVR=\"1.6.14\"\n",
+	} {
+		dir := fixture(t)
+		vdbtest.File(t, dir, mailDir+"/.webapp", record)
+
+		exec := &fakeExecutor{status: nil, running: nil, ran: nil}
+		got := runFixture(t.Context(), t, dir, exec, "roundcube")
+		want := "\nfailed: roundcube 1.6.14 in " + mailDir + ": .webapp has an incomplete WEB_PN or WEB_PVR\n"
+
+		if got.status != cli.ExitFound || got.stdout != want || got.stderr != "" || len(got.ran) != 0 {
+			t.Errorf("record %q: %+v", record, got)
+		}
+	}
+}
+
+func TestAMajorUpgradeCannotSkipToAnOversizedVersion(t *testing.T) {
+	t.Parallel()
+
+	const newest = "999999999999999999999.0"
+
+	last := strconv.Itoa(math.MaxInt)
+
+	steps, blocked := webapps.Path(last+".0", []string{last + ".1", newest}, webapps.StepMajor)
+	if !slices.Equal(steps, []string{last + ".1"}) || blocked != newest || webapps.NextMajor(last) != 0 {
+		t.Errorf("last major: steps %v, blocked %q, next %d", steps, blocked, webapps.NextMajor(last))
+	}
+
+	for _, current := range []string{"30.0", last + ".0", "999999999999999999999.0_rc1"} {
+		dir := t.TempDir()
+		vdbtest.File(t, dir, webapps.DatabaseDir+"/nextcloud/"+current+"/installs", "1 0 0 "+cloudDir+"\n")
+		vdbtest.File(t, dir, cloudDir+"/.webapp", webappFile("nextcloud", current))
+		vdbtest.File(t, dir, cloudDir+"/config/config.php", "<?php\n")
+		vdbtest.Dir(t, dir, webapps.SharedDir+"/nextcloud/"+newest)
+
+		exec := &fakeExecutor{status: nil, running: nil, ran: nil}
+		got := runFixture(t.Context(), t, dir, exec, "nextcloud")
+		want := "\nheld: nextcloud " + current + " in " + cloudDir + ": " + newest + " is installed, but " +
+			"nextcloud upgrades one major version at a time; install 31 first: " +
+			"emerge --oneshot '=www-apps/nextcloud-31*'\n"
+
+		if current != "30.0" {
+			want = "\nheld: nextcloud " + current + " in " + cloudDir + ": cannot determine the next major version\n"
+		}
+
+		if got.status != cli.ExitFound || got.stdout != want || got.stderr != "" || len(got.ran) != 0 {
+			t.Errorf("version %s: %+v", current, got)
+		}
 	}
 }
 
