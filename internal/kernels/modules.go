@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"debug/elf"
+	"fmt"
 	"io"
 	"path"
 	"slices"
@@ -64,12 +65,23 @@ func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External
 	item := External{Package: pkg.CPV.String(), Releases: nil, Refused: nil}
 	built := false
 
-	_, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
+	skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 		release := moduleRelease(entry)
-		built = built || release != ""
+		if release == "" || slices.Contains(item.Refused, release) {
+			return nil
+		}
 
+		// Even a missing driver proves the package was built with modules.
+		built = true
+
+		info, err := root.Stat(entry.Path)
 		switch {
-		case release == "" || slices.Contains(item.Refused, release) || gone(root, entry.Path):
+		case fsroot.Absent(err):
+			return nil
+		case err != nil:
+			return err
+		case !info.Mode().IsRegular():
+			return nil
 		case refuses(root, release, entry.Path):
 			item.Refused = append(item.Refused, release)
 		case !item.HasModules(release):
@@ -78,6 +90,9 @@ func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External
 
 		return nil
 	})
+	if err == nil && skipped > 0 {
+		err = fmt.Errorf("%s: %w", item.Package, vdb.ErrMalformed)
+	}
 
 	// One module that a kernel refuses is enough, among others that record no checksum.
 	item.Releases = slices.DeleteFunc(item.Releases, func(release string) bool {
@@ -86,13 +101,6 @@ func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External
 	newestFirst(item.Releases)
 
 	return item, built, err
-}
-
-// gone tells whether the file name of a package is no longer there. One that cannot be read may be.
-func gone(root *fsroot.Root, name string) bool {
-	_, err := root.Lstat(name)
-
-	return fsroot.Absent(err)
 }
 
 func newestFirst(releases []string) {
@@ -178,7 +186,13 @@ func parseLayout(reader io.ReaderAt) (uint64, bool) {
 // moduleRelease is the release of the kernel whose modules hold the file of entry, or empty: the directory below
 // /lib/modules, or /usr/lib/modules where /lib is merged into /usr.
 func moduleRelease(entry pkgdb.Entry) string {
-	if entry.Type != pkgdb.Obj {
+	name := entry.Path
+	switch ext := path.Ext(name); ext {
+	case ".gz", ".xz", ".zst":
+		name = strings.TrimSuffix(name, ext)
+	}
+
+	if entry.Type != pkgdb.Obj || path.Ext(name) != ".ko" {
 		return ""
 	}
 

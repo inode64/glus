@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"debug/elf"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/kernels"
 	"github.com/inode64/glus/portage/vdb"
 	"github.com/inode64/glus/portage/vdb/vdbtest"
@@ -98,6 +100,85 @@ func TestExternalModulesThatAreGoneLoadNoMore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestExternalModulesCountOnlyModuleFiles(t *testing.T) {
+	t.Parallel()
+
+	const base = "/lib/modules/"
+
+	dir := t.TempDir()
+	files := []string{
+		"6.1/extra/driver.ko.gz", "6.2/extra/driver.ko.xz", "6.3/extra/driver.ko.zst",
+		"6.4/extra/driver.ko", "6.5/extra/driver.ko", "6.6/extra/driver.ko",
+		"6.7/extra/driver.ko.bak", "6.8/modules.dep",
+	}
+	contents := make([]string, 0, len(files))
+
+	for _, file := range files {
+		name := base + file
+		contents = append(contents, "obj "+name+" 0123456789abcdef0123456789abcdef 1")
+
+		switch file {
+		case "6.4/extra/driver.ko":
+			vdbtest.Link(t, dir, name, "/real/driver.ko")
+			vdbtest.File(t, dir, "/real/driver.ko", "")
+		case "6.5/extra/driver.ko":
+			vdbtest.Link(t, dir, name, "missing")
+		case "6.6/extra/driver.ko":
+			vdbtest.Dir(t, dir, name)
+		default:
+			vdbtest.File(t, dir, name, "")
+		}
+	}
+
+	vdbtest.Install(t, dir, "sys-kernel/driver-1", "0", contents...)
+	vdbtest.File(t, dir, "/var/db/pkg/sys-kernel/driver-1/INHERITED", "linux-mod-r1\n")
+	root := vdbtest.Root(t, dir)
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := kernels.ExternalModules(t.Context(), root, database)
+	if err != nil || len(list) != 1 || list[0].String() != "=sys-kernel/driver-1 (6.4, 6.3, 6.2, 6.1)" {
+		t.Fatalf("external modules %v, %v", list, err)
+	}
+}
+
+func TestExternalModulesRejectIncompleteRecords(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pkgDir = "/var/db/pkg/sys-kernel/driver-1/"
+		driver = "/lib/modules/6.1/extra/driver.ko"
+		entry  = "obj " + driver + " 0123456789abcdef0123456789abcdef 1"
+	)
+
+	dir := t.TempDir()
+	vdbtest.Install(t, dir, "sys-kernel/driver-1", "0", entry)
+	vdbtest.File(t, dir, pkgDir+"INHERITED", "linux-mod\n")
+	vdbtest.Link(t, dir, driver, "driver.ko")
+	root := vdbtest.Root(t, dir)
+
+	database, err := vdb.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = kernels.ExternalModules(t.Context(), root, database)
+	if !errors.Is(err, fsroot.ErrLoop) {
+		t.Errorf("loop in the module path: %v", err)
+	}
+
+	// A truncated last line could be the only driver for the next kernel.
+	vdbtest.File(t, dir, pkgDir+"CONTENTS", entry)
+
+	_, err = kernels.ExternalModules(t.Context(), root, database)
+	if !errors.Is(err, vdb.ErrMalformed) {
+		t.Errorf("truncated CONTENTS: %v", err)
 	}
 }
 
