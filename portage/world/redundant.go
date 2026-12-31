@@ -367,7 +367,7 @@ func (c *checker) redundant(ctx context.Context, lines, sets []string, keep func
 		prune.remaining[item.entry] = item.pkg
 	}
 
-	starts := c.serviceKeeper(graph)
+	started := services(c.root)
 	why := map[string]string{}
 
 	var redundant, kept []selection
@@ -378,7 +378,7 @@ func (c *checker) redundant(ctx context.Context, lines, sets []string, keep func
 			return fmt.Errorf("look for redundant entries: %w", err)
 		}
 
-		if reason := cmp.Or(keep(item.entry), starts(item.entry)); reason != "" {
+		if reason := cmp.Or(keep(item.entry), graph.bootService(c.root, started, item)); reason != "" {
 			why[item.entry] = reason
 		} else if prune.needed(item) {
 			delete(prune.remaining, item.entry)
@@ -528,37 +528,23 @@ func services(root *fsroot.Root) map[string]string {
 	return started
 }
 
-// serviceKeeper tells, for an entry of world, the service that its package starts at boot, or nothing.
-func (c *checker) serviceKeeper(graph *depGraph) func(entry string) string {
-	started := services(c.root)
+// bootService tells why the installed package selected by item must stay in world.
+func (g *depGraph) bootService(root *fsroot.Root, started map[string]string, item selection) string {
+	service := ""
 
-	return func(entry string) string {
-		dep, err := atom.ParseDep(entry, atom.DepOptions{Wildcards: false, Blockers: false})
-		if err != nil {
-			return ""
+	// A package whose files cannot be read is taken to start no service.
+	_, err := g.database.Contents(g.packages[item.pkg], func(file pkgdb.Entry) error {
+		if file.Type == pkgdb.Obj && service == "" {
+			service = startedBy(root, started, file.Path)
 		}
 
-		pkg, found := graph.packages[graph.bestMatch(dep)]
-		if !found {
-			return ""
-		}
-
-		service := ""
-
-		// A package whose files cannot be read is taken to start no service.
-		_, err = graph.database.Contents(pkg, func(file pkgdb.Entry) error {
-			if file.Type == pkgdb.Obj && service == "" {
-				service = startedBy(c.root, started, file.Path)
-			}
-
-			return nil
-		})
-		if err != nil || service == "" {
-			return ""
-		}
-
-		return "the service " + service + " starts at boot"
+		return nil
+	})
+	if err != nil || service == "" {
+		return ""
 	}
+
+	return "the service " + service + " starts at boot"
 }
 
 // startedBy is the service that starts the file of a package at boot, or empty. Only init scripts and units are
