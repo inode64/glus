@@ -73,7 +73,7 @@ const gentooUsage = usageHead +
   history       tell what emerge merged and unmerged, and how long it took, from emerge.log
   inventory     tell the host, its kernel, profile and flags, its world file and its packages, to compare hosts
   kernel        list the kernels, or remove those of /boot, /lib/modules and /usr/src that are no longer needed
-  logs          list the runs of update, sync, clean and maintain, with their summaries and logs
+  logs          list the runs of update, sync, clean, maintain and clients, with their summaries and logs
   lostfiles     list the files that no installed package records
   maintain      check the system and rebuild what updates broke, without updating packages
   mcp           serve bounded read-only diagnostics over MCP stdio as an unprivileged user

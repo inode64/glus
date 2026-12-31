@@ -48,8 +48,8 @@ Options:
 
 --unit and --skip can be repeated. Put --dry-run before --. The options after -- go to emerge.
 
-Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in the way, or could not be changed;
-2 usage errors; 3 incomplete: the system could not be read; else the status of emerge.
+Exit status: 0 done, already running systemd, or nothing is in the way with --pretend; 1 something is in the way,
+or could not be changed; 2 usage errors; 3 incomplete: the system could not be read; else the status of emerge.
 `
 
 var (

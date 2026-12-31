@@ -536,7 +536,7 @@ warning, so one `glus.yml` may serve hosts of either distribution.
 ```sh
 glus update                       # update the lists, upgrade every package, check
 glus update --pretend             # what apt-get would upgrade, changing nothing
-glus update --packages-only openssl libssl3t64
+glus update --packages-only "openssl libssl3t64"
 glus sync                         # apt-get update, between the sync hooks
 glus clean                        # apt-get autoremove, then apt-get clean
 glus clean --pretend

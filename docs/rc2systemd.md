@@ -15,8 +15,9 @@ glus rc2systemd -- --jobs=2                     # emerge gets the options after 
 OpenRC goes on running, and starting the system: glus neither changes the boot
 loader nor restarts. It keeps `sysvinit` as `/sbin/init`, with
 `sys-apps/systemd -sysv-utils` in `package.use`, unless the configuration
-already turns that flag off. The conversion is tried, and undone, from the
-command line of the kernel:
+already turns that flag off or `sys-apps/systemd` is already installed with
+`USE=sysv-utils`. The conversion is tried, and undone, from the command line of
+the kernel:
 
 1. add `init=/usr/lib/systemd/systemd`; with GRUB, for one start, by editing
    the entry of the menu, or for every start in `GRUB_CMDLINE_LINUX` of
@@ -39,9 +40,10 @@ or of the BMC: the system may start without its network.
    With scripts in `/etc/local.d`, it writes `openrc-local.service`, which runs
    them.
 2. Enables the units of the services that OpenRC starts: those in the runlevels
-   `sysinit`, `boot` and `default`, with the runlevels stacked on them, and
-   those that run because one of them needs or wants them. It makes the links of
-   the `[Install]` section of each unit, as `systemctl enable` does.
+   `sysinit`, `boot` and `default`, with the runlevels stacked on them, those
+   that run because one of them needs or wants them, and serial consoles
+   configured in `/etc/inittab` (`serial-getty@<tty>.service`). It makes the
+   links of the `[Install]` section of each unit, as `systemctl enable` does.
    For a service without a unit, glus writes one from its script, as told
    [below](#units-that-glus-writes).
 3. Selects the systemd variant of the profile, `PROFILE/systemd`, and updates
@@ -90,9 +92,10 @@ still start the tunnel.
 
 The service stays in the way, and the plan tells why, when the unit would not do
 as the script: with an `openvpn.office-up.sh` or `openvpn.office-down.sh`, a
-configuration with `daemon` or with another one inside, files under `/home` or
-`/root`, or a script changed on this host. Give then the unit with `--unit`, with
-the configuration where it expects it, or write one.
+configuration with `daemon`, `config` or `inetd`, files under `/home`, `/root`
+or `/run/user/`, unreadable configuration or settings files, or a script changed
+on this host. Give then the unit with `--unit`, with the configuration where it
+expects it, or write one.
 
 ### What OpenRC gives to the units of the packages
 
@@ -105,9 +108,10 @@ has. glus carries them over in a drop-in of the unit,
 * the order that OpenRC takes from the scripts, in `/run/openrc/deptree`, where
   the units do not have it already: a web server that waits for the database, or
   a daemon that needs the network and whose unit does not tell it;
-* the limits of `rc_ulimit` and the priorities of `SSD_NICELEVEL`,
-  `SSD_IONICELEVEL` and `SSD_OOM_SCORE_ADJ`;
-* the variables that the settings export.
+* the limits of `rc_ulimit`, `RC_ULIMIT` and shell `ulimit` calls, and the
+  priorities of `SSD_NICELEVEL`, `SSD_IONICELEVEL` and `SSD_OOM_SCORE_ADJ`;
+* the variables that the settings export (when `/etc/conf.d` is not world
+  readable, they go to `UNIT.d/openrc.conf.env` with its mode and owner).
 
 When the order of two units closes a circle, systemd leaves one of them without
 starting. glus looks at the order of all the units first, and adds none that
@@ -136,10 +140,10 @@ that runs no program and writes no file. The unit gets:
 
 * the command line, with the values that the variables have now, the user, the
   group, the directory, the umask, the files of the output, the priorities, the
-  limits of `rc_ulimit` and the variables that the script or its settings
+  limits of `rc_ulimit`, `RC_ULIMIT` and `ulimit`, the stop signal and timeout
+  of `retry`/`stopsig`, and the variables that the script or its settings
   export;
-* with `supervise-daemon`, `Restart=always` with its delay and its limits, and
-  the signal and the time to stop of `retry`;
+* with `supervise-daemon`, `Restart=always` with its delay and its limits;
 * what `start_pre` runs, `checkpath` included, as `ExecStartPre=`, and the signal
   that `reload` sends;
 * the order of the services, from the dependencies that OpenRC keeps in
@@ -204,8 +208,9 @@ The plan ends with notes, which do not stop the conversion:
 * services that run and that no runlevel starts;
 * units enabled already, by an earlier package or by hand, which systemd would
   start and OpenRC does not;
-* scripts of cron, logrotate, ppp, OpenVPN and others that call `rc-service` or
-  `/etc/init.d`;
+* scripts of cron, logrotate, ppp, OpenVPN and others that call `rc-service`,
+  `rc-update`, `rc-status` or `/etc/init.d` (unless they already call
+  `systemctl`);
 * programs that `/etc/inittab` keeps running;
 * the limits and the variables of `/etc/security` and `/etc/environment`, which
   PAM gives to the daemons that `start-stop-daemon` starts as a user;
