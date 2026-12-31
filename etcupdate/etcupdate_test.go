@@ -21,17 +21,19 @@ import (
 )
 
 const (
-	aLine   = "a=1\n"
-	aOlder  = "/etc/._cfg0000_a.conf"
-	aNewest = "/etc/._cfg0002_a.conf"
-	newLine = "new\n"
-	aConf   = "/etc/a.conf"
-	newConf = "/etc/sub/b.conf"
-	masked  = "/etc/env.d/99x"
-	link    = "/etc/link"
-	appRC   = "/usr/lib64/app/apprc"
-	sshd    = "/etc/ssh/sshd_config"
-	rConf   = "/etc/r.conf"
+	commentUpdate = "# new comment\na=1\n"
+	appLine       = "k=1\n"
+	aLine         = "a=1\n"
+	aOlder        = "/etc/._cfg0000_a.conf"
+	aNewest       = "/etc/._cfg0002_a.conf"
+	newLine       = "new\n"
+	aConf         = "/etc/a.conf"
+	newConf       = "/etc/sub/b.conf"
+	masked        = "/etc/env.d/99x"
+	link          = "/etc/link"
+	appRC         = "/usr/lib64/app/apprc"
+	sshd          = "/etc/ssh/sshd_config"
+	rConf         = "/etc/r.conf"
 	// oneConf is masked and protected alike, keptConf protected below a masked directory.
 	oneConf  = "/etc/one.conf"
 	keptDir  = "/etc/env.d/keep"
@@ -46,13 +48,13 @@ func tree(t *testing.T) (string, *fsroot.Root, *etcupdate.Updater) {
 
 	for name, content := range map[string]string{
 		// Two updates: the newer changes a comment alone.
-		aConf: aLine, aOlder: "a=0\n", aNewest: "# new comment\na=1\n",
+		aConf: aLine, aOlder: "a=0\n", aNewest: commentUpdate,
 		// A file that does not exist yet.
 		"/etc/sub/._cfg0000_b.conf": newLine,
 		// What CONFIG_PROTECT_MASK covers.
 		masked: "X=1\n", "/etc/env.d/._cfg0000_99x": "X=2\n",
 		// A protected file, outside the protected directories.
-		appRC: "k=1\n", "/usr/lib64/app/._cfg0000_apprc": "k=2\n", "/usr/lib64/app/._cfg0000_other": "o\n",
+		appRC: appLine, "/usr/lib64/app/._cfg0000_apprc": "k=2\n", "/usr/lib64/app/._cfg0000_other": "o\n",
 		// What is not an update to merge.
 		"/etc/.git/._cfg0000_x": "x\n", "/etc/._cfg0000_c.conf~": "c\n", "/etc/._cfg0000_c.conf.BAK": "c\n",
 		"/etc/._cfg00_d": "d\n", "/opt/._cfg0000_e": "e\n", "/etc/._cfg0000_": "f\n",
@@ -233,7 +235,7 @@ func TestAutomergeTakesWhatNeedsNoReview(t *testing.T) {
 		}
 	}
 
-	if read(t, root, aConf) != "# new comment\na=1\n" || read(t, root, masked) != "X=2\n" {
+	if read(t, root, aConf) != commentUpdate || read(t, root, masked) != "X=2\n" {
 		t.Error("the updates did not replace the files")
 	}
 
@@ -248,7 +250,7 @@ func TestAutomergeTakesWhatNeedsNoReview(t *testing.T) {
 		t.Errorf("the link changed: %q, %v", target, err)
 	}
 
-	if missing(root, "/etc/sub/._cfg0000_b.conf") || read(t, root, appRC) != "k=1\n" {
+	if missing(root, "/etc/sub/._cfg0000_b.conf") || read(t, root, appRC) != appLine {
 		t.Error("an update that needs a review was merged")
 	}
 }
@@ -698,5 +700,216 @@ func TestTheNewestUpdateOfDpkgIsTheLatest(t *testing.T) {
 	update := find(t, etcupdate.NewDpkg(vdbtest.Root(t, dir), nil))[aConf]
 	if update.New != aConf+".dpkg-dist" || !slices.Equal(update.Older, []string{aConf + ".ucf-dist"}) {
 		t.Errorf("the newest is %s, and %q go with it", update.New, update.Older)
+	}
+}
+
+func TestChangedOlderUpdate(t *testing.T) {
+	t.Parallel()
+
+	for _, action := range []string{"accept", "discard", "merge", "automatic"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+
+			dir, root, updater := tree(t)
+			update := find(t, updater)[aConf]
+
+			change, err := updater.Read(update)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			vdbtest.File(t, dir, aOlder, "edited during review\n")
+
+			switch action {
+			case "accept":
+				err = updater.Replace(update)
+			case "discard":
+				err = updater.Discard(update)
+			case "merge":
+				err = updater.Merge(change, []bool{true})
+			case "automatic":
+				_, err = updater.Automerge(update)
+			}
+
+			if !errors.Is(err, etcupdate.ErrChanged) {
+				t.Fatalf("after editing an older update got %v, want ErrChanged", err)
+			}
+
+			if read(t, root, aConf) != aLine || read(t, root, aOlder) != "edited during review\n" ||
+				read(t, root, aNewest) != commentUpdate {
+				t.Error("the file and all its updates must stay as they were")
+			}
+		})
+	}
+}
+
+func TestMergeChecksBothFiles(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	update := find(t, updater)[appRC]
+
+	change, err := updater.Read(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.File(t, dir, update.New, "k=8\n")
+	when := update.NewInfo.ModTime()
+
+	err = os.Chtimes(root.Host(update.New), when, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = updater.Merge(change, []bool{true})
+	if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, appRC) != appLine ||
+		read(t, root, update.New) != "k=8\n" {
+		t.Errorf("Merge() after editing the update without changing its size or time = %v, want ErrChanged", err)
+	}
+}
+
+func TestChangedLinkTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, exists := range []bool{true, false} {
+		dir := t.TempDir()
+		root := vdbtest.Root(t, dir)
+		updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+		vdbtest.Link(t, dir, aConf, rConf)
+		vdbtest.File(t, dir, aNewest, newLine)
+
+		if exists {
+			vdbtest.File(t, dir, rConf, aLine)
+		}
+
+		update := find(t, updater)[aConf]
+		vdbtest.File(t, dir, rConf, "local edit\n")
+
+		err := updater.Replace(update)
+		if !errors.Is(err, etcupdate.ErrChanged) || read(t, root, aConf) != "local edit\n" ||
+			read(t, root, aNewest) != newLine {
+			t.Errorf("Replace() after editing the link target (existed %t) = %v, want ErrChanged", exists, err)
+		}
+	}
+}
+
+func TestLinkToPendingUpdate(t *testing.T) {
+	t.Parallel()
+
+	for _, apply := range []func(*etcupdate.Updater, etcupdate.Update) error{
+		(*etcupdate.Updater).Replace, (*etcupdate.Updater).Discard,
+	} {
+		for _, target := range []string{aOlder, aNewest} {
+			dir := t.TempDir()
+			root := vdbtest.Root(t, dir)
+			updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+			vdbtest.File(t, dir, aOlder, aLine)
+			vdbtest.File(t, dir, aNewest, newLine)
+			vdbtest.Link(t, dir, aConf, target)
+
+			err := apply(updater, find(t, updater)[aConf])
+			if err == nil || read(t, root, aOlder) != aLine || read(t, root, aNewest) != newLine {
+				t.Errorf("removal of the link target %s = %v, want it refused", target, err)
+			}
+		}
+	}
+}
+
+func TestHardLinkedUpdate(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	root := vdbtest.Root(t, dir)
+	updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+	vdbtest.File(t, dir, aConf, aLine)
+
+	err := os.Link(root.Host(aConf), root.Host(aNewest))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reason, err := updater.Automerge(find(t, updater)[aConf])
+	if err != nil || reason != etcupdate.ReasonTrivial || !missing(root, aNewest) || read(t, root, aConf) != aLine {
+		t.Errorf("Automerge() = %q, %v, want only the current name left", reason, err)
+	}
+}
+
+func TestOlderUpdateOfDpkgBecomesNewer(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	root := vdbtest.Root(t, dir)
+	updater := etcupdate.NewDpkg(root, nil)
+
+	vdbtest.File(t, dir, aConf, aLine)
+	vdbtest.File(t, dir, aConf+".dpkg-dist", newLine)
+	vdbtest.File(t, dir, aConf+".ucf-dist", newLine)
+
+	update := find(t, updater)[aConf]
+	older := update.Older[0]
+	later := update.NewInfo.ModTime().Add(time.Hour)
+
+	err := os.Chtimes(root.Host(older), later, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = updater.Discard(update)
+	if !errors.Is(err, etcupdate.ErrChanged) || missing(root, older) || missing(root, update.New) {
+		t.Errorf("Discard() after the older update became the newest = %v, want ErrChanged", err)
+	}
+}
+
+func TestOlderUpdateIsNotAFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	root := vdbtest.Root(t, dir)
+	updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+	vdbtest.File(t, dir, aNewest, newLine)
+
+	err := syscall.Mkfifo(root.Host(aOlder), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updates, err := updater.Find(t.Context(), nil)
+	if !errors.Is(err, etcupdate.ErrNotFile) || len(updates) != 0 {
+		t.Errorf("Find() returned %d updates, %v, want the group skipped and ErrNotFile", len(updates), err)
+	}
+}
+
+func TestDiscardWhenTheFileNowLinksToTheUpdate(t *testing.T) {
+	t.Parallel()
+
+	dir, root, updater := tree(t)
+	update := find(t, updater)[newConf]
+	vdbtest.Link(t, dir, newConf, path.Base(update.New))
+
+	err := updater.Discard(update)
+	if err == nil || missing(root, update.New) {
+		t.Errorf("Discard() after the file became a link to its update = %v, want the target kept", err)
+	}
+}
+
+func TestPendingLinkInChain(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := vdbtest.Root(t, dir)
+	updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+	vdbtest.File(t, dir, rConf, aLine)
+	vdbtest.Link(t, dir, aOlder, rConf)
+	vdbtest.Link(t, dir, aConf, path.Base(aOlder))
+	vdbtest.File(t, dir, aNewest, newLine)
+
+	err := updater.Replace(find(t, updater)[aConf])
+	if err == nil || missing(root, aOlder) || missing(root, aNewest) || read(t, root, aConf) != aLine {
+		t.Errorf("Replace() through an older link = %v, want both updates kept", err)
 	}
 }

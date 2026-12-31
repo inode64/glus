@@ -22,7 +22,8 @@ const (
 var (
 	// ErrChanged reports a file that changed since it was found or read: what was reviewed is not what would be
 	// merged.
-	ErrChanged = errors.New("changed since it was read; review it again")
+	ErrChanged      = errors.New("changed since it was read; review it again")
+	errLinkToUpdate = errors.New("the current file links to an update that would be removed")
 	// ErrNotMergeable reports an update whose blocks cannot be taken one by one: a link, a binary file or a file
 	// that does not exist yet.
 	ErrNotMergeable = errors.New("cannot be merged in part")
@@ -178,10 +179,13 @@ func (u *Updater) Replace(update Update) error {
 
 	live := update.LiveInfo
 
-	// rename refuses to put a file over a directory.
-	if live != nil && live.Mode().Type() == fs.ModeSymlink && update.NewInfo.Mode().IsRegular() {
+	switch {
+	case live != nil && os.SameFile(live, update.NewInfo):
+		// Renaming one hard link over another succeeds without removing either name.
+		err = os.Remove(u.root.Host(update.New))
+	case live != nil && live.Mode().Type() == fs.ModeSymlink && update.NewInfo.Mode().IsRegular():
 		err = u.replaceTarget(update)
-	} else {
+	default:
 		err = os.Rename(u.root.Host(update.New), u.root.Host(update.Live))
 	}
 
@@ -201,12 +205,12 @@ func (u *Updater) replaceTarget(update Update) error {
 		return err
 	}
 
-	info, err := u.root.Lstat(target)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	err = u.checkFile(target, update.targetInfo)
+	if err != nil {
 		return err
 	}
 
-	if err == nil && !info.Mode().IsRegular() {
+	if update.targetInfo != nil && !update.targetInfo.Mode().IsRegular() {
 		return fmt.Errorf("%w: %s", ErrLinkNotFile, target)
 	}
 
@@ -278,10 +282,15 @@ func (u *Updater) Merge(change *Change, take []bool) error {
 		return err
 	}
 
-	// The time of a change may not tell an edit within the same tick.
-	current, err := u.root.ReadFile(update.Live)
-	if err != nil || string(current) != strings.Join(change.Diff.Old, "") {
-		return fmt.Errorf("%s: %w", update.Live, ErrChanged)
+	// Either side of the reviewed diff can change within a single clock tick.
+	err = u.checkContent(update.Live, change.Diff.Old)
+	if err != nil {
+		return err
+	}
+
+	err = u.checkContent(update.New, change.Diff.New)
+	if err != nil {
+		return err
 	}
 
 	err = atomicfile.Write(u.root.Host(update.Live), change.Diff.Merge(take), update.LiveInfo)
@@ -296,34 +305,81 @@ func (u *Updater) Merge(change *Change, take []bool) error {
 	return u.removeOlder(update)
 }
 
-// unchanged checks that the update, and with live the current file, are those that Find saw.
+func (u *Updater) checkContent(name string, lines []string) error {
+	content, err := u.root.ReadFile(name)
+	if err != nil || string(content) != strings.Join(lines, "") {
+		return fmt.Errorf("%s: %w", name, ErrChanged)
+	}
+
+	return nil
+}
+
+// unchanged checks every file the operation would overwrite or remove before changing any of them.
 func (u *Updater) unchanged(update Update, live bool) error {
-	info, err := u.root.Lstat(update.New)
-	if err != nil || !same(info, update.NewInfo) {
-		return fmt.Errorf("%s: %w", update.New, ErrChanged)
+	err := u.checkFile(update.New, update.NewInfo)
+	if err != nil {
+		return err
 	}
 
-	if !live {
+	for _, older := range update.Older {
+		err = u.checkFile(older, update.olderInfo[older])
+		if err != nil {
+			return err
+		}
+	}
+
+	if live {
+		err = u.checkFile(update.Live, update.LiveInfo)
+		if err != nil {
+			return err
+		}
+	}
+
+	// A discard can leave a newly created link dangling even though it preserves the live file.
+	if !live || update.LiveInfo != nil && update.LiveInfo.Mode().Type() == fs.ModeSymlink {
+		return u.checkLink(update)
+	}
+
+	return nil
+}
+
+func (u *Updater) checkLink(update Update) error {
+	err := u.root.WalkPath(update.Live, func(name string) error {
+		if name == update.New || update.olderInfo[name] != nil {
+			return fmt.Errorf("%s: %w", name, errLinkToUpdate)
+		}
+
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 
-	info, err = u.root.Lstat(update.Live)
+	return err
+}
 
-	switch {
-	case update.LiveInfo == nil && errors.Is(err, fs.ErrNotExist):
-		return nil
-	case update.LiveInfo == nil || err != nil || !same(info, update.LiveInfo):
-		return fmt.Errorf("%s: %w", update.Live, ErrChanged)
-	default:
+func (u *Updater) checkFile(name string, seen fs.FileInfo) error {
+	info, err := u.root.Lstat(name)
+	if seen == nil && errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+
+	if seen == nil || err != nil || !same(info, seen) {
+		return fmt.Errorf("%s: %w", name, ErrChanged)
+	}
+
+	return nil
 }
 
 func (u *Updater) removeOlder(update Update) error {
 	var problems []error
 
 	for _, older := range update.Older {
-		err := os.Remove(u.root.Host(older))
+		err := u.checkFile(older, update.olderInfo[older])
+		if err == nil {
+			err = os.Remove(u.root.Host(older))
+		}
+
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			problems = append(problems, fmt.Errorf("remove the older update %s: %w", older, err))
 		}

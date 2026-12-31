@@ -301,7 +301,15 @@ func treeError(operation, name string, err error) error {
 // Realpath resolves every symbolic link in p within the tree. A missing component is an error that wraps
 // fs.ErrNotExist; a loop wraps ErrLoop.
 func (r *Root) Realpath(p string) (string, error) {
-	return r.resolve(p)
+	return r.resolve(p, nil)
+}
+
+// WalkPath visits each file or directory as Realpath resolves p, including each link before it is followed.
+// An error from visit stops the walk.
+func (r *Root) WalkPath(p string, visit func(string) error) error {
+	_, err := r.resolve(p, visit)
+
+	return err
 }
 
 // RealDir resolves the symbolic links of dir like Realpath, but keeps a missing or unresolvable
@@ -332,7 +340,7 @@ func (r *Root) followed(name string) (string, error) {
 		return Clean(name), nil
 	}
 
-	return r.resolve(name)
+	return r.Realpath(name)
 }
 
 // realDir resolves dir as RealDir does, and keeps what kept a component from resolving.
@@ -358,7 +366,7 @@ func (r *Root) realDir(dir string) realDir {
 	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
 		var target string
 
-		target, err = r.resolve(result.path)
+		target, err = r.Realpath(result.path)
 		if err == nil {
 			result.path = target
 		}
@@ -377,7 +385,7 @@ func (r *Root) realDir(dir string) realDir {
 
 // resolve walks start one component at a time, replacing each symbolic link by its target; an absolute target
 // restarts from the top of the tree and ".." never climbs above it.
-func (r *Root) resolve(start string) (string, error) {
+func (r *Root) resolve(start string, visit func(string) error) (string, error) {
 	pending := components(start)
 	resolved := "/"
 
@@ -393,10 +401,9 @@ func (r *Root) resolve(start string) (string, error) {
 
 		next := path.Join(resolved, name)
 
-		// resolved has no link left: the running system follows none on the way to next.
-		info, err := os.Lstat(r.Host(next))
+		info, err := r.component(next, visit)
 		if err != nil {
-			return "", fmt.Errorf("resolve %s: %w", start, treeError("lstat", next, err))
+			return "", fmt.Errorf("resolve %s: %w", start, err)
 		}
 
 		if info.Mode()&fs.ModeSymlink == 0 {
@@ -423,6 +430,20 @@ func (r *Root) resolve(start string) (string, error) {
 	}
 
 	return resolved, nil
+}
+
+// Only the last component can still be a link. Visit it before following it to its target.
+func (r *Root) component(name string, visit func(string) error) (fs.FileInfo, error) {
+	info, err := os.Lstat(r.Host(name))
+	if err != nil {
+		return nil, treeError("lstat", name, err)
+	}
+
+	if visit != nil {
+		err = visit(name)
+	}
+
+	return info, err
 }
 
 // components splits p into its names, dropping empty and "." names but keeping "..".

@@ -13,7 +13,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/inode64/glus/debian/dpkg"
 	"github.com/inode64/glus/fsroot"
@@ -30,8 +29,12 @@ const dpkgUnpacked = ".dpkg-new"
 // ErrNotFile reports an update that is neither a file nor a symbolic link, which Portage never installs.
 var ErrNotFile = errors.New("not a file or a symbolic link")
 
-// Update is a file with pending updates.
+// Update is a file with pending updates. Use the value returned by Find when applying or discarding it.
 type Update struct {
+	// These files can also be overwritten or removed after the review.
+	targetInfo fs.FileInfo
+	olderInfo  map[string]fs.FileInfo
+
 	// LiveInfo describes the current file without following a link; nil when there is none yet.
 	LiveInfo fs.FileInfo
 	// NewInfo describes New without following a link.
@@ -191,23 +194,19 @@ func (u *Updater) walk(ctx context.Context, dir string, pending map[string][]str
 
 // describe makes the Update of live from its updates, sorted by name.
 func (u *Updater) describe(live string, updates []string) (Update, error) {
-	if u.dated {
-		err := u.sortByTime(updates)
-		if err != nil {
-			return Update{}, err
-		}
-	}
-
-	newest := updates[len(updates)-1]
-
-	newInfo, err := u.root.Lstat(newest)
+	files, err := u.updateFiles(updates)
 	if err != nil {
 		return Update{}, err
 	}
 
-	if !newInfo.Mode().IsRegular() && newInfo.Mode().Type() != fs.ModeSymlink {
-		return Update{}, fmt.Errorf("%s: %w", newest, ErrNotFile)
+	newest := updates[len(updates)-1]
+
+	newInfo := files[newest]
+	if newInfo == nil {
+		return Update{}, fmt.Errorf("%s: %w", newest, ErrChanged)
 	}
+
+	delete(files, newest)
 
 	liveInfo, err := u.root.Lstat(live)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -218,28 +217,45 @@ func (u *Updater) describe(live string, updates []string) (Update, error) {
 		return Update{}, err
 	}
 
+	var target fs.FileInfo
+
+	if liveInfo != nil && liveInfo.Mode().Type() == fs.ModeSymlink && newInfo.Mode().IsRegular() {
+		target, err = u.root.Stat(live)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Update{}, err
+		}
+	}
+
 	return Update{
 		LiveInfo: liveInfo, NewInfo: newInfo, Live: live, New: newest, Older: updates[:len(updates)-1],
-		Masked: u.masked(live),
+		Masked: u.masked(live), targetInfo: target, olderInfo: files,
 	}, nil
 }
 
-// sortByTime sorts updates from the oldest.
-func (u *Updater) sortByTime(updates []string) error {
-	times := map[string]time.Time{}
+// dpkg and ucf order updates by time. Use the same observations to order and later recheck them.
+func (u *Updater) updateFiles(updates []string) (map[string]fs.FileInfo, error) {
+	files := make(map[string]fs.FileInfo, len(updates))
 
 	for _, name := range updates {
 		info, err := u.root.Lstat(name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		times[name] = info.ModTime()
+		if !info.Mode().IsRegular() && info.Mode().Type() != fs.ModeSymlink {
+			return nil, fmt.Errorf("%s: %w", name, ErrNotFile)
+		}
+
+		files[name] = info
 	}
 
-	slices.SortStableFunc(updates, func(left, right string) int { return times[left].Compare(times[right]) })
+	if u.dated {
+		slices.SortStableFunc(updates, func(left, right string) int {
+			return files[left].ModTime().Compare(files[right].ModTime())
+		})
+	}
 
-	return nil
+	return files, nil
 }
 
 // masked tells whether CONFIG_PROTECT_MASK covers name at least as closely as CONFIG_PROTECT, as Portage decides.
