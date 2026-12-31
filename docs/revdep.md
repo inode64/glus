@@ -51,6 +51,19 @@ Each broken file is a line, with the packages that record it and what it needs:
 emerge --ask=n --keep-going --oneshot --complete-graph=y -- dev-libs/foo:0
 ```
 
+If a package records the same file under two paths, for example after `/bin`
+became a link to `/usr/bin`, glus lists the package once for that file. If
+several packages own the file, glus lists them all.
+
+When looking up owners, glus needs a complete `CONTENTS` file for each
+installed package. A malformed or truncated record could hide an owner. In
+that case even `--list` stops with status 3 before printing the list or
+running emerge. The message names the package whose records need checking.
+
+```text
+glus revdep: find the owners of the broken files: dev-libs/foo-3.1: malformed CONTENTS line
+```
+
 It builds again each slot of those packages with `emerge --oneshot
 --complete-graph=y --keep-going`: when one fails, emerge goes on with the
 others. The options after `--` follow `--keep-going`, so `--keep-going=n` there
@@ -64,14 +77,15 @@ off the one that `EMERGE_DEFAULT_OPTS` may have.
 
 ## The full-screen list
 
-With `-i`, the slots to build again show on a full-screen list before emerge
-runs, each with how many of its files are broken; those that emerge cannot
-build, and the files of no package, show too, left:
+With `-i`, the list shows how many broken files each slot owns before emerge
+runs. Slots with no installable version and files without an owner are
+marked `left`. For example, if a third broken file belongs to a package
+that has disappeared from the repositories, the list looks like this.
 
 ```text
 glus revdep  3 broken files  1 package to rebuild  root /
-rebuild   dev-libs/foo:0  2 broken files
-excluded  app-misc/bar:0  1 broken file
+rebuild   dev-libs/foo:0  1 broken file
+left      app-misc/bar:0  1 broken file
 left      /usr/local/bin/tool  needs libbar.so.1
 ```
 
@@ -101,12 +115,19 @@ and `--list` do not go together.
 | `-l`, `--list` | List the broken files and their packages, and build nothing. |
 | `-i`, `--interactive` | Choose on a full-screen list what is built again. |
 | `-t`, `--time` | Tell, after the broken files, [how long each of their packages takes to build](ebuild-diff.md#build-times). |
-| `--root DIR` | Check the system mounted at `DIR` instead of `/`; implies `--list`, but with `-i`. |
+| `--root DIR` | Check the system mounted at `DIR`. This implies `--list` unless you pass `-i`. |
 
-Exit status: 0 nothing is broken, or emerge built again what it can, which
-`--pretend` only shows: a file of no package, or of no installable version, is
-reported and left; 1 with `--list`, or `-i` left without `e`, something is broken; 2 usage errors; 3
-incomplete: the system could not be read; otherwise, the status of emerge.
+## Exit status
+
+* **0** means the system is consistent or the rebuild or preview succeeded.
+  A rebuild that skips every file because none has an installable owner also
+  returns 0. Use `--list` to check for broken files regardless of ownership.
+* **1** means glus found broken files in list mode or you left `-i` without
+  starting a rebuild.
+* **2** indicates a usage error.
+* **3** means glus could not complete the check.
+
+If emerge runs, glus returns its exit status.
 
 ## Differences from revdep-rebuild
 
