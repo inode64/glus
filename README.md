@@ -69,7 +69,7 @@ Each command links to its guide, and `glus COMMAND --help` lists its options. So
 | [`glus status`, `glus logs`](docs/update.md#following-the-runs) | Tell how a run goes, and list the past ones |
 | [`glus queue`](docs/update.md#skipping-packages-of-a-build-that-runs) | Shows what is left to build; skips packages |
 | [`glus clients`](docs/clients.md) | Installs the binary packages of this host on other hosts, over SSH |
-| [`glus etc-update`](docs/etc-update.md) | Merges the pending configuration updates, whole or block by block |
+| [`glus etc-update`](docs/etc-update.md) | Merges configuration updates, whole or by block. Use `--list` for a read-only preview |
 | [`glus revdep`](docs/revdep.md) | Rebuilds what needs a library that is gone, as `revdep-rebuild` |
 | [`glus perl-cleaner`](docs/perl-cleaner.md) | Rebuilds the Perl modules after an update of Perl |
 | [`glus webapps`](docs/webapps.md) | Upgrades the copies of web applications that `webapp-config` installed |

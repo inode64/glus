@@ -8,34 +8,64 @@ there to be reviewed. Each update can be compared with the current file and
 accepted whole, merged block by block, or discarded.
 
 ```sh
-glus etc-update                  # review the updates of CONFIG_PROTECT
-glus etc-update /etc/portage     # only those below /etc/portage
-glus etc-update --preen          # merge what needs no review, and quit
-glus etc-update --list           # list the updates, changing nothing
+glus etc-update --list           # list all pending updates without changing files
+glus etc-update --no-automerge   # review every update in the terminal
+glus etc-update                  # merge what needs no review, then show the rest
+glus etc-update /etc/portage     # do the same below /etc/portage
+glus etc-update --preen          # merge what needs no review and quit
 ```
+
+Choose at most one of `--list`, `--preen` and `--no-automerge`. Only the
+full-screen list needs a terminal. To check for pending updates in a script,
+use `--list`. A successful `--preen` can leave updates for you to review.
 
 ## What needs no review
 
-Before the list appears, the updates that need no review replace their files,
-as `etc-update` merges them on its own. Each one prints a line:
-
-```text
-merged /etc/ssh/sshd_config without review: only comments and blank lines change
-```
+By default, glus applies the following updates without asking before it
+opens the full-screen list. It prints one line for each update it applies.
 
 * An update below `CONFIG_PROTECT_MASK`, which Portage would have written over
   the file anyway.
 * A link to the same target as the current link.
-* A file with the same mode, owner and group as the current file whose lines
-  differ only in comments, blank lines and blanks at the end of lines. A
-  comment is a line whose first character after blanks is `#`. A change of
-  indentation, or of a comment at the end of a line, needs a review, and so
-  does a change of mode or owner, or an access control list (`setfacl`) that
-  the update does not have: a file whose permissions were changed by hand does
-  not lose them without asking.
+* A text update that changes only comments, blank lines or trailing blanks.
+  Both files must be text and have the same mode, owner, group and access
+  control list. A comment is a line whose first character after spaces or
+  tabs is `#`. Changes to indentation or to a comment after a setting need
+  review.
 
-`--no-automerge` leaves them on the list, marked "needs no review", and
-`--preen` merges them and quits without a terminal, as `etc-update --preen`.
+## Preview and apply automatic updates
+
+Suppose the update to `a.conf` adds a comment and the one to `m.conf` changes
+three blocks. Start with a read-only preview.
+
+```sh
+glus etc-update --list /etc/a.conf /etc/m.conf
+```
+
+The command exits with status 1 because it found updates. Only the first is
+marked for automatic merging.
+
+```text
+/etc/a.conf  changed: +1 -0 in 1 block, needs no review: only comments and blank lines change
+/etc/m.conf  changed: +2 -2 in 3 blocks
+```
+
+To apply just the automatic change, run the following command.
+
+```sh
+glus etc-update --preen /etc/a.conf /etc/m.conf
+```
+
+It exits with status 0. The first line goes to standard output and the
+reminder goes to standard error.
+
+```text
+merged /etc/a.conf without review: only comments and blank lines change
+glus etc-update: 1 update needs a review: glus etc-update
+```
+
+Repeating the preview now lists only `m.conf` and returns 1. Run
+`glus etc-update --no-automerge /etc/m.conf` to review it in a terminal.
 
 ## The list
 
@@ -93,14 +123,19 @@ the review tells what each side is, and `a` or `d` decides.
 
 ## Safety
 
-* Every change asks for a `y` first; any other key cancels it.
-* Nothing is written when the file or the update changed since they were read,
-  for example when the file was edited in another terminal: the screen says so,
-  and a new run shows the new state.
-* An accepted update is renamed over the file, so it keeps the mode, owner and
-  group that Portage gave it. A merged file keeps those of the current file, as
-  in `etc-update`, and the question says so when they differ, and its access
-  control list.
+* When you accept, merge or discard an update on screen, press `y` or `Y`
+  to confirm. Any other key cancels that action. Use `--no-automerge` to
+  require confirmation for every update.
+* Before changing files, glus checks their identity, mode, size and
+  modification time, including those of older updates in the group. A
+  partial merge also compares both files with the text you reviewed.
+  If a check fails, run the command again to review the current files.
+  Avoid editing them while glus writes or removes files. The check and the
+  write are separate operations.
+* Accepting the whole update uses its mode, owner and group. A partial merge
+  keeps the current file's mode, owner, group and access control list. The
+  confirmation prompt shows which permissions the merged file will keep
+  when they differ.
 * Writes go through a new file renamed over the old one, so no reader sees a
   file half written.
 * Ctrl-C or a SIGTERM while the updates that need no review are merged leaves
@@ -109,7 +144,10 @@ the review tells what each side is, and `a` or `d` decides.
   stays and the file it points to gets the update, as in `etc-update`, also
   when that file is gone. A link to what is not a regular file, such as
   `/dev/null` to keep a file out, is left alone with its update: discard it, or
-  change the link first.
+  change the link first. Glus checks the target before replacing it and
+  refuses to remove an update that the link passes through.
+* If the current file and the update are hard links to the same file,
+  accepting the update removes only the pending name.
 * When a file has several updates, the newest counts and the older ones go with
   it once it is accepted, merged or discarded, as in `dispatch-conf`. Portage
   numbers its updates; of those of dpkg and ucf, it is the one with the latest
@@ -175,6 +213,6 @@ them with the hint `config_backup`.
 | Status | Meaning |
 | --- | --- |
 | 0 | No updates left; with `--preen`, also when some need a review |
-| 1 | Updates left |
+| 1 | Updates left, including those marked "needs no review" with `--list` |
 | 2 | Usage, configuration or terminal error, such as a tree that is not mounted |
 | 3 | Incomplete: a directory could not be read, an update could not be merged, or the run was stopped |

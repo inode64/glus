@@ -28,8 +28,8 @@ overwrite a file that may have been edited, Portage installs its new version nex
 full-screen list, each update can be compared with the current file and accepted whole, merged block by block or
 discarded. With paths, absolute ones, it looks below them instead of CONFIG_PROTECT.
 
-Before the list, the updates that need no review replace their files, as etc-update merges them on its own: those
-below CONFIG_PROTECT_MASK, links to the same target, and files with the same mode, owner, group and access control
+By default, glus applies some updates without asking before it shows the list. These include updates below
+CONFIG_PROTECT_MASK, links to the same target and text files with the same mode, owner, group and access control
 list that change only comments, blank lines and blanks at the end of lines. When a file has several updates, the
 newest counts and the older ones go with it.
 
@@ -37,7 +37,9 @@ Options:
   --root DIR         work on the system mounted at DIR instead of /
   -p, --preen        merge the updates that need no review and quit, as etc-update --preen
   -l, --list         list the updates and quit, changing nothing
-  --no-automerge     show every update on the list, also those that need no review
+  --no-automerge     review every update in the full-screen list before making changes
+
+Choose at most one of --preen, --list and --no-automerge. Use --list to check what remains after --preen.
 
 On Debian and Ubuntu it merges the updates that dpkg and ucf set aside below /etc: NAME.dpkg-dist and
 NAME.ucf-dist, the new version of a file that was edited, NAME.ucf-new, and NAME.dpkg-new while no package is left
@@ -46,10 +48,10 @@ unfinished.
 Keys of the list: ↑↓ PgUp PgDn Home End move, Enter reviews the update, a accepts it, d discards it, q quits.
 Keys of a review: ↑↓ PgUp PgDn scroll, n and p go to the next and previous block, Space takes or keeps the current
 block, m writes the file with the taken blocks, a accepts the whole update, d discards it, q goes back.
-Every change asks for a "y" first.
+Press y or Y to confirm a change on screen. Any other key cancels it.
 
-Exit status: 0 no updates left, 1 updates left (with --preen: 0), 2 usage, configuration or terminal errors,
-3 incomplete: a directory could not be read, an update could not be merged, or the run was stopped.
+Exit status: 0 no updates left or --preen succeeded even if some still need review, 1 updates left,
+2 usage, configuration or terminal error, 3 incomplete run, such as a directory that could not be read.
 `
 
 var errUsage = errors.New("invalid usage")
