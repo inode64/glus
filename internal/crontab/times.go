@@ -92,6 +92,16 @@ type Schedule struct {
 	Boot         bool
 }
 
+// Equal compares the times themselves, which the timer and the table parse separately.
+func (s Schedule) Equal(other Schedule) bool {
+	if s.Times == nil || other.Times == nil {
+		return s == other
+	}
+
+	return *s.Times == *other.Times && s.Zone == other.Zone && s.Every == other.Every &&
+		s.First == other.First && s.Boot == other.Boot
+}
+
 // everyWeekday are the days of the week, with Sunday only as 0.
 const everyWeekday uint64 = 1<<weekdays - 1
 

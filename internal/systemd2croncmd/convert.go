@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -102,9 +101,8 @@ func (c *conversion) plan() (*plan, error) {
 		item.file = path.Join(crontab.Dir, writer.name(item.timer))
 		jobs = c.withoutOwn(jobs, item)
 
-		others := slices.DeleteFunc(slices.Clone(jobs), item.isJob)
-		if len(item.schedules) > 0 && len(jobs)-len(others) >= len(item.schedules) {
-			jobs = others
+		if item.inTables(jobs) {
+			jobs = slices.DeleteFunc(jobs, item.isJob)
 
 			todo.ready = append(todo.ready, item.timer)
 
@@ -150,12 +148,25 @@ func (c *conversion) withoutOwn(jobs []crontab.Job, item *task) []crontab.Job {
 
 func (t *task) refuse(text string) { t.problems = append(t.problems, text) }
 
+// inTables leaves the jobs available to later timers until this one has enough matches.
+func (t *task) inTables(jobs []crontab.Job) bool {
+	needed := len(t.schedules)
+	for _, job := range jobs {
+		if t.isJob(job) {
+			needed--
+			if needed == 0 {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // isJob tells whether the job of a table is the one of the timer.
 func (t *task) isJob(job crontab.Job) bool {
 	return job.User == t.user && (job.Command == t.script || job.Command == t.command) &&
-		slices.ContainsFunc(t.schedules, func(schedule crontab.Schedule) bool {
-			return reflect.DeepEqual(schedule, job.Schedule)
-		})
+		slices.ContainsFunc(t.schedules, job.Schedule.Equal)
 }
 
 // units are the timers to convert, the names of those that the system does not have, and the enabled ones of packages,
