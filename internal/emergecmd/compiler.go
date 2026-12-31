@@ -96,10 +96,14 @@ func checkCompilers(ctx context.Context, root *fsroot.Root, opts *options, out *
 // addTimes gives the packages that plan selects how long building each one takes, with -t, and returns how long all of
 // them do.
 func addTimes(plan *compilerplan.Plan, opts *options) string {
+	if !opts.times {
+		return ""
+	}
+
 	builds := make([]string, len(plan.Records))
 
 	for index, record := range plan.Records {
-		if opts.times && record.Selected {
+		if record.Selected {
 			builds[index], _, _ = strings.Cut(strings.TrimPrefix(record.Atom, "="), ":")
 		}
 	}

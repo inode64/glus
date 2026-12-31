@@ -63,7 +63,7 @@ func TestMeaningfulLeavesOutAnAssignmentAfterACondition(t *testing.T) {
 "
 [[ ${PV} == *_p* ]] || SRC_URI="https://example.org/${P}.tar.xz"
 ` + kept)
-	if len(got) != 2 || joined(got) != kept+"\n" {
+	if len(got) != 2 || string(joined(got)) != kept+"\n" {
 		t.Fatalf("meaningful = %+v, want\n%s", got, kept)
 	}
 }

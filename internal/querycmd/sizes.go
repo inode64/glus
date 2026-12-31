@@ -29,8 +29,10 @@ type packageSize struct {
 // records in SIZE when it merges a package, or, without it, the size of the files of CONTENTS that are there now,
 // and how many files those are.
 func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package, asJSON bool) {
+	kinds := objects()
+
 	o.writeSizes(o.measureAll(ctx, packages, func(pkg vdb.Package) (packageSize, bool) {
-		return o.packageSize(root, database, pkg)
+		return o.packageSize(root, database, pkg, kinds)
 	}), asJSON)
 }
 
@@ -84,10 +86,12 @@ func objects() map[pkgdb.EntryType]bool {
 }
 
 // packageSize measures pkg; not ok when its CONTENTS could not be read.
-func (o *output) packageSize(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (packageSize, bool) {
+func (o *output) packageSize(
+	root *fsroot.Root, database *vdb.DB, pkg vdb.Package, kinds map[pkgdb.EntryType]bool,
+) (packageSize, bool) {
 	size, recorded := database.Number(pkg, "SIZE")
 
-	entries, ok := o.entries(database.Source(), pkg.Neutral(), objects())
+	entries, ok := o.entries(database.Source(), pkg.Neutral(), kinds)
 	if !ok {
 		return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: 0, Files: 0}, false
 	}

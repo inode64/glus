@@ -194,9 +194,13 @@ func highest(pkgs []vdb.Package) []vdb.Package {
 // dynamicDeps tells whether emerge reads the dependencies of an installed package in its ebuild: unless given, the
 // option of its command line, or else the last one of EMERGE_DEFAULT_OPTS, is n.
 func (c *Checker) dynamicDeps(given string) bool {
+	if given != "" {
+		return given != "n"
+	}
+
 	const option = "--dynamic-deps"
 
-	words := append(strings.Fields(c.cfg.Vars["EMERGE_DEFAULT_OPTS"]), option, given)
+	words := strings.Fields(c.cfg.Vars["EMERGE_DEFAULT_OPTS"])
 	for index, word := range slices.Backward(words) {
 		value, attached := strings.CutPrefix(word, option+"=")
 		if word == option && index+1 < len(words) {

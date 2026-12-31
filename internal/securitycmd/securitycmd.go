@@ -170,18 +170,20 @@ func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 // write writes the affected packages, with how long building each upgrade takes when opts asks for it.
 func write(opts options, checked report, status int, stdout, stderr io.Writer) int {
 	rows := affectedRows(checked)
-	names := make([]string, 0, len(rows))
-	builds := make([]string, len(rows))
+	cells := make([]string, len(rows))
+	total := ""
 
-	for index, row := range rows {
-		names = append(names, row.pkg.Package)
+	if opts.times && len(rows) > 0 {
+		names := make([]string, len(rows))
+		builds := make([]string, len(rows))
 
-		if opts.times {
-			builds[index] = row.pkg.Upgrade
+		for index, row := range rows {
+			names[index], builds[index] = row.pkg.Package, row.pkg.Upgrade
 		}
+
+		cells, total = historycmd.BuildTimes(opts.root, names, builds)
 	}
 
-	cells, total := historycmd.BuildTimes(opts.root, names, builds)
 	messages := summary(checked)
 
 	if total != "" {

@@ -11,12 +11,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
-	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/portage/config"
 )
 
@@ -86,7 +84,7 @@ func newScreen(ctx context.Context, opts options, found config.Review, status in
 		return nil, err
 	}
 
-	readonly, readonlyErr := updatecmd.ConfigReadonly(root.Host(distro.Detect(root).ConfigDir()))
+	readonly, readonlyErr := configReadonly(root)
 
 	list := &screen{
 		root:     root,

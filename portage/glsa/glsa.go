@@ -237,10 +237,7 @@ func parseRange(name string, item xmlRange) (Range, error) {
 	version := strings.TrimSpace(item.Version)
 	isRevision := strings.HasPrefix(item.Range, revisionPrefix)
 
-	// The ranges of glsa-check: there is no "req".
-	operator, known := map[string]string{
-		"lt": "<", "le": "<=", "eq": "=", "gt": ">", "ge": ">=", "rlt": "<", "rle": "<=", "rgt": ">", "rge": ">=",
-	}[item.Range]
+	operator, known := rangeOperator(item.Range)
 	if !known {
 		return Range{}, fmt.Errorf("%w %q of %s", errRange, item.Range, name)
 	}
@@ -270,6 +267,24 @@ func parseRange(name string, item xmlRange) (Range, error) {
 	parsed.dep = dep
 
 	return parsed, nil
+}
+
+// rangeOperator is the Portage atom operator for a GLSA range attribute. There is no "req".
+func rangeOperator(kind string) (string, bool) {
+	switch kind {
+	case "lt", "rlt":
+		return "<", true
+	case "le", "rle":
+		return "<=", true
+	case "eq":
+		return "=", true
+	case "gt", "rgt":
+		return ">", true
+	case "ge", "rge":
+		return ">=", true
+	default:
+		return "", false
+	}
 }
 
 // revisionNumber is the number of a revision such as "r3", 0 for none.

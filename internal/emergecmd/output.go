@@ -77,15 +77,20 @@ func (o *output) write(checker *update.Checker, results []update.Result) error {
 		return o.writeJSON(checker, results, counts)
 	}
 
-	builds := make([]string, len(results))
+	cells := make([]string, len(results))
+	total := ""
 
-	for index, result := range results {
-		if o.opts.times && result.Status.Pending() {
-			builds[index] = result.Best.CPV.String()
+	if o.opts.times && len(results) > 0 {
+		builds := make([]string, len(results))
+
+		for index, result := range results {
+			if result.Status.Pending() {
+				builds[index] = result.Best.CPV.String()
+			}
 		}
-	}
 
-	cells, total := historycmd.BuildTimes(o.opts.root, builds, builds)
+		cells, total = historycmd.BuildTimes(o.opts.root, builds, builds)
+	}
 
 	for index, result := range results {
 		if result.Status == update.StatusCurrent && !o.opts.verbose {

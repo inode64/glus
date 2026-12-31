@@ -14,12 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/etcupdate"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/atomicfile"
 	"github.com/inode64/glus/internal/cli"
-	"github.com/inode64/glus/internal/updatecmd"
 	"github.com/inode64/glus/portage/config"
 )
 
@@ -66,7 +64,7 @@ func runFix(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 		return fail(stderr, err, status)
 	}
 
-	readonly, err := updatecmd.ConfigReadonly(loaded.root.Host(distro.Detect(loaded.root).ConfigDir()))
+	readonly, err := configReadonly(loaded.root)
 	if err != nil {
 		return fail(stderr, err, cli.ExitUsage)
 	}
@@ -157,16 +155,12 @@ func newFixReport(fixes []config.FileFix, unread []string) fixReport {
 
 	for _, item := range fixes {
 		file := fileFix{
-			File: item.File, Diff: "", Kept: item.Kept, Findings: make([]finding, 0, len(item.Findings)),
+			File: item.File, Diff: "", Kept: item.Kept, Findings: toFindings(item.Findings),
 			Notes: item.Notes, Written: false,
 		}
 
 		if item.After != item.Before {
 			file.Diff = unified(item.File, item.Before, item.After)
-		}
-
-		for _, found := range item.Findings {
-			file.Findings = append(file.Findings, finding(found))
 		}
 
 		out.Files = append(out.Files, file)
@@ -343,13 +337,9 @@ func takeBack(files []fixedFile, out *fixReport) {
 
 // fixStatus is the exit status of --diff and --fix: what is left to review is a change that is not written.
 func fixStatus(out fixReport) int {
-	left := false
-
-	for _, file := range out.Files {
-		if file.Diff != "" && !file.Written {
-			left = true
-		}
-	}
+	left := slices.ContainsFunc(out.Files, func(file fileFix) bool {
+		return file.Diff != "" && !file.Written
+	})
 
 	return cli.CheckStatus(len(out.Problems) > 0, left)
 }

@@ -204,7 +204,7 @@ func review(ctx context.Context, opts options) (config.Review, int, error) {
 		return found, cli.ExitIncomplete, err
 	}
 
-	readonly, err := updatecmd.ConfigReadonly(loaded.root.Host(distro.Detect(loaded.root).ConfigDir()))
+	readonly, err := configReadonly(loaded.root)
 	if err == nil {
 		var fixes []config.FileFix
 
@@ -328,14 +328,24 @@ func firstChange(before, after string) (int, string) {
 	return len(old), ""
 }
 
-func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {
-	out := report{Findings: make([]finding, 0, len(review.Findings)), Problems: review.Problems, Lines: review.Lines}
-	if out.Problems == nil {
-		out.Problems = []string{}
+// configReadonly reads the config_readonly patterns of glus.yml from root.
+func configReadonly(root *fsroot.Root) ([]string, error) {
+	return updatecmd.ConfigReadonly(root.Host(distro.Detect(root).ConfigDir()))
+}
+
+func toFindings(items []config.Finding) []finding {
+	out := make([]finding, 0, len(items))
+	for _, item := range items {
+		out = append(out, finding(item))
 	}
 
-	for _, item := range review.Findings {
-		out.Findings = append(out.Findings, finding(item))
+	return out
+}
+
+func writeJSON(stdout, stderr io.Writer, review config.Review, status int) int {
+	out := report{Findings: toFindings(review.Findings), Problems: review.Problems, Lines: review.Lines}
+	if out.Problems == nil {
+		out.Problems = []string{}
 	}
 
 	return cli.WriteJSON(stdout, stderr, command, out, status)

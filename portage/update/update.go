@@ -446,7 +446,7 @@ func (c *Checker) checkSlot(pkg vdb.Package, dep *atom.Dep, deep bool) Result {
 		result.Status = StatusCurrent
 	case best.CPV.Compare(pkg.CPV) > 0:
 		result.Status, result.Best = StatusUpdate, best
-	case best.CPV.Compare(pkg.CPV) < 0 && c.replaceable(pkg):
+	case best.CPV.Compare(pkg.CPV) < 0 && (len(result.InstalledMasks) > 0 || c.ownEbuildHidden(pkg)):
 		result.Status, result.Best = StatusDowngrade, best
 	default:
 		result.Status, result.Best = StatusCurrent, best
@@ -504,10 +504,11 @@ func (c *Checker) installedMasks(pkg vdb.Package) []config.Mask {
 // one: pkg is masked, or its own ebuild is gone or masked, as the _equiv_ebuild_visible of Portage tells. An ebuild
 // whose metadata could not be read is there.
 func (c *Checker) replaceable(pkg vdb.Package) bool {
-	if len(c.installedMasks(pkg)) > 0 {
-		return true
-	}
+	return len(c.installedMasks(pkg)) > 0 || c.ownEbuildHidden(pkg)
+}
 
+// ownEbuildHidden reports whether the ebuild of pkg itself is missing or masked, and its metadata was readable.
+func (c *Checker) ownEbuildHidden(pkg vdb.Package) bool {
 	own := bestVisible(c.candidates(pkg.CPV.CP(), func(ebuild repo.Ebuild) bool {
 		return ebuild.CPV.Compare(pkg.CPV) == 0
 	}))

@@ -56,8 +56,10 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	case listQuestion:
 		o.listDpkg(chosen, opts.asJSON)
 	case sizeQuestion:
+		kinds := objects()
+
 		o.writeSizes(o.measureAll(ctx, chosen, func(pkg dpkg.Package) (packageSize, bool) {
-			return o.sizeDpkg(root, source, pkg)
+			return o.sizeDpkg(root, source, pkg, kinds)
 		}), opts.asJSON)
 	case dependsQuestion:
 		o.dependsDpkg(records, chosen, opts, unmatched)
@@ -68,8 +70,10 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 
 // sizeDpkg measures pkg: the Installed-Size that it records, and how many files it installed; not ok when its
 // list of paths could not be read.
-func (o *output) sizeDpkg(root *fsroot.Root, source pkgdb.Source, pkg dpkg.Package) (packageSize, bool) {
-	entries, read := o.entries(source, pkg.Neutral(), objects())
+func (o *output) sizeDpkg(
+	root *fsroot.Root, source pkgdb.Source, pkg dpkg.Package, kinds map[pkgdb.EntryType]bool,
+) (packageSize, bool) {
+	entries, read := o.entries(source, pkg.Neutral(), kinds)
 
 	// A removed package takes only the configuration files that it left, not its Installed-Size.
 	size := pkg.InstalledSize * kib

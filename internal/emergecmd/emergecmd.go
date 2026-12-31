@@ -218,12 +218,15 @@ func parse(args []string) (*options, error) {
 		return nil, err
 	}
 
-	for name, value := range map[string]string{
-		"with-bdeps": opts.withBdeps, "ignore-built-slot-operator-deps": opts.ignoreBuiltSlotOperatorDeps,
-		"dynamic-deps": cmp.Or(opts.dynamicDeps, "y"),
+	for _, option := range []struct {
+		name, value string
+	}{
+		{name: "with-bdeps", value: opts.withBdeps},
+		{name: "dynamic-deps", value: cmp.Or(opts.dynamicDeps, "y")},
+		{name: "ignore-built-slot-operator-deps", value: opts.ignoreBuiltSlotOperatorDeps},
 	} {
-		if value != "y" && value != "n" {
-			return nil, fmt.Errorf("%w: --%s expects y or n", errUsage, name)
+		if option.value != "y" && option.value != "n" {
+			return nil, fmt.Errorf("%w: --%s expects y or n", errUsage, option.name)
 		}
 	}
 

@@ -98,8 +98,10 @@ func run(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer
 		return fail(stderr, err, cli.ExitUsage)
 	}
 
+	release := distro.Detect(root)
+
 	open := openPortage
-	if distro.Detect(root).Family == distro.Debian {
+	if release.Family == distro.Debian {
 		open = openDpkg
 	}
 
@@ -116,7 +118,7 @@ func run(ctx context.Context, opts *options, out *bufio.Writer, stderr io.Writer
 	}
 
 	if !opts.noRules {
-		check.expected, err = expectations(root, opened.installed)
+		check.expected, err = expectations(root, release, opened.installed)
 		if err != nil {
 			return fail(stderr, err, cli.ExitUsage)
 		}
@@ -204,15 +206,17 @@ func openDpkg(ctx context.Context, root *fsroot.Root, opts *options) (database, 
 
 	conffiles := map[string]bool{}
 
-	for _, record := range records {
-		for _, conffile := range record.Conffiles {
-			// The entries name a file where it is, which a diversion may have moved.
-			onDisk, err := source.OnDisk(record, conffile.Path)
-			if err != nil {
-				return none, cli.ExitIncomplete, err
-			}
+	if !opts.protected {
+		for _, record := range records {
+			for _, conffile := range record.Conffiles {
+				// The entries name a file where it is, which a diversion may have moved.
+				onDisk, err := source.OnDisk(record, conffile.Path)
+				if err != nil {
+					return none, cli.ExitIncomplete, err
+				}
 
-			conffiles[onDisk] = !opts.protected
+				conffiles[onDisk] = true
+			}
 		}
 	}
 
@@ -227,7 +231,7 @@ func openDpkg(ctx context.Context, root *fsroot.Root, opts *options) (database, 
 
 // expectations tells the paths that the rules of glus lostfiles expect the system to write, for the installed
 // packages: those rules hold the files that programs write after their packages install them.
-func expectations(root *fsroot.Root, installed []pkgdb.Package) (func(string) bool, error) {
+func expectations(root *fsroot.Root, release distro.Release, installed []pkgdb.Package) (func(string) bool, error) {
 	files, err := rules.Load(root, rules.LoadOptions{
 		Defaults: nil, ConfigDir: "", Files: nil, Patterns: nil, NoDefaults: false,
 	})
@@ -238,7 +242,7 @@ func expectations(root *fsroot.Root, installed []pkgdb.Package) (func(string) bo
 	versions := lostfiles.InstalledVersions(installed)
 	isInstalled := func(name string) bool { return len(versions(name)) > 0 }
 	set := rules.Compile(files, rules.Env{
-		Installed: isInstalled, RealDir: root.RealDir, Versions: versions, OS: distro.Detect(root).Matches,
+		Installed: isInstalled, RealDir: root.RealDir, Versions: versions, OS: release.Matches,
 		Init: lostfiles.DetectInit(root, isInstalled),
 	})
 

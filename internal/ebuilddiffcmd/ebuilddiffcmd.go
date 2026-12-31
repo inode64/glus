@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -171,15 +170,18 @@ func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
 
 // write writes the changes, with how long building each package takes when opts asks for it.
 func write(opts options, out report, status int, stdout, stderr io.Writer) int {
-	builds := make([]string, len(out.Changes))
+	cells := make([]string, len(out.Changes))
+	total := ""
 
-	for index, found := range out.Changes {
-		if opts.times {
+	if opts.times && len(out.Changes) > 0 {
+		builds := make([]string, len(out.Changes))
+		for index, found := range out.Changes {
 			builds[index] = found.Package
 		}
+
+		cells, total = historycmd.BuildTimes(opts.root, builds, builds)
 	}
 
-	cells, total := historycmd.BuildTimes(opts.root, builds, builds)
 	messages := notes(out, out.Changes)
 
 	if total != "" {
@@ -333,7 +335,7 @@ func differences(merged, updated, arch string) change {
 		InstalledKeyword: keyword(merged, arch), Keyword: keyword(updated, arch),
 	}
 
-	diff := etcupdate.Compare([]byte(joined(before)), []byte(joined(after)))
+	diff := etcupdate.Compare(joined(before), joined(after))
 
 	for _, hunk := range diff.Hunks(contextLines) {
 		found.Diff = append(found.Diff, "@@ -"+strconv.Itoa(number(before, hunk.OldFrom))+" +"+
@@ -355,13 +357,19 @@ func differences(merged, updated, arch string) change {
 }
 
 // joined are the texts of lines, each with its "\n".
-func joined(lines []line) string {
-	texts := make([]string, 0, len(lines))
+func joined(lines []line) []byte {
+	size := 0
 	for _, kept := range lines {
-		texts = append(texts, kept.text+"\n")
+		size += len(kept.text) + 1
 	}
 
-	return strings.Join(texts, "")
+	out := make([]byte, 0, size)
+	for _, kept := range lines {
+		out = append(out, kept.text...)
+		out = append(out, '\n')
+	}
+
+	return out
 }
 
 // number is the line of the file where lines[index] is, or past their end the last one, as a hunk that adds lines
@@ -385,7 +393,8 @@ func describe(changes []change, cells []string, list bool) string {
 		lines = append(lines, cells[index]+found.Package+"::"+found.Repository+": "+summary(found))
 
 		if !list && len(found.Diff) > 0 {
-			lines = slices.Concat(lines, []string{"--- " + found.Installed, "+++ " + found.Ebuild}, found.Diff)
+			lines = append(lines, "--- "+found.Installed, "+++ "+found.Ebuild)
+			lines = append(lines, found.Diff...)
 		}
 	}
 
