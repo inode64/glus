@@ -244,52 +244,54 @@ func isDigits(text string) bool {
 	return text != "" && strings.Trim(text, "0123456789") == ""
 }
 
-// Path lists the versions of available, sorted oldest first, through which an upgrade from current goes: the newest
-// one, or with StepMajor the newest of each next major version. It also returns the newest version that the path
-// does not reach, because StepMajor stops at a major version that is not available, or empty.
+// Path takes the versions sorted oldest first by Available. With StepMajor it also returns the newest version
+// when a missing intermediate major prevents reaching it.
 func Path(current string, available []string, step string) ([]string, string) {
-	newer := slices.DeleteFunc(slices.Clone(available), func(version string) bool {
-		return atom.CompareVersions(version, current) <= 0
-	})
-	if len(newer) == 0 {
-		return nil, ""
-	}
-
-	newest := newer[len(newer)-1]
-	if step != StepMajor {
-		return []string{newest}, ""
-	}
-
 	var steps []string
 
-	for next := nextMajorStep(current, newer); next != ""; next = nextMajorStep(next, newer) {
+	for len(available) > 0 {
+		first := slices.IndexFunc(available, func(version string) bool {
+			return atom.CompareVersions(version, current) > 0
+		})
+		if first < 0 {
+			break
+		}
+
+		available = available[first:]
+		newest := available[len(available)-1]
+
+		if step != StepMajor {
+			return []string{newest}, ""
+		}
+
+		next := nextMajorStep(current, available)
+		if next == "" {
+			return steps, newest
+		}
+
 		steps = append(steps, next)
-	}
-
-	reached := current
-	if len(steps) > 0 {
-		reached = steps[len(steps)-1]
-	}
-
-	if atom.CompareVersions(newest, reached) > 0 {
-		return steps, newest
+		current = next
 	}
 
 	return steps, ""
 }
 
 // Finish the current major's maintenance updates before entering the next major.
-func nextMajorStep(from string, versions []string) string {
+func nextMajorStep(from string, newer []string) string {
+	current := major(from)
 	next := ""
 
-	for _, version := range versions {
-		if atom.CompareVersions(version, from) > 0 && major(version) <= major(from)+1 {
-			if next != "" && major(next) == major(from) && major(version) > major(from) {
-				break
-			}
-
-			next = version
+	for _, version := range newer {
+		candidate := major(version)
+		if candidate > current+1 {
+			continue
 		}
+
+		if next != "" && major(next) == current && candidate > current {
+			break
+		}
+
+		next = version
 	}
 
 	return next
