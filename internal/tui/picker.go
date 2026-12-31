@@ -25,6 +25,11 @@ type Choice struct {
 	Out bool
 }
 
+// Chosen reports whether the action includes this choice.
+func (c Choice) Chosen() bool {
+	return !c.Out && c.Locked == ""
+}
+
 // Line is a line of the details of a choice, with the escape sequence of its colour or none.
 type Line struct {
 	Style string
@@ -196,7 +201,7 @@ func (p *Picker) Chosen() []int {
 	chosen := make([]int, 0, len(p.Choices))
 
 	for index, choice := range p.Choices {
-		if !choice.Out && choice.Locked == "" {
+		if choice.Chosen() {
 			chosen = append(chosen, index)
 		}
 	}

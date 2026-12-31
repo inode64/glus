@@ -37,6 +37,7 @@ type screen struct {
 	files []eclean.File
 	// added are the lines that a added to the exclusion file, for the summary.
 	added  []string
+	total  int64
 	byName bool
 }
 
@@ -116,8 +117,12 @@ func (s *screen) again(ctx context.Context) (*unneeded, string, error) {
 
 // newScreen is the list of files, all of them in the removal, the largest first.
 func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
+	var total int64
+
 	choices := make([]tui.Choice, 0, len(files))
 	for _, file := range files {
+		total += file.Size
+
 		name := file.Name
 		if file.Directory {
 			name += "/"
@@ -131,7 +136,7 @@ func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
 
 	list := &screen{
 		Picker: tui.NewRemoval(choices, "kept for this run"), root: root, opts: opts, files: slices.Clone(files),
-		added: nil, byName: false,
+		added: nil, total: total, byName: false,
 	}
 	list.MoreKeys = "a: keep for good  s: sort"
 	list.Header = list.header
@@ -140,9 +145,9 @@ func newScreen(opts *options, root *fsroot.Root, files []eclean.File) *screen {
 	list.Empty = "nothing to remove: every file is kept"
 
 	list.Confirm = func() string {
-		chosen := list.chosen()
+		count, freed := list.selection()
 
-		return "Remove " + cli.Plural(len(chosen), "file", "files") + ", " + cli.Human(size(chosen)) + "?"
+		return "Remove " + cli.Plural(count, "file", "files") + ", " + cli.Human(freed) + "?"
 	}
 
 	// The first sort follows no file: the cursor starts on the largest.
@@ -158,10 +163,10 @@ func (s *screen) header() string {
 		order = "name"
 	}
 
-	chosen := s.chosen()
+	count, freed := s.selection()
 
 	return fmt.Sprintf("glus eclean %s  %s, %s  %d to remove, %s  sorted by %s  root %s", s.opts.what,
-		cli.Plural(len(s.files), "file", "files"), cli.Human(size(s.files)), len(chosen), cli.Human(size(chosen)),
+		cli.Plural(len(s.files), "file", "files"), cli.Human(s.total), count, cli.Human(freed),
 		order, s.root.Dir())
 }
 
@@ -327,12 +332,19 @@ func (s *screen) chosen() []eclean.File {
 	return files
 }
 
-// size is what removing files frees.
-func size(files []eclean.File) int64 {
-	var total int64
-	for _, file := range files {
-		total += file.Size
+// Only the removal needs path order. Redrawing the list needs just the count and size.
+func (s *screen) selection() (int, int64) {
+	var (
+		count int
+		freed int64
+	)
+
+	for index, choice := range s.Choices {
+		if choice.Chosen() {
+			count++
+			freed += s.files[index].Size
+		}
 	}
 
-	return total
+	return count, freed
 }
