@@ -245,6 +245,16 @@ func (r *Root) Readlink(name string) (string, error) {
 // Files are the regular files below the directory dir, by their names relative to it, with their descriptions. It
 // follows no link below dir, and leaves out the directories that it cannot read.
 func (r *Root) Files(dir string) iter.Seq2[string, fs.FileInfo] {
+	return r.FilesWithErrors(dir, nil)
+}
+
+// FilesWithErrors walks the same files as Files. For each directory it cannot list or entry it cannot inspect,
+// it calls report with the name relative to dir and the error. A nil report ignores these errors.
+func (r *Root) FilesWithErrors(dir string, report func(string, error)) iter.Seq2[string, fs.FileInfo] {
+	if report == nil {
+		report = func(string, error) {}
+	}
+
 	return func(yield func(string, fs.FileInfo) bool) {
 		for pending := []string{"."}; len(pending) > 0; {
 			current := pending[len(pending)-1]
@@ -252,6 +262,8 @@ func (r *Root) Files(dir string) iter.Seq2[string, fs.FileInfo] {
 
 			entries, err := r.ReadDir(path.Join(dir, current))
 			if err != nil {
+				report(current, err)
+
 				continue
 			}
 
@@ -261,6 +273,7 @@ func (r *Root) Files(dir string) iter.Seq2[string, fs.FileInfo] {
 
 				switch {
 				case err != nil:
+					report(name, treeError("lstat", path.Join(dir, name), err))
 				case entry.IsDir():
 					pending = append(pending, name)
 				case info.Mode().IsRegular() && !yield(name, info):

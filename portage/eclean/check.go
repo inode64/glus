@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 )
 
@@ -61,8 +62,7 @@ type PackageCheck struct {
 	// Dir is PKGDIR.
 	Dir      string
 	Problems []Problem
-	// Unread are the binary packages whose checksums could not be computed, and those of the index that could not be
-	// looked for.
+	// Unread names the packages and directories that could not be checked.
 	Unread []string
 	// Packages counts the binary packages, and Entries the entries of the index.
 	Packages int
@@ -96,20 +96,53 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 		return check, err
 	}
 
-	found, err := s.checkFiles(ctx, &check, index, s.nestedTrees(pkgdir, entries), checksums)
+	for _, records := range index {
+		check.Entries += len(records)
+	}
+
+	nested := s.nestedTrees(pkgdir, entries)
+
+	skipped, err := s.checkFiles(ctx, &check, index, nested, checksums)
 	if err != nil {
 		return check, err
 	}
 
-	for name, entries := range index {
-		check.Entries += len(entries)
+	err = s.checkIndex(&check)
+	if err != nil {
+		return check, err
+	}
 
-		if found[name] {
+	s.checkMissing(&check, index, nested, skipped)
+
+	slices.SortFunc(check.Problems, func(a, b Problem) int { return strings.Compare(a.Name, b.Name) })
+	slices.Sort(check.Unread)
+
+	return check, nil
+}
+
+// checkMissing checks the remaining entries against what the walk could not read. Name a skipped directory only
+// when no package of the index already reports its error.
+func (s *System) checkMissing(check *PackageCheck, index map[string][]map[string]string,
+	nested map[string]bool, skipped map[string]error,
+) {
+	reported := map[string]bool{}
+
+	for name := range index {
+		top, _, below := strings.Cut(name, "/")
+		if below && nested[top] {
 			continue
 		}
 
-		// The walk leaves out the directories that it cannot read.
-		_, err = s.root.Lstat(path.Join(pkgdir, name))
+		dir, failure := skippedPath(name, skipped)
+		if failure != nil {
+			reported[dir] = true
+
+			check.Unread = append(check.Unread, name+": "+failure.Error())
+
+			continue
+		}
+
+		_, err := s.root.Lstat(path.Join(check.Dir, name))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			check.Unread = append(check.Unread, name+": "+err.Error())
 
@@ -121,22 +154,34 @@ func (s *System) CheckPackages(ctx context.Context, checksums bool) (PackageChec
 		})
 	}
 
-	slices.SortFunc(check.Problems, func(a, b Problem) int { return strings.Compare(a.Name, b.Name) })
-	slices.Sort(check.Unread)
-
-	return check, nil
+	for name, err := range skipped {
+		if !reported[name] {
+			check.Unread = append(check.Unread, name+": "+err.Error())
+		}
+	}
 }
 
-// checkFiles checks the files of check.Dir against index, and tells the binary packages found. The trees of nested
-// count as one problem each, with the binary packages they hold.
+// A directory may allow looking up a known name even when it cannot be listed.
+func skippedPath(name string, skipped map[string]error) (string, error) {
+	for dir := range fsroot.Up(name) {
+		err := skipped[dir]
+		if err != nil {
+			return dir, err
+		}
+	}
+
+	return "", nil
+}
+
+// checkFiles removes the entries it checked from index and returns the paths it could not inspect.
 func (s *System) checkFiles(ctx context.Context, check *PackageCheck, index map[string][]map[string]string,
 	nested map[string]bool, checksums bool,
-) (map[string]bool, error) {
-	indexFiles := map[string]fs.FileInfo{}
-	found := map[string]bool{}
+) (map[string]error, error) {
+	skipped := map[string]error{}
 	held := map[string]int{}
 
-	for name, info := range s.root.Files(check.Dir) {
+	files := s.root.FilesWithErrors(check.Dir, func(name string, err error) { skipped[name] = err })
+	for name, info := range files {
 		err := ctx.Err()
 		if err != nil {
 			return nil, fmt.Errorf("read the binary packages: %w", err)
@@ -150,16 +195,16 @@ func (s *System) checkFiles(ctx context.Context, check *PackageCheck, index map[
 				held[top]++
 			}
 		case name == indexFile || name == compressedIndex:
-			indexFiles[name] = info
+			continue
 		case !isBinary(name):
 			check.Problems = append(check.Problems, Problem{
 				Name: name, Kind: ProblemStray, Reason: "neither a binary package nor the index",
 			})
 		default:
 			check.Packages++
-			found[name] = true
 			s.checkPackage(check, binaryFile{name: name, size: info.Size(), mtime: info.ModTime().Unix(), freed: 0},
 				index[name], checksums)
+			delete(index, name)
 		}
 	}
 
@@ -176,9 +221,7 @@ func (s *System) checkFiles(ctx context.Context, check *PackageCheck, index map[
 		})
 	}
 
-	check.Problems = append(check.Problems, checkIndex(indexFiles, check.Packages)...)
-
-	return found, nil
+	return skipped, nil
 }
 
 // nestedTrees are the directories at the top of pkgdir, whose entries are given, that hold an index of their own:
@@ -214,6 +257,10 @@ func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []ma
 		case errors.Is(err, errXpak), errors.Is(err, atom.ErrInvalid):
 			problem.Kind = ProblemInvalid
 			problem.Reason = "not a valid binary package, which Portage does not index: " + err.Error()
+		case err != nil && !errors.Is(err, errUnread):
+			check.Unread = append(check.Unread, file.name+": "+err.Error())
+
+			return
 		}
 
 		check.Problems = append(check.Problems, problem)
@@ -300,21 +347,30 @@ func (s *System) checkSums(check *PackageCheck, name, short string, entry map[st
 	}
 }
 
-// checkIndex checks the index and its compressed copy: Portage writes both at once.
-func checkIndex(files map[string]fs.FileInfo, packages int) []Problem {
-	index, indexed := files[indexFile]
-	compressed, isCompressed := files[compressedIndex]
+// Portage follows links to the two indexes, even though it skips links to binary packages.
+func (s *System) checkIndex(check *PackageCheck) error {
+	index, err := s.root.Stat(path.Join(check.Dir, indexFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("check the index: %w", err)
+	}
+
+	compressed, err := s.root.Stat(path.Join(check.Dir, compressedIndex))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("check the compressed index: %w", err)
+	}
 
 	switch {
-	case !indexed && packages > 0:
-		return []Problem{{Name: indexFile, Kind: ProblemIndex, Reason: "there is no index of the binary packages"}}
+	case index == nil && (check.Packages > 0 || compressed != nil):
+		check.Problems = append(check.Problems, Problem{
+			Name: indexFile, Kind: ProblemIndex, Reason: "there is no index of the binary packages",
+		})
 	// Portage sets the time of both to the same second, as emaint binhost --check expects.
-	case indexed && isCompressed && index.ModTime().Unix() != compressed.ModTime().Unix():
-		return []Problem{{
+	case index != nil && compressed != nil && index.ModTime().Unix() != compressed.ModTime().Unix():
+		check.Problems = append(check.Problems, Problem{
 			Name: compressedIndex, Kind: ProblemIndex, Reason: "it was not written with " + indexFile +
 				": binary hosts that read it get another index",
-		}}
-	default:
-		return nil
+		})
 	}
+
+	return nil
 }

@@ -124,7 +124,7 @@ func writeJSON(stdout, stderr io.Writer, check eclean.PackageCheck, status int) 
 func describe(check eclean.PackageCheck) string {
 	lines := make([]string, 0, len(check.Problems))
 	for _, found := range check.Problems {
-		lines = append(lines, cli.Quote(path.Join(check.Dir, found.Name))+": "+found.Reason+"\n")
+		lines = append(lines, cli.Quote(path.Join(check.Dir, found.Name))+": "+cli.Quote(found.Reason)+"\n")
 	}
 
 	return strings.Join(lines, "")

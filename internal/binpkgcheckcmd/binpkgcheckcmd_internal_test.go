@@ -15,9 +15,11 @@ import (
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/eclean/ecleantest"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
+	category = "app-misc"
 	rootFlag = "--root"
 	pkgdir   = "/var/cache/binpkgs"
 	pkgPath  = "app-misc/foo-1.tbz2"
@@ -73,7 +75,7 @@ func TestBinpkgCheck(t *testing.T) {
 	tree.File(path.Join(pkgdir, "old-host", pkgPath), "foo")
 	// Nor a package where Portage does not look for it.
 	tree.File(path.Join(pkgdir, "backup", pkgPath),
-		string(ecleantest.Xpak(map[string]string{"CATEGORY": "app-misc", "PF": "foo-1"})))
+		string(ecleantest.Xpak(map[string]string{"CATEGORY": category, "PF": "foo-1"})))
 
 	status, stdout, stderr = run(t, rootFlag, tree.Dir)
 	if status != cli.ExitFound || stdout != pkgdir+"/"+pkgPath+".old: neither a binary package nor the index\n"+
@@ -110,7 +112,7 @@ func TestBinpkgCheckAsJSON(t *testing.T) {
 
 	tree := system(t, "foo")
 	tree.File(path.Join(pkgdir, "app-misc/bar-1.tbz2"),
-		string(ecleantest.Xpak(map[string]string{"CATEGORY": "app-misc", "PF": "bar-1"})))
+		string(ecleantest.Xpak(map[string]string{"CATEGORY": category, "PF": "bar-1"})))
 
 	status, stdout, _ := run(t, rootFlag, tree.Dir, "--json")
 	if status != cli.ExitFound || stdout != `{"pkgdir":"`+pkgdir+`","problems":[{"path":"app-misc/bar-1.tbz2",`+
@@ -212,5 +214,149 @@ func TestBinpkgCheckUsage(t *testing.T) {
 	status, stdout, _ := run(t, "--help")
 	if status != cli.ExitOK || !strings.HasPrefix(stdout, "usage: glus binpkg-check ") {
 		t.Fatalf("binpkg-check --help = %d, stdout %q", status, stdout)
+	}
+}
+
+func restrict(t *testing.T, name string, mode os.FileMode) {
+	t.Helper()
+
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Chmod(name, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		restoreErr := os.Chmod(name, info.Mode().Perm())
+		if restoreErr != nil {
+			t.Error(restoreErr)
+		}
+	})
+}
+
+func TestIncompletePackageChecks(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+
+	for _, test := range []struct {
+		name, block, unread string
+		mode                os.FileMode
+		indexed             bool
+	}{
+		{"searchable directory", category, pkgPath, 0o100, true},
+		{"unlisted directory", category, category, 0, false},
+		{"unreadable directory entry", category, pkgPath, 0o400, false},
+		{"unreadable metadata", pkgPath, pkgPath, 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := system(t, "foo")
+			if !test.indexed {
+				tree.File(path.Join(pkgdir, "Packages"), "PACKAGES: 0\nVERSION: 0\n")
+			}
+
+			restrict(t, filepath.Join(tree.Dir, pkgdir, test.block), test.mode)
+
+			status, stdout, stderr := run(t, rootFlag, tree.Dir, "--json")
+
+			var got report
+
+			err := json.Unmarshal([]byte(stdout), &got)
+			if status != cli.ExitIncomplete || stderr != "" || err != nil || len(got.Problems) != 0 ||
+				len(got.Unread) != 1 || !strings.HasPrefix(got.Unread[0], test.unread+": ") ||
+				strings.Contains(got.Unread[0], tree.Dir) {
+				t.Errorf("binpkg-check --json = %d, stdout %q, stderr %q, %v", status, stdout, stderr, err)
+			}
+		})
+	}
+}
+
+func TestNestedPackagesAreReportedOnce(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+	tree.File(path.Join(pkgdir, category+"/Packages"), index)
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "--json")
+
+	var got report
+
+	err := json.Unmarshal([]byte(stdout), &got)
+	if status != cli.ExitFound || err != nil || stderr != "" || len(got.Problems) != 1 ||
+		got.Problems[0].Kind != "nested" || got.Problems[0].Path != category || len(got.Unread) != 0 ||
+		got.Packages != 0 || got.Entries != 1 {
+		t.Errorf("binpkg-check --json = %d, stdout %q, stderr %q, %v", status, stdout, stderr, err)
+	}
+}
+
+func TestIndexFieldsAreQuotedForTheTerminal(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+	tree.File(path.Join(pkgdir, "Packages"), strings.Replace(index, "SIZE: 3", "SIZE: 3\r", 1))
+
+	status, stdout, _ := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitFound || strings.Contains(stdout, "\r") || !strings.Contains(stdout, `3\x0d bytes`) {
+		t.Errorf("binpkg-check = %d, stdout %q", status, stdout)
+	}
+
+	status, stdout, _ = run(t, rootFlag, tree.Dir, "--json")
+	if status != cli.ExitFound || !strings.Contains(stdout, `3\r bytes`) {
+		t.Errorf("binpkg-check --json = %d, stdout %q", status, stdout)
+	}
+}
+
+func TestCompressedIndexWithoutItsSource(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File("/etc/portage/make.conf", "PKGDIR=\""+pkgdir+"\"\n")
+	tree.File(path.Join(pkgdir, "Packages.gz"), "compressed")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, "--json")
+	if status != cli.ExitFound || stderr != "" || !strings.Contains(stdout, `"path":"Packages","kind":"index"`) {
+		t.Errorf("binpkg-check --json = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+func TestLinkedIndexes(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t, "foo")
+	file := path.Join(pkgdir, "Packages")
+
+	err := os.Rename(filepath.Join(tree.Dir, file), filepath.Join(tree.Dir, "current"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, tree.Dir, file, "/current")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir)
+	if status != cli.ExitOK || stdout != "" {
+		t.Errorf("binpkg-check with a linked index = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+
+	tree.File("/old.gz", "compressed")
+	vdbtest.Link(t, tree.Dir, file+".gz", "/old.gz")
+
+	when := time.Unix(1000, 0)
+
+	err = os.Chtimes(filepath.Join(tree.Dir, "old.gz"), when, when)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, stderr = run(t, rootFlag, tree.Dir, "--json")
+	if status != cli.ExitFound || stderr != "" || !strings.Contains(stdout, `"path":"Packages.gz","kind":"index"`) {
+		t.Errorf("binpkg-check with linked indexes = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
 }
