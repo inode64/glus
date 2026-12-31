@@ -235,11 +235,13 @@ func TestDCCStartsItsInterfaceWithItsSettings(t *testing.T) {
 	t.Parallel()
 
 	for settings, blocked := range map[string]bool{
-		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":            false,
-		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=on\nDCCIFD_ENABLE=on\n":             true,
-		"DCC_LIBEXEC=/usr/sbin\nDCCIFD_ENABLE=off\n":                            true,
-		"DCC_LIBEXEC=/var/dcc/libexec\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":     true,
-		"DCC_LIBEXEC=/usr/sbin\nDCCM_ENABLE=on\nGREY_ENABLE=\nDCCIFD_ENABLE=on": true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCIFD_ENABLE='on' # interface\n":                  false,
+		"DCC_LIBEXEC=/usr/sbin\nDCCIFD_ENABLE='on'\nDCCM_ENABLE=\"on\" # filter\n": true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":               false,
+		"DCC_LIBEXEC=/usr/sbin\nDCCD_ENABLE=on\nDCCIFD_ENABLE=on\n":                true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCIFD_ENABLE=off\n":                               true,
+		"DCC_LIBEXEC=/var/dcc/libexec\nDCCD_ENABLE=off\nDCCIFD_ENABLE=on\n":        true,
+		"DCC_LIBEXEC=/usr/sbin\nDCCM_ENABLE=on\nGREY_ENABLE=\nDCCIFD_ENABLE=on":    true,
 	} {
 		fix := newFixture(t)
 		fix.install(t, "mail-filter/dcc-2.3", "", initsys.Scripts+"/dcc", unitsDir+"dccifd.service")

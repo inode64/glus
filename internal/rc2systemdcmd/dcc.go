@@ -2,9 +2,9 @@ package rc2systemdcmd
 
 import (
 	"path"
-	"strings"
 
 	"github.com/inode64/glus/internal/unitfile"
+	"github.com/inode64/glus/portage/config"
 )
 
 const (
@@ -17,33 +17,15 @@ const (
 // and tells whether it did. The unit alone would start the daemon without the arguments that the settings hold,
 // which the program of the script gives it.
 func (s *system) takeDCC(item *service) bool {
-	settings := map[string]string{}
-
-	for line := range strings.Lines(unitfile.Text(s.root, dccSettings)) {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-
-		name, value, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-
-		value = strings.TrimSpace(value)
-		if unquoted, ok := trimQuotes(value); ok {
-			value = unquoted
-		} else if comment, _, cut := strings.Cut(value, "#"); cut {
-			value = strings.TrimSpace(comment)
-		}
-
-		settings[strings.TrimSpace(name)] = value
+	settings, err := config.ReadVars(s.root, dccSettings, nil)
+	if err != nil {
+		return false
 	}
 
 	program := path.Join(settings["DCC_LIBEXEC"], "start-dccifd")
 	used, found := unitfile.Find(s.root, "dccifd.service")
 
-	_, err := s.root.Stat(program)
+	_, err = s.root.Stat(program)
 	if err != nil || !found || settings["DCCIFD_ENABLE"] != "on" || settings["DCCD_ENABLE"] == "on" ||
 		settings["GREY_ENABLE"] == "on" || settings["DCCM_ENABLE"] == "on" {
 		return false
@@ -55,16 +37,4 @@ func (s *system) takeDCC(item *service) bool {
 	s.settle(item)
 
 	return true
-}
-
-func trimQuotes(value string) (string, bool) {
-	for _, quote := range []string{`"`, "'"} {
-		if inner, ok := strings.CutPrefix(value, quote); ok {
-			if inner, ok = strings.CutSuffix(inner, quote); ok {
-				return inner, true
-			}
-		}
-	}
-
-	return value, false
 }
