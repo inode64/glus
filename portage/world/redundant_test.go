@@ -191,6 +191,86 @@ func TestRedundantEntriesKeptByTheOptionsOrAService(t *testing.T) {
 	}
 }
 
+func TestIncompleteBootServiceChecksPreventWorldRepair(t *testing.T) {
+	t.Parallel()
+
+	const (
+		script = "/etc/init.d/libd"
+		link   = "/etc/runlevels/default/libd"
+		record = "obj " + script + " 00000000000000000000000000000000 1"
+	)
+
+	for _, test := range []struct {
+		name, contents, loop, want string
+	}{
+		{"truncated", record, "", lib + "-1"},
+		{"read error", strings.Repeat("x", 1<<20+1), "", lib + "-1"},
+		{"runlevels", record + "\n", "/etc/runlevels", "/etc/runlevels"},
+		{"runlevel", record + "\n", "/etc/runlevels/default", "/etc/runlevels/default"},
+		{"service", record + "\n", link, link},
+		{"package path", record + "\n", script, script},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree := redundantTree(t, map[string]string{rdepend: lib}, "app-misc/uninstalled")
+			tree.File("/var/db/pkg/"+lib+"-1/CONTENTS", test.contents)
+
+			if test.loop != "" {
+				vdbtest.Link(t, tree.Dir, test.loop, test.loop)
+			}
+
+			switch test.loop {
+			case script:
+				tree.File("/etc/init.d/other", "#!/sbin/openrc-run\n")
+				vdbtest.Link(t, tree.Dir, link, "/etc/init.d/other")
+			case "":
+				tree.File(script, "#!/sbin/openrc-run\n")
+				vdbtest.Link(t, tree.Dir, link, script)
+			}
+
+			verified := false
+			opts := redundantOptions(true, func(context.Context, string) error {
+				verified = true
+
+				return nil
+			})
+
+			report, err := world.ReviewWith(t.Context(), tree.Root(), opts)
+			if err == nil || !strings.Contains(err.Error(), test.want) || verified || report.Backup != "" {
+				t.Errorf("error %v, verified %t, backup %q", err, verified, report.Backup)
+			}
+
+			assertFile(t, tree, top+"\n"+lib+"\napp-misc/uninstalled\n")
+		})
+	}
+}
+
+func TestBootServiceChecksOnlyNeedEvidenceForPossibleRemovals(t *testing.T) {
+	t.Parallel()
+
+	tree := redundantTree(t, map[string]string{rdepend: lib})
+	tree.File("/var/db/pkg/"+top+"-1/CONTENTS", "truncated")
+	tree.File("/var/db/pkg/"+lib+"-1/CONTENTS", "truncated")
+	vdbtest.Link(t, tree.Dir, "/etc/runlevels/default/missing", "/etc/init.d/missing")
+
+	got := redundantEntries(t, tree, redundantOptions(false, nil))
+	if !slices.Equal(got, []string{lib}) {
+		t.Errorf("no enabled service: %v", got)
+	}
+
+	tree.File("/etc/init.d/libd", "#!/sbin/openrc-run\n")
+	vdbtest.Link(t, tree.Dir, "/etc/runlevels/default/libd", "/etc/init.d/libd")
+
+	opts := redundantOptions(false, nil)
+	opts.Keep = func(entry string) string { return map[string]string{lib: "asked"}[entry] }
+
+	got = redundantEntries(t, tree, opts)
+	if !slices.Equal(got, []string{"+" + lib}) {
+		t.Errorf("kept by the options: %v", got)
+	}
+}
+
 func TestRedundantEntriesAreRemovedOnceEmergeAgrees(t *testing.T) {
 	t.Parallel()
 

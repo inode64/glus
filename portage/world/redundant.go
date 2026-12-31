@@ -1,7 +1,6 @@
 package world
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -335,6 +334,15 @@ type pruning struct {
 	remaining map[string]string
 }
 
+func newPruning(graph *depGraph, roots map[string]string, selections []selection) *pruning {
+	remaining := make(map[string]string, len(selections))
+	for _, item := range selections {
+		remaining[item.entry] = item.pkg
+	}
+
+	return &pruning{graph: graph, roots: roots, remaining: remaining}
+}
+
 // needed tells whether the package of item stays needed without its entry.
 func (p *pruning) needed(item selection) bool {
 	delete(p.remaining, item.entry)
@@ -361,16 +369,16 @@ func (c *checker) redundant(ctx context.Context, lines, sets []string, keep func
 	}
 
 	selections := graph.selections(lines)
-	prune := &pruning{graph: graph, roots: roots, remaining: map[string]string{}}
+	prune := newPruning(graph, roots, selections)
 
-	for _, item := range selections {
-		prune.remaining[item.entry] = item.pkg
+	started, err := services(c.root)
+	if err != nil {
+		return fmt.Errorf("check boot services: %w", err)
 	}
 
-	started := services(c.root)
 	why := map[string]string{}
 
-	var redundant, kept []selection
+	var redundant []selection
 
 	for _, item := range selections {
 		err = ctx.Err()
@@ -378,34 +386,51 @@ func (c *checker) redundant(ctx context.Context, lines, sets []string, keep func
 			return fmt.Errorf("look for redundant entries: %w", err)
 		}
 
-		if reason := cmp.Or(keep(item.entry), graph.bootService(c.root, started, item)); reason != "" {
+		if reason := keep(item.entry); reason != "" {
 			why[item.entry] = reason
-		} else if prune.needed(item) {
-			delete(prune.remaining, item.entry)
 
-			redundant = append(redundant, item)
+			continue
 		}
+
+		if !prune.needed(item) {
+			continue
+		}
+
+		reason, err := graph.bootService(c.root, started, item)
+		if err != nil {
+			return fmt.Errorf("check boot services: %w", err)
+		}
+
+		if reason != "" {
+			why[item.entry] = reason
+
+			continue
+		}
+
+		delete(prune.remaining, item.entry)
+
+		redundant = append(redundant, item)
 	}
 
-	// A kept entry is told only when the others would keep its package without it.
-	for _, item := range selections {
-		if why[item.entry] != "" && prune.needed(item) {
-			kept = append(kept, item)
-		}
-	}
+	c.reportRedundant(prune, selections, redundant, why)
 
-	parents := graph.parents(roots, prune.remaining)
+	return nil
+}
+
+func (c *checker) reportRedundant(prune *pruning, selections, redundant []selection, why map[string]string) {
+	parents := prune.graph.parents(prune.roots, prune.remaining)
 	for _, item := range redundant {
 		c.addRedundant(item, "redundant: needed by "+parents(item.pkg, item.entry), true)
 	}
 
-	for _, item := range kept {
-		c.addRedundant(item, "redundant, kept: "+why[item.entry]+"; needed by "+parents(item.pkg, item.entry), false)
+	// A kept entry is told only when the others would keep its package without it.
+	for _, item := range selections {
+		if reason := why[item.entry]; reason != "" && prune.needed(item) {
+			c.addRedundant(item, "redundant, kept: "+reason+"; needed by "+parents(item.pkg, item.entry), false)
+		}
 	}
 
-	c.report.Warnings = append(c.report.Warnings, graph.warnings...)
-
-	return nil
+	c.report.Warnings = append(c.report.Warnings, prune.graph.warnings...)
 }
 
 func (c *checker) addRedundant(item selection, reason string, removable bool) {
@@ -487,13 +512,13 @@ func (g *depGraph) parents(roots, remaining map[string]string) func(pkg, entry s
 }
 
 // bootDirs are the directories whose links start services at boot.
-func bootDirs(root *fsroot.Root) []string {
+func bootDirs(root *fsroot.Root) ([]string, error) {
 	var dirs []string
 
 	for _, parent := range []string{initsys.Runlevels, initsys.Units} {
 		entries, err := root.ReadDir(parent)
-		if err != nil {
-			continue
+		if err != nil && !fsroot.Absent(err) {
+			return nil, err
 		}
 
 		for _, entry := range entries {
@@ -504,64 +529,85 @@ func bootDirs(root *fsroot.Root) []string {
 		}
 	}
 
-	return dirs
+	return dirs, nil
 }
 
 // services are the real files that the links of bootDirs lead to, by the name of the link.
-func services(root *fsroot.Root) map[string]string {
+func services(root *fsroot.Root) (map[string]string, error) {
+	dirs, err := bootDirs(root)
+	if err != nil {
+		return nil, err
+	}
+
 	started := map[string]string{}
 
-	for _, dir := range bootDirs(root) {
+	for _, dir := range dirs {
 		entries, err := root.ReadDir(dir)
-		if err != nil {
-			continue
+		if err != nil && !fsroot.Absent(err) {
+			return nil, err
 		}
 
 		for _, entry := range entries {
 			resolved, err := root.Realpath(path.Join(dir, entry.Name()))
+			if err != nil && !fsroot.Absent(err) {
+				return nil, err
+			}
+
 			if err == nil && started[resolved] == "" {
 				started[resolved] = entry.Name()
 			}
 		}
 	}
 
-	return started
+	return started, nil
 }
 
 // bootService tells why the installed package selected by item must stay in world.
-func (g *depGraph) bootService(root *fsroot.Root, started map[string]string, item selection) string {
-	service := ""
-
-	// A package whose files cannot be read is taken to start no service.
-	_, err := g.database.Contents(g.packages[item.pkg], func(file pkgdb.Entry) error {
-		if file.Type == pkgdb.Obj && service == "" {
-			service = startedBy(root, started, file.Path)
-		}
-
-		return nil
-	})
-	if err != nil || service == "" {
-		return ""
+func (g *depGraph) bootService(root *fsroot.Root, started map[string]string, item selection) (string, error) {
+	if len(started) == 0 {
+		return "", nil
 	}
 
-	return "the service " + service + " starts at boot"
+	service := ""
+
+	skipped, err := g.database.Contents(g.packages[item.pkg], func(file pkgdb.Entry) error {
+		if file.Type != pkgdb.Obj || service != "" {
+			return nil
+		}
+
+		var resolveErr error
+
+		service, resolveErr = startedBy(root, started, file.Path)
+
+		return resolveErr
+	})
+	switch {
+	case service != "":
+		return "the service " + service + " starts at boot", nil
+	case err != nil:
+		return "", err
+	case skipped > 0:
+		return "", fmt.Errorf("%s: %w", item.pkg, vdb.ErrMalformed)
+	default:
+		return "", nil
+	}
 }
 
 // startedBy is the service that starts the file of a package at boot, or empty. Only init scripts and units are
 // resolved, as a link of /lib to /usr/lib may make the file the link leads to another path.
-func startedBy(root *fsroot.Root, started map[string]string, file string) string {
+func startedBy(root *fsroot.Root, started map[string]string, file string) (string, error) {
 	if service := started[file]; service != "" {
-		return service
+		return service, nil
 	}
 
 	if !strings.HasPrefix(file, "/etc/init.d/") && !strings.Contains(file, "/systemd/system/") {
-		return ""
+		return "", nil
 	}
 
 	resolved, err := root.Realpath(file)
-	if err != nil {
-		return ""
+	if err != nil && !fsroot.Absent(err) {
+		return "", err
 	}
 
-	return started[resolved]
+	return started[resolved], nil
 }
