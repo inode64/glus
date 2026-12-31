@@ -164,31 +164,44 @@ func appendLines(lines []Line, texts []string, kind byte, block int) []Line {
 // Trivial reports whether update differs from current only in comments, blank lines and blanks at the end of lines:
 // without them, both files have the same lines. A comment is a line whose first character after blanks is "#".
 func Trivial(current, update []byte) bool {
-	if bytes.Equal(current, update) {
-		return true
-	}
+	return bytes.Equal(current, update) || trivialText(current, update)
+}
 
+// Automatic replacement requires text even when the two files are identical.
+func trivialText(current, update []byte) bool {
 	if Binary(current) || Binary(update) {
 		return false
 	}
 
-	return slices.Equal(meaningful(current), meaningful(update))
-}
+	for len(current) > 0 || len(update) > 0 {
+		left, rest := nextMeaningful(current)
+		right, remaining := nextMeaningful(update)
 
-// meaningful are the lines of content that are not comments or blank, without their trailing blanks.
-func meaningful(content []byte) []string {
-	var lines []string
-
-	for line := range strings.Lines(string(content)) {
-		line = strings.TrimRight(line, " \t\r\n")
-
-		trimmed := strings.TrimLeft(line, " \t")
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			lines = append(lines, line)
+		if !bytes.Equal(left, right) {
+			return false
 		}
+
+		current, update = rest, remaining
 	}
 
-	return lines
+	return true
+}
+
+// nextMeaningful skips comments and blank lines. Indentation can be significant.
+func nextMeaningful(content []byte) ([]byte, []byte) {
+	for len(content) > 0 {
+		line, rest, _ := bytes.Cut(content, []byte("\n"))
+		line = bytes.TrimRight(line, " \t\r")
+
+		trimmed := bytes.TrimLeft(line, " \t")
+		if len(trimmed) > 0 && trimmed[0] != '#' {
+			return line, rest
+		}
+
+		content = rest
+	}
+
+	return nil, nil
 }
 
 // Binary reports whether content is not text: it holds a NUL byte, as diff and git tell.

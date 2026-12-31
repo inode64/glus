@@ -86,10 +86,13 @@ func (u *Updater) trivial(update Update) (string, error) {
 		return "", err
 	}
 
-	// A binary file leaves Diff empty, which Trivial would take for two equal files.
-	change, err := u.Read(update)
-	if err != nil || change.Binary ||
-		!Trivial([]byte(strings.Join(change.Diff.Old, "")), []byte(strings.Join(change.Diff.New, ""))) {
+	current, err := u.root.ReadFile(update.Live)
+	if err != nil {
+		return "", err
+	}
+
+	updated, err := u.root.ReadFile(update.New)
+	if err != nil || !trivialText(current, updated) {
 		return "", err
 	}
 
