@@ -32,7 +32,7 @@ All of them are gauges, and times are in seconds since 1970:
 | `glus_last_run_duration_seconds` | How long that run took; none if it was cut short |
 | `glus_last_successful_run_start_timestamp_seconds` | When the last run of `command` that succeeded started |
 | `glus_last_system_update_timestamp_seconds` | When the last update of the system that succeeded started |
-| `glus_tree_timestamp_seconds` | When the main repository was synced, as its `metadata/timestamp.chk` says |
+| `glus_tree_timestamp_seconds` | The main Gentoo repository's sync time or the newest apt release file's timestamp |
 
 The only label is `command`: `update`, `sync`, `clean`, `maintain` or
 `clients`, for those with runs in the log directory. As in `glus doctor`, runs
@@ -41,15 +41,23 @@ the last update of the system is that of `glus update` or, on Gentoo, a later
 `emerge --update` of world or of the system, from `emerge.log`, also when a
 `glus update` failed after it.
 
-On Debian and Ubuntu, `glus_tree_timestamp_seconds` tells when the newest package
-list of apt was published.
+On Gentoo, `glus_tree_timestamp_seconds` comes from `metadata/timestamp.chk`.
+On Debian and Ubuntu it uses the newest modification time of the `Release`
+and `InRelease` files, as [glus doctor](doctor.md#debian-and-ubuntu) does.
 
 A metric without a value is left out: a system that never ran `glus sync` has no
 `command="sync"`, and there is no age of a shared tree that is not mounted. So is
 what cannot be read, with the reason on standard error, or what takes more than 30
 seconds, such as a shared tree whose server is gone.
 
-Exit status: 0 success, 2 usage errors, 3 nothing could be read.
+If the latest relevant run has an unreadable summary, the metrics for that
+command are omitted. For `update`, this also leaves out
+`glus_last_system_update_timestamp_seconds`. Check standard error and
+[the run logs](update.md#reading-the-logs) before treating a missing value
+as a failure.
+
+The command exits with 0 when it can report metrics, even if some are
+missing, 2 on a usage error and 3 when it cannot read any metrics.
 
 ## Textfile collector
 

@@ -84,7 +84,10 @@ those with `--pretend`, `--fetch`, `--packages-only`, `--rebuild` or
 the system that ended well after the last `glus update`, as `emerge.log` tells
 it: some systems are updated by hand, or by [the host that builds their
 packages](clients.md). An `emerge` that ran while another one was open does not
-count, as the log does not tell which of them ended well.
+count, as the log does not tell which of them ended well. If the summary of
+the latest relevant run cannot be read, `update` is `unknown`. Check the
+file named in the diagnostic and use [glus logs](update.md#reading-the-logs)
+to inspect the steps that are still readable.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
@@ -275,7 +278,7 @@ GLUS doctor on host: 4 checks need attention
 | Check | Needs attention when |
 | --- | --- |
 | `release` | the release is past its support, by the dates of `distro-info-data` in `/usr/share/distro-info` |
-| `lists` | the newest `Release` file of the package lists was published more than 7 days ago, or there is none |
+| `lists` | the newest `Release` or `InRelease` file is more than 7 days old, or there is none |
 | `update` | as on Gentoo |
 | `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps back some not held |
 | `security` | some of those upgrades come from the security archive, such as `noble-security` |
@@ -288,11 +291,19 @@ GLUS doctor on host: 4 checks need attention
 `held`, `removed` and `unattended-upgrades` tell, without asking for attention,
 the packages held at their versions, those that `glus clean` removed and that
 keep their configuration files, and whether unattended-upgrades upgrades the
-system too, besides `glus update`, which then waits for its lock. apt dates
-each `Release` file as its archive published it, as `timestamp.chk` dates the
-tree of Portage: after `glus sync`, the newest is that of the archive that
-changed last, such as the security archive. The simulation of `upgrades` takes no lock, and runs while apt runs. The support
-of `release` counts Debian LTS and the support of Ubuntu's servers; Ubuntu ESM
-and Debian ELTS, which are subscribed to, are told after it ends. In a
-container, which runs the kernel of its host, `kernel` tells only the reboot
+system too, besides `glus update`, which then waits for its lock. The
+simulation of `upgrades` takes no lock and runs while apt runs.
+
+The `lists` check uses the latest modification time of the release files
+in `/var/lib/apt/lists`. A successful sync may leave that time unchanged
+when the archives have published nothing new.
+
+The `release` check includes Debian LTS and Ubuntu server support. After
+that support ends, it also reports any remaining Ubuntu ESM or Debian ELTS
+period. If the distribution's CSV file is missing, the check is `skipped`.
+Empty dates and omitted optional columns are valid. A nonempty support date
+that cannot be parsed as `YYYY-MM-DD` makes the result `unknown`. Check the
+named column in the row for the installed release.
+
+In a container, which runs the kernel of its host, `kernel` tells only the reboot
 that packages ask for, a restart of the container, and `boot` is skipped.

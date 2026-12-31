@@ -377,10 +377,11 @@ writes only what it builds now. Run it as the user that runs glus.
 
 `glus logs` lists the runs in the log directory, oldest first, with the command,
 the state, the exit status and the duration of each one. Both `glus logs`
-and `glus status` mark as
-`(partial)` a run that does not bring the whole system up to date: one that
-pretends, only downloads, or updates only some packages or clients, which
-`glus doctor` does not take for the last update either. `glus logs RUN` shows
+and `glus status` mark a run as `(partial)` if it only simulates an update,
+downloads packages or updates selected packages or clients. `glus doctor`
+leaves these runs out of its last update check.
+
+`glus logs RUN` shows
 the summary of a run, or what an unfinished run recorded, and the log of each
 command with the number of its step; `glus logs RUN STEP` prints the output of
 the commands of that step. RUN is `last`, the name of a command for its newest
@@ -399,6 +400,13 @@ Quote its name so the shell passes any spaces or brackets literally.
 ```sh
 glus logs --log-dir '/srv/logs[1]' update 6
 ```
+
+An empty or missing `summary.txt` is normal during a run. A run that no
+longer holds the lock and still has no summary appears as `unfinished`.
+If the summary exists but cannot be read, `glus logs` lists the run as
+`unknown`, reports the error on standard error and exits with 3. Other runs
+remain accessible. To read a step of the affected run, use `glus logs RUN STEP`
+with its metadata and command logs intact.
 
 If a selected command log is missing or unreadable, `glus logs RUN STEP`
 continues printing the readable logs, reports the affected file on stderr
