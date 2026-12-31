@@ -45,18 +45,54 @@ The first command that fails stops the upgrade of that copy, and the run goes on
 with the others. `webapp-config` records the new version as soon as it replaced
 the files, so `/var/lib/glus/webapps-unfinished` keeps the upgrade until its
 `after` commands succeed: the next run runs them again, with the same
-`WEBAPP_FROM` and `WEBAPP_TO`, before any other step. With `step: major`, an
-upgrade does not skip a major version: from 31.0.9 it first applies any newer
-installed 31.x, then the newest 32.x and the newest 33.x, as far as the versions
-in `/usr/share/webapps` reach. When the next major version is not there, the
-copy waits, and the summary says which version to install
-(`emerge --oneshot '=www-apps/nextcloud-32*'`), since Portage keeps every
-version of a web application in its own slot.
+`WEBAPP_FROM` and `WEBAPP_TO`, before any other step.
 
-A record whose directory is gone, or holds another application or version, is
-listed as `stale` and left alone; `webapp-config --prune-database` removes such
-records. A copy that cannot be read is `failed` instead: nothing tells what it
-holds. After an upgrade, the new versions of the configuration files that
+### Previewing an upgrade across major versions
+
+With `step: major`, glus first applies the newest maintenance release of the
+current major version, then the newest release of each following major in
+order. For example, suppose a copy is at 31.0.9 and Portage has installed
+32.0.6, 33.0.5 and 35.0.1 in `/usr/share/webapps/nextcloud`. Preview the
+upgrade without running any commands.
+
+```sh
+glus webapps --pretend nextcloud
+```
+
+The summary starts with the two steps glus can take.
+
+```text
+would be upgraded: nextcloud in /var/www/cloud/htdocs: 31.0.9 → 32.0.6
+would be upgraded: nextcloud in /var/www/cloud/htdocs: 32.0.6 → 33.0.5
+```
+
+The next line says `held` and suggests `emerge --oneshot '=www-apps/nextcloud-34*'`.
+Portage keeps each version in its own slot. Install the missing 34.x release
+and repeat the preview before upgrading. If glus cannot determine the next
+major version, it holds the upgrade without suggesting a command. Check
+the version recorded for the copy and the available version directories.
+
+### Checking a copy before pruning its record
+
+A record is `stale` if its directory or `.webapp` is missing or the file
+identifies another application or version. Check that the directory is
+mounted and the record is obsolete before using `webapp-config --prune-database`.
+
+An unreadable copy or an incomplete identity in `.webapp` is reported as
+`failed`. For example, `glus webapps --pretend roundcube` can report this
+when the file ends partway through the version.
+
+```text
+failed: roundcube 1.6.14 in /var/www/mail/htdocs: .webapp has an incomplete WEB_PN or WEB_PVR
+```
+
+Check the name (`WEB_PN`) and version (`WEB_PVR`) against the installed copy
+and restore the missing information before retrying. Glus leaves this copy
+alone and continues checking the others.
+
+### Merging protected configuration files
+
+After an upgrade, the new versions of the configuration files that
 `webapp-config` set aside beside the ones that the copy changed, as
 `._cfg0000_name`, are listed with the command that merges them,
 `glus etc-update DIR`.
@@ -164,11 +200,15 @@ followed by the commands, each after `$`, and their output. The summary at the
 end lists what was upgraded, configured, failed, waits (`held`), has no
 definition (`manual`), is `stale`, or has configuration files to `merge`.
 
-`glus webapps` exits with 0 when nothing needs attention; with 1 when a command
-failed, an upgrade waits for a version, or a copy has no definition; with 2 for
-invalid arguments or definitions; and with 3 when it was interrupted or could
-not read the copies. An interrupt stops it between commands, never within one,
-and starts again the services that it stopped.
+* **0** means nothing needs attention. A `stale` record alone returns 0.
+* **1** means a copy or package needs attention. This includes a failed
+  command, an unreadable copy, a held upgrade and a missing definition for
+  an available upgrade.
+* **2** indicates invalid arguments, configuration or definitions.
+* **3** means the run was interrupted, glus could not read the webapp-config
+  database or it could not write the output.
+
+An interrupt stops glus between commands. It restarts the services it stopped.
 
 ## Healthchecks
 

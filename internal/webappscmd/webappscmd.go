@@ -68,9 +68,11 @@ Healthchecks:
   that pretends, or that is limited to some applications, reports nothing. A ping that fails is warned about,
   and does not change the exit status.
 
-Exit status: 0 when nothing needs attention; 1 when a copy or a package does, because a command failed, an
-upgrade waits for a version, or no definition covers it; 2 for invalid arguments or definitions; 3 when it was
-interrupted or could not read the copies.
+Exit status:
+  0  Nothing needs attention.
+  1  A command failed, an individual copy could not be read, or an upgrade needs a version or a definition.
+  2  Invalid arguments, configuration or definitions.
+  3  The run was interrupted, the webapp-config database could not be read or output failed.
 `
 
 const (
