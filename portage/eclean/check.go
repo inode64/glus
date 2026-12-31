@@ -12,7 +12,6 @@ import (
 	"hash"
 	"io"
 	"io/fs"
-	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -68,11 +67,6 @@ type PackageCheck struct {
 	// Packages counts the binary packages, and Entries the entries of the index.
 	Packages int
 	Entries  int
-}
-
-// hashes are the checksums that the index records and that are computed, by their keys.
-func hashes() map[string]func() hash.Hash {
-	return map[string]func() hash.Hash{"MD5": md5.New, "SHA1": sha1.New, "SHA256": sha256.New, "SHA512": sha512.New}
 }
 
 // CheckPackages checks the binary packages of PKGDIR against their index, as emaint binhost --check does: the
@@ -240,8 +234,8 @@ func (s *System) checkPackage(check *PackageCheck, file binaryFile, entries []ma
 	}
 
 	check.Problems = append(check.Problems, Problem{
-		Name: file.name, Kind: ProblemOutdated, Reason: "the index describes another file: of " + entries[0]["SIZE"] +
-			" bytes and time " + entries[0]["MTIME"] + ", where this one has " + strconv.FormatInt(file.size, 10) +
+		Name: file.name, Kind: ProblemOutdated, Reason: "the index describes another file: of " + entries[0][sizeKey] +
+			" bytes and time " + entries[0][mtimeKey] + ", where this one has " + strconv.FormatInt(file.size, 10) +
 			" bytes and time " + strconv.FormatInt(file.mtime, 10),
 	})
 }
@@ -254,17 +248,25 @@ func (s *System) checkSums(check *PackageCheck, name, short string, entry map[st
 		key string
 	}
 
-	all := hashes()
+	// Keep the report in key order even when the index lists the checksums in a different order.
+	algorithms := [...]struct {
+		newHash func() hash.Hash
+		key     string
+	}{
+		{md5.New, "MD5"},
+		{sha1.New, "SHA1"},
+		{sha256.New, "SHA256"},
+		{sha512.New, "SHA512"},
+	}
 
-	var (
-		sums    []checksum
-		writers []io.Writer
-	)
+	sums := make([]checksum, 0, len(algorithms))
+	writers := make([]io.Writer, 0, len(algorithms))
 
-	for _, key := range slices.Sorted(maps.Keys(all)) {
-		if entry[key] != "" {
-			sums = append(sums, checksum{sum: all[key](), key: key})
-			writers = append(writers, sums[len(sums)-1].sum)
+	for _, algorithm := range algorithms {
+		if entry[algorithm.key] != "" {
+			sum := algorithm.newHash()
+			sums = append(sums, checksum{sum: sum, key: algorithm.key})
+			writers = append(writers, sum)
 		}
 	}
 
