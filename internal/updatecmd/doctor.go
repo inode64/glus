@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,10 +84,6 @@ type doctor struct {
 	checker *update.Checker
 	// checkErr tells why there is no checker.
 	checkErr error
-	// compared are the installed packages against the repositories, and compareErr why they could not be compared,
-	// once compare did it.
-	compared   []update.Result
-	compareErr error
 	// portage are the effective build settings, or nil when configuration cannot be read.
 	portage map[string]string
 	// main is the main repository, or nil, and mainProblem why there is none.
@@ -106,8 +103,6 @@ type doctor struct {
 	// packages are those that dpkg knows of on Debian and Ubuntu.
 	packages []dpkg.Package
 	locked   bool
-	// didCompare tells that compare ran.
-	didCompare bool
 	// debian is set on Debian and Ubuntu, whose checks are those of apt and dpkg.
 	debian bool
 }
@@ -189,8 +184,7 @@ func newDoctor(command string, env []string, stderr io.Writer, sys *system, logD
 	return &doctor{
 		root: root, sys: sys, set: set, checker: nil, checkErr: nil, logDir: cmp.Or(logDir, set.logDir),
 		portage: nil, env: env, lockErr: err, locked: err == nil && holder != 0, away: "", unmounted: nil, main: nil,
-		mainProblem: "", packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian, compared: nil,
-		compareErr: nil, didCompare: false,
+		mainProblem: "", packages: nil, packagesErr: nil, debian: sys.release.Family == distro.Debian,
 	}, ""
 }
 
@@ -311,12 +305,13 @@ func (d *doctor) checks(ctx context.Context, details bool) []finding {
 		return d.debianChecks(ctx)
 	}
 
-	return []finding{
+	return slices.Concat([]finding{
 		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
-		d.ebuildPermissions(ctx), d.noEbuild(ctx), d.masked(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(),
-		d.restart(), d.staticLibc(ctx), d.builtWith(ctx, details), d.postgresql(ctx), d.kernel(),
-		d.modules(ctx), d.boot(), d.freeSpace(),
-	}
+		d.ebuildPermissions(ctx),
+	}, d.packageChecks(ctx), []finding{
+		d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.staticLibc(ctx), d.builtWith(ctx, details),
+		d.postgresql(ctx), d.kernel(), d.modules(ctx), d.boot(), d.freeSpace(),
+	})
 }
 
 // wordReport writes the report of glus command as text: a line for each check, with its items below. An item may

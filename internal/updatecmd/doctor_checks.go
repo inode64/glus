@@ -413,20 +413,28 @@ func (d *doctor) merges(ctx context.Context) finding {
 	}
 }
 
+// Both findings need the same comparison, including the same view of the repositories.
+func (d *doctor) packageChecks(ctx context.Context) []finding {
+	const missing, masks = "no-ebuild", "masked"
+
+	if result, unready := d.unready(missing); unready {
+		other := result
+		other.Name = masks
+
+		return []finding{result, other}
+	}
+
+	results, err := d.checker.Check(ctx, nil, false)
+	if err != nil {
+		return []finding{unknown(missing, err), unknown(masks, err)}
+	}
+
+	return []finding{d.noEbuild(missing, results), masked(masks, results)}
+}
+
 // noEbuild tells the installed packages that no repository has any more: nothing updates them. The sources of a kernel
 // in use are left out: the tree drops them within weeks, and external modules need them until another kernel runs.
-func (d *doctor) noEbuild(ctx context.Context) finding {
-	const name = "no-ebuild"
-
-	if result, unready := d.unready(name); unready {
-		return result
-	}
-
-	results, err := d.compare(ctx)
-	if err != nil {
-		return unknown(name, err)
-	}
-
+func (d *doctor) noEbuild(name string, results []update.Result) finding {
 	var (
 		gone   []vdb.Package
 		unread []string
@@ -513,31 +521,10 @@ func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) 
 	return names, unread
 }
 
-// compare compares the installed packages with the repositories, once for the checks that tell of them.
-func (d *doctor) compare(ctx context.Context) ([]update.Result, error) {
-	if !d.didCompare {
-		d.compared, d.compareErr = d.checker.Check(ctx, nil, false)
-		d.didCompare = true
-	}
-
-	return d.compared, d.compareErr
-}
-
 // masked tells the installed packages that a package.mask masks, as the repository does with those it is about to
 // remove: emerge installs them no more, and replaces them where another version is visible. A package without
 // ebuild is left to no-ebuild.
-func (d *doctor) masked(ctx context.Context) finding {
-	const name = "masked"
-
-	if result, unready := d.unready(name); unready {
-		return result
-	}
-
-	results, err := d.compare(ctx)
-	if err != nil {
-		return unknown(name, err)
-	}
-
+func masked(name string, results []update.Result) finding {
 	var items []string
 
 	for _, result := range results {
