@@ -9,7 +9,7 @@ way.
 glus cron2systemd --dry-run                     # show the timers and change nothing
 glus cron2systemd                               # write them, start them and stop the cron
 glus cron2systemd --cron fcron                  # the tables of a cron that does not start
-glus cron2systemd --skip /etc/crontab:12        # leave the job of that line without a timer
+glus cron2systemd --skip /etc/crontab:12        # omit this line from the conversion
 ```
 
 It serves Gentoo, Debian and Ubuntu.
@@ -43,11 +43,42 @@ of `fcrontab`, the lines with options of fcron, those that it cannot run, as one
 timer, which it leaves out. When only `systemd-cron` starts, there is nothing to
 convert, and glus tells which other crons are installed.
 
+### Check a shared schedule
+
+Suppose `systemd-cron` is enabled and the only line of `/etc/crontab` is
+`0 4 1 * 1 root /opt/report`. Cronie runs the job at 04:00 every Monday and
+on the first of every month. For `systemd-cron`, the first must fall on a
+Monday. Even though the user and command match, glus stops the conversion.
+A different time zone or random delay also stops it.
+
+```sh
+glus cron2systemd --cron cronie --dry-run
+```
+
+The preview exits with 1 and includes these lines.
+
+```text
+In the way: Jobs that systemd-cron also runs, in another way: change them, or leave them to it with --skip:
+  /etc/crontab:1
+```
+
+The two `OnCalendar=` entries in the plan show the dates cronie would use.
+If you want only the dates that `systemd-cron` selects, preview the
+conversion with that line left out.
+
+```sh
+glus cron2systemd --cron cronie --dry-run --skip /etc/crontab:1
+```
+
+With no other jobs, this prints `Nothing to convert` and exits with 0.
+The line stays in the table and `systemd-cron` can still run it.
+
 ## What it does
 
 1. Writes a service and a timer for each job in `/etc/systemd/system`. Those of a
    file of `/etc/cron.d` take its name, and the others that of the program that
-   they run. A name that a unit has already gets a number.
+   they run. If a name is taken, glus tries `-2`, `-3` and so on. It also
+   leaves dangling links and unrelated `.service.env` files in place.
 2. Enables the timers.
 3. When systemd runs the system, starts the timers and stops the cron. A job at
    the start of the system waits for the next one. Under OpenRC, the timers wait
@@ -89,7 +120,18 @@ systemd shows the units, with their command and their variables, to every user.
 When not everyone may read a table, a command with something else than programs,
 paths and options without a value, or a variable that glus does not know, may be a
 secret. It then goes to `NAME.service.env`, with the mode and the owner of the
-table, and the plan only shows the program.
+table, and the plan only shows the program. If the table sets `CRON_COMMAND`,
+glus adds underscores to its own variable until it finds a free name.
+
+Glus reuses a regular `NAME.service.env` file only when the service it wrote
+refers to that file. For example, suppose the first line of the fcron table
+`/var/spool/fcron/root.orig` is `10 2 * * * /opt/backup.sh`. With an unrelated
+`/etc/systemd/system/backup.service.env` and the next name free,
+`glus cron2systemd --dry-run` shows this timer.
+
+```text
+backup-2.timer, for /var/spool/fcron/root.orig:1: OnCalendar=*-*-* 02:10:00, as root: /opt/backup.sh
+```
 
 ## What is in the way
 
@@ -131,7 +173,7 @@ The plan ends with notes, which do not stop the conversion:
 | --- | --- |
 | `-p`, `--pretend`, `--dry-run` | Show the plan and any blockers without changing anything. |
 | `--cron NAME` | Convert the tables of `fcron`, `cronie`, `cron` or `dcron`, and not those of the cron that starts. |
-| `--skip FILE:LINE` | Leave the job of that line, as the plan names it, without a timer. |
+| `--skip FILE:LINE` | Omit this line from the conversion. It can still run under `systemd-cron` or an existing timer. |
 
 `--skip` can be repeated.
 

@@ -21,8 +21,10 @@ const command = "glus cron2systemd"
 const usage = `usage: glus cron2systemd [options]
 
 Converts the jobs of cron to timers of systemd. It finds the cron that starts with the system, fcron, cronie, the cron
-of Debian or dcron, reads its tables as that cron does, and writes a service and a timer for each job in
-/etc/systemd/system. The tables stay as they are.
+of Debian or dcron, and writes services and timers in /etc/systemd/system. The tables stay as they are.
+
+Jobs that an enabled systemd-cron reads the same way stay with it. If it reads a shared line differently, even
+when only the schedule or random delay differs, the conversion stops.
 
 When systemd runs the system, it starts the timers and stops the cron, which does not start again. Under OpenRC, the
 timers wait for systemd to start the system, and the cron goes on until then.
@@ -35,7 +37,7 @@ Options:
                         tell what it would do and what is in the way, and change nothing
       --cron NAME       convert the tables of this cron, and not those of the one that starts with the system: fcron,
                         cronie, cron or dcron
-      --skip FILE:LINE  leave the job of that line without a timer: systemd will not run it
+      --skip FILE:LINE  omit this line from the conversion. systemd-cron may still run it
 
 --skip can be repeated.
 
