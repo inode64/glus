@@ -194,7 +194,9 @@ modules](kernel.md#external-modules) does: without its modules, that kernel
 boots without the driver. `emerge @module-rebuild` builds them, for the kernel
 that `/usr/src/linux` selects; the hint asks for it before the reboot when a
 newer kernel waits for one. In a container, which runs the kernel of its host,
-`modules`, `kernel` and `boot` are `skipped`.
+`modules`, `kernel` and `boot` are `skipped`. If a damaged package file list
+or an unreadable module path prevents the check, `modules` is `unknown`.
+Use `glus kernel modules` to see the diagnostic on its own.
 
 `boot` reads fstab and the mount table: `/boot` with `noauto`, which the system
 mounts only when asked, may stay unmounted. On a `/boot` that is mounted, or

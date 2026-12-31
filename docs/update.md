@@ -46,6 +46,22 @@ the plan says that it is not estimated: below the mount point is no tree, or an
 old one. The plan also leaves out the free space of directories on a share
 that it would mount. The run checks their space after mounting it.
 
+## Rebuilding external modules
+
+On Gentoo, preview which drivers need a rebuild for the newest kernel.
+
+```sh
+glus kernel modules
+glus update --plan --no-security --modules
+```
+
+The [module check](kernel.md#external-modules) compares the drivers on disk
+with the installed packages. The update builds missing or refused drivers
+from source. It warns and skips the build if the binary policy allows only
+binary packages or `/usr/src/linux` selects other sources. If the inventory
+is incomplete, the step reports an error. Check the named package or path
+and run the preview again before rebooting.
+
 ## Updating selected packages
 
 `--packages-only` asks emerge to update the selected packages with `-u`.

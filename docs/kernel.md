@@ -147,19 +147,22 @@ tells what `clean` would remove, as `-p` does.
 
 ## External modules
 
-`modules` tells the installed packages that build kernel modules out of the
-kernel's tree, as `nvidia-drivers`, `zfs-kmod` or `dahdi` do: those that inherit
-`linux-mod-r1`, or the older `linux-mod`, with the kernels whose
-`/lib/modules` directory holds their modules, newest first. Such a package
-builds them for one kernel, the one that `/usr/src/linux` selects when it is
-built: after a new kernel is installed, the kernel boots without them until
-`emerge @module-rebuild` builds them again. The same goes for modules that are
-gone, as when `/lib/modules/6.12.58-gentoo` was removed before
-`make modules_install`: a package without any left is told with `no kernel`.
+`glus kernel modules` lists packages that inherit `linux-mod-r1` or `linux-mod`
+and installed external modules. It shows the kernels for each package,
+newest first. Check this list before rebooting into a new kernel.
+
+Glus looks for regular files recorded in the package's `CONTENTS` under
+`/lib/modules/RELEASE/` or `/usr/lib/modules/RELEASE/`. It recognizes `.ko`,
+`.ko.gz`, `.ko.xz` and `.ko.zst`. It follows links to the recorded files.
+Directories, dangling links and backup files such as `driver.ko.bak` do
+not count. If all the recorded modules have disappeared, the package
+appears with `no kernel`.
+
+In this example, only the ZFS driver is available for the newest kernel.
 
 ```text
-=x11-drivers/nvidia-drivers-580.95.05: 6.12.50-gentoo; none for 6.12.58-gentoo, the newest kernel
 =sys-fs/zfs-kmod-2.3.4: 6.12.58-gentoo, 6.12.50-gentoo
+=x11-drivers/nvidia-drivers-580.95.05: 6.12.50-gentoo; none for 6.12.58-gentoo, the newest kernel
 2 packages build kernel modules; 1 without those of 6.12.58-gentoo: emerge @module-rebuild
 ```
 
@@ -174,12 +177,15 @@ next, or the newest of `/lib/modules` when `/boot` holds none. A package
 without the modules of the running kernel, when a newer one is installed, is
 told as well: the running kernel cannot load them, until the reboot. A package
 built without modules, as `nvidia-drivers` with `USE=-modules`, does not count.
-The exit status is 1 when a package has no modules for the newest kernel, or
-that kernel refuses them.
-[`glus update --modules`](update.md) builds those packages again from source,
-when `/usr/src/linux` selects the sources of the newest kernel. `modules` is
-only for Gentoo: on Debian and Ubuntu, DKMS builds the modules of each kernel
-that apt installs.
+The exit status is 1 when a package has no modules for the newest kernel or
+that kernel refuses them. A damaged `CONTENTS` record or a module path that
+cannot be checked makes the scan incomplete (exit status 3).
+
+On Gentoo, [`glus update --modules`](update.md#rebuilding-external-modules)
+rebuilds the affected packages from source when `/usr/src/linux` selects the
+sources of the newest kernel and the binary package policy permits a build.
+On Debian and Ubuntu, DKMS handles external modules and this command is
+unavailable.
 
 ## Debian and Ubuntu
 
