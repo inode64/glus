@@ -23,7 +23,7 @@ var (
 	// ErrChanged reports a file that changed since it was found or read: what was reviewed is not what would be
 	// merged.
 	ErrChanged      = errors.New("changed since it was read; review it again")
-	errLinkToUpdate = errors.New("the current file links to an update that would be removed")
+	errLinkToUpdate = errors.New("the link depends on a file that would be removed or replaced")
 	// ErrNotMergeable reports an update whose blocks cannot be taken one by one: a link, a binary file or a file
 	// that does not exist yet.
 	ErrNotMergeable = errors.New("cannot be merged in part")
@@ -335,17 +335,21 @@ func (u *Updater) unchanged(update Update, live bool) error {
 		}
 	}
 
-	// A discard can leave a newly created link dangling even though it preserves the live file.
-	if !live || update.LiveInfo != nil && update.LiveInfo.Mode().Type() == fs.ModeSymlink {
-		return u.checkLink(update)
+	switch {
+	case live && update.NewInfo.Mode().Type() == fs.ModeSymlink:
+		// Renaming a link keeps its relative target but replaces the old link itself.
+		return u.checkLink(update, update.New, update.Live)
+	case !live || update.LiveInfo != nil && update.LiveInfo.Mode().Type() == fs.ModeSymlink:
+		// Even a discard can leave a newly created link dangling.
+		return u.checkLink(update, update.Live, update.New)
+	default:
+		return nil
 	}
-
-	return nil
 }
 
-func (u *Updater) checkLink(update Update) error {
-	err := u.root.WalkPath(update.Live, func(name string) error {
-		if name == update.New || update.olderInfo[name] != nil {
+func (u *Updater) checkLink(update Update, link, removed string) error {
+	err := u.root.WalkPath(link, func(name string) error {
+		if name == removed || update.olderInfo[name] != nil {
 			return fmt.Errorf("%s: %w", name, errLinkToUpdate)
 		}
 

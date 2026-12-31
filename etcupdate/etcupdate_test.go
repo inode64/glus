@@ -913,3 +913,33 @@ func TestPendingLinkInChain(t *testing.T) {
 		t.Errorf("Replace() through an older link = %v, want both updates kept", err)
 	}
 }
+
+func TestReplaceChecksTheLinkThatWillRemain(t *testing.T) {
+	t.Parallel()
+
+	for _, keepOld := range []bool{false, true} {
+		dir := t.TempDir()
+		root := vdbtest.Root(t, dir)
+		updater := etcupdate.New(root, []string{path.Dir(aConf)}, nil)
+
+		vdbtest.File(t, dir, aOlder, aLine)
+		vdbtest.File(t, dir, rConf, newLine)
+
+		current, incoming := aOlder, rConf
+		if keepOld {
+			current, incoming = rConf, aOlder
+		}
+
+		vdbtest.Link(t, dir, aConf, path.Base(current))
+		vdbtest.Link(t, dir, aNewest, path.Base(incoming))
+
+		err := updater.Replace(find(t, updater)[aConf])
+		if keepOld {
+			if err == nil || missing(root, aNewest) || missing(root, aOlder) || read(t, root, aConf) != newLine {
+				t.Errorf("Replace() would remove the new link's target: %v", err)
+			}
+		} else if err != nil || !missing(root, aNewest) || !missing(root, aOlder) || read(t, root, aConf) != newLine {
+			t.Errorf("Replace() of the old link: %v", err)
+		}
+	}
+}

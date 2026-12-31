@@ -146,6 +146,9 @@ the review tells what each side is, and `a` or `d` decides.
   `/dev/null` to keep a file out, is left alone with its update: discard it, or
   change the link first. Glus checks the target before replacing it and
   refuses to remove an update that the link passes through.
+* When the update is itself a link, accepting it replaces the current file
+  or link. Glus checks that the new link can survive the removal of older
+  updates before it changes any files.
 * If the current file and the update are hard links to the same file,
   accepting the update removes only the pending name.
 * When a file has several updates, the newest counts and the older ones go with
