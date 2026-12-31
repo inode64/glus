@@ -39,7 +39,7 @@ options of binary packages, there and in EMERGE_DEFAULT_OPTS: the letters g, G, 
 --getbinpkg, --getbinpkgonly, --usepkg and --usepkgonly.
 
 Exit status: 0 done; 1 a file could not be removed; 2 usage errors; 3 incomplete: the system or Perl could not be
-read; else the status of the first emerge that failed.
+read or the cleanup was interrupted; else the status of the first emerge that failed.
 `
 
 // perlInfo tells, a line each, the major and minor version, the archname and the osname of the Perl that runs it,
@@ -157,7 +157,7 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 		}
 	}
 
-	return cmp.Or(status, cleaner.leftovers(root, plan.Leftovers))
+	return cmp.Or(status, cleaner.leftovers(ctx, root, plan.Leftovers))
 }
 
 // installedPerl runs the command perl to tell of the installed Perl.
@@ -252,7 +252,7 @@ type cleaner struct {
 }
 
 // leftovers lists the files that remain of other Perls, and removes those that Perl and its tools leave behind.
-func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
+func (c *cleaner) leftovers(ctx context.Context, root *fsroot.Root, files []perlclean.Leftover) int {
 	if len(files) == 0 {
 		return cli.ExitOK
 	}
@@ -260,6 +260,11 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 	status := cli.Write(c.Stdout, "Files that remain of other Perls, installed by hand or edited:\n", cli.ExitOK)
 
 	for _, file := range files {
+		err := ctx.Err()
+		if err != nil {
+			return cmp.Or(status, fail(c.Stderr, err, cli.ExitIncomplete))
+		}
+
 		line := "  " + cli.Quote(file.Path)
 
 		switch {
@@ -267,8 +272,12 @@ func (c *cleaner) leftovers(root *fsroot.Root, files []perlclean.Leftover) int {
 		case c.Pretend:
 			line += " (known, would be removed)"
 		default:
-			err := os.Remove(root.Host(file.Path))
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			err = os.Remove(root.Host(file.Path))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+
+			if err != nil {
 				status = cmp.Or(status, fail(c.Stderr, err, exitFailed))
 
 				continue

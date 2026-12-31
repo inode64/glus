@@ -2,6 +2,7 @@ package perlcleanercmd
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,6 +140,89 @@ func TestCleanRunsTheEmergesOfPerlCleanerAndRemovesTheKnownLeftovers(t *testing.
 
 	if fix.exists(ioctl) || !fix.exists(hand) {
 		t.Error("glus perl-cleaner did not remove the known leftover alone")
+	}
+}
+
+func TestCleanKeepsFilesWhoseNamesEndLikeKnownLeftovers(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "never", perl5_44)
+
+	const (
+		custom = oldPerl + "runtime.ph"
+		index  = oldPerl + "MyPDL/Index.pod"
+	)
+
+	fix.tree.File(custom, "local")
+	fix.tree.File(index, "local")
+
+	got := fix.run(t)
+
+	want := "  " + hand + "\n  " + index + "\n  " + ioctl + " (known, removed)\n  " + custom + "\n"
+	if got.status != cli.ExitOK || got.stderr != "" || !strings.HasSuffix(got.stdout, want) ||
+		!fix.exists(custom) || !fix.exists(index) || fix.exists(ioctl) {
+		t.Errorf("glus perl-cleaner = %+v, kept both local files: %t", got, fix.exists(custom) && fix.exists(index))
+	}
+}
+
+// leftoverWriter acts between the report of the hand-installed module and the removal of the header.
+type leftoverWriter struct {
+	after  func()
+	output []byte
+}
+
+func (w *leftoverWriter) Write(data []byte) (int, error) {
+	if string(data) == "  "+hand+"\n" {
+		w.after()
+	}
+
+	w.output = append(w.output, data...)
+
+	return len(data), nil
+}
+
+func TestCleanStopsBeforeRemovingTheNextLeftover(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "never", perl5_44)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	stdout := &leftoverWriter{output: nil, after: cancel}
+
+	var stderr bytes.Buffer
+
+	status := run(ctx, fix.opts, stdout, &stderr)
+	if status != cli.ExitIncomplete || stderr.String() != "glus perl-cleaner: context canceled\n" ||
+		!bytes.HasSuffix(stdout.output, []byte("  "+hand+"\n")) || !fix.exists(ioctl) {
+		t.Errorf(
+			"status %d, stdout %q, stderr %q, kept header %t",
+			status,
+			stdout.output,
+			stderr.String(),
+			fix.exists(ioctl),
+		)
+	}
+}
+
+func TestCleanDoesNotClaimARemovalByAnotherProcess(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "never", perl5_44)
+	stdout := &leftoverWriter{output: nil, after: func() {
+		err := os.Remove(filepath.Join(fix.tree.Dir, ioctl))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}}
+
+	var stderr bytes.Buffer
+
+	status := run(t.Context(), fix.opts, stdout, &stderr)
+	if status != cli.ExitOK || stderr.Len() != 0 || !bytes.HasSuffix(stdout.output, []byte("  "+hand+"\n")) ||
+		fix.exists(ioctl) {
+		t.Errorf("status %d, stdout %q, stderr %q", status, stdout.output, stderr.String())
 	}
 }
 

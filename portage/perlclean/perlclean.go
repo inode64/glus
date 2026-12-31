@@ -199,6 +199,10 @@ func filesBelow(root *fsroot.Root, dir string) []Leftover {
 	var found []Leftover
 
 	known := strings.Fields(knownLeftovers)
+	// Match whole path components so that time.ph never matches runtime.ph.
+	for i := range known {
+		known[i] = "/" + known[i]
+	}
 
 	for name := range root.Files(dir) {
 		name = path.Join(dir, name)

@@ -37,8 +37,10 @@ the `PATH`, there is nothing to clean, and it says so. Then it:
 4. lists the files that remain in the directories of other Perls, two levels
    below those of the modules, such as `vendor_perl/5.42`, and removes those
    that Perl and its tools are known to leave behind, such as the headers that
-   `h2ph` converts (`sys/ioctl.ph`). The others were installed by hand, or
-   edited, and stay.
+   `h2ph` converts (`sys/ioctl.ph`). Names match whole path components, so
+   `time.ph` matches and `runtime.ph` stays. Only files that glus removes
+   are marked `(known, removed)`. Interrupting the cleanup leaves the remaining
+   files in place.
 
 Each `emerge` is a line before it runs:
 
@@ -64,8 +66,8 @@ those of `EMERGE_DEFAULT_OPTS` and those after `--`. Those are the letters `g`,
 | `-p`, `--pretend` | Show what emerge would do, with `emerge --pretend`, and remove nothing. |
 
 Exit status: 0 done; 1 a file could not be removed; 2 usage errors; 3
-incomplete: the system or Perl could not be read; otherwise, the status of the
-first emerge that failed.
+incomplete if the system or Perl could not be read or cleanup was interrupted.
+If an emerge failed first, its status takes precedence.
 
 ## Differences from perl-cleaner
 
