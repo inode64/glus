@@ -210,11 +210,13 @@ warning, and does not follow such a dependency.
 
   With `--rebuild-compiler`, it tells them of the packages selected. It goes with
   neither `--json` nor `--check`.
-* `--json`: [JSON Lines](https://jsonlines.org/), described below.
+* `--json`: [JSON Lines](https://jsonlines.org/), described below. It goes with
+  neither `-v` nor `-t`.
 * `--check`: nothing; the exit status is the answer, success when there is
   something to install, so that `if` and `&&` read it (see
-  [Exit status](#exit-status)). Only the warnings and problems that may make
-  the answer wrong go to standard error: not the missing `@world` labels.
+  [Exit status](#exit-status)). It goes with none of `--json`, `-v` or `-t`.
+  Only the warnings and problems that may make the answer wrong go to standard
+  error: not the missing `@world` labels.
 
 ### JSON Lines
 
@@ -231,7 +233,8 @@ Every line is an object with a `type`:
 * `summary`: `summary` (`updates`, `rebuilds`, `downgrades`, `new_slots`, `new`, `current`,
   `unavailable`), `problems`, `warnings`.
 
-Every checked slot has a `package` line, current ones too.
+Every checked slot has a `package` line, current ones too. Empty optional
+fields (such as `problems`, `warnings` or `masked`) are omitted.
 
 When a repository or the profile lies on an entry of `/etc/fstab` with `noauto`
 that is not mounted, such as a `/usr/portage` shared over NFS that
@@ -286,9 +289,10 @@ Without atoms or sets every installed package is inspected. With them, only the
 installed packages that they match: a set such as `@world` does not include the
 dependencies of its packages. `--deep` (`-D`) adds the installed packages that
 those dependencies reach, without the ones that only build with
-`--with-bdeps n`. They are the dependencies recorded at the installation, as
-those are what the installed programs use, whatever `--dynamic-deps` says in
-`EMERGE_DEFAULT_OPTS`. A package that nothing in `@world` needs is only
+`--with-bdeps n`. `--with-bdeps n` requires `-D`, and `--dynamic-deps` and
+`--ignore-built-slot-operator-deps=y` are rejected in this mode because it
+always follows the recorded dependencies of the installed versions, whatever
+`EMERGE_DEFAULT_OPTS` says. A package that nothing in `@world` needs is only
 inspected without atoms.
 
 This explicit mode inventories installed packages, including libraries and

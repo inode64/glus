@@ -57,7 +57,7 @@ Each command links to its guide, and `glus COMMAND --help` lists its options. So
 | [`glus doctor`](docs/doctor.md) | Tells what needs attention: news, old slots, services to restart, a reboot, space |
 | [`glus security`](docs/security.md) | Tells the advisories that affect the installed packages, and what fixes them |
 | [`glus emerge`](docs/emerge.md) | Tells what `emerge --update` would install, slot by slot, without running `emerge` |
-| [`glus ebuild-diff`](docs/ebuild-diff.md) | Tells which installed packages had their ebuild changed since |
+| [`glus ebuild-diff`](docs/ebuild-diff.md) | Tells which installed packages had their ebuild changed since merge |
 | [`glus config-check`](docs/config-check.md) | Finds the lines of `/etc/portage` that do nothing; can fix them |
 
 ### Update

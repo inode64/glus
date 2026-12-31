@@ -66,7 +66,8 @@ those files, because they are expected where no package records them too, so a
 file that an active rule covers is not reported when its content or its
 modification time changed; one that is missing or of another kind still is.
 The rules come from the same places as for `glus lostfiles`: those shipped with
-glus and those of `/etc/portage/lostfiles.rules`, with their conditions and
+glus and those of `/etc/portage/lostfiles.rules` (or `/etc/glus/lostfiles.rules`
+on Debian and Ubuntu), with their conditions and
 [version macros](lostfiles.md#format) evaluated for the system. `--no-rules`
 reports those files too.
 
@@ -108,9 +109,10 @@ with `qcheck: true`. A difference fails the step, as `qcheck -B -P` did before.
 On Debian and Ubuntu, as `/etc/os-release` tells, `glus qcheck` compares the
 files with what dpkg recorded, as `dpkg --verify` does: the list of the paths
 of each package and the MD5 checksums of its `md5sums` file, below
-`/var/lib/dpkg/info`. dpkg records no modification times, sizes or owners, so
-only the kind of each path, the content of each file and the target of each link
-are compared.
+`/var/lib/dpkg/info`. dpkg records no modification times, sizes, owners or link
+targets, so `glus qcheck` verifies that each path exists with its recorded kind
+(for parent directories and checksummed files) and compares the MD5 checksum of
+each file listed in `md5sums`.
 
 ```sh
 glus qcheck                      # every installed package

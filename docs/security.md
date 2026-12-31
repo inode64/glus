@@ -110,7 +110,10 @@ both propose the same upgrade. `glus security` takes 0.2 seconds where
 | `--root DIR` | Check the system mounted at `DIR` instead of `/`. |
 | `--json` | Write one JSON object. |
 | `--no-interactive` | Write the affected packages rather than show them on the full-screen list. |
-| `-t`, `--time` | Tell [how long each upgrade takes to build](ebuild-diff.md#build-times), on Gentoo. |
+| `-t`, `--time` | Tell [how long each upgrade takes to build](ebuild-diff.md#build-times) (Gentoo only; not with `--json`). |
+
+With `-t`, the full-screen list opens with the build times column shown, as
+pressing `t` does.
 
 With `--json`, `advisories` holds each advisory that affects the system, with
 its `id`, `title` and `packages`; each package has its `package`, `slot`,
@@ -140,7 +143,7 @@ not checked.
 | 0 | No advisory affects the system. |
 | 1 | Some advisories affect the system. |
 | 2 | Usage or configuration errors, such as a system without a main repository or a tree that is not mounted. |
-| 3 | Incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system. |
+| 3 | Incomplete: the database, `glsa_injected`, some advisories or ebuilds (or stale cache) could not be read. |
 
 After `e` on the full-screen list, the status is that of emerge, or 3 when
 emerge succeeded but some advisories or ebuilds could not be read.
@@ -168,8 +171,17 @@ comes with the upgrade of another package, which is told. The archives of
 others than Debian and Ubuntu, such as those of Proxmox VE, have no security
 archive: their upgrades are not told, and the summary names them.
 
-`--json` writes the packages, with their installed version, their upgrade, the
-security archive and whether they are held, the origins of the other archives,
-and how many installed packages have upgrades. `--root` is only for Gentoo:
+`--json` writes one JSON object with `packages` (each holding `package`,
+`installed`, `upgrade`, `archive` and `held`), `others` (the origins of other
+archives that offer upgrades) and `upgradable`:
+
+```json
+{"packages": [
+  {"package": "openssl", "installed": "3.0.13-0ubuntu3.4", "upgrade": "3.0.13-0ubuntu3.5",
+   "archive": "Ubuntu:24.04/noble-security", "held": false}
+], "others": ["Proxmox"], "upgradable": 4}
+```
+
+`--root` is only for Gentoo:
 apt-get tells the upgrades of the running system. Exit status 3 tells that
 apt-get failed, with its error.

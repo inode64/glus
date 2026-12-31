@@ -47,8 +47,8 @@ do, without running Portage:
   uses     the USE flags that the ebuild of each PACKAGE declares, and which of them it was built with
 
 PATH is absolute. The links in the directories it goes through are followed, so /bin/sh finds the package that
-records /usr/bin/sh on a merged-usr system. PACKAGE is an atom, such as sys-apps/portage, portage or
->=sys-apps/portage-3.0.
+records /usr/bin/sh on a merged-usr system. PACKAGE is an atom, such as sys-apps/portage, portage,
+>=sys-apps/portage-3.0, or a quoted wildcard with optional ::repository restriction.
 
 Options:
   --root DIR    query the system mounted at DIR instead of /

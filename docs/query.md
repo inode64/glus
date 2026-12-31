@@ -137,7 +137,8 @@ the count and the size of them all:
 
 The size is the one that Portage records in `SIZE` when it merges a package,
 of the files it installed then; a package without it, merged by an old
-Portage, is measured on the disk, by its files that are there now. Neither
+Portage, is measured on the disk, by its files that are there now (an
+unreadable file reports a problem and exits 3). Neither
 counts what the package's programs wrote since, such as the build outputs
 of a kernel source tree, which `glus lostfiles` finds. The files are those of
 `CONTENTS`, without directories and links. `--json` gives each package with
@@ -167,11 +168,12 @@ repositories.
 ## Packages
 
 `PACKAGE` is an atom, such as `sys-apps/portage`, `portage`,
-`>=sys-apps/portage-3.0` or `dev-lang/python:3.14`. A name without a category
-matches the packages of that name in any category, as `portage` matches
-`sys-apps/portage` and `acct-user/portage`, and so it does with a version, as
-`>=portage-3.0`. When several packages match, each
-line of `files` and `uses` starts with the package:
+`>=sys-apps/portage-3.0`, `dev-lang/python:3.14` or a quoted wildcard with
+optional `::repository` restriction (such as `'dev-python/*::gentoo'`). A name
+without a category matches the packages of that name in any category, as
+`portage` matches `sys-apps/portage` and `acct-user/portage`, and so it does
+with a version, as `>=portage-3.0`. When several packages match, each line of
+`files` and `uses` starts with the package:
 
 ```text
 dev-lang/foo-1: /usr/bin/foo-1
@@ -278,7 +280,7 @@ installed for several, as `libc6:amd64=2.41-12`.
   itself to the package that diverts it, when that package ships it.
 * `list` writes one line per package, adding between parentheses the state of a
   package that dpkg left unfinished or removed but for its configuration files,
-  such as `(config-files)`.
+  such as `(config-files)` (`list --json` omits that state).
 * `size` tells the `Installed-Size` that each package records, and for a
   removed package, the size of the configuration files that it left.
 * `depends` reads the names in `Depends` and `Pre-Depends`, whatever their

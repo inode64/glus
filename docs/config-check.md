@@ -83,8 +83,8 @@ flag of its finding, as one of `make.conf`: `--fix` takes the flag away.
 
 ## Fixing the files
 
-`glus config-check --fix` rewrites the package files and the lists of USE flags
-of `make.conf` in one format, and takes away what changes nothing. Each file
+`glus config-check --fix` rewrites the package files, `/etc/portage/profile/package.provided`
+and the lists of USE flags of `make.conf` in one format, and takes away what changes nothing. Each file
 stays where it is: no rule moves to another file. `--diff` shows the change
 first, as `diff -u` does, each file followed by why each value goes, and
 writes nothing:
@@ -296,7 +296,9 @@ A line told is worth a look, not a deletion:
   line repeated word for word is told.
 * A flag of `package.use` that no version declares may be meant for a version
   to come, or for one that the user keeps installed after the repositories
-  dropped it: the versions it is judged against are those of the repositories.
+  dropped it: the plain review judges it against the versions of the
+  repositories, whereas `--fix` and `--diff` keep a flag declared by an
+  installed version too.
 
 A flag of `package.use` counts as declared when the `IUSE` of a version it
 matches has it, eclasses included, or when the profile lets every ebuild use
@@ -365,8 +367,8 @@ are not checked.
 | --- | --- |
 | 0 | Nothing to review: after the full-screen list, nothing left; with `--diff` or `--fix`, nothing left to change. |
 | 1 | Some lines to review: after the full-screen list, some left; with `--diff` or `--fix`, changes not written. |
-| 2 | Usage or configuration errors, such as a profile that cannot be read or a tree that is not mounted. |
-| 3 | Incomplete: an ebuild, a repository or a file of `/etc/portage` could not be read, so its part was not judged. |
+| 2 | Usage or configuration errors: unreadable profile, unreadable `glus.yml` (`--diff`/`--fix`), or unmounted tree. |
+| 3 | Incomplete: an ebuild, repository, `/etc/portage` file or `glus.yml` was unreadable, or list re-review failed. |
 
 A file that `--diff` or `--fix` leaves as it is, as one of `config_readonly` or in a
 directory that cannot be written, does not count: the summary names it.

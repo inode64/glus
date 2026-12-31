@@ -36,8 +36,8 @@ as apt-mark showmanual tells, and whether it is held.
 Options:
   --json  write one JSON object instead of lines
 
-Exit status: 0 done; 2 usage errors; 3 incomplete: the database of installed packages, the world file or make.conf
-could not be read.
+Exit status: 0 done; 2 usage errors; 3 incomplete: the database of installed packages, the world file, world_sets,
+make.conf or (on Debian and Ubuntu) extended_states could not be read.
 `
 
 // inventoryFields are the lines of text that tell the system.

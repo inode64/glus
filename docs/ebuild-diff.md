@@ -147,7 +147,8 @@ glus leaves out the lines whose changes do not:
   `emerge --changed-use` rebuilds.
 
 An assignment whose value goes on over several lines is left out up to the line
-that closes its quote, so a dependency dropped from a list does not count. One
+that closes its quote or array, so a dependency or `*_COMPAT` element dropped
+from a list does not count. One
 after a condition on its line, as `[[ ${PV} != 9999 ]] && KEYWORDS="~amd64"`, is
 left out with it. What is left is compared line by line, as `diff -u` does. The
 ebuild may keep a block around an assignment left out, such as an `if` around

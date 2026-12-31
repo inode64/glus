@@ -27,12 +27,12 @@ const usage = `usage: glus qcheck [options] [PACKAGE...]
 
 Checks that the files of the installed packages are as the package manager recorded them: Portage in CONTENTS,
 as qcheck of portage-utils does, or dpkg in its md5sums files, as dpkg --verify does. Each path must exist with
-the recorded kind, each file must keep its MD5 checksum and, on Gentoo, its modification time, and each symbolic
-link its target; neither records sizes or permissions to compare, and dpkg records no times. The configuration
-files are left out, as they are there to be edited: on Gentoo, the paths below CONFIG_PROTECT, but for those below
-CONFIG_PROTECT_MASK, and on Debian and Ubuntu, the conffiles of the packages. So are the paths that the filters
-of dpkg kept from being installed, and the changed files that the rules of glus lostfiles expect the system to
-write, such as the module caches that packages build again after an update.
+the recorded kind, each file must keep its MD5 checksum and, on Gentoo, its modification time and each symbolic
+link its target; neither records sizes or permissions to compare, and dpkg records no times or link targets. The
+configuration files are left out, as they are there to be edited: on Gentoo, the paths below CONFIG_PROTECT, but for
+those below CONFIG_PROTECT_MASK, and on Debian and Ubuntu, the conffiles of the packages. So are the paths that the
+filters of dpkg kept from being installed, and the changed files that the rules of glus lostfiles expect the system
+to write, such as the module caches that packages build again after an update.
 
 PACKAGE is, on Gentoo, an atom, such as sys-apps/portage, portage or >=sys-apps/portage-3.0, and on Debian and
 Ubuntu, a package name, which may hold the wildcards of the shell and end in :ARCH, such as libc6:i386 or

@@ -37,7 +37,8 @@ When standard output is a terminal, the findings show on a full-screen list, whe
 file edited at that line, and the files are reviewed again after each change: that is all it changes. Elsewhere,
 and with --no-interactive or --json, it writes them and changes nothing.
 
---fix rewrites the package files and the lists of USE flags of make.conf, as --diff shows first:
+--fix rewrites the package files, /etc/portage/profile/package.provided and the lists of USE flags of make.conf, as
+--diff shows first:
   - it joins the lines of an atom in one rule and orders the rules by atom and the values by name, the sign
     aside; in package.use the flags of each NAME: come after the others, and in make.conf ${USE} first; lines
     are 130 columns at most, with each comment above its rule;
@@ -69,8 +70,8 @@ q quits. The editor saves with Ctrl-S and leaves with Esc. The files that config
 shown and not changed, neither here nor by --fix.
 
 Exit status: 0 nothing to review, 1 some lines to review, or with --diff and --fix, changes not written, 2 usage
-or configuration errors, 3 incomplete: the ebuilds of a package could not be read, and its entries were not
-judged.
+or configuration errors, 3 incomplete: an ebuild, a repository or a file of /etc/portage could not be read, so its
+part was not judged.
 `
 
 type options struct {

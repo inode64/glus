@@ -55,8 +55,8 @@ Each affected package is a line: the advisory, the installed version, the title 
 it, or on Debian and Ubuntu, the package, its version and its upgrade; a summary follows on standard error.
 
 Exit status: 0 no advisory affects the system, 1 some advisories affect it, 2 usage or configuration errors,
-3 incomplete: some advisories or ebuilds could not be read, even when some advisories affect the system, or
-apt-get failed. After e on the list, the status of emerge.
+3 incomplete: the package database, glsa_injected, some advisories or ebuilds could not be read, even when some
+advisories affect the system, or apt-get failed. After e on the list, the status of emerge.
 `
 
 // errNoAdvisories reports a system whose main repository holds no advisories.

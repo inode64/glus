@@ -35,7 +35,7 @@ Arguments:
 Options:
   --root DIR             check the system mounted at DIR instead of /
   -D, --deep             also check the installed packages that the dependencies of the targets reach
-  --with-bdeps y|n        include installed build dependencies (default y)
+  --with-bdeps y|n       include installed build dependencies (default y)
   --dynamic-deps y|n     follow the dependencies that the ebuild of an installed package names today, and not those
                          recorded when it was installed (default that of EMERGE_DEFAULT_OPTS, or else y)
   --ignore-built-slot-operator-deps y|n
@@ -47,7 +47,8 @@ Options:
   -X, --exclude LIST     omit installed atoms or sets from the compiler inventory before inspecting them
   -t, --time             tell how long building each package takes, and all of them, by the emerge log
   -v, --verbose          also list the slots that are current, and the newer versions that are masked and why
-  --json                 write JSON Lines: header, one record per slot, summary
+  --json                 write JSON Lines (header, one record per slot, summary), or one JSON document with
+                         --rebuild-compiler
   --check                print nothing and answer with the exit status: 0 when there is something to install,
                          as in "glus emerge --check @world && emerge --update @world"
 

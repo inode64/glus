@@ -30,10 +30,10 @@ const usage = `usage: glus ebuild-diff [options] [PACKAGE...]
 Tells how the ebuilds of the installed packages changed in their repositories since Portage merged them, without a
 new revision: it compares the ebuild that Portage keeps in /var/db/pkg with the one of the same version in the
 repository that the package came from. It leaves out what needs no rebuild: blank lines, comments, the messages of
-elog, einfo and ewarn, and the assignments of dependencies and metadata (*DEPEND, KEYWORDS, DESCRIPTION, HOMEPAGE,
-LICENSE, IUSE, REQUIRED_USE, RESTRICT, PROPERTIES, SRC_URI and ruby_add_*depend), up to the line that closes a
-value that goes on over several lines. It also tells a change of the keyword of the profile's ARCH. PACKAGE, such as
-sys-devel/gcc or gcc, limits it to those packages.
+elog, einfo and ewarn, and the assignments of dependencies and metadata (*DEPEND, *_COMPAT, *_REQ_USE, USE_RUBY,
+KEYWORDS, DESCRIPTION, HOMEPAGE, LICENSE, IUSE, REQUIRED_USE, RESTRICT, PROPERTIES, SRC_URI and ruby_add_*depend),
+up to the line that closes a value or array that goes on over several lines. It also tells a change of the keyword
+of the profile's ARCH. PACKAGE, such as sys-devel/gcc or gcc, limits it to those packages.
 
 When standard output is a terminal, the packages that changed show on a full-screen list, where the changes of each
 one show in the colours of diff --color, a package can be left out of the rebuild, for this run alone, and the others
@@ -61,8 +61,8 @@ With e, the list closes and emerge --oneshot --nodeps --usepkg=n --getbinpkg=n -
 each version from its repository, going on with the others when one fails; it rebuilds the running system alone, so
 not with --root of another one.
 
-Exit status: 0 no ebuild changed, 1 some changed, 2 usage or configuration errors, 3 incomplete: an ebuild could
-not be read; after e, the status of emerge, or 3 when an ebuild could not be read.
+Exit status: 0 no ebuild changed, 1 some changed, 2 usage or configuration errors, 3 incomplete: the package
+database or an ebuild could not be read; after e, the status of emerge, or 3 when an ebuild could not be read.
 `
 
 // contextLines are the unchanged lines around each change, as diff -u shows.
