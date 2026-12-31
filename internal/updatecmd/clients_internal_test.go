@@ -548,6 +548,18 @@ func TestTheHostKeepsWhatItsEcleanExcludes(t *testing.T) {
 	}
 }
 
+func TestTheHostKeepsBinariesWhenItsExclusionLinkBreaks(t *testing.T) {
+	t.Parallel()
+
+	fix := localDepclean(t, twoClients)
+	vdbtest.Link(t, fix.sys.root, "/etc/eclean/packages.exclude", "missing")
+
+	got := fix.run(t, colorOff, quietFlag)
+	assertLacks(t, allCalls(t, fix), ecleanCall+" -e ", cleanPackages)
+	assertStatus(t, got, refused)
+	assertContains(t, got.stderr, "Binary packages kept", "/etc/eclean/packages.exclude")
+}
+
 func TestTheHostKeepsThePackagesWhateverTheirNames(t *testing.T) {
 	t.Parallel()
 

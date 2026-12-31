@@ -5,17 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/inode64/glus/lostfiles"
-
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/revdepcmd"
+	"github.com/inode64/glus/lostfiles"
 	"github.com/inode64/glus/portage/atom"
+	"github.com/inode64/glus/portage/eclean"
 	"github.com/inode64/glus/portage/vdb"
 )
 
@@ -423,9 +423,6 @@ func parseInstalled(dir string) (atom.CPV, error) {
 	return atom.ParsePF(category, filepath.Base(dir))
 }
 
-// ecleanExclude is the file of the packages that glus eclean packages keeps.
-const ecleanExclude = "etc/eclean/packages.exclude"
-
 // cleanBinaries removes the binary packages that no installed version needs, but those of the packages that only
 // the clients have: without them, there would be nothing to update or install them with.
 func (j *job) cleanBinaries() int {
@@ -497,12 +494,16 @@ func (j *job) writeExclusions(theirs []string) (string, error) {
 // ecleanExclusions is the exclusion file of glus eclean packages that keeps the packages only: the exclusions of
 // the system first, which glus eclean no longer reads with -e.
 func (j *job) ecleanExclusions(only []string) (string, error) {
-	own, err := os.ReadFile(filepath.Join(j.sys.root, ecleanExclude))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("%w", err)
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		return "", fmt.Errorf("open the system: %w", err)
 	}
 
-	text := string(own)
+	text, err := eclean.SystemExclusionText(root, "packages")
+	if err != nil {
+		return "", fmt.Errorf("read the exclusions: %w", err)
+	}
+
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}

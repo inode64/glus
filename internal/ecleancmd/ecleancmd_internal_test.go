@@ -299,6 +299,19 @@ func TestTheExclusionFileKeepsWhatItNames(t *testing.T) {
 	}
 }
 
+func TestInvalidUTF8InAnExclusionStopsDistfileRemoval(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "0")
+	fix.tree.File("/etc/eclean/distfiles.exclude", "broken\xff\n")
+
+	got := fix.run(t, distfiles)
+	if got.status != cli.ExitIncomplete || got.stdout != "" || !strings.Contains(got.stderr, `broken\xff`) ||
+		!fix.exists(path.Join(distdir, "foo-2.tar.gz")) {
+		t.Errorf("glus eclean distfiles with invalid UTF-8 in the exclusion file = %+v", got)
+	}
+}
+
 func TestCleanRefusesWhatIsNotMounted(t *testing.T) {
 	t.Parallel()
 

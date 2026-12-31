@@ -60,7 +60,8 @@ var (
 	// errCleaned refuses to keep a package that a line with ! of the exclusion file cleans all the same.
 	errCleaned = errors.New("the exclusion file cleans the package all the same: drop that line first")
 	// errUnnamed refuses to keep a distfile whose name no line tells, as one that starts with # does.
-	errUnnamed = errors.New("no line of an exclusion file keeps such a name")
+	errUnnamed    = errors.New("no line of an exclusion file keeps such a name")
+	errNotRegular = errors.New("can only add exclusions to a regular file")
 )
 
 // exitFailed tells that something could not be removed, or that emaint failed.
@@ -130,6 +131,10 @@ func run(ctx context.Context, opts *options, stdout, stderr io.Writer) int {
 
 	excl, err := eclean.ReadExclusions(root, opts.exclude, opts.what)
 	if err != nil {
+		if opts.exclude == "" {
+			return fail(stderr, err, cli.ExitIncomplete)
+		}
+
 		return fail(stderr, err, cli.ExitUsage)
 	}
 

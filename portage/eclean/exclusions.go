@@ -11,6 +11,7 @@ import (
 	"regexp/syntax"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
@@ -52,7 +53,7 @@ type Exclusions struct {
 	// names are those of the distfiles kept, and files match, from their start, those of others.
 	names map[string]struct{}
 	files []*regexp.Regexp
-	// unsupported are the lines that Python, and so eclean, may match and Go cannot.
+	// unsupported are the lines that glus cannot safely match as distfile patterns.
 	unsupported []string
 }
 
@@ -76,6 +77,9 @@ func ParseExclusions(text string) *Exclusions {
 
 		switch {
 		case line == "" || strings.HasPrefix(line, "#"):
+		case !utf8.ValidString(line):
+			// Even a literal pattern made with QuoteMeta must be valid UTF-8.
+			excl.unsupported = append(excl.unsupported, line)
 		case match != nil:
 			excl.categories[match[1]] = struct{}{}
 		case err == nil && unless:
@@ -103,29 +107,70 @@ func ParseExclusions(text string) *Exclusions {
 	return excl
 }
 
+// SystemExclusionPath resolves the system's exclusion file within root and reports whether it exists.
+// A broken link in its place or in place of its directory leaves the exclusions unknown.
+func SystemExclusionPath(root *fsroot.Root, what string) (string, bool, error) {
+	name := path.Join(ConfDir, what+".exclude")
+	parent := "/"
+
+	for _, entry := range []string{path.Dir(ConfDir), ConfDir, name} {
+		resolved, err := root.Realpath(entry)
+		if errors.Is(err, fs.ErrNotExist) {
+			// Only inspect the last component through the parent we just resolved.
+			_, linkErr := os.Lstat(root.Host(path.Join(parent, path.Base(entry))))
+			if errors.Is(linkErr, fs.ErrNotExist) {
+				return path.Join(parent, strings.TrimPrefix(name, path.Dir(entry))), false, nil
+			}
+		}
+
+		if err != nil {
+			return "", false, err
+		}
+
+		parent = resolved
+	}
+
+	return parent, true, nil
+}
+
+// SystemExclusionText reads the system's exclusions verbatim, so a host can append those of its clients.
+func SystemExclusionText(root *fsroot.Root, what string) (string, error) {
+	name, found, err := SystemExclusionPath(root, what)
+	if err != nil || !found {
+		return "", err
+	}
+
+	data, err := root.ReadFile(name)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", name, err)
+	}
+
+	return string(data), nil
+}
+
 // ReadExclusions reads the exclusion file name of the host, or, when name is empty, the exclusion file of the
 // system for what, distfiles or packages, if it has one. It refuses, for the distfiles, a regular expression that only
 // eclean can match: those that it keeps would go.
 func ReadExclusions(root *fsroot.Root, name, what string) (*Exclusions, error) {
 	var (
-		data []byte
+		text string
 		err  error
 	)
 
 	if name != "" {
+		var data []byte
+
 		data, err = os.ReadFile(name) //nolint:gosec // The operator names the exclusion file on the command line.
+		text = string(data)
 	} else {
-		data, err = root.ReadFile(path.Join(ConfDir, what+".exclude"))
-		if errors.Is(err, fs.ErrNotExist) {
-			data, err = nil, nil
-		}
+		text, err = SystemExclusionText(root, what)
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("read the exclusions: %w", err)
 	}
 
-	excl := ParseExclusions(string(data))
+	excl := ParseExclusions(text)
 	if what == "distfiles" && len(excl.unsupported) > 0 {
 		return nil, fmt.Errorf("read the exclusions: %w: %s", errPattern, strings.Join(excl.unsupported, ", "))
 	}

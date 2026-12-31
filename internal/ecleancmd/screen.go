@@ -221,7 +221,8 @@ func (s *screen) exclude(index int) {
 	}
 
 	file := s.files[index]
-	line := regexp.QuoteMeta(file.Name) + "$"
+
+	var line string
 
 	switch {
 	case s.opts.what == whatPackages && file.Package == "":
@@ -234,6 +235,9 @@ func (s *screen) exclude(index int) {
 		s.Status = s.Choices[index].Name + ": the exclusion file keeps no checkout of git3-src"
 
 		return
+	default:
+		// A file name can span lines, but its exclusion must occupy just one.
+		line = strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(regexp.QuoteMeta(file.Name)) + "$"
 	}
 
 	name, err := s.addExclusion(line, file)
@@ -265,7 +269,7 @@ func (s *screen) addExclusion(line string, file eclean.File) (string, error) {
 	}
 
 	content, err := os.ReadFile(host) //nolint:gosec // The exclusion file of the system, or the one of -e.
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil && (s.opts.exclude != "" || !errors.Is(err, fs.ErrNotExist)) {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 
@@ -293,35 +297,48 @@ func (s *screen) addExclusion(line string, file eclean.File) (string, error) {
 // -e is written where its links lead, as the cleaning reads it through them: writing in place of a link would cut it.
 // An error names the file.
 func (s *screen) exclusionFile() (string, string, error) {
-	if s.opts.exclude != "" {
-		resolved, err := filepath.EvalSymlinks(s.opts.exclude)
+	var (
+		host string
+		err  error
+	)
 
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return s.opts.exclude, s.opts.exclude, nil
-		case err != nil:
-			return s.opts.exclude, "", fmt.Errorf("%s: %w", s.opts.exclude, err)
-		default:
-			return s.opts.exclude, resolved, nil
-		}
-	}
+	name := s.opts.exclude
+	found := true
 
-	name := path.Join(eclean.ConfDir, s.opts.what+".exclude")
+	if name != "" {
+		host, err = filepath.EvalSymlinks(name)
+	} else {
+		var resolved string
 
-	resolved, err := s.root.Realpath(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		resolved, err = path.Join(s.root.RealDir(eclean.ConfDir), path.Base(name)), nil
-	}
-
-	if err == nil {
-		err = os.MkdirAll(path.Dir(s.root.Host(resolved)), confMode) //nolint:gosec // Read by everyone, as /etc.
+		name = path.Join(eclean.ConfDir, s.opts.what+".exclude")
+		resolved, found, err = eclean.SystemExclusionPath(s.root, s.opts.what)
+		host = s.root.Host(resolved)
 	}
 
 	if err != nil {
 		return name, "", fmt.Errorf("%s: %w", name, err)
 	}
 
-	return name, s.root.Host(resolved), nil
+	if !found {
+		err = os.MkdirAll(path.Dir(host), confMode) //nolint:gosec // Read by everyone, as /etc.
+		if err != nil {
+			return name, "", fmt.Errorf("%s: %w", name, err)
+		}
+
+		return name, host, nil
+	}
+
+	// Replacing the target of a link to a device would destroy the device node.
+	info, err := os.Lstat(host)
+	if err != nil {
+		return name, "", fmt.Errorf("%s: %w", name, err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return name, "", fmt.Errorf("%s: %w", name, errNotRegular)
+	}
+
+	return name, host, nil
 }
 
 // chosen are the files in the removal, in the order of their paths, as the cleaning tells them.

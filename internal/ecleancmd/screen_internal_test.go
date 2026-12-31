@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/inode64/glus/fsroot"
@@ -15,6 +16,7 @@ import (
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
 	"github.com/inode64/glus/portage/eclean"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -249,6 +251,123 @@ func TestAWritesTheFileThatTheLinkOfELeadsTo(t *testing.T) {
 	}
 }
 
+func TestAKeepsOneDistfileWithLineBreaks(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ name, line string }{
+		{"a\nzap", `a\nzap$`},
+		{"a\rzap", `a\rzap$`},
+		{"a\r\nzap", `a\r\nzap$`},
+		{`a\nzap`, `a\\nzap$`},
+	} {
+		fix := withDistfiles(t)
+		want := fix.run(t, "-p", distfiles)
+		fix.tree.File(path.Join(distdir, test.name), "1234")
+
+		got := fix.interactive(t, tuitest.New(rows, columns, "a", "q"), distfiles)
+		line := fix.read(t, "/etc/eclean/distfiles.exclude")
+
+		after := fix.run(t, "-p", distfiles)
+		if got.status != cli.ExitOK || line != test.line+"\n" || after != want {
+			t.Errorf("a on %q wrote %q, next preview = %+v, want %+v", test.name, line, after, want)
+		}
+	}
+}
+
+func TestBrokenExclusionLinksStopRemoval(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct{ what, file string }{
+		{distfiles, path.Join(distdir, "foo-2.tar.gz")},
+		{packagesArg, path.Join(pkgdir, "app-misc/foo-2.tbz2")},
+	} {
+		for _, link := range []string{eclean.ConfDir, path.Join(eclean.ConfDir, test.what+".exclude")} {
+			fix := newFixture(t, "0")
+			vdbtest.Link(t, fix.tree.Dir, link, "missing")
+
+			got := fix.run(t, test.what)
+			if got.status != cli.ExitIncomplete || got.stdout != "" || !strings.Contains(got.stderr, link) ||
+				!fix.exists(test.file) || fix.emaint(t) != "" {
+				t.Errorf("glus eclean %s with broken %s = %+v, kept = %t", test.what, link, got, fix.exists(test.file))
+			}
+		}
+	}
+}
+
+func TestADoesNotReplaceABrokenExclusionLink(t *testing.T) {
+	t.Parallel()
+
+	const link = "/etc/eclean/distfiles.exclude"
+
+	for _, args := range [][]string{{distfiles}, {"-e", "", distfiles}} {
+		fix := withDistfiles(t)
+		fix.tree.File("/etc/eclean/shared", "# shared\n")
+		vdbtest.Link(t, fix.tree.Dir, link, "shared")
+
+		if args[0] == "-e" {
+			args[1] = filepath.Join(fix.tree.Dir, link)
+		}
+
+		console := tuitest.New(rows, columns, "a", "r", "y")
+		got := fix.whileListed(t, console, func() {
+			err := os.Remove(fix.tree.Root().Host("/etc/eclean/shared"))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}, args...)
+
+		target, err := fix.tree.Root().Readlink(link)
+		if err != nil || target != "shared" || got.status != cli.ExitIncomplete || got.stdout != "" ||
+			!strings.Contains(console.Screen.String(), "not kept:") || !fix.exists(path.Join(distdir, abc)) {
+			t.Errorf("glus eclean -i %v = %+v, link target %q, error %v", args, got, target, err)
+		}
+	}
+}
+
+func TestACreatesTheFileInALinkedExclusionDirectory(t *testing.T) {
+	t.Parallel()
+
+	fix := withDistfiles(t)
+	vdbtest.Dir(t, fix.tree.Dir, "/shared")
+	vdbtest.Link(t, fix.tree.Dir, eclean.ConfDir, "/shared")
+
+	got := fix.interactive(t, tuitest.New(rows, columns, "a", "q"), distfiles)
+
+	target, err := fix.tree.Root().Readlink(eclean.ConfDir)
+	if err != nil || target != "/shared" || got.status != cli.ExitOK ||
+		fix.read(t, "/shared/distfiles.exclude") != "zap-1\\.tar\\.gz$\n" {
+		t.Errorf("glus eclean -i distfiles = %+v, directory link %q, error %v", got, target, err)
+	}
+}
+
+func TestARefusesASpecialExclusionTarget(t *testing.T) {
+	t.Parallel()
+
+	const link = "/etc/eclean/distfiles.exclude"
+
+	fix := withDistfiles(t)
+	root := fix.tree.Root()
+	vdbtest.Link(t, fix.tree.Dir, link, "pipe")
+
+	err := syscall.Mkfifo(root.Host("/etc/eclean/pipe"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Opening the pipe to read it would wait for a writer.
+	fix.opts.what = distfiles
+
+	list := newScreen(fix.opts, root, nil)
+	for _, exclude := range []string{"", root.Host(link)} {
+		fix.opts.exclude = exclude
+
+		name, host, resolveErr := list.exclusionFile()
+		if resolveErr == nil || host != "" || !strings.Contains(resolveErr.Error(), name) {
+			t.Errorf("a with %q would write to %q, error %v", name, host, resolveErr)
+		}
+	}
+}
+
 func TestListQuotesWhatTheTerminalWouldRun(t *testing.T) {
 	t.Parallel()
 
@@ -275,8 +394,8 @@ func TestListQuotesWhatTheTerminalWouldRun(t *testing.T) {
 func TestADoesNotKeepADistfileThatNoLineKeeps(t *testing.T) {
 	t.Parallel()
 
-	// A line that starts with # is a comment, and the spaces around one are not of the name.
-	for _, name := range []string{"#" + zap + "#", " " + zap} {
+	// Lines lose their leading spaces, skip comments and must be valid UTF-8 patterns.
+	for _, name := range []string{"#" + zap + "#", " " + zap, "bad\xff.zip"} {
 		fix := withDistfiles(t)
 		fix.tree.File(path.Join(distdir, name), "1234")
 
@@ -285,7 +404,7 @@ func TestADoesNotKeepADistfileThatNoLineKeeps(t *testing.T) {
 		got := fix.interactive(t, console, distfiles)
 		if got.status != cli.ExitOK || got.stderr != "" || fix.exists("/etc/eclean/distfiles.exclude") ||
 			!strings.Contains(console.Screen.String(),
-				"not kept: /etc/eclean/distfiles.exclude: "+name+": "+errUnnamed.Error()) {
+				"not kept: /etc/eclean/distfiles.exclude: "+cli.Quote(name)+": "+errUnnamed.Error()) {
 			t.Errorf("glus eclean -i distfiles, a on %q = %+v", name, got)
 		}
 	}
