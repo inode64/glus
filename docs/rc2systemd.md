@@ -83,12 +83,12 @@ starting, so that no job runs twice.
 
 A service such as `openvpn.office` gets the unit of the package for its role:
 `openvpn-client@office.service` when its configuration has a `remote`, and
-`openvpn-server@office.service` otherwise, or with `DETECT_CLIENT="no"`, as the
-script of OpenRC decides. Those units look for the configuration in another
-directory and pass other options, so a drop-in makes them start OpenVPN with
-`/etc/openvpn/office.conf`, or the one in `VPNDIR`, and with the arguments of the
-script, which set the DNS of the tunnel. No file has to move, and OpenRC can
-still start the tunnel.
+`openvpn-server@office.service` otherwise, or with a `DETECT_CLIENT` other than
+exactly `yes`, as the script of OpenRC decides. Those units look for the
+configuration in another directory and pass other options, so a drop-in makes
+them start OpenVPN with `/etc/openvpn/office.conf`, or the one in `VPNDIR`, and
+with the arguments of the script, which set the DNS of the tunnel. No file has to
+move, and OpenRC can still start the tunnel.
 
 The service stays in the way, and the plan tells why, when the unit would not do
 as the script: with an `openvpn.office-up.sh` or `openvpn.office-down.sh`, a

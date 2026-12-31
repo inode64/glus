@@ -310,6 +310,10 @@ func TestOpenVPNStartsWithTheArgumentsOfOpenRC(t *testing.T) {
 			"remote vpn.example\ncd /srv/vpn\n", "DETECT_CLIENT=no\n", server, vpnDir,
 			" --user openvpn --group openvpn",
 		},
+		"a peer with another yes, which the script compares as text": {
+			"remote vpn.example\n", "DETECT_CLIENT=YES\n", server, vpnDir,
+			" --cd /etc/openvpn --user openvpn --group openvpn",
+		},
 		"another directory": {
 			"", "VPNDIR=/srv/vpn\n", server, "/srv/vpn",
 			" --cd /srv/vpn --user openvpn --group openvpn",
@@ -408,19 +412,6 @@ func TestAClientWithConnectionsIsAClient(t *testing.T) {
 	got := openVPNOptions("<connection>\nremote a\n</connection>\n<ca>\ncd x\n</ca>\nuser nobody\n")
 	if !got["remote"] || got["cd"] || !got["user"] {
 		t.Errorf("openVPNOptions() = %v", got)
-	}
-}
-
-func TestTakeOpenVPNUsesOpenRCYesNoForDetectClient(t *testing.T) {
-	t.Parallel()
-
-	fix := newFixture(t)
-	fix.tunnel(t, "branch", "dev tun\nremote vpn.example 1194\n")
-	fix.tree.File("/etc/conf.d/openvpn.branch", "DETECT_CLIENT=\"YES\"\n")
-
-	status, stdout, stderr := fix.run(t)
-	if !strings.Contains(stdout, "openvpn.branch: openvpn-client@branch.service") {
-		t.Fatalf("status %d, DETECT_CLIENT=YES did not pick client unit:\n%s\n%s", status, stdout, stderr)
 	}
 }
 

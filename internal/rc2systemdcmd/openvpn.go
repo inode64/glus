@@ -43,7 +43,8 @@ func (s *system) takeOpenVPN(ctx context.Context, item *service) (string, error)
 	}
 
 	options := openVPNOptions(string(content))
-	client := options["remote"] && openRCYes(cmp.Or(value("DETECT_CLIENT"), "yes"))
+	// The script compares the text, so that with "YES" or "true" the tunnel is not a client.
+	client := options["remote"] && cmp.Or(value("DETECT_CLIENT"), "yes") == "yes"
 
 	name := openVPN + "-server@" + instance + unitfile.ServiceSuffix
 	if client {
@@ -133,14 +134,4 @@ func openVPNOptions(text string) map[string]bool {
 	}
 
 	return found
-}
-
-// openRCYes reports whether value is true under OpenRC's yesno rules.
-func openRCYes(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "yes", "true", "on", "1":
-		return true
-	default:
-		return false
-	}
 }
