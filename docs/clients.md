@@ -150,9 +150,13 @@ Otherwise it removes what it simulated, and only that:
 
 On a host with clients, the removal leaves out every package that a client has
 installed (`--exclude=category/name`), since the host builds it for them, and
-`glus eclean packages` keeps the binary packages of the packages that only the
-clients have (`glus eclean -e`), after those of
-`/etc/eclean/packages.exclude`, which `-e` would no longer read; see
-[eclean.md](eclean.md). The packages of each client are read before the host is
+`glus eclean packages` keeps the binary packages that only the clients need.
+The host copies its own `/etc/eclean/packages.exclude`, if present, into a
+temporary file and appends the packages installed only on clients. It passes
+that file to [glus eclean](eclean.md#the-exclusion-file) with `-e`. If the
+host cannot read its exclusions, including through a broken link, it reports
+the failure and skips the cleanup of binary packages.
+
+The packages of each client are read before the host is
 cleaned: a client that cannot tell them, or that names none, stops the
 cleaning, and nothing is removed.

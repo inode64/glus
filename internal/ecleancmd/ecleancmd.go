@@ -35,19 +35,19 @@ debug tarballs, and those that are not valid. emaint binhost --fix then brings t
 The exclusion file, /etc/eclean/distfiles.exclude or /etc/eclean/packages.exclude, keeps the files of the packages
 it names, a line each: a category, category/name, or !category/name for a package of a kept category that is
 cleaned all the same. Any other line keeps the distfile of that name, and those whose names it matches from their
-start as a regular expression.
+start as a regular expression. A broken link at the system file or its directory stops the cleaning with status 3.
 
 With -i, what would be removed shows on a full-screen list, the largest first: Space keeps a file for this run, a
 keeps it for good with a line of the exclusion file, s sorts by size or by name, and r removes the others after a
-y. Without a terminal, -i removes nothing and lists them, as -p does.
+y. Quitting with q keeps the rules added with a. Without a terminal, -i removes nothing and lists them, as -p does.
 
 Options:
   -p, --pretend            list what would be removed, and remove nothing
   -i, --interactive        choose on a full-screen list what is removed
-  -e, --exclude-file FILE  read the exclusions from FILE instead, and add those of the list to it
+  -e, --exclude-file FILE  read the existing FILE instead and save the rules added with a there
 
-Exit status: 0 done; 1 something could not be removed, or emaint failed; 2 usage errors; 3 incomplete: the system
-could not be read, or the run was stopped, which leaves the other files.
+Exit status: 0 done, 1 a removal or emaint failed, 2 usage error including an invalid -e file at startup,
+3 the system could not be read or the run was stopped.
 `
 
 var (

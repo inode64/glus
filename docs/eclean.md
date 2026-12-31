@@ -4,6 +4,7 @@
 installed packages no longer need, as `eclean --deep` of gentoolkit does.
 
 ```sh
+glus eclean -p distfiles       # preview the source archives first
 glus eclean distfiles          # remove the distfiles that nothing fetches
 glus eclean -p packages        # list the binary packages it would remove
 glus eclean -i distfiles       # choose on a full-screen list what goes
@@ -72,8 +73,18 @@ A category without a dash in its name needs the `/*`, as `local/*`, except
 name, and is also a regular expression that keeps those whose names it matches
 from their start. The distfiles of every version of a kept package in the
 repositories stay, and so do those whose names look like those of a kept
-package, as `eclean` keeps them. `-e FILE` reads FILE instead of the file of
-the system.
+package, as `eclean` keeps them.
+
+The system file is optional. A broken link at the file or its directory
+leaves the exclusions unknown. In that case glus stops with status 3 before
+removing anything. The same applies if glus cannot read the system file or
+interpret a distfile pattern, including a pattern with invalid UTF-8.
+
+`-e FILE` replaces the system exclusions for this run. The file must already
+exist. If glus cannot read it or use its patterns at startup, it exits with
+status 2. For example, if `keep` contains `app-misc/foo` and every candidate
+belongs to that package, `glus eclean -e keep packages` reports
+`No packages to remove`. Add `-p` to preview a different list safely.
 
 ## The full-screen list
 
@@ -96,14 +107,23 @@ excluded    99.5M  node-v24.12.0.tar.xz
 | r | remove the files not kept, after a `y` |
 | q, Esc, Ctrl-C | quit, and remove nothing |
 
-`a` adds a line to the exclusion file, or to that of `-e` when it is given,
-and creates `/etc/eclean` when it lacks it: for a distfile, its name as a
-regular expression, such as `PhpStorm-2026\.3\.0\.1\.tar\.gz$`, which keeps it
-alone; for a binary package or its debug tarball, its package, such as
-`app-misc/foo`, which keeps the others of the package too. The checkouts of
-`git3-src`, the files that are not valid binary packages, and a distfile whose
-name starts with `#`, as a comment does, have no such line. On quitting, glus
-tells each line it added.
+`a` writes to the exclusion file immediately, including when you use `-e`.
+Quitting with `q` leaves the new rule in place. glus lists the rules it added
+on exit. It creates the system file and `/etc/eclean` if needed. It follows
+links to regular files and refuses to replace a broken link or a special file.
+
+For example, if `foo-2.tar.gz` is the only candidate in `glus eclean -i distfiles`,
+press `a` and then `q`. The file stays and the new line is `foo-2\.tar\.gz$`.
+Run `glus eclean -p distfiles` again to check for `No distfiles to remove`.
+A newline or carriage return in a name is written as `\n` or `\r` so the rule
+occupies one line.
+
+For a binary package or its debug tarball, `a` writes the package name,
+such as `app-misc/foo`, keeping every build of that package. The `a` key
+cannot save a rule for a checkout of `git3-src`, an invalid binary package or
+a distfile whose name starts with `#` or a space, or contains invalid UTF-8.
+If `a` fails, the status line tells you why. Press Space to keep a file
+marked for removal just for this run, or quit with `q`.
 
 `r` asks before it removes: the files go, each told with its size as without
 `-i`, and `emaint binhost --fix` follows for binary packages. It reads the
@@ -118,13 +138,18 @@ what would go, as `-p` does; `-i` and `-p` do not go together.
 | --- | --- |
 | `-p`, `--pretend` | List what would be removed, and remove nothing. |
 | `-i`, `--interactive` | Choose on a full-screen list what is removed. |
-| `-e`, `--exclude-file FILE` | Read the exclusions from `FILE` instead, and add those of `-i` to it. |
+| `-e`, `--exclude-file FILE` | Use the existing `FILE` for this run and save the rules added with `a` there. |
 
-Each file removed is a line with its size, and a last line tells how many and
-how much they freed. Exit status: 0 done; 1 something could not be removed, or
-`emaint` failed; 2 usage errors; 3 incomplete: the system could not be read, or
-the run was stopped. Ctrl-C or a SIGTERM leaves the files that it did not reach;
-what it removed is told, and goes out of the index of `PKGDIR` all the same.
+Each file removed is a line with its size, followed by the count and space
+freed. Ctrl-C or a SIGTERM leaves the files that glus did not reach. glus
+still reports the files removed and updates the index of `PKGDIR`.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The command completed. |
+| 1 | A removal or `emaint` failed. |
+| 2 | Usage error, including an invalid `-e` file at startup. |
+| 3 | The run stopped or glus could not read the system, including its exclusions. |
 
 When `DISTDIR`, `PKGDIR` or, for the distfiles, a repository lies on an entry
 of `/etc/fstab` with `noauto` that is not mounted, such as a `/usr/portage`
