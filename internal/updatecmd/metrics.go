@@ -154,11 +154,7 @@ func truth(holds bool) float64 {
 
 // runMetrics tell the last run of each command, by the lock and the run logs, and the last update of the system.
 func (d *doctor) runMetrics(context.Context) reading {
-	if d.lockErr != nil {
-		return reading{metrics: nil, err: d.lockErr}
-	}
-
-	runs, err := readRuns(d.logDir, d.locked)
+	runs, err := d.runs()
 	if err != nil {
 		return reading{metrics: nil, err: err}
 	}

@@ -172,17 +172,21 @@ func syncTime(content []byte) (time.Time, error) {
 	return synced, nil
 }
 
+func (d *doctor) runs() ([]runRecord, error) {
+	// Without the lock, a run in progress would count as one that was killed.
+	if d.lockErr != nil {
+		return nil, d.lockErr
+	}
+
+	return readRuns(d.logDir, d.locked)
+}
+
 // lastUpdate tells how the last glus update ended, and when the last one succeeded, or when emerge updated the system
 // after it: some systems are updated by hand, or by the host that builds their packages.
 func (d *doctor) lastUpdate() finding {
 	const name = "update"
 
-	// Without the lock, a run in progress would count as one that was killed.
-	if d.lockErr != nil {
-		return unknown(name, d.lockErr)
-	}
-
-	runs, err := readRuns(d.logDir, d.locked)
+	runs, err := d.runs()
 	if err != nil {
 		return unknown(name, err)
 	}
@@ -200,35 +204,41 @@ func (d *doctor) lastUpdate() finding {
 		return found(name, stateSkipped, "no run of glus update in "+d.logDir, "", nil)
 	}
 
-	if success == nil || last != success {
+	if last != success {
 		return found(name, stateAttention, "the last one, started "+last.localTime()+", ended "+last.state+
 			" (exit "+last.status+")", logsCommand+" "+updateCommand, nil)
 	}
 
 	switch {
-	case time.Since(success.started) > staleAge:
-		return found(name, stateAttention, "the last one started "+success.localTime()+", "+
-			ago(time.Since(success.started)), updateHint, nil)
+	case time.Since(last.started) > staleAge:
+		return found(name, stateAttention, "the last one started "+last.localTime()+", "+
+			ago(time.Since(last.started)), updateHint, nil)
 	default:
-		return found(name, stateOK, "the last one succeeded, started "+success.localTime(), "", nil)
+		return found(name, stateOK, "the last one succeeded, started "+last.localTime(), "", nil)
 	}
 }
 
 // lastRuns are the last run of command that ended and the last one that succeeded, or nil. A run in pretend mode, or
 // of some packages, is left out: it does not tell how up to date the system is.
 func lastRuns(runs []runRecord, command string) (*runRecord, *runRecord) {
-	var last, success *runRecord
+	var last *runRecord
 
-	for index := range runs {
-		if runs[index].command == command && runs[index].state != stateRunning && !runs[index].partial {
-			last = &runs[index]
-			if last.state == "success" {
-				success = last
-			}
+	for index := range slices.Backward(runs) {
+		run := &runs[index]
+		if run.command != command || run.state == stateRunning || run.partial {
+			continue
+		}
+
+		if last == nil {
+			last = run
+		}
+
+		if run.state == "success" {
+			return last, run
 		}
 	}
 
-	return last, success
+	return last, nil
 }
 
 // emergeUpdate tells when emerge updated the system after last, the last glus update or nil, and whether it did.
