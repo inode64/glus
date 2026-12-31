@@ -48,7 +48,10 @@ their command sets its own variables.
 
 ## What it does
 
-1. Writes a table for each timer in `/etc/cron.d`, with the name of the timer.
+1. Writes a table in `/etc/cron.d` for each timer with schedules missing from
+   cron. The file takes the timer name without `.timer`. Each run of characters
+   outside ASCII letters, digits, `_` and `-` becomes a single `-`. For
+   `systemd-cron`, glus appends `-cron` so the timer itself cannot hide the table.
    The command runs as the service does: as its user, in its directory, with its
    variables and the `PATH` that systemd gives, and with its commands in order,
    each after the one before it ends well. A file of `EnvironmentFile=` is read
@@ -57,13 +60,40 @@ their command sets its own variables.
 3. When systemd runs the system, starts the cron and stops the timers.
 4. Disables the timers. Their units stay, so `systemctl enable` brings them back.
 
-A job that is in the tables of the cron already, as those that
-`glus cron2systemd` made a timer of, is not written again: glus only disables
-its timer. Another run writes its own tables again. Remove the first line of a
-table, `# Written by glus systemd2cron`, to keep your own changes.
-
 Without names, the timers of packages stay with systemd, and a note names those
 that are enabled. Under OpenRC, look there for the ones that no longer run.
+
+### Check a timer against existing jobs
+
+glus checks each schedule separately. It looks for the same user, command or
+shell script, schedule and random delay. Two copies of one line cover the same
+time. A calendar time such as `02:10:30` needs a 30-second wait in the command.
+That wait applies only to the calendar, even if the timer also runs at boot.
+
+Suppose `backup.timer` runs `/opt/backup.sh` as root at 02:10 and 06:35 every
+day and `/etc/crontab` already contains `10 2 * * * root /opt/backup.sh`.
+Preview the conversion with cronie installed.
+
+```sh
+glus systemd2cron --dry-run --cron cronie backup
+```
+
+Under `Tables to write in /etc/cron.d`, only the missing time appears.
+
+```text
+  backup, for backup.timer: 35 6 * * *, as root: /opt/backup.sh
+```
+
+If both schedules are already in cron, glus lists the timer as covered and
+disables it on conversion without writing a table. A service setting such as
+`DynamicUser=yes` still blocks conversion. The shell only needs access to an
+`EnvironmentFile=` when a new line must read it.
+
+When run again for a timer, glus ignores its own table when looking for
+matches so it can regenerate the table from the current unit. To keep your
+edits, remove the entire first line, for example
+`# Written by glus systemd2cron from backup.timer`. glus then treats the
+file as yours and refuses to overwrite it.
 
 ### Mail
 
@@ -87,8 +117,8 @@ Any of these keeps the conversion from starting, and `--pretend` exits with 1:
   other than `ConditionPathExists=`, or one with a `|`;
 * a group that is not the one of the user, and files that the user of the job may
   not read or write, since systemd opens them as root;
-* a file of `EnvironmentFile=` that a shell reads in another way, or a pattern of
-  several;
+* a new job that would have to read an `EnvironmentFile=` that a shell reads
+  in another way, or a pattern of several;
 * a table of `/etc/cron.d` with the name of the timer that glus did not write;
 * a timer that a package starts with a link in `/usr/lib/systemd/system`, as those
   of `timers.target.wants`: link the same name to `/dev/null` in `/etc/systemd/system`;
@@ -119,7 +149,15 @@ The plan ends with notes, which do not stop the conversion:
 | `--cron NAME` | Write the tables for `fcron`, `cronie`, `cron`, `dcron` or `systemd-cron`. |
 | `--skip TIMER` | Leave a timer to systemd. |
 
-`--skip` can be repeated.
+The `.timer` suffix is optional. glus converts a timer once even if you name it
+several times or use an alias. You can repeat `--skip`. It takes precedence
+over an explicit selection and covers aliases of the same unit. For example,
+if `nightly.timer` links to `backup.timer`, this preview ends with
+`Nothing to convert` and leaves the timer enabled.
+
+```sh
+glus systemd2cron --dry-run --skip nightly backup
+```
 
 Exit status: 0 done, or nothing is in the way with `--pretend`; 1 something is
 in the way, or could not be changed; 2 usage errors; 3 incomplete: the system

@@ -22,8 +22,8 @@ const command = "glus systemd2cron"
 const usage = `usage: glus systemd2cron [options] [TIMER...]
 
 Converts timers of systemd to jobs of cron: those of TIMER, or else the enabled ones of /etc/systemd/system. It finds
-the cron of the system, fcron, cronie, the cron of Debian, dcron or systemd-cron, and writes a table in /etc/cron.d for
-each timer, as that cron reads it. Then it disables the timers, and has the cron start with the system. The units stay.
+the cron of the system, fcron, cronie, the cron of Debian, dcron or systemd-cron. It writes only the missing schedules
+in /etc/cron.d, then disables the timers and enables the cron. The units stay.
 
 Before it changes anything, it looks for what the cron cannot do. With anything in the way, it tells it and changes
 nothing.
@@ -35,7 +35,8 @@ Options:
                         cron, dcron or systemd-cron
       --skip TIMER      leave a timer to systemd
 
---skip can be repeated.
+The .timer suffix is optional. A timer named more than once or by an alias is converted once.
+Repeat --skip to leave several timers to systemd. It also applies to named timers and their aliases.
 
 Exit status: 0 done, or nothing is in the way with --pretend; 1 something is in the way, or could not be changed;
 2 usage errors; 3 incomplete: the system could not be read.
