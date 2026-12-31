@@ -218,9 +218,28 @@ the atom of the mask and its file, and what `emerge` would do: install another
 version that is visible, or nothing, as no version replaces it. A package
 without ebuild is left to `no-ebuild`.
 
-`no-ebuild` leaves out the sources of the running kernel and of the newest one
-installed, which the tree drops within weeks: external modules are built against
-them. Once another kernel took their place, it tells them.
+`no-ebuild` leaves out the sources of the running kernel and of the newest
+installed kernel. External modules may still need those sources after the
+repository drops the ebuild. The check lists them once other kernels have
+taken their place.
+
+A damaged `CONTENTS` file can hide the source directory of a kernel in use.
+For example, if the last line is cut short, `glus doctor --json` can include
+this entry in `checks`.
+
+```json
+{
+  "name": "no-ebuild",
+  "state": "unknown",
+  "summary": "sys-kernel/gentoo-sources-6.12.9: malformed CONTENTS line"
+}
+```
+
+Check the package's `CONTENTS` under `/var/db/pkg` before considering removal.
+Unreadable ebuild metadata can also leave the result `unknown`. If other
+packages definitely lack ebuilds, the state is `attention`. In that case the
+summary still warns about incomplete data and the advice applies only to
+the packages in `items`.
 
 `profile` is the one of `/etc/portage/make.profile` or, as Portage still reads it without that,
 `/etc/make.profile`. `binpkgs` reads the binary packages of `PKGDIR` as Portage lays them out: in
