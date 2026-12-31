@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -36,12 +35,12 @@ func (s *system) modules(ctx context.Context, database *vdb.DB, out, errOut io.W
 	for _, item := range list {
 		line := "=" + item.Package + ": " + item.Kernels()
 
-		if newest != "" && !slices.Contains(item.Releases, newest) {
+		if newest != "" && !item.HasModules(newest) {
 			line += "; none for " + newest + ", the newest kernel"
 			lacking++
 		}
 
-		if s.running != "" && s.running != newest && !slices.Contains(item.Releases, s.running) {
+		if s.running != "" && s.running != newest && !item.HasModules(s.running) {
 			line += "; none for " + s.running + ", which runs"
 		}
 

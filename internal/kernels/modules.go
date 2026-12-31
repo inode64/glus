@@ -72,7 +72,7 @@ func heldModules(root *fsroot.Root, database *vdb.DB, pkg vdb.Package) (External
 		case release == "" || slices.Contains(item.Refused, release) || gone(root, entry.Path):
 		case refuses(root, release, entry.Path):
 			item.Refused = append(item.Refused, release)
-		case !slices.Contains(item.Releases, release):
+		case !item.HasModules(release):
 			item.Releases = append(item.Releases, release)
 		}
 
@@ -194,10 +194,15 @@ func moduleRelease(entry pkgdb.Entry) string {
 	return ""
 }
 
+// HasModules tells whether the package has modules for release that the kernel has not refused.
+func (e External) HasModules(release string) bool {
+	return slices.Contains(e.Releases, release)
+}
+
 // Lacking are the packages of list that hold no modules that the kernel release loads.
 func Lacking(list []External, release string) []External {
 	return slices.DeleteFunc(slices.Clone(list), func(item External) bool {
-		return slices.Contains(item.Releases, release)
+		return item.HasModules(release)
 	})
 }
 
