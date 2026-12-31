@@ -3,6 +3,9 @@ package cron2systemdcmd
 import (
 	"cmp"
 	"encoding/base64"
+	"errors"
+	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"regexp"
@@ -116,7 +119,7 @@ func runsOthers(program string) bool {
 // timers name the units of the jobs of the cron. The units that something else wrote keep their names, and so do the
 // others of the list. systemd-cron passes over a table of /etc/cron.d when a timer is called as it, so those of kept
 // name none.
-func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
+func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) ([]timer, error) {
 	const firstSuffix = 2
 
 	// Once a name is taken, later jobs can skip all the suffixes already tried for it.
@@ -132,7 +135,18 @@ func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
 		base := name(job)
 		item := timer{Job: job, name: base, cron: cron, hidden: hides(job)}
 
-		for next[item.name] != 0 || foreign(root, item.name) {
+		for {
+			if next[item.name] == 0 {
+				_, err := item.checkName(root)
+				if err == nil {
+					break
+				}
+
+				if !errors.Is(err, fs.ErrExist) {
+					return nil, err
+				}
+			}
+
 			number := max(firstSuffix, next[base])
 			next[base] = number + 1
 			item.name = base + "-" + strconv.Itoa(number)
@@ -143,25 +157,71 @@ func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
 		list = append(list, item)
 	}
 
-	return list
+	return list, nil
 }
 
-// foreign tells whether the system has a unit called name that glus did not write, or a service with a script, whose
-// place the units of a job would take.
-func foreign(root *fsroot.Root, name string) bool {
-	_, err := root.Lstat(path.Join(initsys.Scripts, name))
-	if err == nil {
-		return true
+func requireAbsent(root *fsroot.Root, file string) error {
+	_, err := root.Lstat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
 
+	if err != nil {
+		return err
+	}
+
+	return fmt.Errorf("%s: %w", file, fs.ErrExist)
+}
+
+// checkName returns fs.ErrExist if another job owns the name. Otherwise it returns the path of any environment
+// file that the previous service used, so that only that file can be removed.
+func (t *timer) checkName(root *fsroot.Root) (string, error) {
+	err := requireAbsent(root, path.Join(initsys.Scripts, t.name))
+	if err != nil {
+		return "", err
+	}
+
+	var service string
+
 	for _, suffix := range []string{unitfile.ServiceSuffix, unitfile.TimerSuffix} {
-		file, _ := unitfile.File(root, name+suffix)
-		if file != "" && !strings.HasPrefix(unitfile.Text(root, file), crontab.Written) {
-			return true
+		file, _ := unitfile.File(root, t.name+suffix)
+		if file == "" {
+			// systemd ignores a dangling link, but writing the unit would replace it.
+			err = requireAbsent(root, t.file(suffix))
+			if err != nil {
+				return "", err
+			}
+
+			continue
+		}
+
+		text := unitfile.Text(root, file)
+		if !strings.HasPrefix(text, crontab.Written+" from ") {
+			return "", fmt.Errorf("%s: %w", file, fs.ErrExist)
+		}
+
+		if file == t.file(unitfile.ServiceSuffix) {
+			service = text
 		}
 	}
 
-	return false
+	// The environment file has no heading of its own. Only the service that glus wrote can identify it.
+	env := t.file(envSuffix)
+
+	info, err := root.Lstat(env)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	if !info.Mode().IsRegular() || !strings.Contains(service, "\nEnvironmentFile="+env+"\n") {
+		return "", fmt.Errorf("%s: %w", env, fs.ErrExist)
+	}
+
+	return path.Join(root.RealDir(initsys.Units), path.Base(env)), nil
 }
 
 // hides tells whether the units of the job would show what its table does not: systemd shows the units to every user.
@@ -239,7 +299,7 @@ func (t *timer) service(mails bool) string {
 	start := "ExecStart=" + unitfile.CommandLine([]string{shell, "-c"}) + " "
 
 	if t.hidden {
-		lines = append(lines, "EnvironmentFile="+t.file(envSuffix), start+"${"+commandVariable+"}")
+		lines = append(lines, "EnvironmentFile="+t.file(envSuffix), start+"${"+t.commandKey()+"}")
 	} else {
 		lines = append(lines, start+unitfile.CommandLine([]string{t.Command}))
 	}
@@ -247,9 +307,21 @@ func (t *timer) service(mails bool) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+// A variable of the table must never take the place of the command in ExecStart.
+func (t *timer) commandKey() string {
+	key := commandVariable
+	for {
+		if _, set := t.Variables[key]; !set {
+			return key
+		}
+
+		key += "_"
+	}
+}
+
 // secrets is the text of the file that holds what systemd would show of the job.
 func (t *timer) secrets() string {
-	variables := map[string]string{commandVariable: t.Command}
+	variables := map[string]string{t.commandKey(): t.Command}
 
 	for name, value := range t.Variables {
 		if !shown(name) {

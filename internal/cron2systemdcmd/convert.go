@@ -108,9 +108,14 @@ func (c *conversion) plan() (*plan, error) {
 		return nil, err
 	}
 
+	list, err := timers(c.root, c.cron, jobs, kept)
+	if err != nil {
+		return nil, err
+	}
+
 	_, mails := unitfile.Find(c.root, strings.Replace(mailer, "@", "@job", 1))
 	todo := &plan{
-		timers:   timers(c.root, c.cron, jobs, kept),
+		timers:   list,
 		kept:     kept,
 		twice:    twice,
 		links:    unitfile.Links(c.root, initsys.Units, c.cron+unitfile.ServiceSuffix),
@@ -158,7 +163,8 @@ func (c *conversion) divide(jobs []crontab.Job) ([]crontab.Job, []crontab.Job, [
 		job := &jobs[index]
 		other, found := runs[job.Where()]
 
-		if found && other.User == job.User && sameCommand(other.Command, job.Command) {
+		if found && other.User == job.User && sameCommand(other.Command, job.Command) &&
+			other.Schedule.Equal(job.Schedule) && other.Delay == job.Delay {
 			kept = append(kept, *job)
 
 			continue
@@ -368,6 +374,14 @@ func (c *conversion) write(todo *plan) error {
 		return err
 	}
 
+	// The root caches directories that may have been missing when the plan was made.
+	fresh, err := fsroot.New(c.root.Dir())
+	if err != nil {
+		return err
+	}
+
+	c.root = fresh
+
 	for _, item := range todo.timers {
 		err = c.writeUnits(&item, todo.mails)
 		if err != nil {
@@ -379,20 +393,26 @@ func (c *conversion) write(todo *plan) error {
 }
 
 func (c *conversion) writeUnits(item *timer, mails bool) error {
-	secrets := item.file(envSuffix)
-
-	// The one of an earlier run would keep what the job no longer has.
-	err := os.Remove(c.root.Host(secrets))
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
+	// Another service or environment file may have taken the name since the plan.
+	previous, err := item.checkName(c.root)
+	if err != nil {
+		return err
 	}
 
-	if err == nil && item.hidden {
-		err = migration.WriteFile(c.root, secrets, item.secrets(), item.Private)
+	if item.hidden {
+		err = migration.WriteFile(c.root, item.file(envSuffix), item.secrets(), item.Private)
 	}
 
 	if err == nil {
 		err = migration.WriteFile(c.root, item.file(unitfile.ServiceSuffix), item.service(mails), "")
+	}
+
+	if err == nil && !item.hidden && previous != "" {
+		// The old service needs its command until the new service is in place.
+		err = os.Remove(c.root.Host(previous))
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
 	}
 
 	if err == nil {

@@ -879,3 +879,130 @@ func TestSecretsWithBlanksStayOutOfTheNames(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemdCronRunsAtOtherTimes(t *testing.T) {
+	t.Parallel()
+
+	const daily = "0 4 * * * root /opt/report\n"
+
+	for _, test := range []struct{ cron, line, where string }{
+		{crontab.Cronie, "0 4 1 * 1 root /opt/report\n", "/etc/crontab:1"},
+		{crontab.Vixie, "CRON_TZ=UTC\n" + daily, "/etc/crontab:2"},
+		{crontab.Vixie, "RANDOM_DELAY=2\n" + daily, "/etc/crontab:2"},
+	} {
+		t.Run(test.line, func(t *testing.T) {
+			t.Parallel()
+
+			fix := newFixture(t, "")
+			fix.install(t, test.cron)
+			fix.opts.cron = test.cron
+			fix.systemdCron(t)
+			fix.table(t, crontab.Main, test.line, 0o644)
+
+			got := fix.convert(t, migration.ExitBlocked)
+			if !strings.Contains(got, "Jobs that systemd-cron also runs, in another way") ||
+				!strings.Contains(got, "\n  "+test.where+"\n") || fix.text(t, initsys.Units+"/report.timer") != none {
+				t.Errorf("run() =\n%s", got)
+			}
+		})
+	}
+}
+
+func TestKeepOtherEnvironmentFiles(t *testing.T) {
+	t.Parallel()
+
+	const other = "MODE=keep\n"
+
+	for _, table := range []string{nightly, "MODE=mine\n" + nightly} {
+		fix := newFixture(t, table)
+		fix.table(t, backup+envSuffix, other, 0o600)
+
+		got := fix.convert(t, cli.ExitOK)
+		if fix.text(t, backup+envSuffix) != other || !strings.Contains(got, "backup-2.timer, ") {
+			t.Errorf("run() took another job's environment file for %q:\n%s", table, got)
+		}
+	}
+}
+
+func TestKeepDanglingLinks(t *testing.T) {
+	t.Parallel()
+
+	for _, suffix := range []string{".service", ".timer", envSuffix} {
+		fix := newFixture(t, nightly)
+		vdbtest.Link(t, fix.dir, backup+suffix, "missing")
+		fix.convert(t, cli.ExitOK)
+
+		target, err := os.Readlink(filepath.Join(fix.dir, backup+suffix))
+		if err != nil || target != "missing" || fix.text(t, backup+"-2.timer") == none {
+			t.Errorf("link of %s = %q, %v", suffix, target, err)
+		}
+	}
+}
+
+func TestAChangeAfterThePlan(t *testing.T) {
+	t.Parallel()
+
+	const other = "MODE=other\n"
+
+	fix := newFixture(t, "MODE=mine\n"+nightly)
+	work := conversion{root: vdbtest.Root(t, fix.dir), opts: fix.opts, cron: crontab.Fcron, stdout: nil, stderr: nil}
+
+	todo, err := work.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fix.table(t, backup+envSuffix, other, 0o600)
+
+	err = work.write(todo)
+	if !errors.Is(err, fs.ErrExist) || fix.text(t, backup+envSuffix) != other || fix.text(t, backup+".timer") != none {
+		t.Errorf("write() after another file took the name = %v", err)
+	}
+}
+
+func TestKeepSecretsWhenTheTableDisappears(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "MODE=mine\n"+nightly)
+	fix.convert(t, cli.ExitOK)
+	previous := fix.text(t, backup+envSuffix)
+	work := conversion{root: vdbtest.Root(t, fix.dir), opts: fix.opts, cron: crontab.Fcron, stdout: nil, stderr: nil}
+
+	todo, err := work.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Remove(filepath.Join(fix.dir, rootTable))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = work.write(todo)
+	if !errors.Is(err, fs.ErrNotExist) || previous == none || fix.text(t, backup+envSuffix) != previous {
+		t.Errorf("write() after the table disappeared = %v, previous environment lost", err)
+	}
+}
+
+func TestPrivateCommandWithAVariableOfTheSameName(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "CRON_COMMAND=first\nCRON_COMMAND_=second\n"+nightly)
+	fix.convert(t, cli.ExitOK)
+
+	const want = "CRON_COMMAND=\"first\"\nCRON_COMMAND_=\"second\"\nCRON_COMMAND__=\"/opt/backup.sh\"\n"
+
+	if fix.text(t, backup+envSuffix) != want ||
+		!strings.Contains(fix.text(t, backup+".service"), "ExecStart=/bin/sh -c ${CRON_COMMAND__}\n") {
+		t.Error("the service would run the value of a table variable as its command")
+	}
+}
+
+func TestUnknownUnitDirectory(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, nightly)
+	vdbtest.Link(t, fix.dir, initsys.Units, initsys.Units)
+	fix.opts.pretend = true
+	fix.convert(t, cli.ExitIncomplete)
+}
