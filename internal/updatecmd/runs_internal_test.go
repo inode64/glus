@@ -124,6 +124,33 @@ func TestLogsRefuseWhatNamesNothing(t *testing.T) {
 	}
 }
 
+func TestLogsTreatTheLogDirectoryLiterally(t *testing.T) {
+	t.Parallel()
+
+	const (
+		selected = "logs[1]"
+		name     = "run-20261204T115200Z-sample"
+		log      = "command-6-1.log"
+	)
+
+	fix := commandFixture(t, updateCommand, "")
+
+	for _, dir := range []string{selected, "logs1"} {
+		run := filepath.Join(dir, name)
+		fix.write(t, filepath.Join(run, marker), "")
+		fix.write(t, filepath.Join(run, log+metaSuffix), "Step: 6\nCommand: emerge -u world\nExit: 0\nDuration: 4s\n")
+		fix.write(t, filepath.Join(run, log), dir+"\n")
+	}
+
+	dir := filepath.Join(fix.dir, selected)
+	got := fix.show(t, showLogs, "--log-dir", dir, name, "6")
+
+	want := "==> " + filepath.Join(dir, name, log) + ": emerge -u world (exit 0, 4s)\n" + selected + "\n"
+	if got.status != cli.ExitOK || got.stderr != "" || got.stdout != want {
+		t.Errorf("glus logs = %+v, want %q", got, want)
+	}
+}
+
 func TestLogsReportUnreadableOutputAsIncomplete(t *testing.T) {
 	t.Parallel()
 

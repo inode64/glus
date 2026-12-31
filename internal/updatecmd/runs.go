@@ -510,14 +510,17 @@ func readRun(dir, command string, started time.Time) runRecord {
 
 // readCommandLogs are the commands of a run in the order they ended, the one that runs last.
 func readCommandLogs(dir string) []commandLog {
-	metas, err := filepath.Glob(filepath.Join(dir, commandLogPrefix+"*"+commandLogSuffix+metaSuffix))
+	// A log directory can contain glob characters such as brackets.
+	metas, err := fs.Glob(os.DirFS(dir), commandLogPrefix+"*"+commandLogSuffix+metaSuffix)
 	if err != nil {
 		return nil
 	}
 
 	logs := make([]commandLog, 0, len(metas))
 
-	for _, meta := range metas {
+	for _, base := range metas {
+		meta := filepath.Join(dir, base)
+
 		info, err := os.Stat(meta)
 		if err != nil {
 			continue
