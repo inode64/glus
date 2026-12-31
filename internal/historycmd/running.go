@@ -88,7 +88,7 @@ func showRunning(log emergelog.Log, opts options, sys host, stdout, stderr io.Wr
 		stdout,
 		stderr,
 		opts.asJSON,
-		map[string][]runningReport{"running": reports},
+		func() any { return map[string][]runningReport{"running": reports} },
 		func() string { return describeRunning(reports, candidates, opts, sys.now.Location()) },
 		strings.Join(notes, ""),
 		status,

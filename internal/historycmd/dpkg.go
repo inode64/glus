@@ -51,7 +51,8 @@ func runDpkg(ctx context.Context, root *fsroot.Root, opts options, location *tim
 	messages, status := unmatchedNotes(opts.names, unmatched, "nothing installed, upgraded or removed matches ")
 
 	// Only the text needs the native architecture, which takes reading the status of dpkg.
-	return answer(stdout, stderr, opts.asJSON, map[string][]dpkgReport{"actions": dpkgReports(actions, location)},
+	return answer(stdout, stderr, opts.asJSON,
+		func() any { return map[string][]dpkgReport{"actions": dpkgReports(actions, location)} },
 		func() string { return describeDpkg(actions, nativeArchitecture(ctx, root), location) }, messages, status)
 }
 

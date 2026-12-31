@@ -223,7 +223,8 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 	if opts.average {
 		found := averages(actions, location)
 
-		return answer(stdout, stderr, opts.asJSON, map[string][]averageReport{"packages": found},
+		return answer(stdout, stderr, opts.asJSON,
+			func() any { return map[string][]averageReport{"packages": found} },
 			func() string { return describeAverages(found) }, messages, status)
 	}
 
@@ -231,15 +232,16 @@ func showHistory(all []emergelog.Action, opts options, location *time.Location, 
 		messages += buildTotal(actions)
 	}
 
-	return answer(stdout, stderr, opts.asJSON, map[string][]actionReport{"actions": reports(actions, location)},
+	return answer(stdout, stderr, opts.asJSON,
+		func() any { return map[string][]actionReport{"actions": reports(actions, location)} },
 		func() string { return describe(actions, opts, location) }, messages, status)
 }
 
-// answer writes value as JSON with asJSON, or else the text that words returns, and then notes on standard error.
-func answer(stdout, stderr io.Writer, asJSON bool, value any, words func() string, notes string, status int) int {
+// A long log can have thousands of actions. Build only the requested representation.
+func answer(stdout, stderr io.Writer, asJSON bool, data func() any, words func() string, notes string, status int) int {
 	var written int
 	if asJSON {
-		written = cli.WriteJSON(stdout, stderr, command, value, status)
+		written = cli.WriteJSON(stdout, stderr, command, data(), status)
 	} else {
 		written = cli.Write(stdout, words(), status)
 	}
