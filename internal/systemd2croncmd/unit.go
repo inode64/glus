@@ -64,11 +64,13 @@ type task struct {
 	schedules        []crontab.Schedule
 	// lost are the settings without an equivalent, and problems what keeps glus from converting the timer.
 	lost, problems []string
-	// second is when the job runs in its minute, and delay the longest random wait.
-	second, delay time.Duration
-	nice          int
-	mail          crontab.Mail
-	catchUp       bool
+	// fileErrors matter only when a new cron line must read the service's environment files.
+	fileErrors []string
+	// delay is the longest random wait.
+	delay   time.Duration
+	nice    int
+	mail    crontab.Mail
+	catchUp bool
 	// homeless tells that the directory of HOME is not there.
 	homeless bool
 }
@@ -105,7 +107,6 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 			unlessThere: "",
 			variables:   map[string]string{},
 			schedules:   nil,
-			second:      0,
 			delay:       0,
 			nice:        0,
 			mail:        crontab.MailFailure,
@@ -113,6 +114,7 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 			homeless:    false,
 			lost:        nil,
 			problems:    nil,
+			fileErrors:  nil,
 		},
 	}
 
@@ -136,13 +138,13 @@ func read(root *fsroot.Root, timer unitfile.Unit) *task {
 	// systemd looks at the conditions before it reads any file.
 	work.conditions()
 	work.environment()
+	work.environmentFiles()
 	work.priorities()
 	work.output()
 	work.commands()
 
 	slices.Sort(work.lost)
 	work.lost = slices.Compact(work.lost)
-	slices.Sort(work.problems)
 
 	return work.task
 }
@@ -260,7 +262,12 @@ func (r *reading) times() {
 	if calendars := r.timer["Timer.OnCalendar"]; len(calendars) > 0 {
 		schedules, second, err := crontab.Calendars(calendars)
 		r.fail("OnCalendar", strings.Join(calendars, ", "), err)
-		r.schedules, r.second = schedules, second
+		// The second of the minute belongs to the calendars, not to an additional boot trigger.
+		for index := range schedules {
+			schedules[index].First = second
+		}
+
+		r.schedules = schedules
 
 		if len(schedules) > 0 && !crontab.HasZone(r.root, schedules[0].Zone) {
 			r.refuse("OnCalendar= has the time zone " + schedules[0].Zone + ", which the system does not have")
@@ -441,8 +448,7 @@ func accountOf(root *fsroot.Root, file, name string) []string {
 	return nil
 }
 
-// environment reads the variables of the service, and the files that hold more of them, which a shell reads when the
-// job runs, as systemd does.
+// environment reads the variables of the service.
 func (r *reading) environment() {
 	r.variables[pathVariable] = servicePath
 
@@ -467,10 +473,17 @@ func (r *reading) environment() {
 	if value, set := r.variables[crontab.MailVariable]; set && value == "" {
 		r.mail = crontab.MailNever
 	}
+}
 
+// Environment files can change between runs, so a new job must read them when it starts.
+func (r *reading) environmentFiles() {
 	for _, value := range r.service["Service.EnvironmentFile"] {
 		file, optional := strings.CutPrefix(r.specifiers("EnvironmentFile", value), "-")
-		r.fail("EnvironmentFile", value, r.shellReads(file, optional))
+
+		readErr := r.shellReads(file, optional)
+		if readErr != nil {
+			r.fileErrors = append(r.fileErrors, "EnvironmentFile="+value+" "+readErr.Error())
+		}
 
 		quoted := cli.ShellWord(file)
 		if optional {

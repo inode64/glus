@@ -363,7 +363,7 @@ func (t *table) command(job *task, schedule crontab.Schedule, variables map[stri
 		steps = append(steps, dayTest(schedule))
 	}
 
-	if wait := job.second + schedule.First; wait > 0 && (schedule.Times != nil || schedule.Boot) {
+	if wait := schedule.First; wait > 0 && (schedule.Times != nil || schedule.Boot) {
 		steps = append(steps, "sleep "+strconv.Itoa(int(wait/time.Second)))
 	}
 

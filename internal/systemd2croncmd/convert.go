@@ -101,16 +101,17 @@ func (c *conversion) plan() (*plan, error) {
 		item.file = path.Join(crontab.Dir, writer.name(item.timer))
 		jobs = c.withoutOwn(jobs, item)
 
-		if item.inTables(jobs) {
-			jobs = slices.DeleteFunc(jobs, item.isJob)
-
+		jobs = item.takeJobs(jobs)
+		if len(item.schedules) == 0 && len(item.problems) == 0 {
 			todo.ready = append(todo.ready, item.timer)
 
 			continue
 		}
 
-		text := ""
+		item.problems = append(item.problems, item.fileErrors...)
+		slices.Sort(item.problems)
 
+		text := ""
 		if len(item.problems) == 0 {
 			text, err = writer.text(item)
 			if err != nil {
@@ -148,25 +149,30 @@ func (c *conversion) withoutOwn(jobs []crontab.Job, item *task) []crontab.Job {
 
 func (t *task) refuse(text string) { t.problems = append(t.problems, text) }
 
-// inTables leaves the jobs available to later timers until this one has enough matches.
-func (t *task) inTables(jobs []crontab.Job) bool {
-	needed := len(t.schedules)
-	for _, job := range jobs {
-		if t.isJob(job) {
-			needed--
-			if needed == 0 {
-				return true
-			}
+// takeJobs leaves the schedules that still need a line and the jobs available to other timers.
+// Several copies of one line cannot account for another time of the same timer.
+func (t *task) takeJobs(jobs []crontab.Job) []crontab.Job {
+	if len(t.problems) != 0 {
+		return jobs
+	}
+
+	missing := t.schedules[:0]
+
+	for _, schedule := range t.schedules {
+		before := len(jobs)
+		jobs = slices.DeleteFunc(jobs, func(job crontab.Job) bool {
+			return job.User == t.user && (job.Command == t.script || job.Command == t.command) &&
+				job.Delay == t.delay && schedule.Equal(job.Schedule)
+		})
+
+		if len(jobs) == before {
+			missing = append(missing, schedule)
 		}
 	}
 
-	return false
-}
+	t.schedules = missing
 
-// isJob tells whether the job of a table is the one of the timer.
-func (t *task) isJob(job crontab.Job) bool {
-	return job.User == t.user && (job.Command == t.script || job.Command == t.command) &&
-		slices.ContainsFunc(t.schedules, job.Schedule.Equal)
+	return jobs
 }
 
 // units are the timers to convert, the names of those that the system does not have, and the enabled ones of packages,
@@ -177,12 +183,24 @@ func (c *conversion) units() ([]unitfile.Unit, []string, []string) {
 		unknown, packaged []string
 	)
 
+	seen := map[string]bool{}
+	for name := range c.opts.skip {
+		seen[name] = true
+		if unit, found := unitfile.Find(c.root, name); found {
+			seen[unit.Name] = true
+		}
+	}
+
 	for _, name := range c.opts.timers {
 		unit, found := unitfile.Find(c.root, name)
-		if found {
-			units = append(units, unit)
-		} else {
+
+		switch {
+		case seen[name] || seen[unit.Name]:
+		case !found:
 			unknown = append(unknown, name)
+		default:
+			seen[unit.Name] = true
+			units = append(units, unit)
 		}
 	}
 
@@ -190,9 +208,9 @@ func (c *conversion) units() ([]unitfile.Unit, []string, []string) {
 		unit, found := unitfile.Find(c.root, name)
 
 		switch {
-		case !found || path.Ext(name) != unitfile.TimerSuffix || c.opts.skip[name]:
-		case slices.ContainsFunc(units, func(item unitfile.Unit) bool { return item.Name == unit.Name }):
+		case !found || path.Ext(name) != unitfile.TimerSuffix || seen[unit.Name]:
 		case len(c.opts.timers) == 0 && path.Dir(unit.File) == initsys.Units:
+			seen[unit.Name] = true
 			units = append(units, unit)
 		default:
 			packaged = append(packaged, name)

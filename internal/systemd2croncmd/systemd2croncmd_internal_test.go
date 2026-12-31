@@ -486,6 +486,86 @@ func TestJobsOfTheTablesStay(t *testing.T) {
 	}
 }
 
+func TestOnlyMissingTimesAreWritten(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first  = "10 2 * * * root /opt/backup.sh\n"
+		second = "35 6 * * * root /opt/backup.sh\n"
+		timer  = nightly + "\nOnCalendar=*-*-* 06:35:00"
+	)
+
+	for _, test := range []struct{ existing, want string }{
+		{first, head + paths + "35 6 * * * root -n cd / || exit; /opt/backup.sh\n"},
+		{first + first, head + paths + "35 6 * * * root -n cd / || exit; /opt/backup.sh\n"},
+		{second, head + paths + "10 2 * * * root -n cd / || exit; /opt/backup.sh\n"},
+		{second + first, none},
+	} {
+		fix := newFixture(t, crontab.Cronie, timer, plain)
+		vdbtest.File(t, fix.dir, crontab.Main, test.existing)
+
+		got := fix.convert(t, cli.ExitOK)
+		if text := fix.text(t, backup); text != test.want || fix.text(t, crontab.Main) != test.existing ||
+			fix.enabled(link+backupTimer) {
+			t.Errorf("with %q, table = %q, want %q\n%s", test.existing, text, test.want, got)
+		}
+	}
+}
+
+func TestCalendarSecondsBelongOnlyToTheCalendar(t *testing.T) {
+	t.Parallel()
+
+	const (
+		timer = "OnCalendar=*-*-* 02:10:30\nOnBootSec=3min"
+		want  = head + paths + "10 2 * * * root -n sleep 30; cd / || exit; /opt/backup.sh\n" +
+			"@reboot root -n sleep 180; cd / || exit; /opt/backup.sh\n"
+	)
+
+	fix := newFixture(t, crontab.Cronie, timer, plain)
+	fix.convert(t, cli.ExitOK)
+
+	if text := fix.text(t, backup); text != want {
+		t.Errorf("table = %q, want %q", text, want)
+	}
+}
+
+func TestAnExistingJobAtADifferentDelayStaysSeparate(t *testing.T) {
+	t.Parallel()
+
+	const line = "10 2 * * * root /opt/backup.sh\n"
+
+	for _, test := range []struct{ timer, table, want string }{
+		{"OnCalendar=*-*-* 02:10:30", line, "sleep 30; "},
+		{nightly + "\nRandomizedDelaySec=2min", line, "RANDOM_DELAY=\"2\"\n"},
+		{nightly, "RANDOM_DELAY=2\n" + line, "10 2 * * * root -n "},
+	} {
+		fix := newFixture(t, crontab.Cronie, test.timer, plain)
+		vdbtest.File(t, fix.dir, crontab.Main, test.table)
+		fix.convert(t, cli.ExitOK)
+		contains(t, fix.text(t, backup), test.want)
+	}
+}
+
+func TestAnExistingJobCannotHideABlocker(t *testing.T) {
+	t.Parallel()
+
+	const line = "10 2 * * * root /opt/backup.sh\n"
+
+	for _, pretend := range []bool{false, true} {
+		fix := newFixture(t, crontab.Cronie, nightly, plain+"\nDynamicUser=yes")
+		vdbtest.File(t, fix.dir, crontab.Main, line)
+		fix.opts.pretend = pretend
+
+		got := fix.convert(t, migration.ExitBlocked)
+		contains(t, got, "backup.timer: DynamicUser= changes what the job does")
+
+		if !fix.enabled(link+backupTimer) || fix.text(t, backup) != none || fix.text(t, crontab.Main) != line ||
+			fix.enabled(multiUser+"cronie.service") {
+			t.Errorf("a blocked conversion changed the system:\n%s", got)
+		}
+	}
+}
+
 // TestAnotherRunWritesItsOwnTablesAgain takes the changes of a unit whose command is in the table as it is.
 func TestAnotherRunWritesItsOwnTablesAgain(t *testing.T) {
 	t.Parallel()
@@ -722,6 +802,45 @@ func TestTimerEnabledByAnotherName(t *testing.T) {
 
 	if fix.enabled(link + "nightly.timer") {
 		t.Error("run() left the timer enabled by its other name")
+	}
+}
+
+func TestSkipAppliesToAllNamesOfATimer(t *testing.T) {
+	t.Parallel()
+
+	const alias = "nightly.timer"
+
+	for _, test := range []struct{ skip, named string }{
+		{backupTimer, backupTimer}, {backupTimer, alias}, {alias, backupTimer}, {alias, ""},
+	} {
+		fix := newFixture(t, crontab.Cronie, nightly, plain)
+		vdbtest.Link(t, fix.dir, initsys.Units+"/"+alias, backupTimer)
+		fix.opts.skip[test.skip] = true
+
+		if test.named != "" {
+			fix.opts.timers = []string{test.named}
+		}
+
+		got := fix.convert(t, cli.ExitOK)
+		if !strings.HasSuffix(got, "Nothing to convert\n") || !fix.enabled(link+backupTimer) ||
+			fix.text(t, backup) != none || fix.enabled(multiUser+"cronie.service") {
+			t.Errorf("--skip %s %s changed the system:\n%s", test.skip, test.named, got)
+		}
+	}
+}
+
+func TestSeveralNamesSelectATimerOnce(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, crontab.Cronie, nightly, plain)
+	vdbtest.Link(t, fix.dir, initsys.Units+"/nightly.timer", backupTimer)
+	fix.opts.timers = []string{backupTimer, "nightly.timer", backupTimer}
+
+	got := fix.convert(t, cli.ExitOK)
+	contains(t, got, "cronie runs 1 job of timers")
+
+	if strings.Count(got, "backup, for backup.timer:") != 1 || fix.enabled(link+backupTimer) {
+		t.Errorf("run() converted one timer more than once:\n%s", got)
 	}
 }
 

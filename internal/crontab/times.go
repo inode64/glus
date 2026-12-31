@@ -82,8 +82,8 @@ type Times struct {
 	Either bool
 }
 
-// Schedule tells when a job runs: at Times; Every so often, for the first time after First; or at Boot, when the
-// system starts.
+// Schedule tells when a job runs. First is the delay from the start of a matching minute at Times,
+// from system start at Boot, or before the first run of a job that repeats after Every.
 type Schedule struct {
 	Times *Times
 	// Zone is the time zone of Times, or empty for that of the system.
