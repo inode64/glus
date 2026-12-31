@@ -536,12 +536,17 @@ They read `/proc`, so a run without root sees only the processes of its user.
 The session of the run is left out: it ends with the run.
 
 Logs survive both failure and interruption. The summary is printed even with
-`--quiet`. `GLUS_LOG_ROTATIONS` / `--log-rotations` defaults to **10 runs**,
-including the current one; 0 disables the count limit. The oldest completed,
-marked Glus run directories are removed first. Unfinished runs, symlinks and
-unrelated directories are retained and do not count towards the limit.
-`GLUS_LOG_RETENTION_DAYS` / `--log-retention-days` optionally expires runs by
-age as well; it defaults to 0 (disabled). Set both limits to 0 to keep all runs.
+`--quiet`. Each command rotates its own logs at the start and end of a run,
+including runs with `--pretend`. Unfinished runs, symlinks and unrelated
+directories are kept and do not count towards either limit.
+
+1. `GLUS_LOG_RETENTION_DAYS` / `--log-retention-days` defaults to **0** (off).
+   When enabled, glus removes finished runs whose directories were last
+   modified more than that many **whole days** ago. With a limit of 1, a
+   directory aged 47 hours passes this check and one aged 48 hours expires.
+2. `GLUS_LOG_ROTATIONS` / `--log-rotations` defaults to **10 runs**, including
+   the current one. Glus removes the oldest remaining finished runs first,
+   by directory modification time. Set both limits to 0 to keep all runs.
 
 `--plan` and `--debug` use the same ordered steps but do not acquire a lock,
 create run logs, run maintenance commands or send notifications. Conditional

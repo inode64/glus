@@ -381,6 +381,17 @@ and `glus status` mark a run as `(partial)` if it only simulates an update,
 downloads packages or updates selected packages or clients. `glus doctor`
 leaves these runs out of its last update check.
 
+Partial runs still count towards [log rotation](../README.md#run-logs-and-summaries).
+To simulate an update without removing any earlier logs, disable both limits
+for this run.
+
+```sh
+glus update --pretend --log-rotations 0 --log-retention-days 0
+```
+
+The next update applies its own limits again. Copy any logs you need to keep
+outside the log directory before then.
+
 `glus logs RUN` shows
 the summary of a run, or what an unfinished run recorded, and the log of each
 command with the number of its step; `glus logs RUN STEP` prints the output of

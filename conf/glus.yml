@@ -168,11 +168,13 @@
 # Persistent logs: one private directory per run, including interrupted runs.
 # log_dir: /var/log/glus
 
-# Keep this many run directories, including the current run; 0 keeps them all.
-# Unfinished runs and unrelated directories are always kept.
+# Keep this many runs per command, including the current run. Zero disables
+# the count limit. Unfinished runs and unrelated directories are always kept.
 # log_rotations: 10
 
-# Also remove the runs older than this many days; 0 keeps them.
+# Before applying the count limit, remove finished runs whose directories
+# were last modified more than this many whole days ago. Zero disables the
+# age limit. Set both limits to zero to keep all logs, even on pretend runs.
 # log_retention_days: 0
 
 # Stop glus update and glus maintain before the builds when the filesystem of
