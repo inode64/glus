@@ -208,21 +208,26 @@ func report(broken []revdep.Broken, owners map[string][]vdb.Package) string {
 	return strings.Join(lines, "")
 }
 
+// Several broken files can belong to one package. Estimates need each version once, rebuilds each slot once.
+func ownerNames(owners map[string][]vdb.Package, name func(vdb.Package) string) []string {
+	names := map[string]struct{}{}
+
+	for _, packages := range owners {
+		for _, pkg := range packages {
+			names[name(pkg)] = struct{}{}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(names))
+}
+
 // buildTimes is, with -t, a line for each package of owners with how long building it takes, and another for all.
 func buildTimes(opts *options, owners map[string][]vdb.Package) string {
 	if !opts.times {
 		return ""
 	}
 
-	builds := map[string]struct{}{}
-
-	for _, packages := range owners {
-		for _, pkg := range packages {
-			builds[pkg.CPV.String()] = struct{}{}
-		}
-	}
-
-	versions := slices.Sorted(maps.Keys(builds))
+	versions := ownerNames(owners, func(pkg vdb.Package) string { return pkg.CPV.String() })
 	cells, total := historycmd.BuildTimes(opts.root, versions, versions)
 	lines := make([]string, 0, len(versions)+1)
 
@@ -242,14 +247,7 @@ func buildTimes(opts *options, owners map[string][]vdb.Package) string {
 func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb.Package, stderr io.Writer) (
 	[]string, int,
 ) {
-	slots := map[string]struct{}{}
-
-	for _, packages := range owners {
-		for _, pkg := range packages {
-			slots[pkg.SlotAtom()] = struct{}{}
-		}
-	}
-
+	slots := ownerNames(owners, vdb.Package.SlotAtom)
 	if len(slots) == 0 {
 		return nil, cli.ExitOK
 	}
@@ -259,17 +257,14 @@ func installable(ctx context.Context, root *fsroot.Root, owners map[string][]vdb
 		return nil, fail(stderr, err, cli.ExitIncomplete)
 	}
 
-	results, err := checker.Check(ctx, slices.Sorted(maps.Keys(slots)), false)
+	results, err := checker.Check(ctx, slots, false)
 	if err != nil {
 		return nil, fail(stderr, err, cli.ExitIncomplete)
 	}
 
 	targets, warnings := update.Installable(results)
 
-	lines := slices.Concat(checker.Problems, warnings)
-	for index, warning := range lines {
-		lines[index] = command + ": " + warning + "\n"
-	}
+	lines := cli.Notes(command, slices.Concat(checker.Problems, warnings))
 
 	return targets, cli.Write(stderr, strings.Join(lines, ""), cli.ExitOK)
 }
