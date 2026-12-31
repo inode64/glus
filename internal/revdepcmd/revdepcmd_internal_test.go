@@ -164,6 +164,41 @@ func TestAListBuildsNothing(t *testing.T) {
 	}
 }
 
+func TestAliasesOfABrokenFileCountEachOwnerOnce(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "0")
+	fix.breakProgram(t, stable())
+	fix.opts.list = true
+	vdbtest.Link(t, fix.tree.Dir, "/bin", "usr/bin")
+	vdbtest.Install(t, fix.tree.Dir, brokenP, "0", "obj /bin/broken 0 1", "obj "+broken+" 0 1")
+	vdbtest.Install(t, fix.tree.Dir, "app-misc/other-1", "0", "obj "+broken+" 0 1")
+
+	status, stdout, stderr := fix.run(t)
+
+	want := broken + " (" + brokenP + ", app-misc/other-1) needs " + gone + "\n"
+	if status != cli.ExitFound || stdout != want || stderr != "" || fix.emerged(t) != "" {
+		t.Errorf("run() = %d, %q, %q; emerge %q", status, stdout, stderr, fix.emerged(t))
+	}
+}
+
+func TestIncompleteContentsCannotRuleOutAnOwner(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{"obj " + broken + " 0 1", "obj " + broken + " 0 1\nobj /usr/bin/other"} {
+		fix := newFixture(t, "0")
+		fix.breakProgram(t, stable())
+		fix.tree.File("/var/db/pkg/"+brokenP+"/CONTENTS", line)
+
+		status, stdout, stderr := fix.run(t)
+
+		want := "glus revdep: find the owners of the broken files: " + brokenP + ": malformed CONTENTS line\n"
+		if status != cli.ExitIncomplete || stdout != "" || stderr != want || fix.emerged(t) != "" {
+			t.Errorf("run() = %d, %q, %q; emerge %q", status, stdout, stderr, fix.emerged(t))
+		}
+	}
+}
+
 func TestTimeTellsHowLongEachPackageTakesToBuild(t *testing.T) {
 	t.Parallel()
 

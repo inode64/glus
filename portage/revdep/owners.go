@@ -9,14 +9,15 @@ import (
 	"github.com/inode64/glus/portage/vdb"
 )
 
-// Owners are the installed packages that record each of files, spelled like pkgdb.Canonical, as a regular file; the
-// files that no package records have none.
+// Owners lists each installed package that records a regular file once per canonical path. An incomplete
+// CONTENTS file may hide another owner, so the caller cannot rely on a partial list.
 func Owners(ctx context.Context, root *fsroot.Root, database *vdb.DB, files []string) (map[string][]vdb.Package,
 	error,
 ) {
-	wanted := make(map[string]struct{}, len(files))
+	// A package can record the same file through two paths after a directory merge.
+	lastOwner := make(map[string]int, len(files))
 	for _, name := range files {
-		wanted[name] = struct{}{}
+		lastOwner[name] = -1
 	}
 
 	packages, err := database.Packages(ctx)
@@ -26,26 +27,30 @@ func Owners(ctx context.Context, root *fsroot.Root, database *vdb.DB, files []st
 
 	owners := map[string][]vdb.Package{}
 
-	for _, pkg := range packages {
+	for index, pkg := range packages {
 		err = ctx.Err()
 		if err != nil {
 			return nil, fmt.Errorf("find the owners of the broken files: %w", err)
 		}
 
-		_, err = database.Contents(pkg, func(entry pkgdb.Entry) error {
+		skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 			if entry.Type != pkgdb.Obj {
 				return nil
 			}
 
 			name := pkgdb.Canonical(root, entry.Path)
-			if _, broken := wanted[name]; broken {
+			if last, broken := lastOwner[name]; broken && last != index {
 				owners[name] = append(owners[name], pkg)
+				lastOwner[name] = index
 			}
 
 			return nil
 		})
-		if err != nil {
+		switch {
+		case err != nil:
 			return nil, fmt.Errorf("find the owners of the broken files: %w", err)
+		case skipped > 0 && len(files) > 0:
+			return nil, fmt.Errorf("find the owners of the broken files: %s: %w", pkg.CPV.String(), vdb.ErrMalformed)
 		}
 	}
 
