@@ -146,6 +146,11 @@ func (s *Scanner) searchLinks(ctx context.Context, run *scan, dir string) error 
 	}
 
 	for _, entry := range entries {
+		err = ctx.Err()
+		if err != nil {
+			return fmt.Errorf("scan %s: %w", dir, err)
+		}
+
 		name := path.Join(dir, entry.Name())
 		run.summary.Visited++
 

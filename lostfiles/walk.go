@@ -52,7 +52,18 @@ func (s *Scanner) Scan(ctx context.Context, paths []string, sink Sink) (Summary,
 		paths = DefaultPaths()
 	}
 
-	run := &scan{sink: sink, summary: &summary, open: s.open, merges: merges, reportPruned: s.cfg.ReportPruned}
+	run := &scan{
+		sink: func(event Event) error {
+			sinkErr := sink(event)
+			if sinkErr != nil {
+				return sinkErr
+			}
+
+			// Even the last event of the last directory can cancel the scan.
+			return ctx.Err()
+		},
+		summary: &summary, open: s.open, merges: merges, reportPruned: s.cfg.ReportPruned,
+	}
 	s.scanned, s.top = s.roots(paths), top
 
 	err = s.failUnreachable(run, paths)
@@ -307,6 +318,11 @@ func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rul
 // visit decides about one directory entry. Mount points are checked before anything touches the entry: an
 // automount point mounts on access and a dead network mount blocks.
 func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.DirEntry, cursor rules.Cursor) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("scan %s: %w", name, err)
+	}
+
 	run.summary.Visited++
 
 	if fsType, mounted := s.mounts[name]; mounted && !s.enters(fsType) {
@@ -334,7 +350,7 @@ func (s *Scanner) visit(ctx context.Context, run *scan, name string, entry fs.Di
 	case !isDir:
 		// A link that a package records, or that tmpfiles.d or a service vouches for, is still reported broken.
 		if entry.Type()&fs.ModeSymlink != 0 {
-			_, err := s.reportBroken(run, name, entry)
+			_, err = s.reportBroken(run, name, entry)
 
 			return err
 		}

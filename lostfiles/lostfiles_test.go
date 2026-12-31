@@ -589,6 +589,44 @@ func TestScanNoticesADatabaseChange(t *testing.T) {
 	}
 }
 
+func TestScanCanceledBetweenEntries(t *testing.T) {
+	t.Parallel()
+
+	tree, cfg := linksFixture(t)
+	for _, name := range []string{"one", "two"} {
+		vdbtest.File(t, tree.root.Dir(), "/etc/flat/"+name, "")
+		vdbtest.Link(t, tree.root.Dir(), "/etc/systemd/system/flat/"+name, "missing")
+	}
+
+	vdbtest.File(t, tree.root.Dir(), "/etc/single/one", "")
+
+	scanner, err := lostfiles.New(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dir := range []string{"/etc/flat", "/etc/systemd/system/flat", "/etc/single"} {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var paths []string
+
+		summary, err := scanner.Scan(ctx, []string{dir}, func(event lostfiles.Event) error {
+			paths = append(paths, event.Path)
+
+			cancel()
+
+			return nil
+		})
+
+		cancel()
+
+		if !errors.Is(err, context.Canceled) || !slices.Equal(paths, []string{dir + "/one"}) ||
+			!slices.Equal(summary.Incomplete, []string{"interrupted"}) {
+			t.Errorf("Scan(%s) paths %v, incomplete %v, error %v", dir, paths, summary.Incomplete, err)
+		}
+	}
+}
+
 func TestScanStops(t *testing.T) {
 	t.Parallel()
 
