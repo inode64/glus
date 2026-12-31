@@ -62,16 +62,23 @@ type flagReport struct {
 	Enabled bool   `json:"enabled"`
 }
 
-func (o *output) list(packages []vdb.Package, asJSON bool) {
+func (o *output) listJSON[P interface{ Neutral() pkgdb.Package }](packages []P) {
 	reports := make([]packageReport, 0, len(packages))
+	for _, pkg := range packages {
+		reports = append(reports, reportPackage(pkg.Neutral()))
+	}
+
+	o.json(map[string][]packageReport{"packages": reports})
+}
+
+func (o *output) list(packages []vdb.Package, asJSON bool) {
+	if asJSON {
+		o.listJSON(packages)
+
+		return
+	}
 
 	for _, pkg := range packages {
-		if asJSON {
-			reports = append(reports, reportPackage(pkg.Neutral()))
-
-			continue
-		}
-
 		line := pkg.CPV.String()
 		if slot := pkg.Slot.String(); slot != "" {
 			line += ":" + slot
@@ -82,10 +89,6 @@ func (o *output) list(packages []vdb.Package, asJSON bool) {
 		}
 
 		o.line(line)
-	}
-
-	if asJSON {
-		o.json(map[string][]packageReport{"packages": reports})
 	}
 }
 

@@ -83,25 +83,19 @@ func (o *output) sizeDpkg(root *fsroot.Root, source pkgdb.Source, pkg dpkg.Packa
 // listDpkg writes a line for each package, as apt names it, with its state when dpkg left it unfinished or removed
 // it but for its configuration files.
 func (o *output) listDpkg(packages []dpkg.Package, asJSON bool) {
-	reports := make([]packageReport, 0, len(packages))
+	if asJSON {
+		o.listJSON(packages)
+
+		return
+	}
 
 	for _, pkg := range packages {
-		if asJSON {
-			reports = append(reports, reportPackage(pkg.Neutral()))
-
-			continue
-		}
-
 		line := pkg.ID()
 		if pkg.State != dpkg.Installed {
 			line += " (" + pkg.State + ")"
 		}
 
 		o.line(line)
-	}
-
-	if asJSON {
-		o.json(map[string][]packageReport{"packages": reports})
 	}
 }
 
