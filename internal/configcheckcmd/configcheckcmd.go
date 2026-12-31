@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fstab"
@@ -213,6 +213,14 @@ func review(ctx context.Context, opts options) (config.Review, int, error) {
 			KeepRedundant: opts.keepRedundant,
 		})
 		found.Findings = append(found.Findings, fixFindings(fixes)...)
+
+		for _, item := range fixes {
+			for _, ebuild := range item.Unread {
+				if !slices.Contains(found.Problems, ebuild) {
+					found.Problems = append(found.Problems, ebuild)
+				}
+			}
+		}
 	}
 
 	if err != nil {
@@ -330,7 +338,7 @@ func firstChange(before, after string) (int, string) {
 
 // configReadonly reads the config_readonly patterns of glus.yml from root.
 func configReadonly(root *fsroot.Root) ([]string, error) {
-	return updatecmd.ConfigReadonly(root.Host(distro.Detect(root).ConfigDir()))
+	return updatecmd.ConfigReadonly(root)
 }
 
 func toFindings(items []config.Finding) []finding {

@@ -2,14 +2,17 @@ package configcheckcmd
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/tui"
 	"github.com/inode64/glus/internal/tui/tuitest"
+	"github.com/inode64/glus/portage/config"
 	"github.com/inode64/glus/portage/portagetest"
 )
 
@@ -320,5 +323,43 @@ func TestInteractiveWithoutATerminalWritesTheFindings(t *testing.T) {
 	status := execute(t.Context(), opts, &stdout, &stderr)
 	if status != cli.ExitFound || stdout.String() != foundLine+"\n" {
 		t.Fatalf("status %d, stdout %q", status, stdout.String())
+	}
+}
+
+func TestInteractiveCheckAgainMarksIncompleteOnFailure(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	list := screenOf(t, tree)
+	list.recheck = func() (config.Review, int, error) {
+		return config.Review{Findings: nil, Problems: nil, Lines: 0}, cli.ExitUsage, fs.ErrInvalid
+	}
+
+	list.checkAgain("saved " + accepted)
+
+	if !list.incomplete || !slices.Contains(list.review.Problems, fs.ErrInvalid.Error()) {
+		t.Fatalf("after failed recheck: incomplete=%v, problems=%v; want true with error",
+			list.incomplete, list.review.Problems)
+	}
+}
+
+func TestDeleteStaleFlagFindingReviewsAgain(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: defaultSSL})
+	tree.File(useFile, "app-misc/baz ssl\n")
+
+	list := screenOf(t, tree)
+	list.cursor = slices.IndexFunc(list.review.Findings, func(found config.Finding) bool {
+		return found.Entry == "app-misc/baz ssl"
+	})
+
+	// External edit removes the line before the user presses d.
+	tree.File(useFile, "")
+	press(t, list, "d")
+
+	if !strings.Contains(list.status, "changed since the review") {
+		t.Fatalf("stale flagFinding status = %q; want re-review notice", list.status)
 	}
 }

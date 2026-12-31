@@ -2,6 +2,8 @@ package querycmd
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -18,7 +20,12 @@ const kib = 1 << 10
 func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) {
 	database, err := dpkg.Open(root)
 	if err != nil {
-		o.problem(err.Error(), cli.ExitUsage)
+		status := cli.ExitIncomplete
+		if errors.Is(err, dpkg.ErrNoDatabase) {
+			status = cli.ExitUsage
+		}
+
+		o.problem(err.Error(), status)
 
 		return
 	}
@@ -58,11 +65,14 @@ func (o *output) runDpkg(ctx context.Context, root *fsroot.Root, opts *options) 
 	case sizeQuestion:
 		kinds := objects()
 
-		o.writeSizes(o.measureAll(ctx, chosen, func(pkg dpkg.Package) (packageSize, bool) {
+		report, ok := o.measureAll(ctx, chosen, func(pkg dpkg.Package) (packageSize, bool) {
 			return o.sizeDpkg(root, source, pkg, kinds)
-		}), opts.asJSON)
+		})
+		if ok {
+			o.writeSizes(report, opts.asJSON)
+		}
 	case dependsQuestion:
-		o.dependsDpkg(records, chosen, opts, unmatched)
+		o.dependsDpkg(ctx, records, chosen, opts, unmatched)
 	default:
 		o.files(ctx, source, pkgdb.Neutral(chosen), opts)
 	}
@@ -78,7 +88,7 @@ func (o *output) sizeDpkg(
 	// A removed package takes only the configuration files that it left, not its Installed-Size.
 	size := pkg.InstalledSize * kib
 	if pkg.State == dpkg.ConfigFiles {
-		size = onDisk(root, entries)
+		size = o.onDisk(root, entries)
 	}
 
 	return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: size, Files: len(entries)}, read
@@ -106,7 +116,7 @@ func (o *output) listDpkg(packages []dpkg.Package, asJSON bool) {
 // dependsDpkg tells the installed packages whose Depends or Pre-Depends name the packages of targets, whatever
 // their architecture; not those that depend on a virtual package that a target provides. Of the names of opts,
 // those at unmatched choose no package, which was told.
-func (o *output) dependsDpkg(records, targets []dpkg.Package, opts *options, unmatched []int) {
+func (o *output) dependsDpkg(ctx context.Context, records, targets []dpkg.Package, opts *options, unmatched []int) {
 	ids := map[string][]string{}
 	for _, target := range targets {
 		ids[target.Name] = append(ids[target.Name], target.ID())
@@ -116,6 +126,13 @@ func (o *output) dependsDpkg(records, targets []dpkg.Package, opts *options, unm
 	report := dependsReport{Dependents: make([]dependentReport, 0)}
 
 	for _, pkg := range records {
+		err := ctx.Err()
+		if err != nil {
+			o.problem(fmt.Errorf("read dependencies: %w", err).Error(), cli.ExitIncomplete)
+
+			return
+		}
+
 		if !pkg.Present() || pkg.State == dpkg.ConfigFiles {
 			continue
 		}

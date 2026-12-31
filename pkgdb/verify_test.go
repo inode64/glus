@@ -100,3 +100,54 @@ func TestTypeOfNamesTheEntryOfEachKindOfFile(t *testing.T) {
 		}
 	}
 }
+
+type failingContentsSource struct {
+	base   source
+	called bool
+}
+
+func (s *failingContentsSource) Root() *fsroot.Root { return s.base.Root() }
+
+func (s *failingContentsSource) Packages(ctx context.Context) ([]pkgdb.Package, error) {
+	return s.base.Packages(ctx)
+}
+
+func (s *failingContentsSource) Contents(pkg pkgdb.Package, visit func(pkgdb.Entry) error) (int, error) {
+	s.called = true
+
+	return s.base.Contents(pkg, visit)
+}
+
+func (s *failingContentsSource) Fingerprint() (string, error) { return s.base.Fingerprint() }
+
+func (s *failingContentsSource) Busy(ctx context.Context) ([]string, error) { return s.base.Busy(ctx) }
+
+func TestVerifyStopsBeforeReadingContentsWhenCanceled(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/usr/bin/tool", "data\n")
+
+	src := &failingContentsSource{
+		base: source{root: vdbtest.Root(t, dir), entries: []pkgdb.Entry{
+			{Path: "/usr/bin/tool", Target: "", MD5: "", MTime: 0, Type: pkgdb.Obj},
+		}},
+		called: false,
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	packages, err := src.Packages(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	verified, err := pkgdb.NewVerifier(src).Verify(ctx, packages[0], pkgdb.VerifyOptions{
+		Skip: nil, NoChecksum: false, NoMTime: true,
+	})
+	if err == nil || src.called || verified.Unrecorded != 0 || verified.Skipped != 0 || verified.Checked != 0 {
+		t.Fatalf("Verify(canceled) = %+v, %v, called=%v; want canceled without reading Contents",
+			verified, err, src.called)
+	}
+}

@@ -354,8 +354,9 @@ func (f *fixer) makeConf(ctx context.Context, file string) FileFix {
 	f.baseline = map[int]string{}
 	fix.Notes = conf.notes
 
-	if note := f.judgeMakeConf(ctx, conf); note != "" {
+	if note, unread := f.judgeMakeConf(ctx, conf); note != "" {
 		fix.Notes = append(fix.Notes, note)
+		fix.Unread = append(fix.Unread, unread...)
 	}
 
 	after := conf.render()
@@ -395,7 +396,7 @@ func (f *fixer) makeConfAgain(ctx context.Context, fix *FileFix, fixedConf *fixe
 	fixedConf.judged = f.changes
 
 	// What it leaves unjudged, the first fix told.
-	_ = f.judgeMakeConf(ctx, conf)
+	_, _ = f.judgeMakeConf(ctx, conf)
 	if len(conf.doc.findings) == found {
 		return false
 	}
@@ -422,19 +423,19 @@ func (f *fixer) makeConfAgain(ctx context.Context, fix *FileFix, fixedConf *fixe
 // of every version that declares them as it is: one at a time, as in package.use. It leaves the flags that an
 // ebuild without metadata may declare, those that its code or that of its eclasses names, and all of them when it
 // cannot read that code; it tells which, and why.
-func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
+func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) (string, []string) {
 	if len(conf.lists) == 0 {
-		return ""
+		return "", nil
 	}
 
 	unread, err := f.universe(ctx)
 
 	switch {
 	case err != nil:
-		return "its flags are not judged: " + err.Error()
+		return "its flags are not judged: " + err.Error(), []string{err.Error()}
 	case f.ebuilds.opaque:
 		return "its flags are not judged, as glus cannot read the USE flags of every ebuild: " +
-			shortList(unread, "; ")
+			shortList(unread, "; "), unread
 	}
 
 	conf.unjudged = nil
@@ -448,11 +449,11 @@ func (f *fixer) judgeMakeConf(ctx context.Context, conf *makeConfFile) string {
 	}
 
 	if len(conf.unjudged) == 0 {
-		return ""
+		return "", nil
 	}
 
 	return fmt.Sprintf("the flags %s are not judged, as the code of %d ebuilds whose USE flags glus cannot read "+
-		"names them: %s", shortList(conf.unjudged, ", "), len(unread), shortList(unread, "; "))
+		"names them: %s", shortList(conf.unjudged, ", "), len(unread), shortList(unread, "; ")), nil
 }
 
 // dropFlag takes away the word at position of list if no ebuild declares its flag, or it changes no USE.
@@ -612,17 +613,8 @@ func (e *Ebuilds) read(ctx context.Context, repos *repo.Set) error {
 
 	for index, name := range packages {
 		e.versions[name], e.unread[name] = found[index], errorTexts(errs[index])
-
-		e.errs = append(e.errs, e.unread[name]...)
-
-		for _, unread := range errs[index] {
-			// Of what is not an ebuild without metadata, there is no code to read.
-			if ebuild, is := errors.AsType[*repo.EbuildError](unread); is {
-				ebuilds = append(ebuilds, ebuild)
-			} else {
-				e.opaque = true
-			}
-		}
+		e.errs = appendUnique(e.errs, e.unread[name])
+		ebuilds = e.classifyUnread(ebuilds, errs[index])
 	}
 
 	// An absent repository is an error of every package.
@@ -679,4 +671,27 @@ func namesFlag(code, flag string) bool {
 // flagChar tells whether char may be part of the name of a USE flag; the signs "+" and "-" only inside one.
 func flagChar(char byte, signs bool) bool {
 	return isAlnum(char) || char == '_' || char == '@' || signs && (char == '+' || char == '-')
+}
+
+func appendUnique(dst, src []string) []string {
+	for _, text := range src {
+		if !slices.Contains(dst, text) {
+			dst = append(dst, text)
+		}
+	}
+
+	return dst
+}
+
+func (e *Ebuilds) classifyUnread(ebuilds []*repo.EbuildError, errs []error) []*repo.EbuildError {
+	for _, unread := range errs {
+		// Of what is not an ebuild without metadata, there is no code to read.
+		if ebuild, is := errors.AsType[*repo.EbuildError](unread); is {
+			ebuilds = append(ebuilds, ebuild)
+		} else {
+			e.opaque = true
+		}
+	}
+
+	return ebuilds
 }

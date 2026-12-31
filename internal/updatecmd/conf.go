@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/internal/yamlconf"
 	"github.com/inode64/glus/portage/config"
@@ -100,22 +101,22 @@ func HealthchecksURL(dir, command string, env []string, warn func(string)) (stri
 	return vars[healthchecksVariable(command)], nil
 }
 
-// WorldKeep are the regular expressions of world_keep in glus.yml in dir, or else glus.conf: the entries of world
+// WorldKeep are the regular expressions of world_keep in glus.yml of root, or else glus.conf: the entries of world
 // that glus world --redundant keeps. Reading a file that is not valid fails, as it fails the runs.
-func WorldKeep(dir string) ([]string, error) {
-	return listSetting(dir, "world_keep")
+func WorldKeep(root *fsroot.Root) ([]string, error) {
+	return listSetting(root, "world_keep")
 }
 
-// ConfigReadonly are the shell patterns of config_readonly in glus.yml in dir, or else glus.conf: the package files
+// ConfigReadonly are the shell patterns of config_readonly in glus.yml of root, or else glus.conf: the package files
 // that glus config-check shows but does not change, such as those that a configuration manager writes.
-func ConfigReadonly(dir string) ([]string, error) {
-	return listSetting(dir, "config_readonly")
+func ConfigReadonly(root *fsroot.Root) ([]string, error) {
+	return listSetting(root, "config_readonly")
 }
 
-// listSetting are the values of the list key of glus.yml in dir, or else glus.conf. Reading a file that is not
+// listSetting are the values of the list key of glus.yml of root, or else glus.conf. Reading a file that is not
 // valid fails, as it fails the runs.
-func listSetting(dir, key string) ([]string, error) {
-	conf, _, err := loadConf(dir, map[string]string{}, func(string) {})
+func listSetting(root *fsroot.Root, key string) ([]string, error) {
+	conf, _, err := loadConfIn(root, distro.Detect(root).ConfigDir(), map[string]string{}, func(string) {})
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +133,11 @@ type Paths struct {
 	LockFile string
 }
 
-// RunPaths are the Paths that glus.yml in dir, or else glus.conf, sets, with the default log directory when it sets
+// RunPaths are the Paths that glus.yml of root, or else glus.conf, sets, with the default log directory when it sets
 // none. The environment is left out: it is that of the caller, not that of the runs. Reading a file that is not valid
 // fails, as it fails the runs.
-func RunPaths(dir string) (Paths, error) {
-	conf, _, err := loadConf(dir, map[string]string{}, func(string) {})
+func RunPaths(root *fsroot.Root) (Paths, error) {
+	conf, _, err := loadConfIn(root, distro.Detect(root).ConfigDir(), map[string]string{}, func(string) {})
 	if err != nil {
 		return Paths{}, err
 	}
@@ -162,15 +163,27 @@ func commandConf(command string, vars map[string]string, stderr io.Writer, sys *
 // loadConf reads the settings of the runs from dir: glus.yml, or else glus.conf, with a warning. It returns the
 // variables that they set and the file that sets them: glus.yml when there is no file.
 func loadConf(dir string, vars map[string]string, warn func(string)) (map[string]string, string, error) {
-	name := filepath.Join(dir, confFile)
-	legacy := filepath.Join(dir, legacyConfFile)
+	root, err := fsroot.New("/")
+	if err != nil {
+		return nil, filepath.Join(dir, confFile), err
+	}
 
-	named, err := inPlace(name)
+	return loadConfIn(root, dir, vars, warn)
+}
+
+// loadConfIn reads the settings from dir within root so links stay inside root.
+func loadConfIn(
+	root *fsroot.Root, dir string, vars map[string]string, warn func(string),
+) (map[string]string, string, error) {
+	name := path.Join(dir, confFile)
+	legacy := path.Join(dir, legacyConfFile)
+
+	named, err := inPlace(root, name)
 	if err != nil {
 		return nil, name, err
 	}
 
-	old, err := inPlace(legacy)
+	old, err := inPlace(root, legacy)
 	if err != nil {
 		return nil, legacy, err
 	}
@@ -181,13 +194,13 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 			warn(legacy + " is not read: " + name + " holds the settings")
 		}
 
-		values, err := readYAMLConf(name, vars)
+		values, err := readYAMLConf(root, name, vars)
 
 		return values, name, err
 	case old:
 		warn(legacy + " is deprecated: write its settings in " + name)
 
-		values, err := readConf(legacy, vars)
+		values, err := readConf(root, legacy, vars)
 
 		return values, legacy, err
 	default:
@@ -197,8 +210,8 @@ func loadConf(dir string, vars map[string]string, warn func(string)) (map[string
 
 // inPlace tells whether the directory of the settings holds the file name. A link whose target is gone counts: reading
 // it fails, where the defaults would take its place without a word.
-func inPlace(name string) (bool, error) {
-	_, err := os.Lstat(name)
+func inPlace(root *fsroot.Root, name string) (bool, error) {
+	_, err := root.Lstat(name)
 	if fsroot.Absent(err) {
 		return false, nil
 	}
@@ -264,8 +277,8 @@ func configuredEnvironment(env []string, conf map[string]string) []string {
 // readYAMLConf reads glus.yml into the variables that its keys set. A key without a value sets nothing, so that the
 // environment or the default applies; the environment section sets the variables it names, expanded as glus.conf
 // expanded them. It reports every problem.
-func readYAMLConf(name string, vars map[string]string) (map[string]string, error) {
-	content, err := os.ReadFile(name) //nolint:gosec // The settings of glus, which root writes.
+func readYAMLConf(root *fsroot.Root, name string, vars map[string]string) (map[string]string, error) {
+	content, err := root.ReadFile(name)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}
@@ -445,14 +458,9 @@ func shellName(name string) bool {
 }
 
 // readConf reads glus.conf without running it: assignments, "export" and "source".
-func readConf(name string, vars map[string]string) (map[string]string, error) {
+func readConf(root *fsroot.Root, name string, vars map[string]string) (map[string]string, error) {
 	// ReadVars takes a file that is not there, as the target of a link, for one that sets nothing.
-	_, err := os.Stat(name)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
-	}
-
-	root, err := fsroot.New("/")
+	_, err := root.Stat(name)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
 	}

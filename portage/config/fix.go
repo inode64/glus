@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/conffile"
 )
@@ -164,9 +165,11 @@ func (c *Config) Unread() []string {
 			continue
 		}
 
-		// Files tells nothing of a path that it cannot follow.
+		// Files leaves out a missing target, such as a broken link; other errors come from Files below.
 		_, err = c.root.Stat(name)
-		tell(err)
+		if fsroot.Absent(err) {
+			tell(err)
+		}
 
 		for file, fileErr := range conffile.Files(c.root, name) {
 			if fileErr == nil {

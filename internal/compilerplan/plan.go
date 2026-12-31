@@ -132,7 +132,7 @@ func Build(ctx context.Context, root *fsroot.Root, opts Options) (*Plan, error) 
 
 	plan := &Plan{
 		Records: make([]Record, 0, len(packages)), Problems: slices.Clone(checker.Problems),
-		Warnings: slices.Concat(checker.Config().Warnings, checker.Warnings), Excludes: excludes,
+		Warnings: slices.Clone(checker.Config().Warnings), Excludes: excludes,
 	}
 
 	for _, pkg := range packages {

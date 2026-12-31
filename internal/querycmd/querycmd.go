@@ -258,7 +258,12 @@ func (o *output) run(ctx context.Context, opts *options) {
 
 	database, err := vdb.Open(root)
 	if err != nil {
-		o.problem(err.Error(), cli.ExitUsage)
+		status := cli.ExitIncomplete
+		if errors.Is(err, vdb.ErrNoDatabase) {
+			status = cli.ExitUsage
+		}
+
+		o.problem(err.Error(), status)
 
 		return
 	}
@@ -293,7 +298,7 @@ func (o *output) run(ctx context.Context, opts *options) {
 	case dependsQuestion:
 		o.depends(ctx, database, installed, chosen, opts, unmatched)
 	case usesQuestion:
-		o.uses(database, chosen, opts.asJSON)
+		o.uses(ctx, database, chosen, opts.asJSON)
 	default:
 		o.files(ctx, database.Source(), pkgdb.Neutral(chosen), opts)
 	}

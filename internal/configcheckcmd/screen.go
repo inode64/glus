@@ -257,8 +257,8 @@ func (s *screen) deleteLine() {
 	lines := strings.SplitAfter(string(content), "\n")
 
 	index := found.Line - 1
-	if index >= len(lines) || !sameEntry(lines[index], found.Entry) {
-		if flagFinding(found) {
+	if index < 0 || index >= len(lines) || !sameEntry(lines[index], found.Entry) {
+		if index >= 0 && index < len(lines) && flagFinding(found) && lineHoldsFlag(lines[index], found.Entry) {
 			s.status = "not deleted: glus config-check --fix takes away this flag of the line alone"
 		} else {
 			s.checkAgain(where + " changed since the review: reviewed again")
@@ -281,6 +281,24 @@ func (s *screen) deleteLine() {
 // sameEntry tells whether line holds entry, the line of a finding without its comment, word for word.
 func sameEntry(line, entry string) bool {
 	return config.WithoutComment(line) == strings.Join(strings.Fields(entry), " ")
+}
+
+// lineHoldsFlag reports whether line still contains the flag named by entry (along with other tokens).
+func lineHoldsFlag(line, entry string) bool {
+	head, tail, ok := strings.Cut(strings.Join(strings.Fields(entry), " "), " ")
+	if !ok {
+		return false
+	}
+
+	cleaned := config.WithoutComment(line)
+	if cleaned == "" {
+		return false
+	}
+
+	lineWords := strings.Fields(strings.NewReplacer(`"`, " ", "'", " ", "=", " ").Replace(cleaned))
+	flagWords := strings.Fields(tail)
+
+	return slices.Contains(lineWords, head) && slices.Contains(lineWords, flagWords[len(flagWords)-1])
 }
 
 // readFile reads a file of /etc/portage to change it, with what its replacement keeps: its mode, owner and group,
@@ -326,15 +344,24 @@ func (s *screen) checkAgain(done string) {
 	switch {
 	case err != nil && status == cli.ExitUsage:
 		s.status = done + "; not reviewed again: " + err.Error()
+		s.incomplete = true
+
+		if !slices.Contains(s.review.Problems, err.Error()) {
+			s.review.Problems = append(s.review.Problems, err.Error())
+		}
 
 		return
 	case err != nil:
 		s.status = done + "; incomplete: " + err.Error()
+
+		if !slices.Contains(found.Problems, err.Error()) {
+			found.Problems = append(found.Problems, err.Error())
+		}
 	default:
 		s.status = done
 	}
 
-	s.review, s.incomplete = found, status == cli.ExitIncomplete
+	s.review, s.incomplete = found, status == cli.ExitIncomplete || err != nil
 	s.cursor = max(min(s.cursor, len(found.Findings)-1), 0)
 }
 

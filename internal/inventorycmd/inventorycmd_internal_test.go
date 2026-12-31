@@ -210,3 +210,41 @@ func TestInventoryOnDebian(t *testing.T) {
 		t.Errorf("inventory --json lacks %s:\n%s", want, stdout)
 	}
 }
+
+func TestInventoryHandlesChainedProfileDirectoryAndEmptySlotRepo(t *testing.T) {
+	t.Parallel()
+
+	tree := newSystem(t)
+	// Replace make.profile with a chained symlink pointing to the profile under /profiles/.
+	linkPath := filepath.Join(tree.Dir, "etc", "portage", "make.profile")
+
+	err := os.Remove(linkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vdbtest.Link(t, tree.Dir, "/etc/portage/active-profile",
+		"../../var/db/repos/gentoo/profiles/"+portagetest.Profile)
+	vdbtest.Link(t, tree.Dir, "/etc/portage/make.profile", "active-profile")
+
+	// Package with empty SLOT and empty repository.
+	vdbtest.Install(t, tree.Dir, "app-misc/bare-1", "")
+
+	err = os.Remove(filepath.Join(tree.Dir, "var", "db", "pkg", "app-misc", "bare-1", "repository"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, stdout, stderr := runInventory(t, tree.Dir, false)
+	if status != cli.ExitOK || stderr != "" {
+		t.Fatalf("inventory = %d, stderr %q", status, stderr)
+	}
+
+	if !strings.Contains(stdout, "Profile: "+portagetest.Profile+"\n") {
+		t.Errorf("chained profile not resolved:\n%s", stdout)
+	}
+
+	if !strings.Contains(stdout, "  app-misc/bare-1\n") || strings.Contains(stdout, "app-misc/bare-1:") {
+		t.Errorf("empty slot/repo malformed:\n%s", stdout)
+	}
+}

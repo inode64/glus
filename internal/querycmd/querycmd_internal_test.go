@@ -2,6 +2,7 @@ package querycmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -431,4 +432,54 @@ func TestSizeTellsTheLargestPackagesFirst(t *testing.T) {
 		report.Packages[0].Files != 1 || report.Size != 2048 {
 		t.Fatalf("query size --json = %d, %+v, %v, stderr %q", status, report, err, stderr)
 	}
+}
+
+func TestQueryReportsUnreadableSizeFileUnreadableDBAndCancelJSON(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unreadable file on disk in size", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		vdbtest.Install(t, dir, "app-misc/foo-1", "0", "obj /etc/loop/file 0 1")
+		vdbtest.Link(t, dir, "/etc/loop", "/etc/loop")
+
+		status, _, stderr := query(t, "size", rootFlag, dir, "app-misc/foo")
+		if status != cli.ExitIncomplete || !strings.Contains(stderr, "/etc/loop/file") {
+			t.Fatalf("query size unreadable = %d, stderr %q; want %d", status, stderr, cli.ExitIncomplete)
+		}
+	})
+
+	t.Run("unreadable vdb exits incomplete", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		vdbtest.Link(t, dir, "/var/db/pkg", "/var/db/pkg")
+
+		status, _, stderr := query(t, "list", rootFlag, dir)
+		if status != cli.ExitIncomplete {
+			t.Fatalf("query list unreadable vdb = %d, stderr %q; want %d", status, stderr, cli.ExitIncomplete)
+		}
+	})
+
+	t.Run("canceled json omits truncated output", func(t *testing.T) {
+		t.Parallel()
+
+		dir := system(t)
+
+		for _, sub := range []string{"files", "size", "uses"} {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			var stdout, stderr bytes.Buffer
+
+			args := []string{sub, jsonFlag, rootFlag, dir, bash}
+			status := Run(ctx, args, &stdout, &stderr)
+
+			if status != cli.ExitIncomplete || stdout.Len() != 0 {
+				t.Errorf("canceled %q = %d, stdout %q, stderr %q; want %d and empty stdout",
+					sub, status, stdout.String(), stderr.String(), cli.ExitIncomplete)
+			}
+		}
+	})
 }

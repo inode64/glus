@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	useFile  = "/etc/portage/package.use"
-	makeConf = "/etc/portage/make.conf"
+	useFile    = "/etc/portage/package.use"
+	makeConf   = "/etc/portage/make.conf"
+	defaultSSL = "+ssl"
 	// unfixed is a package.use whose lines of bar join in one, with ssl once and without gone, which no version of
 	// bar declares.
 	unfixed = "app-misc/bar ssl gone\napp-misc/bar ssl\n"
@@ -180,7 +181,7 @@ func assertSecondStays(t *testing.T, tree *portagetest.Tree, comment, reason str
 
 	shared := sharedUse + "/use"
 
-	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: "+ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: defaultSSL})
 	tree.File(shared, comment+"app-misc/baz -ssl\n")
 	tree.File(local, "app-misc/baz ssl\n")
 
@@ -308,7 +309,7 @@ func TestDeleteLeavesALineOfMoreFlags(t *testing.T) {
 	tree := system(t)
 	tree.File(accepted, left)
 	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
-	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: "+ssl"})
+	tree.Ebuild(portagetest.Main, "app-misc/baz-1", map[string]string{keywords: stable, iuse: defaultSSL})
 	tree.Ebuild(portagetest.Main, "app-misc/qux-1", map[string]string{keywords: stable, iuse: "+opus x264"})
 	tree.File(useFile, "app-misc/baz ssl\n"+more)
 	tree.File(makeConf, list)
@@ -553,5 +554,95 @@ func TestFixKeepsWhatAnUnreadFileMayUndo(t *testing.T) {
 					read(t, tree, makeConf), stdout)
 			}
 		}
+	}
+}
+
+func TestConfigReadonlyProtectsSymlinkedFileGlobAndStaysInsideRoot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("symlinked file", func(t *testing.T) {
+		t.Parallel()
+
+		tree := system(t)
+		tree.File("/etc/portage/package.keywords", "app-misc/foo ~amd64\napp-misc/foo ~amd64\n")
+
+		err := os.Remove(filepath.Join(tree.Dir, accepted))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.Dir, accepted, "package.keywords")
+		tree.File("/etc/portage/glus.yml", "config_readonly:\n  - "+accepted+"\n")
+
+		status, _, stderr := run(t, rootFlag, tree.Dir, fixArg)
+		if status != cli.ExitOK || !strings.Contains(stderr, "matches config_readonly") {
+			t.Fatalf("symlinked file fix = %d, stderr %q; want kept", status, stderr)
+		}
+	})
+
+	t.Run("glob under symlinked directory", func(t *testing.T) {
+		t.Parallel()
+
+		tree := system(t)
+
+		err := os.Remove(filepath.Join(tree.Dir, accepted))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		tree.File("/etc/portage/package.keywords/10_shared/foo", "app-misc/foo ~amd64\napp-misc/foo ~amd64\n")
+		vdbtest.Link(t, tree.Dir, accepted, "package.keywords")
+		tree.File("/etc/portage/glus.yml", "config_readonly:\n  - "+accepted+"/[0-8]*/*\n")
+
+		status, _, stderr := run(t, rootFlag, tree.Dir, fixArg)
+		if status != cli.ExitOK || !strings.Contains(stderr, "matches config_readonly") {
+			t.Fatalf("glob under symlinked dir fix = %d, stderr %q; want kept", status, stderr)
+		}
+	})
+
+	t.Run("glus.yml absolute symlink stays inside root", func(t *testing.T) {
+		t.Parallel()
+
+		tree := system(t)
+		tree.File(useFile, unfixed)
+		tree.File("/etc/portage/shared.yml", "config_readonly:\n  - "+useFile+"\n")
+		vdbtest.Link(t, tree.Dir, "/etc/portage/glus.yml", "/etc/portage/shared.yml")
+
+		status, _, stderr := run(t, rootFlag, tree.Dir, fixArg)
+		if status != cli.ExitOK || !strings.Contains(stderr, "matches config_readonly") {
+			t.Fatalf("root-relative glus.yml link = %d, stderr %q; want kept", status, stderr)
+		}
+	})
+}
+
+func TestReviewReportsUnreadEbuildsFromFix(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(portagetest.MainLocation+"/profiles/categories", "app-misc\n")
+	tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywords: stable, iuse: "ssl"})
+	tree.File("/etc/portage/repos.conf/overlay.conf", "[missing]\nlocation = /var/db/repos/missing\n")
+	tree.File(makeConf, "USE=\"ssl\"\n")
+
+	for _, args := range [][]string{{rootFlag, tree.Dir}, {rootFlag, tree.Dir, diffArg}} {
+		status, _, stderr := run(t, args...)
+		if status != cli.ExitIncomplete || !strings.Contains(stderr, "/var/db/repos/missing") {
+			t.Fatalf("%q with absent repo and make.conf = %d, stderr %q; want %d",
+				args, status, stderr, cli.ExitIncomplete)
+		}
+	}
+}
+
+func TestSkipperDoesNotRepeatFilename(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	vdbtest.Link(t, tree.Dir, "/etc/portage/loop", "/etc/portage/loop")
+
+	const target = "/etc/portage/loop/file"
+
+	reason, skip := skipper(tree.Root(), nil, false)(target)
+	if !skip || strings.HasPrefix(reason, target+":") {
+		t.Fatalf("skipper(%s) = %q, %v; want skipped without duplicate filename prefix", target, reason, skip)
 	}
 }

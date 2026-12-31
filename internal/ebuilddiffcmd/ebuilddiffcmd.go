@@ -245,9 +245,9 @@ func compare(ctx context.Context, opts options, stderr io.Writer) (report, int) 
 		return out, cli.Fail(stderr, command, err, cli.ExitUsage)
 	}
 
-	packages, err := installed(ctx, root, opts)
+	packages, status, err := installed(ctx, root, opts)
 	if err != nil {
-		return out, cli.Fail(stderr, command, err, cli.ExitUsage)
+		return out, cli.Fail(stderr, command, err, status)
 	}
 
 	// Reading a shared repository can be slow. Keep the report in installed-package order.
@@ -271,19 +271,28 @@ func compare(ctx context.Context, opts options, stderr io.Writer) (report, int) 
 	return out, cli.CheckStatus(len(out.Problems) > 0, len(out.Changes) > 0)
 }
 
-// installed are the installed packages that opts selects.
-func installed(ctx context.Context, root *fsroot.Root, opts options) ([]vdb.Package, error) {
+// installed are the installed packages that opts selects, with the exit status on failure.
+func installed(ctx context.Context, root *fsroot.Root, opts options) ([]vdb.Package, int, error) {
 	database, err := vdb.Open(root)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, vdb.ErrNoDatabase) {
+			return nil, cli.ExitUsage, err
+		}
+
+		return nil, cli.ExitIncomplete, err
 	}
 
 	packages, err := database.Packages(ctx)
 	if err != nil {
-		return nil, err
+		return nil, cli.ExitIncomplete, err
 	}
 
-	return cli.Choose(packages, opts.deps, opts.names)
+	chosen, err := cli.Choose(packages, opts.deps, opts.names)
+	if err != nil {
+		return nil, cli.ExitUsage, err
+	}
+
+	return chosen, cli.ExitOK, nil
 }
 
 // compare compares the ebuild of pkg with that of the same version in its repository, and adds what changed.

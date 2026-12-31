@@ -31,13 +31,18 @@ type packageSize struct {
 func (o *output) sizes(ctx context.Context, root *fsroot.Root, database *vdb.DB, packages []vdb.Package, asJSON bool) {
 	kinds := objects()
 
-	o.writeSizes(o.measureAll(ctx, packages, func(pkg vdb.Package) (packageSize, bool) {
+	report, ok := o.measureAll(ctx, packages, func(pkg vdb.Package) (packageSize, bool) {
 		return o.packageSize(root, database, pkg, kinds)
-	}), asJSON)
+	})
+	if ok {
+		o.writeSizes(report, asJSON)
+	}
 }
 
 // measureAll measures each package with measure, and sorts them the largest first.
-func (o *output) measureAll[P any](ctx context.Context, packages []P, measure func(P) (packageSize, bool)) sizesReport {
+func (o *output) measureAll[P any](
+	ctx context.Context, packages []P, measure func(P) (packageSize, bool),
+) (sizesReport, bool) {
 	report := sizesReport{Packages: make([]packageSize, 0, len(packages)), Size: 0}
 
 	for _, pkg := range packages {
@@ -45,7 +50,7 @@ func (o *output) measureAll[P any](ctx context.Context, packages []P, measure fu
 		if err != nil {
 			o.problem(fmt.Errorf("measure the packages: %w", err).Error(), cli.ExitIncomplete)
 
-			break
+			return report, false
 		}
 
 		measured, ok := measure(pkg)
@@ -59,7 +64,7 @@ func (o *output) measureAll[P any](ctx context.Context, packages []P, measure fu
 		return cmp.Or(cmp.Compare(other.Size, one.Size), strings.Compare(one.Package, other.Package))
 	})
 
-	return report
+	return report, true
 }
 
 // writeSizes writes a line for each package of report, and their sum.
@@ -97,20 +102,24 @@ func (o *output) packageSize(
 	}
 
 	if !recorded {
-		size = onDisk(root, entries)
+		size = o.onDisk(root, entries)
 	}
 
 	return packageSize{packageReport: reportPackage(pkg.Neutral()), Size: size, Files: len(entries)}, true
 }
 
 // onDisk is the size of the files of entries that are there now.
-func onDisk(root *fsroot.Root, entries []pkgdb.Entry) int64 {
+func (o *output) onDisk(root *fsroot.Root, entries []pkgdb.Entry) int64 {
 	var size int64
 
 	for _, entry := range entries {
 		info, err := root.Lstat(entry.Path)
-		if err == nil {
+		switch {
+		case err == nil:
 			size += info.Size()
+		case fsroot.Absent(err):
+		default:
+			o.problem(err.Error(), cli.ExitIncomplete)
 		}
 	}
 

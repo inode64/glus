@@ -181,6 +181,10 @@ func TestWrapSplitsBetweenWords(t *testing.T) {
 	if got != "one two|three|four" {
 		t.Fatalf("wrap = %q", got)
 	}
+
+	if utf8Got := strings.Join(wrap("áááá éééé", 9), "|"); utf8Got != "áááá éééé" {
+		t.Fatalf("wrap UTF-8 = %q; want one line", utf8Got)
+	}
 }
 
 func TestTTellsHowLongEachUpgradeTakesToBuild(t *testing.T) {

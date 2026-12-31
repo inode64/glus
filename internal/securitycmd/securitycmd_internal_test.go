@@ -2,6 +2,7 @@ package securitycmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"path"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/inode64/glus/internal/fstab"
 	"github.com/inode64/glus/portage/glsa"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -222,4 +224,79 @@ func TestSecurityUsage(t *testing.T) {
 	if status != cli.ExitOK || !strings.HasPrefix(stdout, "usage: glus security ") {
 		t.Fatalf("security --help = %d, stdout %q", status, stdout)
 	}
+}
+
+func TestSecurityReportsUnreadableInjectedAndCanceledVDB(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unreadable glsa_injected", func(t *testing.T) {
+		t.Parallel()
+
+		tree := system(t)
+		vdbtest.Link(t, tree.Dir, injectedFile, injectedFile)
+
+		status, _, stderr := run(t, rootFlag, tree.Dir)
+		if status != cli.ExitIncomplete || !strings.Contains(stderr, injectedFile) {
+			t.Fatalf("unreadable injected = %d, stderr %q; want %d", status, stderr, cli.ExitIncomplete)
+		}
+	})
+
+	t.Run("canceled vdb scan exits incomplete", func(t *testing.T) {
+		t.Parallel()
+
+		tree := system(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		var stdout, stderr bytes.Buffer
+
+		status := Run(ctx, []string{rootFlag, tree.Dir, "--no-interactive"}, &stdout, &stderr)
+		if status != cli.ExitIncomplete {
+			t.Fatalf("canceled security = %d, stderr %q; want %d", status, stderr.String(), cli.ExitIncomplete)
+		}
+	})
+}
+
+func TestSecurityHandlesStaleMetadataAndAppliedAdvisories(t *testing.T) {
+	t.Parallel()
+
+	t.Run("applied advisory skips ebuild lookup", func(t *testing.T) {
+		t.Parallel()
+
+		tree := portagetest.New(t)
+		tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywords: stable})
+		tree.Ebuild(portagetest.Main, "app-misc/foo-2", map[string]string{
+			keywords: stable, "_md5_": portagetest.StaleDigest,
+		})
+		tree.Installed("app-misc/foo-1", "0", nil)
+		tree.File(path.Join(portagetest.MainLocation, glsa.Dir, "glsa-202601-01.xml"),
+			advisory("202601-01", "app-misc/foo", "*",
+				`<vulnerable range="lt">2</vulnerable><unaffected range="ge">2</unaffected>`))
+		tree.File(injectedFile, "202601-01\n")
+
+		status, _, stderr := run(t, rootFlag, tree.Dir)
+		if status != cli.ExitOK || strings.Contains(stderr, "metadata cache") {
+			t.Fatalf("applied advisory = %d, stderr %q; want %d without metadata error", status, stderr, cli.ExitOK)
+		}
+	})
+
+	t.Run("stale ebuild metadata marks check incomplete", func(t *testing.T) {
+		t.Parallel()
+
+		tree := portagetest.New(t)
+		tree.Ebuild(portagetest.Main, "app-misc/foo-1", map[string]string{keywords: stable})
+		tree.Ebuild(portagetest.Main, "app-misc/foo-2", map[string]string{
+			keywords: stable, "_md5_": portagetest.StaleDigest,
+		})
+		tree.Installed("app-misc/foo-1", "0", nil)
+		tree.File(path.Join(portagetest.MainLocation, glsa.Dir, "glsa-202601-01.xml"),
+			advisory("202601-01", "app-misc/foo", "*",
+				`<vulnerable range="lt">2</vulnerable><unaffected range="ge">2</unaffected>`))
+
+		status, _, stderr := run(t, rootFlag, tree.Dir)
+		if status != cli.ExitIncomplete || !strings.Contains(stderr, "metadata cache") {
+			t.Fatalf("stale ebuild = %d, stderr %q; want %d with stale metadata problem", status, stderr,
+				cli.ExitIncomplete)
+		}
+	})
 }

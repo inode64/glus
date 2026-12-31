@@ -172,7 +172,7 @@ func (o *output) files(ctx context.Context, source pkgdb.Source, packages []pkgd
 		if err != nil {
 			o.problem(fmt.Errorf("list files: %w", err).Error(), cli.ExitIncomplete)
 
-			break
+			return
 		}
 
 		entries, ok := o.entries(source, pkg, opts.kinds)
@@ -244,11 +244,18 @@ func describeEntry(entry pkgdb.Entry) string {
 }
 
 // uses tells the USE flags that the ebuild of each package declares, and which of them it was built with.
-func (o *output) uses(database *vdb.DB, packages []vdb.Package, asJSON bool) {
+func (o *output) uses(ctx context.Context, database *vdb.DB, packages []vdb.Package, asJSON bool) {
 	report := usesReport{Packages: make([]packageUses, 0, len(packages))}
 	several := len(packages) > 1
 
 	for _, pkg := range packages {
+		err := ctx.Err()
+		if err != nil {
+			o.problem(fmt.Errorf("read USE flags: %w", err).Error(), cli.ExitIncomplete)
+
+			return
+		}
+
 		flags := useFlags(database, pkg)
 
 		if asJSON {

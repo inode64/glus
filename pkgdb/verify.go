@@ -108,6 +108,11 @@ func NewVerifier(source Source) *Verifier {
 // it again, so only its target counts. A failure to read the records of pkg is an error; one to read an entry is
 // a Difference.
 func (v *Verifier) Verify(ctx context.Context, pkg Package, opts VerifyOptions) (Verified, error) {
+	canceled := ctx.Err()
+	if canceled != nil {
+		return Verified{}, fmt.Errorf("verify %s: %w", pkg, canceled)
+	}
+
 	var (
 		verified Verified
 		entries  []Entry
@@ -125,12 +130,13 @@ func (v *Verifier) Verify(ctx context.Context, pkg Package, opts VerifyOptions) 
 	verified.Malformed = malformed
 
 	checks := v.verifyEntries(ctx, entries, opts)
-	verified.Unrecorded = unrecorded(entries, checks, opts)
 
-	canceled := ctx.Err()
+	canceled = ctx.Err()
 	if canceled != nil {
-		return verified, fmt.Errorf("verify %s: %w", pkg, canceled)
+		return Verified{}, fmt.Errorf("verify %s: %w", pkg, canceled)
 	}
+
+	verified.Unrecorded = unrecorded(entries, checks, opts)
 
 	// Portage records a directory before what it holds; gone maps each recorded directory that is not one any
 	// more to its Difference.

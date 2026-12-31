@@ -91,3 +91,41 @@ func TestKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestMeaningfulHandlesCommentsArraysAndSingleQuotedValues(t *testing.T) {
+	t.Parallel()
+
+	const kept = "PATCHES=( a.patch )"
+
+	content := `RESTRICT="test" # requires "root
+PYTHON_COMPAT=(
+	python3_12
+	python3_13
+)
+RDEPEND='
+	dev-libs/a
+'
+` + kept + "\n"
+
+	got := meaningful(content)
+	if len(got) != 1 || string(joined(got)) != kept+"\n" {
+		t.Fatalf("meaningful = %+v; want %q", got, kept)
+	}
+}
+
+func TestKeywordHandlesAppendSingleQuotesAndLastAssignment(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		content, want string
+	}{
+		{content: `KEYWORDS+=" ~amd64"`, want: unstable},
+		{content: `KEYWORDS='~amd64'`, want: unstable},
+		{content: "KEYWORDS=\"~amd64\"\nKEYWORDS=\"amd64\"", want: arch},
+		{content: "KEYWORDS=\"~amd64\"\nKEYWORDS=\"\"", want: ""},
+	} {
+		if got := keyword(test.content, arch); got != test.want {
+			t.Errorf("keyword(%q, %q) = %q, want %q", test.content, arch, got, test.want)
+		}
+	}
+}

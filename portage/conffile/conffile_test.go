@@ -102,3 +102,24 @@ func TestFilesGoesOnPastADirectoryItCannotRead(t *testing.T) {
 		t.Errorf("files %v and %d unread directories; want %v and 1", files, unread, want)
 	}
 }
+
+func TestFilesBreaksDirectorySymlinkCyclesAndReportsUnreadableTopLevel(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, useDir+"/a", "")
+	vdbtest.Link(t, dir, useDir+"/loop", ".")
+	vdbtest.Link(t, dir, "/etc/portage/broken", "/etc/portage/broken")
+
+	root := vdbtest.Root(t, dir)
+
+	files, unread := listed(t, root, useDir)
+	if want := []string{useDir + "/a"}; !slices.Equal(files, want) || unread != 1 {
+		t.Errorf("cycle: files %v and %d unread; want %v and 1", files, unread, want)
+	}
+
+	files, unread = listed(t, root, "/etc/portage/broken")
+	if len(files) != 0 || unread != 1 {
+		t.Errorf("unreadable top-level: files %v and %d unread; want none and 1", files, unread)
+	}
+}

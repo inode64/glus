@@ -96,8 +96,7 @@ func simulate(ctx context.Context) (apt.Plan, error) {
 	return plan, nil
 }
 
-// heldPackages are the packages that the administrator holds, by name and by name:architecture, as apt-get names
-// those of other architectures.
+// heldPackages are the packages that the administrator holds, keyed by name:architecture.
 func heldPackages(ctx context.Context, root *fsroot.Root) (map[string]bool, error) {
 	packages, err := dpkg.OpenPackages(ctx, root)
 	if err != nil {
@@ -108,11 +107,29 @@ func heldPackages(ctx context.Context, root *fsroot.Root) (map[string]bool, erro
 
 	for _, pkg := range packages {
 		if pkg.Held() {
-			held[pkg.Name], held[pkg.Name+":"+pkg.Architecture] = true, true
+			if pkg.Architecture == "" {
+				held[pkg.Name] = true
+			} else {
+				held[pkg.Name+":"+pkg.Architecture] = true
+			}
 		}
 	}
 
 	return held, nil
+}
+
+// isHeld reports whether action matches a held package for its architecture.
+func isHeld(held map[string]bool, action apt.Action) bool {
+	base, arch, hasArch := strings.Cut(action.Name, ":")
+	if !hasArch {
+		arch = action.Architecture
+	}
+
+	if arch != "" {
+		return held[base+":"+arch] || held[base+":all"]
+	}
+
+	return held[action.Name]
 }
 
 // securityUpgrades are the upgrades of plan that a security archive offers, and the origins of the other archives
@@ -132,7 +149,7 @@ func securityUpgrades(plan apt.Plan, held map[string]bool) aptReport {
 		if found {
 			checked.Packages = append(checked.Packages, aptPackage{
 				Package: action.Name, Installed: action.Old, Upgrade: action.New, Archive: archive,
-				Held: held[action.Name],
+				Held: isHeld(held, action),
 			})
 
 			continue
@@ -140,7 +157,7 @@ func securityUpgrades(plan apt.Plan, held map[string]bool) aptReport {
 
 		for _, archive := range action.Archives {
 			origin, _, _ := strings.Cut(archive, ":")
-			if !distribution(origin) && !slices.Contains(checked.Others, origin) {
+			if origin != "" && !distribution(origin) && !slices.Contains(checked.Others, origin) {
 				checked.Others = append(checked.Others, origin)
 			}
 		}

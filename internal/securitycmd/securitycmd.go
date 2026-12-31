@@ -150,12 +150,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // execute finds the advisories that affect the system at opts.root, and shows them on the full-screen list when
 // opts has a console.
 func execute(ctx context.Context, opts options, stdout, stderr io.Writer) int {
-	checked, err := check(ctx, opts.root)
+	checked, status, err := check(ctx, opts.root)
 	if err != nil {
-		return cli.Fail(stderr, command, err, cli.ExitUsage)
+		return cli.Fail(stderr, command, err, status)
 	}
 
-	status := cli.CheckStatus(len(checked.Problems) > 0, len(checked.Advisories) > 0)
+	status = cli.CheckStatus(len(checked.Problems) > 0, len(checked.Advisories) > 0)
 
 	switch {
 	case opts.asJSON:
@@ -209,27 +209,31 @@ func load(rootDir string) (*fsroot.Root, *config.Config, error) {
 }
 
 // check reads the configuration, the installed packages and the advisories, and finds those that affect the system.
-func check(ctx context.Context, rootDir string) (report, error) {
+func check(ctx context.Context, rootDir string) (report, int, error) {
 	checked := report{Advisories: []advisoryReport{}, Applied: []string{}, Problems: []string{}, Checked: 0}
 
 	root, cfg, err := load(rootDir)
 	if err != nil {
-		return checked, err
+		return checked, cli.ExitUsage, err
 	}
 
 	database, err := vdb.Open(root)
 	if err != nil {
-		return checked, err
+		if errors.Is(err, vdb.ErrNoDatabase) {
+			return checked, cli.ExitUsage, err
+		}
+
+		return checked, cli.ExitIncomplete, err
 	}
 
 	installed, err := database.Packages(ctx)
 	if err != nil {
-		return checked, err
+		return checked, cli.ExitIncomplete, err
 	}
 
 	main := cfg.Repos().Get(cfg.Repos().Main)
 	if main == nil {
-		return checked, errNoAdvisories
+		return checked, cli.ExitUsage, errNoAdvisories
 	}
 
 	advisories, errs := glsa.LoadContext(ctx, root, path.Join(main.Location, glsa.Dir))
@@ -240,13 +244,17 @@ func check(ctx context.Context, rootDir string) (report, error) {
 	byCP := vdb.ByCP(installed)
 
 	upgrades := upgrader{cfg: cfg, ebuilds: map[string][]repo.Ebuild{}, problems: &checked.Problems}
-	applied := injected(root)
+
+	applied, err := injected(root)
+	if err != nil {
+		checked.Problems = append(checked.Problems, err.Error())
+	}
 
 	for _, advisory := range advisories {
 		checked.Checked++
 
-		affected := affectedPackages(advisory, cfg.Arch, byCP, upgrades)
-		if len(affected) == 0 {
+		matches := matchedPackages(advisory, cfg.Arch, byCP)
+		if len(matches) == 0 {
 			continue
 		}
 
@@ -257,18 +265,21 @@ func check(ctx context.Context, rootDir string) (report, error) {
 		}
 
 		checked.Advisories = append(checked.Advisories, advisoryReport{
-			ID: advisory.ID, Title: advisory.Title, Packages: affected, advisory: advisory,
+			ID: advisory.ID, Title: advisory.Title, Packages: affectedPackages(matches, upgrades), advisory: advisory,
 		})
 	}
 
-	return checked, nil
+	return checked, cli.ExitOK, nil
 }
 
-// affectedPackages are the installed packages that an advisory affects on arch, with what fixes each one.
-func affectedPackages(
-	advisory glsa.Advisory, arch string, byCP map[string][]vdb.Package, upgrades upgrader,
-) []packageReport {
-	var affected []packageReport
+type affectedMatch struct {
+	pkg   vdb.Package
+	entry glsa.Package
+}
+
+// matchedPackages are the installed packages that an advisory affects on arch.
+func matchedPackages(advisory glsa.Advisory, arch string, byCP map[string][]vdb.Package) []affectedMatch {
+	var matches []affectedMatch
 
 	for _, entry := range advisory.Packages {
 		if !entry.For(arch) {
@@ -276,15 +287,24 @@ func affectedPackages(
 		}
 
 		for _, pkg := range byCP[entry.Name] {
-			if !entry.Affects(pkg.Match()) {
-				continue
+			if entry.Affects(pkg.Match()) {
+				matches = append(matches, affectedMatch{entry: entry, pkg: pkg})
 			}
-
-			affected = append(affected, packageReport{
-				Package: pkg.CPV.String(), Slot: pkg.Slot.String(), Repository: pkg.Repo,
-				Upgrade: upgrades.lowest(entry, pkg), Unfixed: len(entry.Unaffected) == 0,
-			})
 		}
+	}
+
+	return matches
+}
+
+// affectedPackages builds the package reports for matches, looking up the lowest upgrade for each.
+func affectedPackages(matches []affectedMatch, upgrades upgrader) []packageReport {
+	affected := make([]packageReport, 0, len(matches))
+
+	for _, match := range matches {
+		affected = append(affected, packageReport{
+			Package: match.pkg.CPV.String(), Slot: match.pkg.Slot.String(), Repository: match.pkg.Repo,
+			Upgrade: upgrades.lowest(match.entry, match.pkg), Unfixed: len(match.entry.Unaffected) == 0,
+		})
 	}
 
 	return affected
@@ -309,6 +329,13 @@ func (u upgrader) lowest(entry glsa.Package, pkg vdb.Package) string {
 			*u.problems = append(*u.problems, err.Error())
 		}
 
+		for index := range ebuilds {
+			if ebuilds[index].Stale {
+				*u.problems = append(*u.problems, ebuilds[index].CPV.String()+"::"+ebuilds[index].Repo.Name+
+					": the metadata cache is older than the ebuild")
+			}
+		}
+
 		u.ebuilds[entry.Name] = ebuilds
 	}
 
@@ -331,10 +358,14 @@ func (u upgrader) lowest(entry glsa.Package, pkg vdb.Package) string {
 }
 
 // injected are the advisories that glsa-check --inject marked as applied.
-func injected(root *fsroot.Root) map[string]bool {
+func injected(root *fsroot.Root) (map[string]bool, error) {
 	content, err := root.ReadFile(injectedFile)
+	if fsroot.Absent(err) {
+		return map[string]bool{}, nil
+	}
+
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	applied := map[string]bool{}
@@ -342,7 +373,7 @@ func injected(root *fsroot.Root) map[string]bool {
 		applied[id] = true
 	}
 
-	return applied
+	return applied, nil
 }
 
 // describe is a line for each of rows, after its cell.

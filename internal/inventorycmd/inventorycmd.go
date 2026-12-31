@@ -203,7 +203,12 @@ func configuration(root *fsroot.Root) (map[string]string, string, []string, erro
 // repository, or where the link leads when it is not there.
 func profile(root *fsroot.Root) string {
 	for _, link := range config.ProfileLinks() {
-		target, err := root.Readlink(link)
+		target, err := root.Realpath(link)
+		if err == nil {
+			return config.ProfileName(target)
+		}
+
+		target, err = root.Readlink(link)
 		if err == nil {
 			return config.ProfileName(target)
 		}
@@ -246,7 +251,16 @@ func (i *inventory) text() string {
 	}
 
 	for _, pkg := range i.Packages {
-		lines = append(lines, "  "+pkg.Package+":"+pkg.Slot+"::"+pkg.Repository+"\n")
+		line := "  " + pkg.Package
+		if pkg.Slot != "" {
+			line += ":" + pkg.Slot
+		}
+
+		if pkg.Repository != "" {
+			line += "::" + pkg.Repository
+		}
+
+		lines = append(lines, line+"\n")
 	}
 
 	return strings.Join(lines, "")

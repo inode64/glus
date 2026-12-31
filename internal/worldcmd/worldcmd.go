@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/inode64/glus/distro"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/depclean"
 	"github.com/inode64/glus/internal/fstab"
@@ -162,7 +161,7 @@ func review(ctx context.Context, dir string, opts world.Options, keep []*regexp.
 	}
 
 	if opts.Redundant {
-		patterns, keepErr := updatecmd.WorldKeep(root.Host(distro.Detect(root).ConfigDir()))
+		patterns, keepErr := updatecmd.WorldKeep(root)
 		if keepErr != nil {
 			return world.Report{}, keepErr
 		}

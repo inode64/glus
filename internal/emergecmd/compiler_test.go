@@ -9,6 +9,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/portagetest"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -182,5 +183,20 @@ func TestCompilerInventoryFollowsDependenciesWithDeep(t *testing.T) {
 		if status != cli.ExitOK || stdout != want || stderr != "" {
 			t.Errorf("%q: %d\n%s%s\nwant\n%s", test.args, status, stdout, stderr, want)
 		}
+	}
+}
+
+func TestRebuildCompilerCheckOmitsWorldLabelWarning(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.Ebuild(portagetest.Main, "app-misc/tool-1", map[string]string{keywordsVar: stable})
+	tree.Installed("app-misc/tool-1", "0", nil)
+	vdbtest.Link(t, tree.Dir, "/var/lib/portage/world", "/var/lib/portage/world")
+
+	status, stdout, stderr := run(t, rootFlag, tree.Dir, compilerFlag, gccFamily, "--check", "app-misc/tool")
+	if status != 1 || stdout != "" || strings.Contains(stderr, "no world labels") {
+		t.Fatalf("--rebuild-compiler --check = %d, stdout %q, stderr %q; want status 1 without world label warning",
+			status, stdout, stderr)
 	}
 }

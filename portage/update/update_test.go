@@ -1042,3 +1042,42 @@ func TestCheckDeepFollowsTheDependenciesThatTheEbuildNames(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckDeepDoesNotRequireUnsatisfiedAlternativeWithBuiltSubSlot(t *testing.T) {
+	t.Parallel()
+
+	const dep = "app-misc/lib"
+
+	tree := portagetest.New(t)
+	tree.Installed(top+"-1", "0", map[string]string{
+		rdepend: "|| ( " + dep + ":0/0= app-misc/alt )",
+	})
+	tree.Installed("app-misc/alt-1", "0", nil)
+	tree.Ebuild(portagetest.Main, top+"-1", map[string]string{
+		keywordsVar: stable, rdepend: "|| ( " + dep + ":= app-misc/alt )",
+	})
+	tree.Ebuild(portagetest.Main, dep+"-1", map[string]string{keywordsVar: stable})
+	tree.Ebuild(portagetest.Main, "app-misc/alt-1", map[string]string{keywordsVar: stable})
+
+	checker, err := update.New(t.Context(), tree.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := checker.CheckWithOptions(t.Context(), []string{top}, update.Options{
+		Deep:                        true,
+		WithBdeps:                   true,
+		DynamicDeps:                 "y",
+		IgnoreBuiltSlotOperatorDeps: false,
+		IncludeReverseRebuilds:      false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, result := range results {
+		if result.CP == dep {
+			t.Fatalf("unexpected dependency on unsatisfied alternative: %v", describeAll(results))
+		}
+	}
+}

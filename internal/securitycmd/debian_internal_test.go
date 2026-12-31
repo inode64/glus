@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/inode64/glus/debian/apt"
 	"github.com/inode64/glus/debian/dpkg/dpkgtest"
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/fakeprogram"
@@ -121,5 +122,39 @@ func TestSecurityOnDebianRefusesTheBuildTimes(t *testing.T) {
 	if status != cli.ExitUsage || stderr.String() != "glus security: "+errTimesOnDebian.Error()+"\n" {
 		t.Errorf("glus security -t = %d, %q; want %d and %q", status, stderr.String(), cli.ExitUsage,
 			errTimesOnDebian)
+	}
+}
+
+func TestSecurityHeldIsScopedByArchitectureAndSkipsEmptyOrigin(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, "/etc/os-release", "ID=ubuntu\nVERSION_ID=\"24.04\"\nVERSION_CODENAME=noble\n")
+
+	heldForeign := dpkgtest.New("libssl3", "3.0-1")
+	heldForeign.Architecture, heldForeign.MultiArch, heldForeign.Status = "i386", "same", "hold ok installed"
+	dpkgtest.Install(t, dir, heldForeign)
+
+	native := dpkgtest.New("libssl3", "3.0-1")
+	native.Architecture, native.MultiArch = "amd64", "same"
+	dpkgtest.Install(t, dir, native)
+
+	held, err := heldPackages(t.Context(), vdbtest.Root(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plan, err := apt.ReadSimulation(strings.NewReader(
+		"Inst libssl3 [3.0-1] (3.0-2 Ubuntu:24.04/noble-security [amd64])\n" +
+			"Inst libssl3:i386 [3.0-1] (3.0-2 Ubuntu:24.04/noble-security [i386])\n" +
+			"Inst custom [1.0] (1.1 :1/custom [amd64])\n",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := securityUpgrades(plan, held)
+	if len(got.Packages) != 2 || got.Packages[0].Held || !got.Packages[1].Held || len(got.Others) != 0 {
+		t.Fatalf("securityUpgrades = %+v; want amd64 unheld, i386 held, no empty origin", got)
 	}
 }

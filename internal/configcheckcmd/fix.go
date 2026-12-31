@@ -99,7 +99,9 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 		_, _, host, err := readFile(root, file)
 		if err != nil {
 			// The summary names the file before the reason.
-			return strings.TrimPrefix(err.Error(), cli.Quote(file)+" "), true
+			reason := strings.TrimPrefix(err.Error(), cli.Quote(file)+": ")
+
+			return strings.TrimPrefix(reason, cli.Quote(file)+" "), true
 		}
 
 		if reason := readonlyReason(root, readonly, file); reason != "" {
@@ -118,13 +120,15 @@ func skipper(root *fsroot.Root, readonly []string, writing bool) func(string) (s
 }
 
 // readonlyReason tells why the patterns of config_readonly keep glus from changing file, or nothing when they do not.
-// The pattern and the file may name a directory by two paths, as package.accept_keywords and package.keywords when one
-// is a link to the other.
+// The pattern and the file may name a file or directory by two paths, as package.accept_keywords and package.keywords
+// when one is a link to the other.
 func readonlyReason(root *fsroot.Root, patterns []string, file string) string {
+	resolvedFile := resolvePath(root, file)
+
 	for _, pattern := range patterns {
 		matched, err := path.Match(pattern, file)
 		if err == nil && !matched {
-			matched, err = path.Match(realDir(root, pattern), realDir(root, file))
+			matched, err = path.Match(resolvePath(root, pattern), resolvedFile)
 		}
 
 		switch {
@@ -138,14 +142,16 @@ func readonlyReason(root *fsroot.Root, patterns []string, file string) string {
 	return ""
 }
 
-// realDir is name with the links of its directory resolved, or as it is when there is no such directory.
-func realDir(root *fsroot.Root, name string) string {
-	dir, err := root.Realpath(path.Dir(name))
-	if err != nil {
-		return name
+// resolvePath resolves symbolic links along name within root while preserving any glob tail.
+func resolvePath(root *fsroot.Root, name string) string {
+	if !strings.ContainsAny(name, "*?[\\") {
+		resolved, err := root.Realpath(name)
+		if err == nil {
+			return resolved
+		}
 	}
 
-	return path.Join(dir, path.Base(name))
+	return path.Join(root.RealDir(path.Dir(name)), path.Base(name))
 }
 
 // newFixReport is what fixes change and leave, with the files that could not be read, unread, and the ebuilds that kept

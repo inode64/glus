@@ -255,18 +255,51 @@ func (c *Checker) dependencyTrees(pkg vdb.Package, withBdeps, dynamic bool) []at
 
 		var bindings []string
 
-		for _, text := range recorded.Leaves() {
-			if atom.BuiltSubSlot(text) {
-				bindings = append(bindings, text)
-				trees = append(trees, atom.Node{Leaf: text, Flag: "", Children: nil, AnyOf: false})
-			}
-		}
+		trees = append(trees, recordedBindings(recorded, &bindings)...)
 
 		current = current.Reduce(func(flag string) bool { return slices.Contains(use, flag) })
 		trees = append(trees, bind(current, bindings))
 	}
 
 	return trees
+}
+
+// recordedBindings extracts the recorded built sub-slot dependencies from node while preserving any-of groups so an
+// already-satisfied alternative does not turn an uninstalled sibling into a required dependency.
+func recordedBindings(node atom.Node, bindings *[]string) []atom.Node {
+	if node.Leaf != "" {
+		if atom.BuiltSubSlot(node.Leaf) {
+			*bindings = append(*bindings, node.Leaf)
+
+			return []atom.Node{node}
+		}
+
+		return nil
+	}
+
+	if node.AnyOf {
+		found := false
+
+		for _, text := range node.Leaves() {
+			if atom.BuiltSubSlot(text) {
+				*bindings = append(*bindings, text)
+				found = true
+			}
+		}
+
+		if found {
+			return []atom.Node{node}
+		}
+
+		return nil
+	}
+
+	var nodes []atom.Node
+	for _, child := range node.Children {
+		nodes = append(nodes, recordedBindings(child, bindings)...)
+	}
+
+	return nodes
 }
 
 // bind puts in node each of bindings, the recorded atoms of the sub-slots that a package was built against, in the

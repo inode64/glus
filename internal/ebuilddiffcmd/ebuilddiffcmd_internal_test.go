@@ -2,6 +2,7 @@ package ebuilddiffcmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"path"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/portagetest"
 	"github.com/inode64/glus/portage/vdb"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const (
@@ -229,5 +231,22 @@ func TestADependencyInsideACommandNeedsNoRebuild(t *testing.T) {
 	if found.Removed != 0 || found.Added != 1 {
 		t.Errorf("%d lines removed and %d added after the list, want the patch alone: %q",
 			found.Removed, found.Added, found.Diff)
+	}
+}
+
+func TestEbuildDiffExitsIncompleteOnUnreadableVDB(t *testing.T) {
+	t.Parallel()
+
+	tree := system(t)
+	vdbtest.Link(t, tree.Dir, "/var/db/pkg/broken", "/var/db/pkg/broken")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	var stdout, stderr bytes.Buffer
+
+	status := Run(ctx, []string{rootFlag, tree.Dir, "--no-interactive"}, &stdout, &stderr)
+	if status != cli.ExitIncomplete {
+		t.Fatalf("canceled ebuild-diff = %d, stderr %q; want %d", status, stderr.String(), cli.ExitIncomplete)
 	}
 }
