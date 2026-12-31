@@ -129,3 +129,16 @@ func TestKeywordHandlesAppendSingleQuotesAndLastAssignment(t *testing.T) {
 		}
 	}
 }
+
+func TestArrayCommentCannotHideAPatch(t *testing.T) {
+	t.Parallel()
+
+	const patch = "PATCHES=( fix.patch )"
+
+	got := meaningful("PYTHON_COMPAT=(\n python3_12 # don't drop this yet\n)\n" + patch + "\n")
+	want := []line{{text: patch, number: 4}}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("meaningful = %+v, want %+v", got, want)
+	}
+}

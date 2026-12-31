@@ -64,8 +64,8 @@ func unclosed(text, open string) string {
 		char, closing := text[index:index+1], open[max(len(open)-1, 0):]
 
 		switch {
-		case startsComment(text, open, index):
-			return ""
+		case startsComment(text, closing, index):
+			return open
 		case char == closing:
 			open = open[:len(open)-1]
 		case closing == "'":
@@ -84,8 +84,9 @@ func unclosed(text, open string) string {
 	return open
 }
 
-func startsComment(text, open string, index int) bool {
-	return open == "" && text[index] == '#' && (index == 0 || text[index-1] == ' ' || text[index-1] == '\t')
+func startsComment(text, closing string, index int) bool {
+	return (closing == "" || closing == ")") && text[index] == '#' &&
+		(index == 0 || text[index-1] == ' ' || text[index-1] == '\t')
 }
 
 func opensParen(text, open, closing string, index int) bool {
