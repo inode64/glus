@@ -189,7 +189,11 @@ func (d *doctor) metricsForRuns(runs []runRecord) reading {
 			took[command] = duration.Seconds()
 		}
 
-		if success != nil {
+		switch {
+		case success == nil:
+		case success.problem != nil:
+			problems = append(problems, success.problem)
+		default:
 			succeeded[command] = float64(success.started.Unix())
 		}
 	}
@@ -227,9 +231,9 @@ func (d *doctor) metricsForRuns(runs []runRecord) reading {
 func (d *doctor) lastUpdated(runs []runRecord) (time.Time, error) {
 	var latest time.Time
 
-	last, success := lastRuns(runs, updateCommand)
+	_, success := lastRuns(runs, updateCommand)
 	// The reading already includes the error. An older success could give a stale timestamp.
-	if last != nil && last.state == stateUnknown {
+	if success != nil && success.state == stateUnknown {
 		return latest, nil
 	}
 

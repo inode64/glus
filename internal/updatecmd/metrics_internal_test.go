@@ -195,3 +195,23 @@ func TestAFailedRunKeepsTheUpdateThatEmergeDidBefore(t *testing.T) {
 	endedRun(t, fix, "run-20260103T025000Z-3", "", failedUpdate)
 	assertContains(t, fix.metrics(t).stdout, metric+"1767236400\n")
 }
+
+func TestMetricsStopAtAnUnreadableRunWhenLookingForSuccess(t *testing.T) {
+	t.Parallel()
+
+	const name = "run-20260102T030000Z-2"
+
+	fix := debianDoctorFixture(t)
+	endedRun(t, fix, "run-20260101T030000Z-1", "", successfulUpdate)
+	endedRun(t, fix, name, "", "")
+	fix.write(t, filepath.Join("logs", name, summary, "other"), "")
+	endedRun(t, fix, "run-20260103T030000Z-3", "", failedUpdate)
+
+	got := fix.metrics(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, `glus_last_run_success{command="update"} 0`,
+		`glus_last_run_duration_seconds{command="update"} 3600`)
+	assertContains(t, got.stderr, filepath.Join(name, summary))
+	assertLacks(t, got.stdout, "glus_last_successful_run_start_timestamp_seconds",
+		"glus_last_system_update_timestamp_seconds")
+}

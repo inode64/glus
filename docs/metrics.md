@@ -52,7 +52,9 @@ seconds, such as a shared tree whose server is gone.
 
 If the latest relevant run has an unreadable summary, the metrics for that
 command are omitted. For `update`, this also leaves out
-`glus_last_system_update_timestamp_seconds`. Check standard error and
+`glus_last_system_update_timestamp_seconds`. If the last run failed and an
+unreadable summary follows the last known success, glus reports the failure
+and omits the uncertain timestamps of success. Check standard error and
 [the run logs](update.md#reading-the-logs) before treating a missing value
 as a failure.
 

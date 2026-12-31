@@ -218,8 +218,8 @@ func (d *doctor) lastUpdate() finding {
 	}
 }
 
-// lastRuns are the last run of command that ended and the last one that succeeded, or nil. A run in pretend mode, or
-// of some packages, is left out: it does not tell how up to date the system is.
+// lastRuns are the last run of command that ended and the last one that may have succeeded, or nil.
+// An unreadable summary can hide a more recent success. Pretend and partial runs do not count.
 func lastRuns(runs []runRecord, command string) (*runRecord, *runRecord) {
 	var last *runRecord
 
@@ -233,7 +233,7 @@ func lastRuns(runs []runRecord, command string) (*runRecord, *runRecord) {
 			last = run
 		}
 
-		if run.state == "success" {
+		if run.problem != nil || run.state == "success" {
 			return last, run
 		}
 	}
