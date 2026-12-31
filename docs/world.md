@@ -7,7 +7,7 @@ starting `emaint` or Python:
 glus world                 # check, without writing
 glus world --check --json  # findings and incomplete checks
 glus world --fix           # repair invalid or uninstalled selections
-glus world --redundant     # also tell the entries that other packages need, on a terminal on a list
+glus world --redundant     # review redundant entries on a full-screen list in a terminal
 glus world --fix --redundant --keep '^app-admin/'
 glus world --root /mnt/system
 ```
@@ -19,9 +19,9 @@ As for Portage, the first word of a line is the entry, `world` holds packages an
 `world_sets` holds sets: a set in `world`, or a package in `world_sets`, is told
 as not selected, and retained.
 
-Unlike `emaint world --fix`, repair retains installed packages whose ebuilds
-have disappeared or become masked. They remain selected for future updates and
-depclean; the command reports them for review. Visibility uses the on-disk
+By itself, `glus world --fix` retains installed packages whose ebuilds have
+disappeared or become masked. They remain selected for future updates and
+depclean. The command reports them for review. Visibility uses the on-disk
 configuration, with the same [limitations as glus emerge](emerge.md#what-it-does-not-do).
 Invalid atoms and selections without an installed match can be removed.
 
@@ -29,9 +29,10 @@ An ebuild without a current cache entry leaves the visibility of its selection
 unknown, and the command says so. That happens in a repository without
 `metadata/md5-cache` until Portage needs the metadata of that ebuild and caches
 it, which `glus update --system` may never do, as it updates `@system` and
-`@security` only. It does not stop the repairs: the selection is installed, so
-it is retained whatever its visibility, and whether an entry can be removed is
-decided by `/var/db/pkg` alone.
+`@security` only. A missing cache entry does not prevent repairs. The ordinary
+check uses `/var/db/pkg` to decide whether the package is installed. With
+`--redundant`, glus also checks whether other entries keep the package
+installed, even when its ebuild is missing or masked.
 
 Repair acquires the `world` and `world_sets` Portage locks before loading the
 files. A busy lock, an unfinished merge or unreadable metadata prevents
@@ -49,7 +50,15 @@ needs it at run time. That version is the highest that the entry matches, but
 for one that is masked or whose ebuild is gone while another one stays. Such an
 entry holds back nothing today, but it keeps the package after the packages that
 need it are gone, and its line of the report hides the reason it was added.
-`glus world --redundant` tells them, with what needs each one:
+To see which packages need each entry on a mounted system, run this check.
+It prints the findings without opening the full-screen list or changing files.
+
+```sh
+glus world --redundant --no-interactive --root /mnt/system
+```
+
+In this example, two packages need `parted`. The selection of `chrony` stays
+because it provides an enabled service.
 
 ```text
 /var/lib/portage/world:19: sys-block/parted: redundant: needed by app-emulation/libvirt, sys-fs/udisks
@@ -70,11 +79,13 @@ Portage keeps depends on the order it walks its graph. Blockers keep nothing.
 
 The entries are taken out one at a time, in the order of the file, each with
 those before it already out, so that two entries whose packages only need each
-other do not both go. An entry stays, and is told as kept, when its package
-starts a service at boot (a link of `/etc/runlevels` or of the `.wants` and
-`.requires` directories of `/etc/systemd/system` leads to one of its files), or
-when a regular expression of `--keep`, which can be repeated, or of `world_keep`
-in `glus.yml` matches it:
+other do not both go. Glus marks a redundant entry as `kept` if a boot link
+points to one of its files. It checks OpenRC runlevels under `/etc/runlevels`
+and systemd directories ending in `.wants`, `.requires` or `.upholds` under
+`/etc/systemd/system`.
+
+To keep additional entries, pass `--keep REGEX` once per expression or set
+`world_keep` in `glus.yml`. A match with any expression keeps the entry.
 
 ```yaml
 world_keep:
@@ -82,8 +93,20 @@ world_keep:
   - ^sys-kernel/gentoo-kernel
 ```
 
-`glus world --fix --redundant` removes them, as root and only on the running
-system (`--root /`). Before it writes, it runs `emerge --pretend --depclean`
+If glus cannot read the boot links or determine whether a candidate owns an
+enabled service, the check stops with status 3. For example, a truncated
+`CONTENTS` file can hide the record for the service script.
+
+```text
+glus world: check boot services: net-misc/chrony-1: malformed CONTENTS line
+```
+
+With `--json`, look for the reason in `problems`. In this case even `--fix`
+leaves both selection files untouched. Check the named package's records or
+the reported path and repeat the check before trying a repair.
+
+`glus world --fix --redundant` removes eligible entries as root and only on
+the running system (`--root /`). Before it writes, it runs `emerge --pretend --depclean`
 twice: with `world` as it is, and with `world` without the redundant entries,
 bind-mounted over it in a mount namespace of its own, so that no other process
 sees the change. When the second selects a package that the first does not,
@@ -144,8 +167,12 @@ repair still fails them.
 ## Exit status
 
 Exit statuses are **0** for a clean or fully repaired selection, **1** when
-entries still need review, those kept on the full-screen list among them, **2** for usage errors, and **3** for an incomplete
-check or a failed repair. JSON findings distinguish `removable` from `removed`,
-and mark the redundant entries with `redundant`, and those kept with `kept`; a
-kept entry does not need review. The JSON report also holds the `warnings` of
-dependencies that could not be read, and the `backup` copy of `world`.
+entries still need review, **2** for usage errors and **3** for an incomplete
+check or a failed repair. Leaving a removable entry in place for one run
+still calls for review. A service or a keep rule marks a redundant finding
+as `kept`, which by itself does not cause status 1.
+
+JSON findings distinguish `removable` from `removed` and flag redundant
+entries with `redundant`. The report also includes `problems` for incomplete
+checks or failed repairs, `warnings` for unreadable dependencies and the
+`backup` path of the copy of `world`.
