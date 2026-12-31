@@ -91,13 +91,9 @@ func Find(ctx context.Context, root *fsroot.Root, perl Perl) (*Plan, error) {
 	}
 
 	plan := &Plan{PerlCore: nil, Virtuals: nil, Rebuild: nil, Leftovers: perl.Leftovers(root)}
-	names := map[string]bool{}
-
-	for _, pkg := range installed {
-		names[pkg.CPV.CP()] = true
-	}
-
+	names := plan.indexInstalled(installed)
 	finder := rebuildFinder{root: root, database: database, perl: perl, sonames: libperlSonames(root), names: names}
+	scheduled := map[string]bool{}
 
 	for _, pkg := range installed {
 		err = ctx.Err()
@@ -105,15 +101,14 @@ func Find(ctx context.Context, root *fsroot.Root, perl Perl) (*Plan, error) {
 			return nil, fmt.Errorf("find what Perl left behind: %w", err)
 		}
 
-		plan.addInstalled(pkg.CPV.CP())
-
 		targets, err := finder.rebuilds(pkg)
 		if err != nil {
 			return nil, err
 		}
 
 		for _, found := range targets {
-			if !slices.Contains(plan.Rebuild, found) {
+			if !scheduled[found] {
+				scheduled[found] = true
 				plan.Rebuild = append(plan.Rebuild, found)
 			}
 		}
@@ -122,15 +117,27 @@ func Find(ctx context.Context, root *fsroot.Root, perl Perl) (*Plan, error) {
 	return plan, nil
 }
 
-// addInstalled adds the installed package cp, category/name, to the perl-core packages or to the Perl virtuals,
-// once, if it is one of them.
-func (p *Plan) addInstalled(cp string) {
-	switch {
-	case strings.HasPrefix(cp, perlCore) && !slices.Contains(p.PerlCore, cp):
-		p.PerlCore = append(p.PerlCore, cp)
-	case strings.HasPrefix(cp, perlVirtuals) && !slices.Contains(p.Virtuals, cp):
-		p.Virtuals = append(p.Virtuals, cp)
+// The deselection and update use package names, even when several slots need rebuilding.
+func (p *Plan) indexInstalled(installed []vdb.Package) map[string]bool {
+	names := make(map[string]bool, len(installed))
+
+	for _, pkg := range installed {
+		name := pkg.CPV.CP()
+		if names[name] {
+			continue
+		}
+
+		names[name] = true
+
+		switch {
+		case strings.HasPrefix(name, perlCore):
+			p.PerlCore = append(p.PerlCore, name)
+		case strings.HasPrefix(name, perlVirtuals):
+			p.Virtuals = append(p.Virtuals, name)
+		}
 	}
+
+	return names
 }
 
 // Leftovers are the files below the directories of other Perls, two levels below those of the Perl modules. Until
