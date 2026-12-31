@@ -1001,6 +1001,33 @@ func TestNoEbuildDoesNotNeedBoot(t *testing.T) {
 		"them\n               app-misc/gone-1\n")
 }
 
+func TestDoctorKeepsUncertainKernelSourcesOutOfTheRemovalList(t *testing.T) {
+	t.Parallel()
+
+	const pkg = "sys-kernel/gentoo-sources-6.12.9"
+
+	fix, tree := doctorFixture(t, "")
+	sources := "/usr/src/linux-" + healthyKernel
+	tree.File(sources+"/include/config/kernel.release", healthyKernel+"\n")
+	tree.Installed(pkg, "6.12.9", nil)
+	// Portage terminates each line. A missing newline leaves even a plausible last path unconfirmed.
+	tree.File("/var/db/pkg/"+pkg+"/CONTENTS", "dir /usr\ndir "+sources)
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    no-ebuild: "+pkg+": malformed CONTENTS line\n")
+	assertLacks(t, got.stdout, "replace or remove them")
+
+	tree.Installed("app-misc/gone-1", "0", nil)
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; "+
+		"whether a kernel in use needs them could not be told: "+pkg+": malformed CONTENTS line; "+
+		"replace or remove only the listed packages\n               app-misc/gone-1\n")
+	assertLacks(t, got.stdout, "\n               "+pkg+"\n")
+}
+
 // The ebuild of an installed package has no metadata, as in an overlay without a cache: no-ebuild told that every
 // installed package has its ebuild, which it did not know.
 func TestAnEbuildWithoutMetadataIsUnknown(t *testing.T) {
@@ -1018,6 +1045,14 @@ func TestAnEbuildWithoutMetadataIsUnknown(t *testing.T) {
 		"\n  unknown    no-ebuild: the metadata of the ebuilds of 1 package could not be read\n"+
 			"               app-misc/plain-1\n",
 	)
+
+	tree.Installed("app-misc/gone-1", "0", nil)
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "\n  attention  no-ebuild: 1 package without ebuild, which nothing updates; "+
+		"the metadata of the ebuilds of 1 package could not be read: app-misc/plain-1; "+
+		"replace or remove only the listed packages\n               app-misc/gone-1\n")
 }
 
 // The dependencies of an installed package cannot be read: old-slots told that nothing needs an older slot, and to

@@ -435,6 +435,43 @@ func (d *doctor) packageChecks(ctx context.Context) []finding {
 // noEbuild tells the installed packages that no repository has any more: nothing updates them. The sources of a kernel
 // in use are left out: the tree drops them within weeks, and external modules need them until another kernel runs.
 func (d *doctor) noEbuild(name string, results []update.Result) finding {
+	gone, unread := missingEbuilds(results)
+	items, unreadErr := d.withoutKernelSources(gone)
+
+	metadata := "the metadata of the ebuilds of " + cli.Plural(len(unread), "package", "packages") +
+		" could not be read"
+
+	switch {
+	case len(items) == 0 && len(unread) > 0:
+		if unreadErr != nil {
+			metadata += "; " + unreadErr.Error()
+		}
+
+		return found(name, stateUnknown, metadata, "", unread)
+	case len(items) == 0 && unreadErr != nil:
+		return unknown(name, unreadErr)
+	case len(items) == 0 && len(gone) > 0:
+		return found(name, stateOK, "only the sources of the running kernel or of the newest one have none", "", nil)
+	}
+
+	result := tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
+		"packages without ebuild, which nothing updates", "replace or remove them", items)
+	if len(unread) > 0 {
+		result = incomplete(result, metadata+": "+unread[0])
+	}
+
+	if len(unread) > 0 || errors.Is(unreadErr, vdb.ErrMalformed) {
+		result.Hint = "replace or remove only the listed packages"
+	}
+
+	if unreadErr != nil {
+		return incomplete(result, "whether a kernel in use needs them could not be told: "+unreadErr.Error())
+	}
+
+	return result
+}
+
+func missingEbuilds(results []update.Result) ([]vdb.Package, []string) {
 	var (
 		gone   []vdb.Package
 		unread []string
@@ -451,25 +488,7 @@ func (d *doctor) noEbuild(name string, results []update.Result) finding {
 		}
 	}
 
-	items, unreadErr := d.withoutKernelSources(gone)
-
-	switch {
-	case len(items) == 0 && unreadErr != nil:
-		return unknown(name, unreadErr)
-	case len(items) == 0 && len(unread) > 0:
-		return found(name, stateUnknown, "the metadata of the ebuilds of "+cli.Plural(len(unread), "package",
-			"packages")+" could not be read", "", unread)
-	case len(items) == 0 && len(gone) > 0:
-		return found(name, stateOK, "only the sources of the running kernel or of the newest one have none", "", nil)
-	}
-
-	result := tally(name, "every installed package has its ebuild", "package without ebuild, which nothing updates",
-		"packages without ebuild, which nothing updates", "replace or remove them", items)
-	if unreadErr != nil {
-		return incomplete(result, "whether a kernel in use needs them could not be told: "+unreadErr.Error())
-	}
-
-	return result
+	return gone, unread
 }
 
 // withoutKernelSources are the names of packages, but for those that installed the source tree of the running kernel or
@@ -501,7 +520,7 @@ func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) 
 	for _, pkg := range packages {
 		used := false
 
-		_, err = database.Contents(pkg, func(entry pkgdb.Entry) error {
+		skipped, err := database.Contents(pkg, func(entry pkgdb.Entry) error {
 			// Only the tree itself: the sources of a kernel are tens of thousands of files.
 			parent, name := path.Split(entry.Path)
 			used = used || path.Clean(parent) == kernels.SourcesDir &&
@@ -509,12 +528,16 @@ func (d *doctor) withoutKernelSources(packages []vdb.Package) ([]string, error) 
 
 			return nil
 		})
-		if err != nil {
+		switch {
+		case err != nil:
 			return nil, err
-		}
-
-		if !used {
+		case used:
+			continue
+		case skipped == 0:
 			names = append(names, pkg.CPV.String())
+		case unread == nil:
+			// A damaged record may hide the path of a source tree that is still needed.
+			unread = fmt.Errorf("%s: %w", pkg.CPV.String(), vdb.ErrMalformed)
 		}
 	}
 
