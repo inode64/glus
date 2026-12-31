@@ -294,15 +294,25 @@ func (s *Scanner) prunedAt(name string) (string, bool) {
 	return "", false
 }
 
-func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rules.Cursor) error {
+// readDir discards partial listings. A read error marks the scan incomplete even when the sink lets it continue.
+func (s *Scanner) readDir(ctx context.Context, run *scan, dir string) ([]fs.DirEntry, error) {
 	err := ctx.Err()
 	if err != nil {
-		return fmt.Errorf("scan %s: %w", dir, err)
+		return nil, fmt.Errorf("scan %s: %w", dir, err)
 	}
 
 	entries, err := s.cfg.Root.ReadDir(dir)
 	if err != nil {
-		return run.fail(dir, err)
+		return nil, run.fail(dir, err)
+	}
+
+	return entries, nil
+}
+
+func (s *Scanner) walkDir(ctx context.Context, run *scan, dir string, cursor rules.Cursor) error {
+	entries, err := s.readDir(ctx, run, dir)
+	if err != nil {
+		return err
 	}
 
 	for _, entry := range entries {

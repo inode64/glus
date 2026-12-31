@@ -135,14 +135,9 @@ func (s *Scanner) hideByRule(ctx context.Context, run *scan, name string, entry 
 // searchLinks reports the broken links below dir, a directory that a rule or a policy hides. Like a scan, it does
 // not enter the mounts that a scan does not enter.
 func (s *Scanner) searchLinks(ctx context.Context, run *scan, dir string) error {
-	err := ctx.Err()
+	entries, err := s.readDir(ctx, run, dir)
 	if err != nil {
-		return fmt.Errorf("scan %s: %w", dir, err)
-	}
-
-	entries, err := s.cfg.Root.ReadDir(dir)
-	if err != nil {
-		return run.fail(dir, err)
+		return err
 	}
 
 	for _, entry := range entries {
