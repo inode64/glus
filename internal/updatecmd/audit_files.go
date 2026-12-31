@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/inode64/glus/fsroot"
@@ -118,73 +119,158 @@ func sensitiveGroup(groups []string, rule fs.FileMode, patterns ...string) []sen
 	return paths
 }
 
+// defaultOverflowUID is the Linux kernel's default UID for unmapped owners in a user namespace (nobody).
+const defaultOverflowUID uint32 = 65534
+
+const uidMapFields = 3
+
 // baseLayout tells the base directories of the system that are missing, that root does not own, that others can
 // write, or that everyone shares without the sticky bit.
 func (a *audit) baseLayout() finding {
 	var problems []string
 
+	overflow, inUserNS := a.userNamespaceOverflow()
+	unread := 0
+
 	for _, dir := range layoutDirs() {
-		if problem := a.layoutProblem(dir); problem != "" {
+		problem, err := a.layoutProblem(dir, overflow, inUserNS)
+		if err != nil {
+			unread++
+
+			continue
+		}
+
+		if problem != "" {
 			problems = append(problems, problem)
 		}
 	}
 
-	return tally("base-layout", "the base directories have their owners and modes", "directory", "directories", "",
+	result := tally("base-layout", "the base directories have their owners and modes", "directory", "directories", "",
 		problems)
+	if unread > 0 {
+		return incomplete(result, cli.Plural(unread, "directory", "directories")+" could not be read")
+	}
+
+	return result
 }
 
-// layoutProblem tells what is wrong with dir, or is empty.
-func (a *audit) layoutProblem(dir layoutDir) string {
+// userNamespaceOverflow reports whether the system runs in an unprivileged user namespace (UID 0 mapped to a non-zero
+// host UID) and returns the kernel's overflow UID, which owns host-mounted /proc and /sys there.
+func (a *audit) userNamespaceOverflow() (uint32, bool) {
+	content, err := a.root.ReadFileLimit(procDir+"/self/uid_map", settingLimit)
+	if err != nil {
+		return 0, false
+	}
+
+	mapped := false
+
+	for line := range strings.Lines(string(content)) {
+		parts := strings.Fields(line)
+		if len(parts) != uidMapFields {
+			continue
+		}
+
+		inside, errIn := strconv.ParseUint(parts[0], 10, 32)
+		outside, errOut := strconv.ParseUint(parts[1], 10, 32)
+		length, errLen := strconv.ParseUint(parts[2], 10, 32)
+
+		if errIn == nil && errOut == nil && errLen == nil && inside == 0 && length > 0 && outside != 0 {
+			mapped = true
+
+			break
+		}
+	}
+
+	if !mapped {
+		return 0, false
+	}
+
+	overflow := defaultOverflowUID
+
+	raw, readErr := a.root.ReadFileLimit(procDir+"/sys/kernel/overflowuid", settingLimit)
+	if readErr == nil {
+		parsed, parseErr := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 32)
+		if parseErr == nil {
+			overflow = uint32(parsed)
+		}
+	}
+
+	return overflow, true
+}
+
+// layoutProblem tells what is wrong with dir, or is empty, with an error when dir cannot be read.
+func (a *audit) layoutProblem(dir layoutDir, overflow uint32, inUserNS bool) (string, error) {
 	info, err := a.root.Lstat(dir.path)
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if dir.required {
-			return dir.path + ": missing"
+			return dir.path + ": missing", nil
 		}
 
-		return ""
+		return "", nil
 	case err != nil:
-		return err.Error()
+		return "", err
 	case info.Mode()&fs.ModeSymlink != 0:
-		link, err := a.root.Readlink(dir.path)
-		if err != nil {
-			return err.Error()
-		}
-
-		// What the system uses is where the link leads: it needs the owner and mode of the base directory.
-		target, err := a.statFollowed(dir.path)
-		if err != nil || !target.IsDir() {
-			return dir.path + ": a link to " + link + ", which is not a directory"
-		}
-
-		return a.layoutMode(dir, dir.path+", a link to "+link, target)
+		return a.layoutLink(dir, overflow, inUserNS)
 	case !info.IsDir():
-		return dir.path + ": not a directory"
+		return dir.path + ": not a directory", nil
 	default:
-		return a.layoutMode(dir, dir.path, info)
+		return a.layoutMode(dir, dir.path, info, overflow, inUserNS)
+	}
+}
+
+func (a *audit) layoutLink(dir layoutDir, overflow uint32, inUserNS bool) (string, error) {
+	link, err := a.root.Readlink(dir.path)
+	if err != nil {
+		return "", err
+	}
+
+	// What the system uses is where the link leads: it needs the owner and mode of the base directory.
+	target, err := a.statFollowed(dir.path)
+
+	switch {
+	case fsroot.Absent(err):
+		return dir.path + ": a link to " + link + ", which is not a directory", nil
+	case err != nil:
+		return "", err
+	case !target.IsDir():
+		return dir.path + ": a link to " + link + ", which is not a directory", nil
+	default:
+		return a.layoutMode(dir, dir.path+", a link to "+link, target, overflow, inUserNS)
 	}
 }
 
 // layoutMode tells what is wrong with the owner and mode of the base directory dir, named name and described by
 // info, or is empty.
-func (a *audit) layoutMode(dir layoutDir, name string, info fs.FileInfo) string {
+func (a *audit) layoutMode(
+	dir layoutDir, name string, info fs.FileInfo, overflow uint32, inUserNS bool,
+) (string, error) {
 	uid, gid := a.sys.owner(info)
 
-	if !dir.shared {
-		rule := pathRule{owners: nil, groups: nil, forbidden: dir.forbidden}
-		if dir.writer != "" && a.groupName(gid) == dir.writer {
-			rule.forbidden &^= groupWrite
+	if dir.shared {
+		if uid != superuser || info.Mode().Perm() != fs.ModePerm || info.Mode()&fs.ModeSticky == 0 {
+			return name + ": owned by " + a.userName(uid) + ", mode " + octal(info.Mode()) +
+				"; root and 1777 wanted", nil
 		}
 
-		return a.misfit(name, info, rule)
+		return "", nil
 	}
 
-	if uid != superuser || info.Mode().Perm() != fs.ModePerm || info.Mode()&fs.ModeSticky == 0 {
-		return name + ": owned by " + a.userName(uid) + ", mode " + octal(info.Mode()) + "; root and 1777 wanted"
+	rule := pathRule{owners: nil, groups: nil, forbidden: dir.forbidden}
+	if inUserNS && (dir.path == procDir || dir.path == sysDir) {
+		rule.owners = []uint32{overflow}
 	}
 
-	return ""
+	if dir.writer != "" && a.accounts == nil && info.Mode()&groupWrite != 0 {
+		return "", a.accountsErr
+	}
+
+	if dir.writer != "" && a.accounts != nil && a.groupName(gid) == dir.writer {
+		rule.forbidden &^= groupWrite
+	}
+
+	return a.misfit(name, info, rule), nil
 }
 
 // sensitiveFiles tells the files that decide who logs in and what root runs, and that someone else than root can
@@ -242,7 +328,11 @@ func (a *audit) sensitiveProblem(sensitive sensitivePath, name string) (string, 
 
 	rule := pathRule{owners: nil, groups: sensitive.groups, forbidden: sensitive.rule}
 
-	if sensitive.byName && a.accounts != nil {
+	if a.accounts == nil && (sensitive.byName || len(sensitive.groups) > 0) {
+		return "", false, a.accountsErr
+	}
+
+	if sensitive.byName {
 		if user, found := a.accounts.byName(path.Base(name)); found {
 			rule.owners = []uint32{user.uid}
 		}

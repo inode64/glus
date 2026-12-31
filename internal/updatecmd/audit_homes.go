@@ -297,11 +297,9 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 
 	var problems []string
 
-	count, unread := 0, 0
+	count, unreadHomes, unreadPackages := 0, 0, 0
 
 	for position, neutral := range index.Packages() {
-		var problem []string
-
 		category, _, _ := strings.Cut(neutral.Name, "/")
 		if category != "acct-user" && category != "acct-group" {
 			continue
@@ -312,14 +310,13 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 			continue
 		}
 
-		if category == "acct-user" {
-			problem, err = a.packagedUser(portage, index, position, pkg)
-		} else {
-			problem = a.packagedGroup(portage, pkg)
+		problem, homeErr, pErr := a.checkPackagedAccount(category, portage, index, position, pkg)
+		if homeErr != nil {
+			unreadHomes++
 		}
 
-		if err != nil {
-			unread++
+		if pErr != nil {
+			unreadPackages++
 		}
 
 		count++
@@ -327,22 +324,50 @@ func (a *audit) packagedAccounts(ctx context.Context) finding {
 		problems = append(problems, problem...)
 	}
 
+	return packagedSummary(name, count, unreadHomes, unreadPackages, problems)
+}
+
+func (a *audit) checkPackagedAccount(
+	category string, portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package,
+) ([]string, error, error) {
+	if category == "acct-user" {
+		return a.packagedUser(portage, index, position, pkg)
+	}
+
+	problem, err := a.packagedGroup(portage, pkg)
+
+	return problem, nil, err
+}
+
+func packagedSummary(name string, count, unreadHomes, unreadPackages int, problems []string) finding {
 	result := tally(name, cli.Plural(count, "account package", "account packages")+" applied as installed",
 		"problem", "problems", "emerge --oneshot the package to apply them again", problems)
-	if unread > 0 {
-		return incomplete(result, cli.Plural(unread, "home", "homes")+" could not be read")
+
+	var unread []string
+	if unreadHomes > 0 {
+		unread = append(unread, cli.Plural(unreadHomes, "home", "homes")+" could not be read")
+	}
+
+	if unreadPackages > 0 {
+		unread = append(unread, cli.Plural(unreadPackages, "package", "packages")+" could not be read")
+	}
+
+	if len(unread) > 0 {
+		return incomplete(result, strings.Join(unread, "; "))
 	}
 
 	return result
 }
 
 // packagedUser are the differences between the account of the acct-user package pkg, at position in index, and
-// that of the system, with an error when its home could not be read.
-func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package) ([]string, error) {
+// that of the system, with errors when its home or package environment could not be read.
+func (a *audit) packagedUser(
+	portage *vdb.DB, index *pkgdb.Index, position int, pkg vdb.Package,
+) ([]string, error, error) {
 	env, err := portage.Environment(pkg, acctUserName, acctUserHome, acctUserShell, acctUserGroups,
 		acctUserHomeOwner, acctUserHomePerms, acctUserNoModify)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return []string{err.Error()}, nil
+		return nil, nil, err
 	}
 
 	name := env[acctUserName]
@@ -354,12 +379,12 @@ func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, 
 
 	switch {
 	case !found:
-		return []string{name + ": no account, though " + pkg.CPV.String() + " is installed"}, nil
+		return []string{name + ": no account, though " + pkg.CPV.String() + " is installed"}, nil, nil
 	case removed(user):
-		return []string{name + ": marked as removed, though " + pkg.CPV.String() + " is installed"}, nil
+		return []string{name + ": marked as removed, though " + pkg.CPV.String() + " is installed"}, nil, nil
 	case env[acctUserNoModify] != "":
 		// The eclass leaves such an account as it finds it.
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	var problems []string
@@ -379,10 +404,10 @@ func (a *audit) packagedUser(portage *vdb.DB, index *pkgdb.Index, position int, 
 
 		home, err = a.packagedHome(index, position, user, pkg, env)
 
-		return append(problems, home...), err
+		return append(problems, home...), err, nil
 	}
 
-	return problems, nil
+	return problems, nil, nil
 }
 
 // packagedGroups are the differences between the groups of user and groups, those that pkg gives it: the first is
@@ -485,10 +510,10 @@ func (a *audit) homeOwner(user account, spec string) (string, string) {
 
 // packagedGroup tells whether the group of the acct-group package pkg exists: the one its environment names, or
 // the package's name.
-func (a *audit) packagedGroup(portage *vdb.DB, pkg vdb.Package) []string {
+func (a *audit) packagedGroup(portage *vdb.DB, pkg vdb.Package) ([]string, error) {
 	env, err := portage.Environment(pkg, acctGroupName)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return []string{err.Error()}
+		return nil, err
 	}
 
 	name := env[acctGroupName]
@@ -497,8 +522,8 @@ func (a *audit) packagedGroup(portage *vdb.DB, pkg vdb.Package) []string {
 	}
 
 	if slices.ContainsFunc(a.accounts.groups, func(entry group) bool { return entry.name == name }) {
-		return nil
+		return nil, nil
 	}
 
-	return []string{"group " + name + ": none, though " + pkg.CPV.String() + " is installed"}
+	return []string{"group " + name + ": none, though " + pkg.CPV.String() + " is installed"}, nil
 }

@@ -1132,3 +1132,166 @@ func TestDescribeProcessMarksUnreadableExeUnknown(t *testing.T) {
 		t.Fatalf("describeProcess with unreadable exe = %+v; want unknown=true", got)
 	}
 }
+
+func TestAuditBaseLayoutAllowsOverflowOwnerInUserNamespace(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	tree.file("/proc/self/uid_map", "         0     100000      65536\n", 0o644)
+	tree.mkdir("/sys", 0o555)
+	tree.own("proc", 65534, 65534)
+	tree.own("sys", 65534, 65534)
+
+	got := fix.audit(t, "--quick")
+	if !strings.Contains(got.stdout, "\n  ok         base-layout:") {
+		t.Fatalf("userns /proc and /sys flagged:\n%s", got.stdout)
+	}
+
+	// Without user namespace mapping, overflow owner on /proc is still flagged.
+	tree.file("/proc/self/uid_map", "         0          0 4294967295\n", 0o644)
+
+	got = fix.audit(t, "--quick")
+	if !strings.Contains(got.stdout, "\n  attention  base-layout:") {
+		t.Fatalf("non-userns /proc owned by overflow UID not flagged:\n%s", got.stdout)
+	}
+}
+
+func TestAuditUnreadableBaseDirAndGshadowReportUnknown(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unreadable base dir link target", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+		vdbtest.Link(t, tree.dir, "/lib", "/lib")
+
+		got := fix.audit(t, "--quick")
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    base-layout:") {
+			t.Fatalf("unreadable base dir = %d\n%s", got.status, got.stdout)
+		}
+	})
+
+	t.Run("unreadable gshadow", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+
+		err := os.Remove(filepath.Join(tree.dir, gshadowFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.dir, gshadowFile, gshadowFile)
+
+		got := fix.audit(t, "--quick")
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    shadow:") {
+			t.Fatalf("unreadable gshadow = %d\n%s", got.status, got.stdout)
+		}
+	})
+}
+
+func TestAuditUnreadableShellsAndAcctEnvReportUnknown(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unreadable /etc/shells", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+
+		err := os.Remove(filepath.Join(tree.dir, "etc", "shells"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.dir, "/etc/shells", "/etc/shells")
+
+		got := fix.audit(t, "--quick")
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    login-shells:") {
+			t.Fatalf("unreadable /etc/shells = %d\n%s", got.status, got.stdout)
+		}
+	})
+
+	t.Run("unreadable shell target", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+
+		err := os.Remove(filepath.Join(tree.dir, "bin", "bash"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.dir, "/bin/bash", "/bin/bash")
+
+		got := fix.audit(t, "--quick")
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    login-shells:") {
+			t.Fatalf("unreadable shell target = %d\n%s", got.status, got.stdout)
+		}
+	})
+
+	t.Run("unreadable acct environment", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+		envFile := "/var/db/pkg/acct-user/svc-0/environment.bz2"
+
+		err := os.Remove(filepath.Join(tree.dir, envFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		vdbtest.Link(t, tree.dir, envFile, envFile)
+
+		got := fix.audit(t, "--quick")
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    packaged-accounts:") {
+			t.Fatalf("unreadable acct env = %d\n%s", got.status, got.stdout)
+		}
+	})
+}
+
+func TestAuditMissingAccountsAndUnreadableMountinfoReportUnknown(t *testing.T) {
+	t.Parallel()
+
+	t.Run("unreadable accounts marks group and crontab checks unknown", func(t *testing.T) {
+		t.Parallel()
+
+		fix, tree := auditFixture(t, "")
+		tree.mkdir("/var/log", 0o775)
+		tree.own("log", 0, 104)
+		tree.mkdir("/var/spool/cron/crontabs", 0o700)
+		tree.file("/var/spool/cron/crontabs/alice", "# job\n", 0o600)
+		tree.own("alice", 1000, 1000)
+
+		err := os.Remove(filepath.Join(tree.dir, passwdFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := fix.audit(t, "--quick")
+		if !strings.Contains(got.stdout, "\n  unknown    base-layout:") ||
+			!strings.Contains(got.stdout, "\n  unknown    sensitive-files:") {
+			t.Fatalf("missing passwd should make base-layout and sensitive-files unknown:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("unreadable mountinfo marks walk checks unknown", func(t *testing.T) {
+		t.Parallel()
+
+		fix, _ := auditFixture(t, "")
+
+		err := os.Remove(fix.sys.mountInfo)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+
+		err = os.Symlink(fix.sys.mountInfo, fix.sys.mountInfo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := fix.audit(t)
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "\n  unknown    unowned-files:") {
+			t.Fatalf("unreadable mountinfo = %d\n%s", got.status, got.stdout)
+		}
+	})
+}

@@ -81,9 +81,10 @@ others, and the checks that need them are `unknown`.
 `/tmp` and `/var/tmp`, which must exist, and `/bin`, `/sbin`, `/lib`, `/boot`,
 `/home`, `/opt`, `/run`, the directories of `/usr` and `/var` and such when
 they do: root owns them and only root writes them, but for `/var/log`, which
-the group `syslog` may write, as the rsyslog of Ubuntu needs; `/tmp`,
-`/var/tmp` and `/dev/shm` have mode 1777; others cannot enter `/root`. A link,
-such as `/bin` on a merged `/usr`, must lead to a directory.
+the group `syslog` may write, as the rsyslog of Ubuntu needs, and `/proc` and
+`/sys` in an unprivileged user namespace, which the kernel's overflow UID owns;
+`/tmp`, `/var/tmp` and `/dev/shm` have mode 1777; others cannot enter `/root`.
+A link, such as `/bin` on a merged `/usr`, must lead to a directory.
 
 ### Accounts
 

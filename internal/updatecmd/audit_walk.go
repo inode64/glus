@@ -83,13 +83,21 @@ func skippedFS(fsType string) bool {
 	}, fsType)
 }
 
-// walk walks the local file systems of the system, and notes the files that the checks of the walk report.
-func (a *audit) walk(ctx context.Context) *walk {
-	leave, inert, later := a.leftOut()
-	walked := &walk{
-		err: nil, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil, capable: nil,
+func newWalk(inert map[string]bool, err error) *walk {
+	return &walk{
+		err: err, owned: map[uint32]int{}, unowned: pathGroups{list: nil, open: nil}, setuid: nil, capable: nil,
 		writable: pathGroups{list: nil, open: nil}, closed: "", files: 0, unreadable: 0, inert: inert, mounts: nil,
 		inertSetuid: 0, inertCapable: 0,
+	}
+}
+
+// walk walks the local file systems of the system, and notes the files that the checks of the walk report.
+func (a *audit) walk(ctx context.Context) *walk {
+	leave, inert, later, mountErr := a.leftOut()
+	walked := newWalk(inert, mountErr)
+
+	if walked.err != nil {
+		return walked
 	}
 
 	var start string
@@ -239,10 +247,14 @@ func ancestors(dir string) iter.Seq[string] {
 // leftOut are the directories that the walk does not enter, with why: the mount points of skipped file systems,
 // /proc and /sys whatever the mount table says, and the excluded directories; the mount points of the others, with
 // whether they are mounted nosuid or noexec; and the mount points to walk after the rest, the outermost first.
-func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
+func (a *audit) leftOut() (map[string]string, map[string]bool, []string, error) {
 	leave := map[string]string{}
 	inert := map[string]bool{}
-	points, shown := a.shownMounts()
+
+	points, shown, err := a.shownMounts()
+	if err != nil {
+		return nil, nil, nil, err
+	}
 
 	// The walk enters each directory once. A file system mounted twice, as a bind mount does, is walked where it is
 	// mounted closest to the root, as /usr rather than the /usr of a chroot, or the files on it would be told by a
@@ -280,7 +292,7 @@ func (a *audit) leftOut() (map[string]string, map[string]bool, []string) {
 		leave[dir] = "excluded"
 	}
 
-	return leave, inert, later
+	return leave, inert, later, nil
 }
 
 // later are the mount points of points, which show the mounts of shown, that the walk leaves for after the rest, the
@@ -304,12 +316,17 @@ func (a *audit) later(points []string, shown map[string]lostfiles.Mount, leave m
 // shownMounts are the mount points within the system, in the order of the mount table, and the mount that each
 // shows. A mount over another one on the same point comes after it, and hides it: a file system that systemd mounts
 // over its automount, on the first access, is walked.
-func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount) {
+func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount, error) {
 	shown := map[string]lostfiles.Mount{}
+
+	mounts, err := a.mounts()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	var points []string
 
-	for _, mount := range a.mounts() {
+	for _, mount := range mounts {
 		inside, within := a.root.Inside(mount.Point)
 		if !within {
 			continue
@@ -322,7 +339,7 @@ func (a *audit) shownMounts() ([]string, map[string]lostfiles.Mount) {
 		shown[inside] = mount
 	}
 
-	return points, shown
+	return points, shown, nil
 }
 
 // mountedElsewhere is why the walk leaves a mount point for after the rest: its file system is mounted closer to
@@ -357,11 +374,14 @@ func depth(dir string) int {
 	return strings.Count(dir, "/")
 }
 
-// mounts is the mount table of the running system, or none when it cannot be read.
-func (a *audit) mounts() []lostfiles.Mount {
-	mounts, _ := lostfiles.ReadMountTable(a.sys.mountInfo)
+// mounts is the mount table of the running system, or none when the file does not exist (as in synthetic tests).
+func (a *audit) mounts() ([]lostfiles.Mount, error) {
+	mounts, err := lostfiles.ReadMounts(a.sys.mountInfo)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 
-	return mounts
+	return mounts, err
 }
 
 // rootlessStorage tells whether dir holds the containers that podman or docker keep in a home, without root: their

@@ -412,15 +412,21 @@ func (a *audit) shadow() finding {
 
 		return found
 	})...)
-	problems = append(problems, a.groupSecrets()...)
+	groupProblems, gshadowErr := a.groupSecrets()
+	problems = append(problems, groupProblems...)
 
-	return tally(name, "a line in "+shadowFile+" for each account, and in "+gshadowFile+" for each group",
+	result := tally(name, "a line in "+shadowFile+" for each account, and in "+gshadowFile+" for each group",
 		"problem", "problems", "pwck -r and grpck -r list them too", problems)
+	if gshadowErr != nil {
+		return incomplete(result, gshadowErr.Error())
+	}
+
+	return result
 }
 
 // groupSecrets are the passwords of groups in group, and the problems of gshadow, which a system may not have: a
 // password in group counts with it or without it.
-func (a *audit) groupSecrets() []string {
+func (a *audit) groupSecrets() ([]string, error) {
 	var problems []string
 
 	for _, entry := range a.accounts.groups {
@@ -431,9 +437,9 @@ func (a *audit) groupSecrets() []string {
 
 	switch {
 	case errors.Is(a.accounts.gshadowErr, fs.ErrNotExist):
-		return problems
+		return problems, nil
 	case a.accounts.gshadowErr != nil:
-		return append(problems, a.accounts.gshadowErr.Error())
+		return problems, a.accounts.gshadowErr
 	}
 
 	problems = append(problems, a.accounts.malformed[gshadowFile]...)
@@ -446,7 +452,7 @@ func (a *audit) groupSecrets() []string {
 
 	return append(problems, strays(a.accounts.gshadow, gshadowFile, func(name string) bool {
 		return slices.ContainsFunc(a.accounts.groups, func(entry group) bool { return entry.name == name })
-	})...)
+	})...), nil
 }
 
 // strays are the lines of list, read from file, of a name that exists tells no account or group has, and those of
@@ -621,40 +627,83 @@ func (a *audit) loginShells() finding {
 	}
 
 	var problems []string
-
-	if a.accounts.shellsErr != nil {
+	if errors.Is(a.accounts.shellsErr, fs.ErrNotExist) {
 		problems = append(problems, a.accounts.shellsErr.Error())
 	}
 
-	unread := false
+	unreadPasswords := false
+	unreadShells := 0
 
 	for _, user := range a.accounts.list {
 		if removed(user) || !loginShell(user.shell) {
 			continue
 		}
 
-		shell := cmp.Or(user.shell, defaultShell)
+		userProblems, shellUnread, passwordUnread := a.checkLoginAccount(user)
+		problems = append(problems, userProblems...)
 
-		if !a.runnable(shell) {
-			problems = append(problems, user.name+": its shell "+shell+" is not a program")
-		} else if a.accounts.shellsErr == nil && !a.accounts.shells[shell] {
-			problems = append(problems, user.name+": its shell "+shell+" is not in /etc/shells")
+		if shellUnread {
+			unreadShells++
 		}
 
-		problem, known := a.systemLogin(user)
-		if problem != "" {
-			problems = append(problems, problem)
-		}
-
-		unread = unread || !known
+		unreadPasswords = unreadPasswords || passwordUnread
 	}
 
 	result := tally(name, "every login shell is a program of /etc/shells", "problem", "problems", "", problems)
-	if unread {
-		return incomplete(result, "the passwords of the system accounts that log in could not be read")
+	if reason := loginShellUnread(a.accounts.shellsErr, unreadShells, unreadPasswords); reason != "" {
+		return incomplete(result, reason)
 	}
 
 	return result
+}
+
+func (a *audit) checkLoginAccount(user account) ([]string, bool, bool) {
+	var problems []string
+
+	shellProblem, shellUnread := a.checkUserShell(user)
+	if shellProblem != "" {
+		problems = append(problems, shellProblem)
+	}
+
+	problem, known := a.systemLogin(user)
+	if problem != "" {
+		problems = append(problems, problem)
+	}
+
+	return problems, shellUnread, !known
+}
+
+func loginShellUnread(shellsErr error, unreadShells int, unreadPasswords bool) string {
+	var reasons []string
+	if shellsErr != nil && !errors.Is(shellsErr, fs.ErrNotExist) {
+		reasons = append(reasons, shellsErr.Error())
+	}
+
+	if unreadShells > 0 {
+		reasons = append(reasons, cli.Plural(unreadShells, "shell", "shells")+" could not be read")
+	}
+
+	if unreadPasswords {
+		reasons = append(reasons, "the passwords of the system accounts that log in could not be read")
+	}
+
+	return strings.Join(reasons, "; ")
+}
+
+func (a *audit) checkUserShell(user account) (string, bool) {
+	shell := cmp.Or(user.shell, defaultShell)
+	ok, err := a.runnable(shell)
+
+	switch {
+	case err != nil:
+		return "", true
+	case !ok:
+		return user.name + ": its shell " + shell + " is not a program", false
+	case a.accounts.shellsErr == nil && !a.accounts.shells[shell]:
+		return user.name + ": its shell " + shell + " is not in /etc/shells", false
+	default:
+		return "", false
+	}
 }
 
 // systemLogin tells that user, who has a login shell, is a system account that logs in with a password, or is empty,
@@ -672,17 +721,17 @@ func (a *audit) systemLogin(user account) (string, bool) {
 	return "", known
 }
 
-// runnable tells whether name is a file that its owner can run, its links followed within the system.
-func (a *audit) runnable(name string) bool {
-	resolved, err := a.root.Realpath(name)
-	if err != nil {
-		return false
+// runnable tells whether name is a file that its owner can run, its links followed within the system, with an error
+// when name cannot be read.
+func (a *audit) runnable(name string) (bool, error) {
+	info, err := a.statFollowed(name)
+	if fsroot.Absent(err) {
+		return false, nil
 	}
 
-	info, err := a.root.Lstat(resolved)
 	if err != nil {
-		return false
+		return false, err
 	}
 
-	return info.Mode().IsRegular() && info.Mode()&runBits != 0
+	return info.Mode().IsRegular() && info.Mode()&runBits != 0, nil
 }
