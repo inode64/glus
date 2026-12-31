@@ -924,6 +924,31 @@ func TestVarsNeedTheFilesTheySource(t *testing.T) {
 	}
 }
 
+// TestMakeConfEntriesThatLeadNowhere has a make.conf with a link to a file that is not there and one that leads to
+// itself. Portage goes on without them, and stops at an entry that it cannot read for another reason: what that one
+// sets is unknown, and with the default of DISTDIR or PKGDIR glus eclean would clean another directory.
+func TestMakeConfEntriesThatLeadNowhere(t *testing.T) {
+	t.Parallel()
+
+	tree := portagetest.New(t)
+	tree.File(makeConf+"/10_dirs", "DISTDIR=\"/srv/distfiles\"\n")
+	vdbtest.Link(t, tree.Dir, makeConf+"/20_gone", "/srv/gone")
+	vdbtest.Link(t, tree.Dir, makeConf+"/30_loop", "30_loop")
+
+	vars, err := config.Vars(tree.Root())
+	if err != nil || vars["DISTDIR"] != "/srv/distfiles" {
+		t.Errorf("Vars: DISTDIR %q, %v; want that of the other file", vars["DISTDIR"], err)
+	}
+
+	// No user can read a name this long, not even root.
+	vdbtest.Link(t, tree.Dir, makeConf+"/40_unread", "/etc/"+strings.Repeat("x", 300))
+
+	_, err = config.Vars(tree.Root())
+	if err == nil || !strings.Contains(err.Error(), "40_unread") {
+		t.Errorf("Vars: %v; want the error of the entry that cannot be read", err)
+	}
+}
+
 // TestAProfileWhoseParentsCannotBeReadIsNotWhole has a profile whose file of parents is there and cannot be read, as
 // one that a damaged file system holds. What its parents set is unknown: the answers without them are those of another
 // profile, with which a fix of config-check takes away flags that change something.

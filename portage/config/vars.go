@@ -99,15 +99,18 @@ func parseVars(root *fsroot.Root, name string, expand map[string]string, shell b
 	return parser.values, nil
 }
 
-// readPath reads a file of variables, or the files of a directory; a missing one sets none, and a directory that
-// cannot be read is left out.
+// readPath reads a file of variables, or the files of a directory. As in Portage, a missing one and a link that leads
+// nowhere set none. What another one that cannot be read sets is unknown, and an error.
 func (p *varParser) readPath(name string) error {
-	for file, unread := range conffile.Files(p.root, name) {
-		if unread != nil {
+	for file, err := range conffile.Files(p.root, name) {
+		if fsroot.Absent(err) || errors.Is(err, fsroot.ErrLoop) {
 			continue
 		}
 
-		err := p.readFile(file)
+		if err == nil {
+			err = p.readFile(file)
+		}
+
 		if err != nil {
 			return err
 		}
