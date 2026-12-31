@@ -26,7 +26,7 @@ Tells what the system needs, without changing anything: a deprecated profile, a 
 too old, unread news, pending configuration updates, preserved libraries, interrupted merges, ebuilds the
 build user cannot read, installed packages missing from the repositories, masked, built with a banned EAPI or
 without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run
-replaced files, programs that hold an older glibc or tell that they were built with another version of a library,
+replaced files, programs that hold an older glibc or need a rebuild after a library change,
 PostgreSQL databases that another version of glibc or ICU sorted, a newer kernel to boot, a /boot that is not
 mounted or has no room for another kernel, and too little free space for the builds. On Debian and Ubuntu, it
 reports a release past its support, outdated package lists, pending upgrades and security upgrades, packages that
@@ -134,7 +134,7 @@ func runDoctor(ctx context.Context, args, env []string, stdout, stderr io.Writer
 
 	examined.inspect(ctx)
 
-	return writeReport(doctorName, examined.checks(ctx), *asJSON, stdout, stderr)
+	return writeReport(doctorName, examined.checks(ctx, *asJSON), *asJSON, stdout, stderr)
 }
 
 // writeReport writes the findings of glus command as text or JSON, and returns the exit status: 1 when a check
@@ -306,7 +306,7 @@ func toolCommand(ctx context.Context, env []string, program string, args ...stri
 }
 
 // checks are the checks of the system, in the order that the report gives them.
-func (d *doctor) checks(ctx context.Context) []finding {
+func (d *doctor) checks(ctx context.Context, details bool) []finding {
 	if d.debian {
 		return d.debianChecks(ctx)
 	}
@@ -314,8 +314,8 @@ func (d *doctor) checks(ctx context.Context) []finding {
 	return []finding{
 		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
 		d.ebuildPermissions(ctx), d.noEbuild(ctx), d.masked(ctx), d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(),
-		d.restart(), d.staticLibc(ctx), d.builtWith(ctx), d.postgresql(ctx), d.kernel(), d.modules(ctx), d.boot(),
-		d.freeSpace(),
+		d.restart(), d.staticLibc(ctx), d.builtWith(ctx, details), d.postgresql(ctx), d.kernel(),
+		d.modules(ctx), d.boot(), d.freeSpace(),
 	}
 }
 

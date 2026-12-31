@@ -6,11 +6,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/portage/atom"
 	"github.com/inode64/glus/portage/vdb"
 )
 
 const (
+	sslLibrary = "openssl"
+	xmlLibrary = "libxml2"
 	// constantsSection holds the constants of a program, and maxConstants bounds how much of them is read: a browser
 	// has some tens of MiB.
 	constantsSection = ".rodata"
@@ -35,7 +38,7 @@ var (
 type toldLibrary struct {
 	version *regexp.Regexp
 	name    string
-	// sonames are what the names of its files start with.
+	// A soname may have further version components. ImageMagick also names the build options.
 	sonames []string
 	// installed are its versions, that of its own package first, and then those kept for old programs.
 	installed []string
@@ -55,15 +58,20 @@ func toldLibraries(packages map[string][]vdb.Package) []toldLibrary {
 		return found
 	}
 
-	libxml2 := versions("dev-libs/libxml2", "dev-libs/libxml2-compat")
+	openssl, oldSSL := splitReleases(versions("dev-libs/openssl", "dev-libs/openssl-compat"), "3")
+	libxml2, oldXML := splitReleases(versions("dev-libs/libxml2", "dev-libs/libxml2-compat"), "2.14")
 
 	return slices.DeleteFunc([]toldLibrary{
 		{
-			name: "openssl", sonames: []string{"libssl.so", "libcrypto.so"}, version: opensslVersion,
-			installed: versions("dev-libs/openssl", "dev-libs/openssl-compat"),
+			name: sslLibrary, sonames: []string{"libssl.so.3", "libcrypto.so.3"}, version: opensslVersion,
+			installed: openssl,
 		},
-		{name: "libxml2", sonames: []string{"libxml2.so.16"}, version: libxml2Version, installed: libxml2},
-		{name: "libxml2", sonames: []string{"libxml2.so.2"}, version: oldLibxml2Version, installed: libxml2},
+		{
+			name: sslLibrary, sonames: []string{"libssl.so.1", "libcrypto.so.1"}, version: opensslVersion,
+			installed: oldSSL,
+		},
+		{name: xmlLibrary, sonames: []string{"libxml2.so.16"}, version: libxml2Version, installed: libxml2},
+		{name: xmlLibrary, sonames: []string{"libxml2.so.2"}, version: oldLibxml2Version, installed: oldXML},
 		{
 			name: "libxslt", sonames: []string{"libxslt.so"}, version: libxsltVersion,
 			installed: versions("dev-libs/libxslt"),
@@ -79,10 +87,23 @@ func toldLibraries(packages map[string][]vdb.Package) []toldLibrary {
 	}, func(library toldLibrary) bool { return len(library.installed) == 0 })
 }
 
-// builtWith tells the packages with programs that hold the version of a library that they were built with, and it is
-// not the installed one. They tell both at each start, as named does, or warn, as nokogiri does of any difference and
-// proftpd and Apache of an older library. Nothing builds them again, as the library stays compatible.
-func (d *doctor) builtWith(ctx context.Context) finding {
+// Portage may keep the previous soname after an upgrade. Only the versions of the same soname can be compared.
+func splitReleases(versions []string, first string) ([]string, []string) {
+	var current, older []string
+
+	for _, version := range versions {
+		if atom.CompareVersions(version, first) < 0 {
+			older = append(older, version)
+		} else {
+			current = append(current, version)
+		}
+	}
+
+	return current, older
+}
+
+// builtWith lists the packages that need a rebuild first. A newer shared library normally needs no action.
+func (d *doctor) builtWith(ctx context.Context, details bool) finding {
 	const name = "built-with"
 
 	database, installed, err := d.installedPackages(ctx)
@@ -92,7 +113,7 @@ func (d *doctor) builtWith(ctx context.Context) finding {
 
 	libraries := toldLibraries(vdb.ByCP(installed))
 
-	var items, unread []string
+	var rebuild, older, unread []string
 
 	for _, pkg := range installed {
 		if ctx.Err() != nil {
@@ -103,80 +124,139 @@ func (d *doctor) builtWith(ctx context.Context) finding {
 			continue
 		}
 
-		others, err := d.packageVersions(database.Var(pkg, librariesVar), pkg.CPV.Version, libraries)
+		differences, err := d.packageVersions(database.Var(pkg, librariesVar), pkg.CPV, libraries)
 		if err != nil {
 			unread = append(unread, err.Error())
 		}
 
-		if len(others) > 0 {
-			items = append(items, "="+pkg.CPV.String()+": "+strings.Join(others, "; "))
+		if len(differences.items) == 0 {
+			continue
+		}
+
+		item := "=" + pkg.CPV.String() + ": " + strings.Join(differences.items, "; ")
+		if differences.rebuild {
+			rebuild = append(rebuild, item)
+		} else {
+			older = append(older, item)
 		}
 	}
 
-	return unreadPrograms(tally(name, "no program tells that it was built with another version of a library",
-		"package built with another version of its libraries", "packages built with other versions of their libraries",
-		rebuildThem, items), unread)
+	return unreadPrograms(libraryReport(name, rebuild, older, details), unread)
 }
 
-// packageVersions words the libraries that the files of linked, the NEEDED.ELF.2 of a package of version own, tell in a
-// version that is not installed. The error is that of the first one that could not be read.
-func (d *doctor) packageVersions(linked, own string, libraries []toldLibrary) ([]string, error) {
+func libraryReport(name string, rebuild, older []string, details bool) finding {
+	result := tally(name, "no program tells that it was built with another version of a library",
+		"package needs a rebuild", "packages need a rebuild", rebuildThem, rebuild)
+	if len(older) == 0 {
+		return result
+	}
+
+	summary := cli.Plural(len(older), "package", "packages") + " built with older libraries"
+	if !details {
+		summary += " (glus doctor --json)"
+	} else {
+		result.Items = append(result.Items, older...)
+		if len(rebuild) > 0 {
+			result.Hint = "rebuild from source only where the library is older or the program warns"
+		}
+	}
+
+	if len(rebuild) == 0 {
+		result.Summary = summary
+	} else {
+		result.Summary += "; " + summary
+	}
+
+	return result
+}
+
+type libraryDifferences struct {
+	items   []string
+	rebuild bool
+}
+
+// packageVersions compares the libraries of each file in NEEDED.ELF.2 and keeps the first read error.
+func (d *doctor) packageVersions(linked string, pkg atom.CPV, libraries []toldLibrary) (libraryDifferences, error) {
 	var (
-		others  []string
-		problem error
+		differences libraryDifferences
+		problem     error
 	)
 
 	for file := range linkedFiles(linked) {
-		told, err := d.otherVersions(file, own, libraries)
+		err := d.otherVersions(file, pkg, libraries, &differences)
 		if err != nil && problem == nil {
 			problem = err
 		}
-
-		others = append(others, told...)
 	}
 
-	slices.Sort(others)
+	slices.Sort(differences.items)
+	differences.items = slices.Compact(differences.items)
 
-	return slices.Compact(others), problem
+	return differences, problem
 }
 
-// otherVersions words the libraries that file, of a package of version own, tells in a version that is not installed.
-func (d *doctor) otherVersions(file linkedFile, own string, libraries []toldLibrary) ([]string, error) {
+func (d *doctor) otherVersions(
+	file linkedFile,
+	pkg atom.CPV,
+	libraries []toldLibrary,
+	differences *libraryDifferences,
+) error {
 	needed := slices.DeleteFunc(slices.Clone(libraries), func(library toldLibrary) bool {
 		return !library.isIn(file.needed)
 	})
 	if len(needed) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	constants, err := d.section(file.name, constantsSection, maxConstants)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	var others []string
-
 	for _, library := range needed {
-		built := library.other(constants, own)
+		built := library.other(constants, pkg.Version)
 		if built == "" {
 			continue
 		}
 
-		words := library.name + " " + built + ", and " + library.installed[0] + " now"
-		if atom.CompareVersions(built, library.installed[0]) > 0 {
+		installed := library.installed[0]
+		words := library.name + " " + built + ", and " + installed + " now"
+
+		switch {
+		case atom.CompareVersions(built, installed) > 0:
 			words += ", which is older"
+			differences.rebuild = true
+		case library.warns(pkg.CP(), built):
+			words += " (" + pkg.Name + " warns)"
+			differences.rebuild = true
 		}
 
-		others = append(others, words)
+		differences.items = append(differences.items, words)
 	}
 
-	return others, nil
+	return nil
+}
+
+// Nokogiri compares both XML libraries on load. NTP ignores the patch number of OpenSSL.
+func (l toldLibrary) warns(pkg, built string) bool {
+	switch pkg {
+	case "dev-ruby/nokogiri":
+		return l.name == xmlLibrary || l.name == "libxslt"
+	case "net-misc/ntp":
+		return l.name == sslLibrary && !strings.HasPrefix(l.installed[0], built[:strings.LastIndexByte(built, '.')+1])
+	default:
+		return false
+	}
 }
 
 // isIn tells whether needed, the libraries of a program, has the library.
 func (l toldLibrary) isIn(needed string) bool {
 	return slices.ContainsFunc(strings.Split(needed, ","), func(file string) bool {
-		return slices.ContainsFunc(l.sonames, func(soname string) bool { return strings.HasPrefix(file, soname) })
+		return slices.ContainsFunc(l.sonames, func(soname string) bool {
+			suffix, match := strings.CutPrefix(file, soname)
+
+			return match && (suffix == "" || suffix[0] == '.' || soname == "libMagick")
+		})
 	})
 }
 
@@ -200,7 +280,9 @@ func (l toldLibrary) other(constants []byte, own string) string {
 			return ""
 		}
 
-		if version != own && (newest == "" || atom.CompareVersions(version, newest) > 0) {
+		// A bare number can be the program's version. OpenSSL and ImageMagick name the library too.
+		named := l.version == opensslVersion || l.version == magickVersion
+		if (named || version != own) && (newest == "" || atom.CompareVersions(version, newest) > 0) {
 			newest = version
 		}
 

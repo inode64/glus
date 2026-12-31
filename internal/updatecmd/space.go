@@ -66,7 +66,14 @@ func (j *job) checkSpace() int {
 		values, packages = j.buildValues()
 	}
 
-	free, low, problems := spaceOf(j.sys, dirs, values, packages, j.set.minFreeGB, nil)
+	unmounted, err := j.pendingMounts()
+	if err != nil {
+		j.run.error(err.Error())
+
+		return refused
+	}
+
+	free, low, problems := spaceOf(j.sys, dirs, values, packages, j.set.minFreeGB, unmounted)
 	for _, problem := range problems {
 		j.run.warn(problem)
 	}
@@ -89,6 +96,20 @@ func (j *job) checkSpace() int {
 	}
 
 	return status
+}
+
+// A plan records mounts without making them. A share already held through Sermo is in place.
+func (j *job) pendingMounts() ([]string, error) {
+	if len(j.mounted) == 0 || !j.run.dryRun && !j.run.debug {
+		return nil, nil
+	}
+
+	root, err := fsroot.New(j.sys.root)
+	if err != nil {
+		return nil, err
+	}
+
+	return unmountedTrees(root, j.sys.mountInfo, j.mounted)
 }
 
 // buildValues are the directories that the builds write to, as the variables of Portage set them, and whether the

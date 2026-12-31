@@ -3,6 +3,7 @@ package updatecmd
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/inode64/glus/internal/cli"
@@ -132,4 +133,38 @@ func TestTheFreeSpaceIsReadWhereTheDirectoriesWillBe(t *testing.T) {
 	if !slices.Equal(read, want) {
 		t.Errorf("read %q, want %q", read, want)
 	}
+}
+
+func TestPlanChecksSpaceOnlyOnMountedShares(t *testing.T) {
+	t.Parallel()
+
+	fix, read := spaceFixture(t, updateCommand, "", "")
+	share := filepath.Join(fix.dir, "distfiles")
+	fix.write(t, "mountinfo", rootTable)
+
+	var out strings.Builder
+
+	plan := develJob(t, fix, &out)
+	plan.run.dryRun = true
+	plan.mounted = []string{share}
+
+	if status := plan.checkSpace(); status != 0 {
+		t.Errorf("plan returned %d: %s", status, out.String())
+	}
+
+	assertContains(t, out.String(), share+" (DISTDIR): not mounted")
+
+	if !slices.Equal(*read, []string{filepath.Join(fix.dir, "tmp", "portage")}) {
+		t.Errorf("read %q before the mount", *read)
+	}
+
+	// Sermo also takes a reference to a share that another process already mounted.
+	fix.write(t, "mountinfo", rootTable+"40 1 0:42 / "+share+" rw - nfs share rw\n")
+	out.Reset()
+
+	if status := plan.checkSpace(); status != refused {
+		t.Errorf("plan returned %d on a full share: %s", status, out.String())
+	}
+
+	assertContains(t, out.String(), share+" (DISTDIR): 1.5 GiB")
 }

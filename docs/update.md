@@ -43,7 +43,8 @@ that never merged is not counted, and the line says how many are. The run may
 sync first, emerge adds the new dependencies that only it tells, and with
 `--jobs` the merges take less. While a tree that the run mounts is not mounted,
 the plan says that it is not estimated: below the mount point is no tree, or an
-old one.
+old one. The plan also leaves out the free space of directories on a share
+that it would mount. The run checks their space after mounting it.
 
 Use `--deep` (`-D`) with selected packages to update their installed
 dependencies too. `--with-bdeps=y` includes build dependencies, so an update

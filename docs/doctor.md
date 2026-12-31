@@ -30,8 +30,8 @@ GLUS doctor on host: 5 checks need attention
   attention  restart: 1 service runs replaced files; restart them
                sshd (bash, sshd-session)
   ok         static-libc: no program holds a glibc older than 2.42-r5
-  attention  built-with: 1 package built with another version of its libraries; emerge --oneshot --usepkg=n …
-               =net-dns/bind-9.20.30: libxml2 2.15.3, and 2.15.4 now; openssl 3.5.9, and 3.5.10 now
+  attention  built-with: 1 package needs a rebuild; emerge --oneshot --usepkg=n --getbinpkg=n them again
+               =net-dns/bind-9.20.30: openssl 3.5.10, and 3.5.9 now, which is older
   skipped    postgresql: no server has its socket in /run/postgresql
   ok         kernel: 6.12.58-gentoo runs, the newest installed
   ok         modules: 1 package builds kernel modules for 6.12.58-gentoo
@@ -71,7 +71,7 @@ restricted helper while the MCP server remains unprivileged.
 | `binpkgs` | installed packages have no binary package in `PKGDIR`, where the host makes them or installs them |
 | `restart` | services or processes run programs or libraries that were replaced |
 | `static-libc` | a package built here has programs that hold a glibc older than the installed one |
-| `built-with` | programs tell that they were built with another version of a library than the installed one |
+| `built-with` | a shared library is older than at build time, or the change makes NTP or Nokogiri warn |
 | `postgresql` | another version of glibc or ICU sorted the text of a PostgreSQL database |
 | `kernel` | a newer kernel is installed, or the modules of the running one are gone |
 | `modules` | a package that builds kernel modules, as `nvidia-drivers`, has none that the newest kernel loads |
@@ -148,12 +148,20 @@ tell it in their own ways:
   `exim -bV` and `haproxy -vv` print them.
 - PHP, Python's cryptography, Ruby or Erlang only give it to who asks.
 
-With a newer library this is mostly noise that building the package again
-removes: no fix is missing, as the library is shared. An older library is what
-breaks programs, after a downgrade or with a binary package of a host that is
-ahead of this one, and its item says so. It does not see the programs that keep
-only the number of the version, as OpenSSH and `lxml`, those that link the library
-into themselves, nor what a vendor built.
+A newer shared library normally needs no rebuild. The check counts these packages
+without asking for attention. It lists only the packages that use an older library
+than at build time or that warn about the change (NTP with another OpenSSL major
+or minor release, Nokogiri with another libxml2 or libxslt). An older library can
+break a program after a downgrade or when a binary package came from a system
+with a newer library. Build those packages again from source on the system that
+makes the binary packages.
+
+`glus doctor --json` lists the packages that need a rebuild first, followed by
+the other differences. For libxml2 and OpenSSL the check compares versions of
+the library the program links. If only Portage keeps the old library after a
+change of soname, look at `preserved-libs` instead. The check misses programs
+that keep only the number of the version, such as OpenSSH and `lxml`, those that
+link the library into themselves and those that a vendor built.
 
 `postgresql` asks each server with a socket in `/run/postgresql`, as the account
 that runs it, for the databases whose text was sorted by another version of
