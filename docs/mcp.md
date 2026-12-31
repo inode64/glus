@@ -71,9 +71,10 @@ For a filtered list, add `"packages":"*electron* dev-lang/rust"`.
 
 History options use the same validation, defaults and execution as the CLI.
 All argument values remain strings, including boolean flags (`"true"` or
-`"false"`) and `limit`. Omitted dates now mean the whole history, as in the
-CLI; earlier MCP versions implicitly limited it to seven days. The policy's
-time and output limits still apply.
+`"false"`) and `limit`. Omit all date arguments to search the whole history.
+An empty or whitespace-only date is invalid. Earlier MCP versions implicitly
+limited the search to seven days. The policy's time and output limits still
+apply.
 
 | MCP argument | CLI equivalent |
 | --- | --- |
@@ -104,7 +105,8 @@ The 20 most recent operations for two packages:
 }
 ```
 
-For a date range, pass `"date":"2026-12-01","date_end":"2026-12-09"`.
+To include all of December 1 through 8 in local time, pass
+`"date":"2026-12-01","date_end":"2026-12-09"`. The end is exclusive.
 For current builds, pass `"c":"true","t":"true"`. MCP always returns the
 CLI's JSON output. Filesystem overrides (`--root`, `--log`) and prediction
 from standard input (`--predict -`) remain local CLI operations; they are

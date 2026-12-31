@@ -83,9 +83,20 @@ an earlier start appears first. A package excluded only by the limit does not
 count as an unmatched filter. Negative limits are usage errors. These options
 cannot be combined with `--average`, `--running` or `--predict`.
 
-`--date` accepts one or two values, with an inclusive start and an exclusive
-end. It cannot be combined with `--since` or `--until`. Put options before
-package names, and quote values containing spaces.
+To see all completed actions that **started** on December 1 in local time,
+use midnight on December 2 as the exclusive end. Both commands include an
+action that started at 23:59:59 and finished the next day.
+
+```sh
+glus history --since 2026-12-01 --until 2026-12-02
+glus history --date 2026-12-01 --date 2026-12-02
+```
+
+With one `--date`, the interval ends at `now`. With `--since` alone it has
+no upper bound. Omit an unused option entirely. An empty or whitespace-only
+date, an end at or before the start, or mixing `--date` with `--since` or
+`--until` gives exit status 2. Put options before package names and quote
+values containing spaces.
 
 `WHEN` accepts local dates such as `2026-12-01`, `2026-12-01T21:00`,
 `2026-12-01 21:00:30`, and the date format in the output; RFC 3339 timestamps
@@ -243,6 +254,6 @@ Thu Nov 16 22:13:21 2023 nano 8.4-1 -> remove
 | Status | Meaning |
 | --- | --- |
 | 0 | Success. |
-| 1 | A `PACKAGE` that nothing merged or unmerged matches, that is not merging, or with no merge to go by. |
+| 1 | A package filter matched no completed action, no running merge or no merge to base a prediction on. |
 | 2 | Usage errors, or a log that cannot be read. |
 | 3 | Incomplete: the output could not be written. |
