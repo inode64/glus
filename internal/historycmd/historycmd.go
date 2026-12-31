@@ -105,6 +105,7 @@ type options struct {
 	packages  []atom.Dep
 	names     []string
 	limit     int
+	hasUntil  bool
 	reverse   bool
 	last      bool
 	autoclean bool
@@ -288,8 +289,8 @@ func parse(args []string, now time.Time) (options, error) {
 	flags := cli.Flags(command)
 	flags.StringVar(&opts.root, "root", "/", "")
 	flags.StringVar(&opts.log, "log", "", "")
-	flags.StringVar(&since, "since", "", "")
-	flags.StringVar(&until, "until", "", "")
+	flags.Func("since", "", dateOption(&since))
+	flags.Func("until", "", dateOption(&until))
 	flags.BoolVar(&opts.last, "last", false, "")
 	flags.IntVar(&opts.limit, "limit", 0, "")
 	flags.BoolVar(&opts.reverse, "reverse", false, "")
@@ -448,7 +449,7 @@ func (opts *options) within[A any](actions []A, times func(A) (time.Time, time.T
 		run, started := times(action)
 
 		return opts.last && !run.Equal(opts.lastRun) || started.Before(opts.since) ||
-			!opts.until.IsZero() && !started.Before(opts.until)
+			opts.hasUntil && !started.Before(opts.until)
 	})
 }
 

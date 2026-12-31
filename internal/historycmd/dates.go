@@ -26,6 +26,19 @@ var (
 	wordsAgo     = regexp.MustCompile(`^(\d+) (second|minute|hour|day|week)s? ago$`)
 )
 
+// An empty string stands for an omitted option, never an explicit argument.
+func dateOption(dest *string) func(string) error {
+	return func(value string) error {
+		if strings.TrimSpace(value) == "" {
+			return errWhen
+		}
+
+		*dest = value
+
+		return nil
+	}
+}
+
 func setDates(opts *options, since, until string, dates []string, now time.Time) error {
 	sinceFlag, untilFlag := "--since", "--until"
 
@@ -58,7 +71,9 @@ func setDates(opts *options, since, until string, dates []string, now time.Time)
 		return fmt.Errorf("%s %s: %w", untilFlag, until, err)
 	}
 
-	if !opts.since.IsZero() && !opts.until.IsZero() && !opts.until.After(opts.since) {
+	// The zero time is a valid exclusive end, distinct from an open range.
+	opts.hasUntil = until != ""
+	if since != "" && opts.hasUntil && !opts.until.After(opts.since) {
 		return errDateOrder
 	}
 

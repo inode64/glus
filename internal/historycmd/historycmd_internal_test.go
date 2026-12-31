@@ -12,14 +12,15 @@ import (
 )
 
 const (
-	dateUsage = "glus history: use one or two nonempty --date"
-	rootFlag  = "--root"
-	jsonFlag  = "--json"
-	sinceFlag = "--since"
-	untilFlag = "--until"
-	lastFlag  = "--last"
-	timesFlag = "--time"
-	logFile   = "/var/log/emerge.log"
+	dateOrderUsage = "glus history: the end date must be after"
+	dateUsage      = "glus history: use one or two nonempty --date"
+	rootFlag       = "--root"
+	jsonFlag       = "--json"
+	sinceFlag      = "--since"
+	untilFlag      = "--until"
+	lastFlag       = "--last"
+	timesFlag      = "--time"
+	logFile        = "/var/log/emerge.log"
 	// The actions of the log, as the text tells them.
 	fooFirst = "Tue Nov 14 22:15:10 2023 (1/2) 45 app-misc/foo 1 -> 2\n"
 	bar      = "Tue Nov 14 22:15:55 2023 (2/2) 3600 app-misc/bar - -> 2\n"
@@ -101,6 +102,7 @@ func TestHistory(t *testing.T) {
 		},
 		{args: []string{sinceFlag, "2023-11-15", untilFlag, "2023-11-17"}, want: qux},
 		{args: []string{sinceFlag, "1d"}, want: fooLast},
+		{args: []string{untilFlag, "0001-01-01T00:00:00Z"}, want: ""},
 		{args: []string{lastFlag}, want: fooLast},
 		{args: []string{barName, "app-misc/qux"}, want: bar + qux},
 		{args: []string{averageFlag}, want: "app-misc/bar: 1 merge, 1h0m0s on average, 1h0m0s the last time\n" +
@@ -244,6 +246,10 @@ func TestHistoryUsage(t *testing.T) {
 		message string
 		args    []string
 	}{
+		{args: []string{"--since="}, message: `glus history: invalid value "" for flag -since: expected a date`},
+		{args: []string{untilFlag, " "}, message: `glus history: invalid value " " for flag -until: expected a date`},
+		{args: []string{dateFlag, "1d", "--until="}, message: `glus history: invalid value "" for flag -until`},
+		{args: []string{sinceFlag, "2023-11-14", untilFlag, "0001-01-01"}, message: dateOrderUsage},
 		{args: []string{sinceFlag, "not-a-date"}, message: "glus history: --since not-a-date: expected a date"},
 		{args: []string{untilFlag, "2023-13-01"}, message: "glus history: --until 2023-13-01: expected a date"},
 		{args: []string{sinceFlag, "99999999999999999999d"}, message: "glus history: --since 99999999999999999999d: "},
@@ -257,7 +263,7 @@ func TestHistoryUsage(t *testing.T) {
 		{args: []string{dateFlag, " "}, message: dateUsage},
 		{args: []string{dateFlag, "1d", dateFlag, ""}, message: dateUsage},
 		{args: []string{dateFlag, "1d", dateFlag, "invalid"}, message: "glus history: --date invalid: expected a date"},
-		{args: []string{dateFlag, "1d", dateFlag, "2d"}, message: "glus history: the end date must be after"},
+		{args: []string{dateFlag, "1d", dateFlag, "2d"}, message: dateOrderUsage},
 		{args: []string{dateFlag, "2d", dateFlag, "1d", dateFlag, dateNow}, message: dateUsage},
 		{args: []string{dateFlag, "1d", sinceFlag, "2d"}, message: dateUsage},
 		{args: []string{dateFlag, "1d", untilFlag, dateNow}, message: dateUsage},
