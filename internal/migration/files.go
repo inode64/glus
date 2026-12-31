@@ -18,7 +18,7 @@ import (
 // repository of the configuration. A new file gets the default mode, and any file those of the file called like, with
 // its owner and its group, unless like is empty.
 func WriteFile(root *fsroot.Root, name, content, like string) error {
-	host := root.Host(fileOf(root, name))
+	host := inTreeHost(root, fileOf(root, name))
 	if like == "" {
 		return atomicfile.Replace(host, []byte(content))
 	}
@@ -29,6 +29,16 @@ func WriteFile(root *fsroot.Root, name, content, like string) error {
 	}
 
 	return atomicfile.Write(host, []byte(content), model)
+}
+
+// inTreeHost resolves symbolic links in the parent directories of name within root before converting to a host path.
+func inTreeHost(root *fsroot.Root, name string) string {
+	name = fsroot.Clean(name)
+	if name == "/" {
+		return root.Host(name)
+	}
+
+	return root.Host(path.Join(root.RealDir(path.Dir(name)), path.Base(name)))
 }
 
 // fileOf is the file that name is written to: where a link leads, or name itself when that is no file, as the
@@ -47,10 +57,20 @@ func fileOf(root *fsroot.Root, name string) string {
 	return target
 }
 
+var errNotDirectory = errors.New("is not a directory")
+
 // MakeDir makes the directory name of root and those above it that are missing, each with the mode of the one that
 // holds it, which everyone reads below /etc.
 func MakeDir(root *fsroot.Root, name string) error {
-	_, err := root.Stat(name)
+	info, err := root.Stat(name)
+	if err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("make the directory %s: %w", name, errNotDirectory)
+		}
+
+		return nil
+	}
+
 	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -65,7 +85,7 @@ func MakeDir(root *fsroot.Root, name string) error {
 		return err
 	}
 
-	err = os.Mkdir(root.Host(name), above.Mode().Perm())
+	err = os.Mkdir(inTreeHost(root, name), above.Mode().Perm())
 	if err != nil {
 		return fmt.Errorf("make the directory %s: %w", name, err)
 	}
@@ -92,7 +112,7 @@ func Enable(root *fsroot.Root, links []unitfile.Link) error {
 // Disable removes links, those that start the unit called name.
 func Disable(root *fsroot.Root, name string, links []string) error {
 	for _, link := range links {
-		err := os.Remove(root.Host(link))
+		err := os.Remove(inTreeHost(root, link))
 		if err != nil {
 			return fmt.Errorf("disable %s: %w", name, err)
 		}
@@ -103,7 +123,7 @@ func Disable(root *fsroot.Root, name string, links []string) error {
 
 // Relink makes name a link to target in one step, so that a link that is there never goes missing.
 func Relink(root *fsroot.Root, name, target string) error {
-	host := root.Host(name)
+	host := inTreeHost(root, name)
 	temporary := host + ".glus-new"
 
 	// A run that was cut short may have left it.

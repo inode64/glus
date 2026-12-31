@@ -75,6 +75,8 @@ type process struct {
 	words string
 	// alien tells that its program is in the mount namespace of the system, and no package installed it.
 	alien bool
+	// unknown tells that the executable or package ownership of the process could not be established.
+	unknown bool
 }
 
 // listening tells the sockets that wait for connections, over TCP, or for datagrams, over UDP, with the programs that
@@ -98,7 +100,10 @@ func (a *audit) listening(ctx context.Context) finding {
 
 	for index := range sockets {
 		item := &sockets[index]
-		item.programs, item.alien = holders.of(item.inode)
+
+		var unresolved bool
+
+		item.programs, item.alien, unresolved = holders.of(item.inode)
 
 		switch {
 		case item.inode == kernelInode:
@@ -106,6 +111,8 @@ func (a *audit) listening(ctx context.Context) finding {
 		case len(item.programs) == 0:
 			unknownHolders++
 			item.programs = []string{"no process found"}
+		case unresolved:
+			unknownHolders++
 		}
 
 		if item.alien {
@@ -234,12 +241,13 @@ func socketAddress(field string) (netip.AddrPort, bool) {
 // socketOwners are the processes that hold each socket, by its inode.
 type socketOwners map[string][]process
 
-// of are the words of the processes that hold the socket inode, each program once, and whether one of them is a
-// program that no package installed.
-func (o socketOwners) of(inode string) ([]string, bool) {
+// of are the words of the processes that hold the socket inode, each program once, whether one of them is a
+// program that no package installed, and whether any holder could not be verified.
+func (o socketOwners) of(inode string) ([]string, bool, bool) {
 	var (
-		words []string
-		alien bool
+		words   []string
+		alien   bool
+		unknown bool
 	)
 
 	for _, holder := range o[inode] {
@@ -248,9 +256,10 @@ func (o socketOwners) of(inode string) ([]string, bool) {
 		}
 
 		alien = alien || holder.alien
+		unknown = unknown || holder.unknown
 	}
 
-	return words, alien
+	return words, alien, unknown
 }
 
 // socketHolders finds the processes that hold sockets, through the links of their open files. Those that cannot be
@@ -337,19 +346,19 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 
 	program, err := os.Readlink(filepath.Join(dir, "exe"))
 	if err != nil {
-		return process{words: words + " (pid " + pid + ")", alien: false}
+		return process{words: words + " (pid " + pid + ")", alien: false, unknown: true}
 	}
 
 	program, deleted := strings.CutSuffix(program, stale.Deleted)
 
 	root, err := os.Stat(filepath.Join(dir, "root"))
 	if err == nil && ownRoot != nil && !os.SameFile(root, ownRoot) {
-		return process{words: words + ": " + program + " in a container", alien: false}
+		return process{words: words + ": " + program + " in a container", alien: false, unknown: false}
 	}
 
 	index, err := a.packageIndex(ctx)
 	if err != nil {
-		return process{words: words + ": " + program, alien: false}
+		return process{words: words + ": " + program, alien: false, unknown: true}
 	}
 
 	owner, recorded := index.Lookup(pkgdb.Canonical(a.root, program))
@@ -358,17 +367,20 @@ func (a *audit) describeProcess(ctx context.Context, dir, pid string, ownRoot fs
 	// An update that replaces a program leaves its path to a package: one that has none was only deleted, as a
 	// program that hides itself does.
 	case deleted && (!recorded || owner.Flags&pkgdb.FlagObj == 0):
-		return process{words: words + ": " + program + ", of no package and deleted since it started", alien: true}
+		return process{
+			words: words + ": " + program + ", of no package and deleted since it started", alien: true, unknown: false,
+		}
 	case !recorded || owner.Flags&pkgdb.FlagObj == 0:
-		return process{words: words + ": " + program + ", of no package", alien: true}
+		return process{words: words + ": " + program + ", of no package", alien: true, unknown: false}
 	case deleted:
-		return process{words: words + ": " + program + ", replaced since it started", alien: false}
+		return process{words: words + ": " + program + ", replaced since it started", alien: false, unknown: false}
 	case owner.Package == pkgdb.SeveralPackages:
-		return process{words: words + ": " + program, alien: false}
+		return process{words: words + ": " + program, alien: false, unknown: false}
 	default:
 		return process{
-			words: words + ": " + program + " of " + index.Packages()[owner.Package].String(),
-			alien: false,
+			words:   words + ": " + program + " of " + index.Packages()[owner.Package].String(),
+			alien:   false,
+			unknown: false,
 		}
 	}
 }

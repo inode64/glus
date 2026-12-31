@@ -710,3 +710,21 @@ func TestTheLimitsOfPAMAreTold(t *testing.T) {
 		t.Errorf("status %d, and nothing tells that the limits of worker are lost\n%s\n%s", status, stdout, stderr)
 	}
 }
+
+func TestSysctlRecognizesSymlinkedSysctlConfAndKeepsUserOverride(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File("/etc/conf/sysctl.conf", "net.ipv4.ip_forward = 1\n")
+	vdbtest.Link(t, fix.tree.Dir, sysctlConf, "/etc/conf/sysctl.conf")
+	vdbtest.Link(t, fix.tree.Dir, "/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf")
+
+	var sys system
+
+	sys.root, sys.opts = fix.tree.Root(), fix.opts
+
+	got, err := sys.sysctl()
+	if err != nil || len(got) != 0 {
+		t.Fatalf("sysctl() with symlinked sysctl.conf already linked = %+v, %v; want none", got, err)
+	}
+}

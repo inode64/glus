@@ -336,14 +336,19 @@ func (s *system) sysctl() ([]setting, error) {
 		return nil, nil
 	}
 
-	link := "/etc/sysctl.d/99-sysctl.conf"
-	leads := func(name string) bool {
-		target, err := s.root.Realpath(name)
-
-		return err == nil && target == sysctlConf
+	confTarget, err := s.root.Realpath(sysctlConf)
+	if err != nil {
+		confTarget = sysctlConf
 	}
 
-	_, err := s.root.Lstat(link)
+	link := "/etc/sysctl.d/99-sysctl.conf"
+	leads := func(name string) bool {
+		target, realErr := s.root.Realpath(name)
+
+		return realErr == nil && target == confTarget
+	}
+
+	_, err = s.root.Lstat(link)
 
 	switch {
 	// One of the user takes the place of that of the package of systemd, which has the same name.

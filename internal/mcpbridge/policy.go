@@ -79,13 +79,18 @@ func loadPolicy(name string, privileged bool) (Policy, error) {
 		if err != nil {
 			return policy, err
 		}
+	} else {
+		_, err := os.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return policy, nil
+		}
+
+		if err != nil {
+			return policy, fmt.Errorf("read MCP policy: %w", err)
+		}
 	}
 
 	file, err := os.Open(name) //nolint:gosec // Fixed by the application, not by an MCP request.
-	if errors.Is(err, fs.ErrNotExist) && !privileged {
-		return policy, nil
-	}
-
 	if err != nil {
 		return policy, fmt.Errorf("read MCP policy: %w", err)
 	}

@@ -408,3 +408,43 @@ func TestAClientWithConnectionsIsAClient(t *testing.T) {
 		t.Errorf("openVPNOptions() = %v", got)
 	}
 }
+
+func TestTakeOpenVPNUsesOpenRCYesNoForDetectClient(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tunnel(t, "branch", "dev tun\nremote vpn.example 1194\n")
+	fix.tree.File("/etc/conf.d/openvpn.branch", "DETECT_CLIENT=\"YES\"\n")
+
+	status, stdout, stderr := fix.run(t)
+	if !strings.Contains(stdout, "openvpn.branch: openvpn-client@branch.service") {
+		t.Fatalf("status %d, DETECT_CLIENT=YES did not pick client unit:\n%s\n%s", status, stdout, stderr)
+	}
+}
+
+func TestTakeDCCHandlesQuotedSettings(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	fix.tree.File("/usr/lib/systemd/system/dccifd.service", "[Service]\nExecStart=/usr/libexec/dcc/dccifd\n")
+	fix.tree.File("/usr/libexec/dcc/start-dccifd", "#!/bin/sh\n")
+	fix.tree.File(dccSettings, "DCC_LIBEXEC=/usr/libexec/dcc\nDCCIFD_ENABLE=on\nDCCM_ENABLE=\"on\"\n")
+
+	var item service
+
+	item.name = dcc
+
+	var sys system
+
+	sys.root, sys.opts = fix.tree.Root(), fix.opts
+
+	if sys.takeDCC(&item) {
+		t.Fatalf("takeDCC enabled dccifd despite quoted DCCM_ENABLE=\"on\": %+v", item)
+	}
+
+	fix.tree.File(dccSettings, "DCC_LIBEXEC=\"/usr/libexec/dcc\"\nDCCIFD_ENABLE=\"on\"\n")
+
+	if !sys.takeDCC(&item) {
+		t.Fatal("takeDCC did not accept quoted DCC_LIBEXEC and DCCIFD_ENABLE")
+	}
+}

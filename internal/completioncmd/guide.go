@@ -161,7 +161,17 @@ func (g *guide) addOptions(fields []string) {
 			names = append(names, g.addNames([]string{field})...)
 		case strings.HasPrefix(field, "$"):
 			return
-		case strings.HasPrefix(field, "<"), strings.Contains(field, "|"), isPlaceholder(field):
+		case strings.HasPrefix(field, "<"):
+			trimmed := strings.Trim(field, "<>")
+			if strings.Contains(trimmed, "|") || isPlaceholder(trimmed) {
+				g.setValue(names, trimmed)
+			} else {
+				// Keep the leading "<" so expand treats lowercase placeholders like <email> as non-literal.
+				g.setValue(names, field)
+			}
+
+			names = nil
+		case strings.Contains(field, "|"), isPlaceholder(field):
 			g.setValue(names, strings.Trim(field, "<>"))
 			names = nil
 		default:

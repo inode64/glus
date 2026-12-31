@@ -11,8 +11,11 @@ import (
 )
 
 const (
-	packaged = "/usr/lib/systemd/system/job@.service"
-	local    = "/etc/systemd/system/job@"
+	packaged    = "/usr/lib/systemd/system/job@.service"
+	local       = "/etc/systemd/system/job@"
+	serviceUser = "Service.User"
+	webUser     = "web"
+	binA        = "/bin/a"
 )
 
 // The directories of units, that of the packages and that of the system.
@@ -42,14 +45,14 @@ func TestReadSettings(t *testing.T) {
 	got := unitfile.ReadSettings(root, unit)
 	want := unitfile.Settings{
 		"Unit.Description": {"A job"}, "Service.ExecStart": {"/bin/a  b"}, "Service.Environment": {"C=3"},
-		"Service.User": {"web", "root"},
+		serviceUser: {webUser, "root"},
 	}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ReadSettings() = %q; want %q", got, want)
 	}
 
-	if user, none := got.Last("Service.User"), got.Last("Service.Group"); user != "root" || none != "" {
+	if user, none := got.Last(serviceUser), got.Last("Service.Group"); user != "root" || none != "" {
 		t.Errorf("Last() = %q and %q; want root and nothing", user, none)
 	}
 }
@@ -59,10 +62,10 @@ func TestCommands(t *testing.T) {
 
 	for text, want := range map[string][][]string{
 		"":                               {nil},
-		"/bin/a  b\tc":                   {{"/bin/a", "b", "c"}},
+		"/bin/a  b\tc":                   {{binA, "b", "c"}},
 		`/bin/sh -c "a 'b' \"c\" \x41"`:  {{"/bin/sh", "-c", `a 'b' "c" A`}},
 		`'a "b' c\sd e"f g"h ''`:         {{`a "b`, "c d", "ef gh", ""}},
-		"/bin/a b ; /bin/c":              {{"/bin/a", "b"}, {"/bin/c"}},
+		"/bin/a b ; /bin/c":              {{binA, "b"}, {"/bin/c"}},
 		`find / -exec ls {} \; -print`:   {{"find", "/", "-exec", "ls", "{}", ";", "-print"}},
 		`sh -c "a\nb\tc" $A ${B} $$ %% `: {{"sh", "-c", "a\nb\tc", "$A", "${B}", "$$", "%%"}},
 	} {
@@ -85,6 +88,48 @@ func TestCommands(t *testing.T) {
 		if err == nil {
 			t.Errorf("Commands(%q) = %q; want an error", text, got)
 		}
+	}
+}
+
+func TestCommandsHandlesTabAfterSemicolonAndTrailingSemicolon(t *testing.T) {
+	t.Parallel()
+
+	got, err := unitfile.Commands("/bin/a ;\t/bin/b ;")
+	want := [][]string{{binA}, {"/bin/b"}}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Commands with tab/trailing semicolon = %q, %v; want %q", got, err, want)
+	}
+
+	got, err = unitfile.Commands("find / -exec ls {} \\;\t-print")
+	want = [][]string{{"find", "/", "-exec", "ls", "{}", ";", "-print"}}
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Commands with escaped semicolon+tab = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestTemplatePrefixDropInKeepsAtSign(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.File(t, dir, unitsOfPackages+"foo-bar@.service", "[Service]\nUser=web\n")
+	vdbtest.File(t, dir, unitsOfHost+"foo-@.service.d/10-prefix.conf", "[Service]\nNice=5\n")
+	vdbtest.File(t, dir, unitsOfHost+"foo-.service.d/20-wrong.conf", "[Service]\nUser=wrong\n")
+	vdbtest.File(t, dir, unitsOfHost+"foo-@inst.service.d/30-wrong.conf", "[Service]\nGroup=wrong\n")
+
+	root := vdbtest.Root(t, dir)
+
+	unit, found := unitfile.Find(root, "foo-bar@inst.service")
+	if !found {
+		t.Fatal("Find() finds no template unit")
+	}
+
+	got := unitfile.ReadSettings(root, unit)
+	want := unitfile.Settings{serviceUser: {webUser}, "Service.Nice": {"5"}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("ReadSettings(foo-bar@inst.service) = %q; want %q", got, want)
 	}
 }
 
@@ -135,7 +180,7 @@ func TestDropInsOfSystemd(t *testing.T) {
 
 	got := unitfile.ReadSettings(root, unit)
 	want := unitfile.Settings{
-		"Service.User": {"web"}, "Service.Nice": {"5"}, "Service.UMask": {"077"}, "Service.Group": {"all"},
+		serviceUser: {webUser}, "Service.Nice": {"5"}, "Service.UMask": {"077"}, "Service.Group": {"all"},
 	}
 
 	if !reflect.DeepEqual(got, want) {

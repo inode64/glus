@@ -504,3 +504,19 @@ while :; do sleep 1; done`)
 		t.Fatalf("helper was killed before cleanup: %q, %v", content, err)
 	}
 }
+
+func TestLoadPolicyRefusesDanglingSymlinkWhenUnprivileged(t *testing.T) {
+	t.Parallel()
+
+	link := filepath.Join(t.TempDir(), "glus-mcp.json")
+
+	err := os.Symlink("/nonexistent/glus-mcp.json", link)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = loadPolicy(link, false)
+	if err == nil {
+		t.Fatal("loadPolicy accepted a dangling symlink as absent policy")
+	}
+}

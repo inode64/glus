@@ -20,8 +20,24 @@ func (s *system) takeDCC(item *service) bool {
 	settings := map[string]string{}
 
 	for line := range strings.Lines(unitfile.Text(s.root, dccSettings)) {
-		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
-		settings[name] = value
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		name, value, found := strings.Cut(line, "=")
+		if !found {
+			continue
+		}
+
+		value = strings.TrimSpace(value)
+		if unquoted, ok := trimQuotes(value); ok {
+			value = unquoted
+		} else if comment, _, cut := strings.Cut(value, "#"); cut {
+			value = strings.TrimSpace(comment)
+		}
+
+		settings[strings.TrimSpace(name)] = value
 	}
 
 	program := path.Join(settings["DCC_LIBEXEC"], "start-dccifd")
@@ -39,4 +55,16 @@ func (s *system) takeDCC(item *service) bool {
 	s.settle(item)
 
 	return true
+}
+
+func trimQuotes(value string) (string, bool) {
+	for _, quote := range []string{`"`, "'"} {
+		if inner, ok := strings.CutPrefix(value, quote); ok {
+			if inner, ok = strings.CutSuffix(inner, quote); ok {
+				return inner, true
+			}
+		}
+	}
+
+	return value, false
 }

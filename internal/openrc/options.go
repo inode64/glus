@@ -176,7 +176,7 @@ func (d *Daemon) start(call []string) error {
 		_, background := run.options["background"]
 		d.Forks = !background
 
-		for _, name := range []string{"startas", "exec"} {
+		for _, name := range []string{"exec", "startas"} {
 			if value := run.options[name]; value != "" {
 				d.Command = []string{value}
 			}

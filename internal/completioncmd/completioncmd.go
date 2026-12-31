@@ -93,7 +93,7 @@ func candidates(ctx context.Context, help Help, before []string, current string)
 	}
 
 	line := guide.read(before[1:])
-	name, _, assigned := strings.Cut(current, "=")
+	name, value, assigned := strings.Cut(current, "=")
 
 	switch {
 	case line.passed:
@@ -102,8 +102,8 @@ func candidates(ctx context.Context, help Help, before []string, current string)
 		return line.values(ctx, guide.options[line.pending], current)
 	case assigned && strings.HasPrefix(name, "-"):
 		var found []string
-		for _, value := range line.values(ctx, guide.options[name], "") {
-			found = append(found, name+"="+value)
+		for _, candidate := range line.values(ctx, guide.options[name], value) {
+			found = append(found, name+"="+candidate)
 		}
 
 		return found
@@ -130,7 +130,9 @@ func commandNames(help string) []string {
 
 	_, list, _ := strings.Cut(help, "\nCommands:\n")
 	for line := range strings.Lines(list) {
-		names = append(names, strings.Fields(line)[0])
+		if fields := strings.Fields(line); len(fields) > 0 {
+			names = append(names, fields[0])
+		}
 	}
 
 	return names
@@ -197,7 +199,7 @@ func (l *line) expand(ctx context.Context, word, current string) []string {
 		return []string{"@profile", "@selected", "@system", "@world"}
 	}
 
-	if isPlaceholder(word) {
+	if strings.HasPrefix(word, "<") || isPlaceholder(word) {
 		return nil
 	}
 

@@ -650,3 +650,19 @@ func TestMissingCryptHeadersAreInstalled(t *testing.T) {
 		t.Errorf("calls %q", fix.calls(t, emergeFn))
 	}
 }
+
+func TestChangeVersionsSkipsReexecWhenVersionCommandFails(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t, "")
+	fix.write(t, "no-systemd/.keep", "")
+	fix.behave(t, "systemctl", `case "$1" in --version) exit 1;; show) echo "257.9";; esac`)
+
+	assertStatus(t, fix.run(t, noSync, noSec, colorOff, quietFlag), 0)
+
+	if slices.ContainsFunc(fix.calls(t, "systemctl"), func(call string) bool {
+		return strings.Contains(call, "daemon-reexec")
+	}) {
+		t.Fatalf("spurious daemon-reexec when systemctl --version failed: %q", fix.calls(t, "systemctl"))
+	}
+}

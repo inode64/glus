@@ -215,10 +215,15 @@ func (p *plan) settingLines() []string {
 
 		lines = append(lines, "  "+cli.Quote(item.name)+": "+item.from)
 
+		inEnv := strings.HasSuffix(item.name, envSuffix)
+
 		for text := range strings.Lines(item.content) {
 			text = strings.TrimSuffix(text, "\n")
 			if exportsVariable(item, text) {
 				text = variableValue.ReplaceAllString(text, "$1…")
+				if inEnv && !variableValue.MatchString(text) && strings.TrimSpace(text) != "" {
+					text = "…"
+				}
 			}
 
 			lines = append(lines, "    | "+cli.Quote(text))

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -1094,4 +1095,40 @@ func TestAPackagedHomeThatCannotBeReadIsNoMissingHome(t *testing.T) {
 		"\n  unknown    packaged-accounts: 2 account packages applied as installed, but 1 home "+
 			"could not be read; run it as root\n",
 	)
+}
+
+func TestUnreadableSSHKeyMarksSSHFilesUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, tree := auditFixture(t, "")
+	vdbtest.Dir(t, tree.dir, "/home/alice/.ssh")
+	vdbtest.Link(t, tree.dir, "/home/alice/.ssh/id_rsa", "/home/alice/.ssh/id_rsa")
+
+	got := fix.audit(t, "--quick")
+	if got.status != cli.ExitIncomplete || !strings.Contains(got.stdout, "  unknown    ssh-files:") {
+		t.Fatalf("audit with unreadable ssh key = %d\n%s", got.status, got.stdout)
+	}
+}
+
+func TestDescribeProcessMarksUnreadableExeUnknown(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := auditFixture(t, "")
+
+	aud, problem := newAudit(nil, io.Discard, fix.sys)
+	if problem != "" || aud == nil {
+		t.Fatal(problem)
+	}
+
+	procDir := filepath.Join(fix.dir, "proc", "42")
+
+	err := os.MkdirAll(procDir, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := aud.describeProcess(t.Context(), procDir, "42", nil)
+	if !got.unknown {
+		t.Fatalf("describeProcess with unreadable exe = %+v; want unknown=true", got)
+	}
 }

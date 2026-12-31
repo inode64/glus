@@ -317,7 +317,7 @@ func stopLines(options map[string]string) []string {
 			signal = name
 		}
 
-		if name == "KILL" || name == "9" {
+		if err != nil && (name == "KILL" || name == "9") {
 			break
 		}
 	}

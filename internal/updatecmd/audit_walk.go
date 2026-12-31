@@ -695,7 +695,7 @@ func (a *audit) changedFiles(ctx context.Context, pkg pkgdb.Package, files []pri
 		NoChecksum: false, NoMTime: true,
 	})
 	if err != nil {
-		return []string{err.Error()}, 0
+		return nil, 1
 	}
 
 	var (

@@ -356,7 +356,10 @@ func (j *job) hookCommand(name string) (string, []string, bool) {
 
 // gccSlot is the slot of the GCC that this system builds with, from gcc-config -c.
 func (j *job) gccSlot() (string, bool) {
-	profile, _ := j.run.output([]string{j.sys.gccConfig, "-c"}, j.run.errOut)
+	profile, status := j.run.output([]string{j.sys.gccConfig, "-c"}, j.run.errOut)
+	if status != 0 {
+		return "", false
+	}
 
 	slot := profile[strings.LastIndexByte(profile, '-')+1:]
 	if slot == "" || strings.Trim(slot, "0123456789") != "" {

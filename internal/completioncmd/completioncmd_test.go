@@ -8,6 +8,7 @@ import (
 
 	"github.com/inode64/glus/internal/cli"
 	"github.com/inode64/glus/internal/completioncmd"
+	"github.com/inode64/glus/portage/vdb/vdbtest"
 )
 
 const shell = "bash"
@@ -75,5 +76,40 @@ _glus offers '` + quoted + `' -X
 		if !strings.HasPrefix(candidate, quoted) {
 			t.Errorf("candidate %q; want it to begin with %q", candidate, quoted)
 		}
+	}
+}
+
+func TestCompleteSkipsAngleBracketPlaceholdersAndCompletesAssignedPackages(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	vdbtest.Install(t, dir, "sys-apps/portage-3.0", "0")
+
+	help := func(cmd string) string {
+		if cmd == "" {
+			return "usage:\n\nCommands:\n  update  run\n"
+		}
+
+		return "usage: glus update [options]\n\nOptions:\n" +
+			"  --root DIR  root\n" +
+			"  --log-dir <absolute path>  log directory\n" +
+			"  --email <email>  address\n" +
+			"  --exclude <EXCLUDE>  packages\n"
+	}
+
+	for _, opt := range []string{"--log-dir", "--email"} {
+		var stdout bytes.Buffer
+
+		status := completioncmd.Complete(t.Context(), help, []string{"update", opt, ""}, &stdout)
+		if status != cli.ExitOK || stdout.Len() != 0 {
+			t.Errorf("Complete(%s) = %d, %q; want empty", opt, status, stdout.String())
+		}
+	}
+
+	var stdout bytes.Buffer
+
+	status := completioncmd.Complete(t.Context(), help, []string{"update", "--root", dir, "--exclude=port"}, &stdout)
+	if status != cli.ExitOK || !strings.Contains(stdout.String(), "--exclude=portage\n") {
+		t.Fatalf("Complete(--exclude=port) = %d, %q; want --exclude=portage", status, stdout.String())
 	}
 }

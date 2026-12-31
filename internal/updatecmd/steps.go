@@ -802,10 +802,18 @@ func (j *job) changeVersions() int {
 		return 0
 	}
 
-	installed, _ := j.run.output([]string{systemctlProgram, "--version"}, j.run.errOut)
-	running, _ := j.run.output([]string{systemctlProgram, "show", "--property=Version", "--value"}, j.run.errOut)
+	installed, status := j.run.output([]string{systemctlProgram, "--version"}, j.run.errOut)
+	if status != 0 {
+		return 0
+	}
 
-	if strings.TrimSpace(running) == "" || strings.TrimSpace(running) == systemdVersion(installed) {
+	running, status := j.run.output([]string{systemctlProgram, "show", "--property=Version", "--value"}, j.run.errOut)
+	if status != 0 {
+		return 0
+	}
+
+	target := systemdVersion(installed)
+	if target == "" || strings.TrimSpace(running) == "" || strings.TrimSpace(running) == target {
 		return 0
 	}
 

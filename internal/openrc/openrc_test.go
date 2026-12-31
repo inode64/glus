@@ -479,3 +479,19 @@ func TestReadStartsEachStepWithTheUmaskOfTheSettings(t *testing.T) {
 		t.Errorf("Read() = %+v; want a command before the daemon and another one before its signal", got)
 	}
 }
+
+func TestStartAsWinsOverExecInStartStopDaemon(t *testing.T) {
+	t.Parallel()
+
+	got, err := read(t, service, map[string]string{
+		initsys.Scripts + "/worker": shebang +
+			"start() { start-stop-daemon --start --exec /usr/bin/python3 --startas /usr/sbin/mydaemon; }\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got.Command, []string{"/usr/sbin/mydaemon"}) {
+		t.Fatalf("Command = %q; want [/usr/sbin/mydaemon]", got.Command)
+	}
+}

@@ -668,3 +668,16 @@ esac`)
 		t.Errorf("excluded %q; want the packages of both categories", excluded)
 	}
 }
+
+func TestGCCSlotRejectsNonZeroExitStatus(t *testing.T) {
+	t.Parallel()
+
+	fix := clientsFixture(t, clientsCommand, "clients:\n  - "+vm1+"\n")
+	fix.behave(t, "gcc-config", `printf 'x86_64-pc-linux-gnu-15\n'; exit 1`)
+
+	got := fix.run(t, colorOff, quietFlag)
+	if got.status == 0 || len(remote(t, fix, vm1)) != 0 {
+		t.Fatalf("clients with failing gcc-config = %d, remote %q; want non-zero and no remote calls",
+			got.status, remote(t, fix, vm1))
+	}
+}

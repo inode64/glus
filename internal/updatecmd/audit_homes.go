@@ -241,25 +241,39 @@ func (a *audit) sshProblems(home string, owners []uint32) ([]string, error) {
 		return slices.DeleteFunc(problems, func(problem string) bool { return problem == "" }), err
 	}
 
-	for _, entry := range entries {
-		file := path.Join(dir, entry.Name())
-		rule := public
+	var readErr error
 
-		switch {
-		case entry.Name() == "authorized_keys" || entry.Name() == "authorized_keys2":
-		case strings.HasPrefix(entry.Name(), "id_") && !publicKey.MatchString(entry.Name()):
-			rule.forbidden = keyBits
-		default:
+	for _, entry := range entries {
+		rule, checked := sshFileRule(entry.Name(), public)
+		if !checked {
 			continue
 		}
 
+		file := path.Join(dir, entry.Name())
+
 		info, err := a.statFollowed(file)
-		if err == nil && info.Mode().IsRegular() {
+		switch {
+		case err == nil && info.Mode().IsRegular():
 			problems = append(problems, a.misfit(file, info, rule))
+		case err != nil && !fsroot.Absent(err) && readErr == nil:
+			readErr = err
 		}
 	}
 
-	return slices.DeleteFunc(problems, func(problem string) bool { return problem == "" }), nil
+	return slices.DeleteFunc(problems, func(problem string) bool { return problem == "" }), readErr
+}
+
+func sshFileRule(name string, public pathRule) (pathRule, bool) {
+	switch {
+	case name == "authorized_keys" || name == "authorized_keys2":
+		return public, true
+	case strings.HasPrefix(name, "id_") && !publicKey.MatchString(name):
+		public.forbidden = keyBits
+
+		return public, true
+	default:
+		return public, false
+	}
 }
 
 // packagedAccounts compares the accounts and groups of the installed acct-user and acct-group packages with those

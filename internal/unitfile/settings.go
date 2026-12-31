@@ -99,21 +99,27 @@ func listOf(key string) string {
 }
 
 // dropInNames are the names whose directories of drop-ins the unit called name reads, the closest one first: its own,
-// that of its template, and their beginnings that end in a dash, as in foo-.service.d for foo-bar.service.
+// that of its template, and their beginnings that end in a dash, as in foo-.service.d for foo-bar.service or
+// foo-@.service.d for foo-bar@.service.
 func dropInNames(name string) []string {
 	names := []string{name}
 
-	template, instance := TemplateOf(name)
+	template, _ := TemplateOf(name)
 	if template != "" {
-		names = append(names, dropInNames(template)...)
-		instance = "@" + instance
+		return append(names, dropInNames(template)...)
 	}
 
 	suffix := path.Ext(name)
-	prefix, _, _ := strings.Cut(strings.TrimSuffix(name, suffix), "@")
+	base := strings.TrimSuffix(name, suffix)
+	prefix, isTemplate := strings.CutSuffix(base, "@")
 
 	if dash := strings.LastIndex(strings.TrimSuffix(prefix, "-"), "-"); dash > 0 {
-		names = append(names, dropInNames(prefix[:dash+1]+instance+suffix)...)
+		at := ""
+		if isTemplate {
+			at = "@"
+		}
+
+		names = append(names, dropInNames(prefix[:dash+1]+at+suffix)...)
 	}
 
 	return names
@@ -166,11 +172,15 @@ func Commands(text string) ([][]string, error) {
 	for {
 		text = strings.TrimLeft(text, " \t")
 		if text == "" {
+			if len(commands) > 0 && len(words) == 0 {
+				return commands, nil
+			}
+
 			return append(commands, words), nil
 		}
 
 		// A ";" is a word like any other one when a backslash precedes it.
-		first, rest, _ := strings.Cut(text, " ")
+		first, rest := splitSpace(text)
 
 		switch first {
 		case ";":
@@ -190,6 +200,15 @@ func Commands(text string) ([][]string, error) {
 
 		words, text = append(words, word), rest
 	}
+}
+
+// splitSpace splits text at the first ASCII space or tab.
+func splitSpace(text string) (string, string) {
+	if sep := strings.IndexAny(text, " \t"); sep >= 0 {
+		return text[:sep], text[sep+1:]
+	}
+
+	return text, ""
 }
 
 // word reads the first word of text, and returns it without its quotes, and what follows it.

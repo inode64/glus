@@ -286,3 +286,34 @@ func TestTheChecksOfAReloadRunAsRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestStopLinesKeepsNineSecondTimeoutBeforeLaterSignal(t *testing.T) {
+	t.Parallel()
+
+	got := stopLines(map[string]string{"retry": "TERM/9/INT/10/KILL/5"})
+	if !slices.Equal(got, []string{"TimeoutStopSec=19"}) {
+		t.Fatalf("stopLines(TERM/9/INT/10/KILL/5) = %q; want [TimeoutStopSec=19]", got)
+	}
+}
+
+func TestPlanRedactsMultilineEnvValues(t *testing.T) {
+	t.Parallel()
+
+	item := setting{
+		name:    "/etc/systemd/system/worker.service.env",
+		content: "SECRET=\"line1\nsecret-line2\"\n",
+		from:    "test",
+		target:  "",
+		like:    "",
+	}
+	planned := &plan{
+		profile: profileChange{from: "", to: "", link: "", target: ""},
+		rebuilt: nil, settings: []setting{item}, services: nil,
+		blockers: nil, notes: nil, awaited: nil, links: nil,
+	}
+
+	got := strings.Join(planned.settingLines(), "\n")
+	if strings.Contains(got, "secret-line2") {
+		t.Fatalf("settingLines leaked multiline secret:\n%s", got)
+	}
+}
