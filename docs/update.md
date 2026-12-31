@@ -312,16 +312,22 @@ Running: step 6, for 25m10s: emerge -v -1 --keep-going --fail-clean y --ask=n -u
   Still to merge: about 41m30s for 8 of 9 packages, merged one after another
 ```
 
-A merge that failed is not left to merge: with `--keep-going`, emerge goes on
-with the others. If none is, it shows how the last run ended, and the newer runs that
-stopped without a summary. It reads `/proc/locks` and the run logs, and takes no
-lock: a run that starts meanwhile is not delayed or refused. It exits with 1
-while a run is in progress, with 0 when none is, with 2 on a usage error and
-with 3 when the lock or the logs cannot be read, so that a script can wait for
-one:
+A failed merge drops out of the estimate. With `--keep-going`, emerge goes on
+with the others. When no run is active, `glus status` shows how the last run
+ended and lists any newer runs that stopped without a summary. It reads
+`/proc/locks` and the run logs without taking the lock.
+
+In a script, wait only while `glus status` returns 1 (a run is active).
+Pass on exit codes 2 (usage error) and 3 (unreadable lock or logs).
+Exit code 0 means the lock was free when checked. The last run may have
+failed, and another run can start at any time.
 
 ```sh
-while glus status >/dev/null; [ $? -eq 1 ]; do sleep 60; done
+until glus status >/dev/null; do
+    status=$?
+    [ "$status" -eq 1 ] || exit "$status"
+    sleep 60 || exit "$?"
+done
 ```
 
 ### Skipping packages of a build that runs
@@ -370,7 +376,8 @@ writes only what it builds now. Run it as the user that runs glus.
 ### Reading the logs
 
 `glus logs` lists the runs in the log directory, oldest first, with the command,
-the state, the exit status and the duration of each one. Both mark as
+the state, the exit status and the duration of each one. Both `glus logs`
+and `glus status` mark as
 `(partial)` a run that does not bring the whole system up to date: one that
 pretends, only downloads, or updates only some packages or clients, which
 `glus doctor` does not take for the last update either. `glus logs RUN` shows
@@ -384,6 +391,13 @@ glus logs
 glus logs last
 glus logs update 6                  # the output of step 6 of the newest update
 glus logs 20261204T1152 standalone  # its mounts and unmounts
+```
+
+To read a copy of the logs, pass the directory that holds the run directories.
+Quote its name so the shell passes any spaces or brackets literally.
+
+```sh
+glus logs --log-dir '/srv/logs[1]' update 6
 ```
 
 If a selected command log is missing or unreadable, `glus logs RUN STEP`
