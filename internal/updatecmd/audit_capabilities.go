@@ -110,6 +110,7 @@ func groupCapabilities(permitted, inheritable uint64, effective bool) string {
 	var order []string
 
 	groups := map[string][]string{}
+	names := capabilityNames()
 
 	for number := range 2 * capWordBits {
 		bit := uint64(1) << number
@@ -134,7 +135,7 @@ func groupCapabilities(permitted, inheritable uint64, effective bool) string {
 			order = append(order, flags)
 		}
 
-		groups[flags] = append(groups[flags], capabilityName(number))
+		groups[flags] = append(groups[flags], capabilityName(names, number))
 	}
 
 	if len(order) == 0 {
@@ -150,8 +151,8 @@ func groupCapabilities(permitted, inheritable uint64, effective bool) string {
 }
 
 // capabilityName is the name of the capability number, as cap_net_raw, or its number when it has none yet.
-func capabilityName(number int) string {
-	if names := capabilityNames(); number < len(names) {
+func capabilityName(names []string, number int) string {
+	if number < len(names) {
 		return capPrefix + names[number]
 	}
 

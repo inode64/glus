@@ -178,7 +178,11 @@ func (s *system) console() ([]setting, error) {
 		return nil, nil
 	}
 
-	var content, from []string
+	var (
+		content, from []string
+		cachedName    string
+		cachedVars    map[string]string
+	)
 
 	for _, source := range []struct{ service, variable, key string }{
 		{service: keys, variable: "keymap", key: "KEYMAP"},
@@ -186,13 +190,17 @@ func (s *system) console() ([]setting, error) {
 		{service: fonts, variable: "consoletranslation", key: "FONT_MAP"},
 		{service: fonts, variable: "unicodemap", key: "FONT_UNIMAP"},
 	} {
-		vars, err := s.conf(source.service)
-		if err != nil {
-			return nil, err
+		if source.service != cachedName {
+			vars, err := s.conf(source.service)
+			if err != nil {
+				return nil, err
+			}
+
+			cachedName, cachedVars = source.service, vars
 		}
 
 		// keymap may name more tables to load over the first, as "es euro2"; KEYMAP takes one.
-		words := strings.Fields(vars[source.variable])
+		words := strings.Fields(cachedVars[source.variable])
 		if len(words) == 0 || !s.starts(source.service) {
 			continue
 		}

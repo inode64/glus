@@ -97,9 +97,9 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 	}
 
 	enabled := services(root)
-	extra := needed(root, enabled, result.tree)
+	active, extra := running(root), needed(root, enabled, result.tree)
 
-	err = result.findOwners(ctx, slices.Concat(enabled, running(root)))
+	err = result.findOwners(ctx, slices.Concat(enabled, active))
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func readSystem(ctx context.Context, root *fsroot.Root, opts *options) (*system,
 	result.readSettings(ctx)
 	result.arrange()
 
-	for _, name := range running(root) {
+	for _, name := range active {
 		if !result.starts(name) {
 			result.extra = append(result.extra, result.resolve(ctx, name, ""))
 		}

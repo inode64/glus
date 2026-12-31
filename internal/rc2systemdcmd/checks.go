@@ -39,10 +39,21 @@ var effective = regexp.MustCompile(`(?m)^\s*[^#\s]`)
 // localFunction matches the functions that the service local of OpenRC runs after the scripts of /etc/local.d.
 var localFunction = regexp.MustCompile(`(?m)^\s*(function\s+)?local_(start|stop)\b`)
 
-// tagLinks are the directories of the links that udev makes for the tags of fstab.
-func tagLinks() map[string]string {
-	return map[string]string{
-		"LABEL": "by-label", "UUID": "by-uuid", "PARTLABEL": "by-partlabel", "PARTUUID": "by-partuuid", "ID": "by-id",
+// tagLinkDir is the directory of the links that udev makes for a tag of fstab.
+func tagLinkDir(tag string) (string, bool) {
+	switch tag {
+	case "LABEL":
+		return "by-label", true
+	case "UUID":
+		return "by-uuid", true
+	case "PARTLABEL":
+		return "by-partlabel", true
+	case "PARTUUID":
+		return "by-partuuid", true
+	case "ID":
+		return "by-id", true
+	default:
+		return "", false
 	}
 }
 
@@ -264,7 +275,7 @@ func deviceOf(source string) string {
 	tag, value, _ := strings.Cut(source, "=")
 	value = strings.Trim(value, `"`)
 
-	dir, found := tagLinks()[tag]
+	dir, found := tagLinkDir(tag)
 	if !found || value == "" || strings.ContainsAny(value, `\/ `) {
 		return ""
 	}

@@ -16,7 +16,7 @@ func TestTextCredentialsInJSONLogsAndEscapedQuotes(t *testing.T) {
 		`password="before \"hidden value" after`,
 		`secret='before \'hidden value' after`,
 	} {
-		output := testPolicy().scrub(input)
+		output := testPolicy().scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
 			t.Errorf("incomplete credential redaction: %q -> %q", input, output)
 		}
@@ -32,7 +32,7 @@ func TestProseAboutCredentialsIsKept(t *testing.T) {
 		"lock the account with passwd -l NAME",
 		"alice: its password is in /etc/passwd",
 	} {
-		if output := testPolicy().scrub(input); output != input {
+		if output := testPolicy().scrubber().scrub(input); output != input {
 			t.Errorf("prose rewritten: %q -> %q", input, output)
 		}
 	}
@@ -40,7 +40,7 @@ func TestProseAboutCredentialsIsKept(t *testing.T) {
 	for _, input := range []string{
 		"mysqldump --password hidden after", "tool -token 'hidden value' after", "--api-key=hidden after",
 	} {
-		output := testPolicy().scrub(input)
+		output := testPolicy().scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
 			t.Errorf("option value not redacted: %q -> %q", input, output)
 		}
@@ -59,7 +59,7 @@ func TestNotificationURLsAreRedacted(t *testing.T) {
 		"glus update --slack-webhook https://hooks.example.org/hidden after",
 		"update: https://hc-ping.com/hidden after",
 	} {
-		output := testPolicy().scrub(input)
+		output := testPolicy().scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
 			t.Errorf("notification URL not redacted: %q -> %q", input, output)
 		}
@@ -71,7 +71,7 @@ func TestStructuredHyphenatedAPIKeyIsRedacted(t *testing.T) {
 
 	data := map[string]any{"API-KEY": "hidden-value", "db_password": "hidden", "message": "available"}
 
-	result := testPolicy().scrubValue(data)
+	result := testPolicy().scrubber().scrubValue(data)
 	if data["API-KEY"] != redacted || data["db_password"] != redacted || data["message"] != "available" {
 		t.Fatalf("credential or message filtered incorrectly: %v", result)
 	}
@@ -84,7 +84,7 @@ func TestCredentialNamesWithAPrefixAreRedacted(t *testing.T) {
 		"DB_PASSWORD=hidden after", "export GITHUB_TOKEN=hidden after", "AWS_SECRET_ACCESS_KEY=hidden after",
 		`{"db_password":"hidden"} after`, "'dbpassword' => 'hidden', after", "smtp-password: hidden after",
 	} {
-		output := testPolicy().scrub(input)
+		output := testPolicy().scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
 			t.Errorf("credential not redacted: %q -> %q", input, output)
 		}
@@ -97,7 +97,7 @@ func TestLiteralRedactionsDoNotRewriteTheirReplacements(t *testing.T) {
 	policy := testPolicy()
 
 	policy.Redact = []string{"E", "E", "REDACTED"}
-	if output := policy.scrub("E"); output != redacted {
+	if output := policy.scrubber().scrub("E"); output != redacted {
 		t.Fatalf("replacement was filtered again: %q", output)
 	}
 }
@@ -112,7 +112,7 @@ func TestLiteralRedactionsPreferTheCompleteValue(t *testing.T) {
 		policy.Redact = values
 		originalOrder := strings.Join(values, "\n")
 
-		output := policy.scrub("private-value and private")
+		output := policy.scrubber().scrub("private-value and private")
 		if output != "[REDACTED] and [REDACTED]" {
 			t.Errorf("overlapping literals %v left part of a value: %q", values, output)
 		}
@@ -141,7 +141,7 @@ func TestUsualCredentialsAreRedacted(t *testing.T) {
 		"passphrase: hidden after",
 		"MYSQL_PWD=hidden after",
 	} {
-		output := testPolicy().scrub(input)
+		output := testPolicy().scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || !strings.Contains(output, "after") {
 			t.Errorf("credential not redacted: %q -> %q", input, output)
 		}
@@ -151,7 +151,7 @@ func TestUsualCredentialsAreRedacted(t *testing.T) {
 	for _, input := range []string{
 		"clone ssh://git@example.org/repository.git", "see https://example.org/?mail=someone@example.org",
 	} {
-		if output := testPolicy().scrub(input); output != input {
+		if output := testPolicy().scrubber().scrub(input); output != input {
 			t.Errorf("address rewritten: %q -> %q", input, output)
 		}
 	}

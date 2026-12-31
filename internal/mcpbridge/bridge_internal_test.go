@@ -477,7 +477,7 @@ func TestTextCredentialsIncludeWholeValues(t *testing.T) {
 		"Authorization: Bearer hidden value", "authorization=Basic hidden-value",
 		`password="hidden value"`, "secret='hidden value'", "token=hidden-value",
 	} {
-		output := policy.scrub(input)
+		output := policy.scrubber().scrub(input)
 		if strings.Contains(output, "hidden") || strings.Contains(output, "value") {
 			t.Errorf("incomplete redaction: %q -> %q", input, output)
 		}

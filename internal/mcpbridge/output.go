@@ -78,21 +78,15 @@ var (
 	notificationOptions = regexp.MustCompile(`(--(?:healthchecks|slack-webhook)(?:[ \t]+|=))[^\s"'<>]+`)
 )
 
-func (p Policy) scrub(text string) string {
-	text = privateKey.ReplaceAllString(text, "[REDACTED PRIVATE KEY]")
-	text = authorization.ReplaceAllString(text, "authorization=[REDACTED]")
-	text = credentialOptions.ReplaceAllString(text, "${1}${2} [REDACTED]")
-	text = credentials.ReplaceAllString(text, "$1=[REDACTED]")
-	text = urlCredentials.ReplaceAllString(text, "${1}${2}[REDACTED]@")
-
-	text = notificationOptions.ReplaceAllString(text, "${1}[REDACTED URL]")
-	text = credentialURLs.ReplaceAllString(text, "[REDACTED URL]")
-
-	return p.redact(text)
+type scrubber struct {
+	replacer *strings.Replacer
 }
 
-// redact replaces the strings that the policy names, and leaves out the control characters.
-func (p Policy) redact(text string) string {
+func (p Policy) scrubber() scrubber {
+	if len(p.Redact) == 0 {
+		return scrubber{replacer: nil}
+	}
+
 	// Prefer complete values over their prefixes, and never scan a replacement marker again.
 	values := slices.Clone(p.Redact)
 	slices.SortFunc(values, func(left, right string) int { return len(right) - len(left) })
@@ -102,7 +96,27 @@ func (p Policy) redact(text string) string {
 		replacements = append(replacements, value, redacted)
 	}
 
-	text = strings.NewReplacer(replacements...).Replace(text)
+	return scrubber{replacer: strings.NewReplacer(replacements...)}
+}
+
+func (s scrubber) scrub(text string) string {
+	text = privateKey.ReplaceAllString(text, "[REDACTED PRIVATE KEY]")
+	text = authorization.ReplaceAllString(text, "authorization=[REDACTED]")
+	text = credentialOptions.ReplaceAllString(text, "${1}${2} [REDACTED]")
+	text = credentials.ReplaceAllString(text, "$1=[REDACTED]")
+	text = urlCredentials.ReplaceAllString(text, "${1}${2}[REDACTED]@")
+
+	text = notificationOptions.ReplaceAllString(text, "${1}[REDACTED URL]")
+	text = credentialURLs.ReplaceAllString(text, "[REDACTED URL]")
+
+	return s.redact(text)
+}
+
+// redact replaces the strings that the policy names, and leaves out control characters.
+func (s scrubber) redact(text string) string {
+	if s.replacer != nil {
+		text = s.replacer.Replace(text)
+	}
 
 	return strings.Map(func(char rune) rune {
 		if unicode.IsControl(char) && char != '\n' && char != '\t' {
@@ -113,13 +127,13 @@ func (p Policy) redact(text string) string {
 	}, text)
 }
 
-func (p Policy) scrubValue(value any) any {
+func (s scrubber) scrubValue(value any) any {
 	switch item := value.(type) {
 	case string:
-		return p.scrub(item)
+		return s.scrub(item)
 	case []any:
 		for index := range item {
-			item[index] = p.scrubValue(item[index])
+			item[index] = s.scrubValue(item[index])
 		}
 	case map[string]any:
 		delete(item, "host")
@@ -129,9 +143,9 @@ func (p Policy) scrubValue(value any) any {
 			case credentialKey(key):
 				item[key] = redacted
 			case key == "package" || key == "atom" || key == "matches":
-				item[key] = p.scrubNames(field)
+				item[key] = s.scrubNames(field)
 			default:
-				item[key] = p.scrubValue(field)
+				item[key] = s.scrubValue(field)
 			}
 		}
 	}
@@ -141,18 +155,18 @@ func (p Policy) scrubValue(value any) any {
 
 // scrubNames scrubs a field that names a package, or several. NAME=VERSION of Debian and NAME:SLOT of Portage are no
 // assignments, though the name of the package may hold the word of a credential, as passwd does.
-func (p Policy) scrubNames(value any) any {
+func (s scrubber) scrubNames(value any) any {
 	switch item := value.(type) {
 	case string:
-		return p.redact(item)
+		return s.redact(item)
 	case []any:
 		for index := range item {
-			item[index] = p.scrubNames(item[index])
+			item[index] = s.scrubNames(item[index])
 		}
 
 		return item
 	default:
-		return p.scrubValue(value)
+		return s.scrubValue(value)
 	}
 }
 
@@ -160,10 +174,16 @@ func (p Policy) scrubNames(value any) any {
 func credentialKey(key string) bool {
 	key = strings.ToLower(key)
 
-	return slices.ContainsFunc([]string{
+	for _, word := range [...]string{
 		"password", "passwd", "passphrase", "token", "secret", "apikey", "api_key", "api-key", "_pwd",
 		"authorization",
-	}, func(word string) bool { return strings.Contains(key, word) })
+	} {
+		if strings.Contains(key, word) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // limitedBuffer discards oversized output whole: a truncated credential could evade redaction.
@@ -194,17 +214,19 @@ func (p Policy) result(status int, stdout, stderr *limitedBuffer) Result {
 		return result
 	}
 
+	redactor := p.scrubber()
+
 	decoder := json.NewDecoder(bytes.NewReader(stdout.buffer.Bytes()))
 	decoder.UseNumber()
 
 	var data any
 	if json.Valid(stdout.buffer.Bytes()) && decoder.Decode(&data) == nil {
-		result.Data = p.scrubValue(data)
+		result.Data = redactor.scrubValue(data)
 	} else {
-		result.Text = p.scrub(stdout.buffer.String())
+		result.Text = redactor.scrub(stdout.buffer.String())
 	}
 
-	result.Diagnostics = p.scrub(stderr.buffer.String())
+	result.Diagnostics = redactor.scrub(stderr.buffer.String())
 
 	return result
 }

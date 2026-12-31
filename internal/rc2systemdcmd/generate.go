@@ -347,27 +347,18 @@ func stopLines(options map[string]string) []string {
 
 // limitLines are the limits of the daemon, from the options of ulimit and their values.
 func limitLines(limits [][2]string) ([]string, error) {
-	// The shell counts these in blocks of 1024 bytes, and systemd in bytes.
-	const kilobytes = "K"
-
-	names := map[string][2]string{
-		"-d": {"DATA", kilobytes}, "-e": {"NICE", ""}, "-i": {"SIGPENDING", ""}, "-l": {"MEMLOCK", kilobytes},
-		"-m": {"RSS", kilobytes}, "-n": {"NOFILE", ""}, "-q": {"MSGQUEUE", ""}, "-r": {"RTPRIO", ""},
-		"-s": {"STACK", kilobytes}, "-t": {"CPU", ""}, "-u": {"NPROC", ""}, "-v": {"AS", kilobytes},
-	}
-
 	lines := make([]string, 0, len(limits))
 
 	for _, limit := range limits {
 		flag, value := limit[0], limit[1]
-		name, known := names[flag]
+		name, unit, known := limitSpec(flag)
 		_, err := strconv.ParseUint(value, 10, 64)
 
 		switch {
 		case known && value == noLimit, flag == "-c" && value == noLimit:
-			lines = append(lines, "Limit"+cmp.Or(name[0], "CORE")+"="+infinite)
+			lines = append(lines, "Limit"+cmp.Or(name, "CORE")+"="+infinite)
 		case known && err == nil:
-			lines = append(lines, "Limit"+name[0]+"="+value+name[1])
+			lines = append(lines, "Limit"+name+"="+value+unit)
 		// The shells do not agree on the blocks of the size of a core.
 		case flag == "-c" && value == "0":
 			lines = append(lines, "LimitCORE=0")
@@ -377,4 +368,38 @@ func limitLines(limits [][2]string) ([]string, error) {
 	}
 
 	return lines, nil
+}
+
+func limitSpec(flag string) (string, string, bool) {
+	// The shell counts these in blocks of 1024 bytes, and systemd in bytes.
+	const kilobytes = "K"
+
+	switch flag {
+	case "-d":
+		return "DATA", kilobytes, true
+	case "-e":
+		return "NICE", "", true
+	case "-i":
+		return "SIGPENDING", "", true
+	case "-l":
+		return "MEMLOCK", kilobytes, true
+	case "-m":
+		return "RSS", kilobytes, true
+	case "-n":
+		return "NOFILE", "", true
+	case "-q":
+		return "MSGQUEUE", "", true
+	case "-r":
+		return "RTPRIO", "", true
+	case "-s":
+		return "STACK", kilobytes, true
+	case "-t":
+		return "CPU", "", true
+	case "-u":
+		return "NPROC", "", true
+	case "-v":
+		return "AS", kilobytes, true
+	default:
+		return "", "", false
+	}
 }

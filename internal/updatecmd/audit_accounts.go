@@ -299,10 +299,12 @@ const defaultShell = "/bin/sh"
 // loginShell tells whether shell lets its account log in; an empty one is defaultShell.
 func loginShell(shell string) bool {
 	// sync, halt and shutdown are the shells of the accounts that run those programs when they log in.
-	return !slices.Contains(
-		strings.Fields("nologin false true sync halt shutdown"),
-		path.Base(cmp.Or(shell, defaultShell)),
-	)
+	switch path.Base(cmp.Or(shell, defaultShell)) {
+	case "nologin", "false", "true", syncCommand, "halt", "shutdown":
+		return false
+	default:
+		return true
+	}
 }
 
 // duplicates are the problems of names or IDs that several lines share, as "what: the names".

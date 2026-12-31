@@ -289,6 +289,7 @@ func readYAMLConf(root *fsroot.Root, name string, vars map[string]string) (map[s
 	}
 
 	reader := confReader{name: name, values: map[string]string{}, problems: nil}
+	hooks, lists, scalars := hookKeys(), listKeys(), scalarKeys()
 
 	var environment []yamlconf.Entry
 
@@ -296,12 +297,12 @@ func readYAMLConf(root *fsroot.Root, name string, vars map[string]string) (map[s
 		switch {
 		case entry.Key == hooksKey:
 			reader.section(entry, func(field yamlconf.Entry) {
-				if !slices.Contains(hookKeys(), field.Key) {
+				if !slices.Contains(hooks, field.Key) {
 					reader.failf(
 						field.Line,
 						"unknown hook %q; the hooks are %s",
 						field.Key,
-						strings.Join(hookKeys(), ", "),
+						strings.Join(hooks, ", "),
 					)
 
 					return
@@ -313,9 +314,9 @@ func readYAMLConf(root *fsroot.Root, name string, vars map[string]string) (map[s
 			reader.section(entry, func(field yamlconf.Entry) { environment = append(environment, field) })
 		case entry.Key == healthchecksKey:
 			reader.section(entry, reader.healthchecks)
-		case slices.Contains(listKeys(), entry.Key):
+		case slices.Contains(lists, entry.Key):
 			reader.list(entry)
-		case !slices.Contains(scalarKeys(), entry.Key):
+		case !slices.Contains(scalars, entry.Key):
 			reader.failf(entry.Line, "unknown key %q", entry.Key)
 		case entry.Kind != yamlconf.Scalar:
 			reader.failf(entry.Line, "%s takes one value", entry.Key)

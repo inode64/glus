@@ -22,11 +22,16 @@ var (
 	ofOpenRC = regexp.MustCompile(`^(rc|RC|SSD)_`)
 )
 
+// packageUnit reports whether item uses a package-installed unit rather than a generated or netifrc one.
+func (i *service) packageUnit() bool {
+	return len(i.units) > 0 && i.daemon == nil && !strings.HasPrefix(i.name, netPrefix)
+}
+
 // readSettings follows the settings of the services whose units a package installed.
 func (s *system) readSettings(ctx context.Context) {
 	for index := range s.items {
 		item := &s.items[index]
-		if len(item.units) == 0 || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
+		if !item.packageUnit() {
 			continue
 		}
 
@@ -51,8 +56,12 @@ func (s *system) carried() ([]setting, error) {
 	var list []setting
 
 	for _, item := range s.items {
+		if !item.packageUnit() {
+			continue
+		}
+
 		name := item.serviceUnit()
-		if name == "" || item.daemon != nil || strings.HasPrefix(item.name, netPrefix) {
+		if name == "" {
 			continue
 		}
 
@@ -106,8 +115,7 @@ func (s *system) ignored() []string {
 	var found []string
 
 	for _, item := range s.items {
-		if len(item.units) == 0 || item.daemon != nil || len(item.start) > 0 ||
-			strings.HasPrefix(item.name, netPrefix) {
+		if !item.packageUnit() || len(item.start) > 0 {
 			continue
 		}
 

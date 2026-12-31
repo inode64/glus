@@ -96,18 +96,25 @@ func joined(lines []string) []string {
 // relation are the settings of a unit for another service, or for one of the names that several services of OpenRC
 // answer to and that are targets for systemd.
 func (s *system) relation(key, name string) []string {
-	target := map[string]string{
-		netifrc: networkOnline, "net-online": networkOnline, "netmount": remoteTarget,
-	}[name]
+	target := ""
+
+	switch name {
+	case netifrc, "net-online":
+		target = networkOnline
+	case "netmount":
+		target = remoteTarget
+	}
 
 	switch {
 	// The journal takes the messages from the start on.
 	case name == "logger":
 		return nil
 	case target != "" && key == beforeKey:
-		return map[string][]string{
-			networkOnline: {orderWants + networkPre, orderBefore + networkPre},
-		}[target]
+		if target == networkOnline {
+			return []string{orderWants + networkPre, orderBefore + networkPre}
+		}
+
+		return nil
 	case target == networkOnline:
 		return []string{orderWants + target, orderAfter + target}
 	case target != "":
