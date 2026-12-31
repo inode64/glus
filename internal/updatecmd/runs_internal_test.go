@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -185,6 +186,49 @@ func TestStatusTellsHowTheLastRunEnded(t *testing.T) {
 	assertContains(t, got.stdout, "No glus run is in progress.\nUnfinished: "+filepath.Join(fix.dir, "logs", name),
 		"\nLast run: update, success, started ")
 	assertContains(t, fix.show(t, showLogs).stdout, "  unfinished  -     -         "+name)
+}
+
+func TestAnUnreadableSummaryDoesNotMeanTheRunWasKilled(t *testing.T) {
+	t.Parallel()
+
+	const name = "run-20261204T150000Z-bad"
+
+	fix, _ := doctorFixture(t, "")
+	endedRun(t, fix, "run-20261203T150000Z-good", "", successfulUpdate)
+	endedRun(t, fix, "sync-20261202T150000Z-done", "", "GLUS sync on host: success (exit 0)\n")
+
+	dir := filepath.Join("logs", name)
+	fix.write(t, filepath.Join(dir, marker), "")
+	fix.write(t, filepath.Join(dir, "command-1-2.log.meta"), "Step: 1\nCommand: emaint sync\nExit: 0\nDuration: 2s\n")
+	fix.write(t, filepath.Join(dir, "command-1-2.log"), "done\n")
+	// A directory fails to read as a file even when the tests run as root.
+	fix.write(t, filepath.Join(dir, summary, "other"), "")
+
+	for _, got := range []outcome{fix.show(t, showStatus), fix.show(t, showLogs), fix.show(t, showLogs, name)} {
+		if got.status != cli.ExitIncomplete || !strings.Contains(got.stderr, filepath.Join(name, summary)) ||
+			strings.Contains(got.stdout, "killed") || strings.Contains(got.stdout, stateUnfinished) {
+			t.Errorf("unreadable summary: %+v", got)
+		}
+	}
+
+	got := fix.show(t, showLogs, "good")
+	if got.status != cli.ExitOK || got.stderr != "" || got.stdout != successfulUpdate {
+		t.Errorf("unrelated summary: %+v", got)
+	}
+
+	got = fix.show(t, showLogs, name, "1")
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "emaint sync (exit 0, 2s)\ndone\n")
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitIncomplete)
+	assertContains(t, got.stdout, "\n  unknown    update: ", filepath.Join(name, summary))
+
+	got = fix.metrics(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stderr, filepath.Join(name, summary))
+	assertContains(t, got.stdout, `glus_last_run_success{command="sync"} 1`)
+	assertLacks(t, got.stdout, `{command="update"}`, "glus_last_system_update_timestamp_seconds")
 }
 
 func TestStatusAndLogsTellARunThatPretended(t *testing.T) {

@@ -163,12 +163,25 @@ func (d *doctor) runMetrics(context.Context) reading {
 		return reading{metrics: nil, err: err}
 	}
 
+	return d.metricsForRuns(runs)
+}
+
+// metricsForRuns omits only the measurements that depend on an unreadable run.
+func (d *doctor) metricsForRuns(runs []runRecord) reading {
 	started, ended, took, succeeded := map[string]float64{}, map[string]float64{}, map[string]float64{},
 		map[string]float64{}
+
+	var problems []error
 
 	for _, command := range runCommands() {
 		last, success := lastRuns(runs, command)
 		if last == nil {
+			continue
+		}
+
+		if last.problem != nil {
+			problems = append(problems, last.problem)
+
 			continue
 		}
 
@@ -210,7 +223,7 @@ func (d *doctor) runMetrics(context.Context) reading {
 			float64(updated.Unix())))
 	}
 
-	return reading{metrics: metrics, err: err}
+	return reading{metrics: metrics, err: errors.Join(append(problems, err)...)}
 }
 
 // lastUpdated is when the last update of the system that ended well started, with glus update or with emerge, whatever
@@ -218,7 +231,12 @@ func (d *doctor) runMetrics(context.Context) reading {
 func (d *doctor) lastUpdated(runs []runRecord) (time.Time, error) {
 	var latest time.Time
 
-	_, success := lastRuns(runs, updateCommand)
+	last, success := lastRuns(runs, updateCommand)
+	// The reading already includes the error. An older success could give a stale timestamp.
+	if last != nil && last.state == stateUnknown {
+		return latest, nil
+	}
+
 	if success != nil {
 		latest = success.started
 	}

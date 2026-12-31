@@ -188,6 +188,9 @@ func (d *doctor) lastUpdate() finding {
 	}
 
 	last, success := lastRuns(runs, updateCommand)
+	if last != nil && last.problem != nil {
+		return unknown(name, last.problem)
+	}
 
 	if updated, found := d.emergeUpdate(last); found {
 		return updated

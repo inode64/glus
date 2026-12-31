@@ -556,6 +556,20 @@ done`)
 	)
 }
 
+func TestDebianDoctorCannotTellSupportFromInvalidDates(t *testing.T) {
+	t.Parallel()
+
+	fix := debianDoctorFixture(t)
+
+	for _, column := range []string{"eol", "eol-server", "eol-lts", "eol-esm", "eol-elts"} {
+		fix.write(t, "root/usr/share/distro-info/ubuntu.csv", "series,"+column+"\nbionic,2028-02-31\n")
+
+		got := fix.doctor(t)
+		assertStatus(t, got, cli.ExitFound)
+		assertContains(t, got.stdout, "\n  unknown    release: ", column, "2028-02-31")
+	}
+}
+
 func TestDebianDoctorInAContainer(t *testing.T) {
 	t.Parallel()
 

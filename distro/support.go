@@ -71,10 +71,14 @@ func findSupport(reader *csv.Reader, series string) (Support, error) {
 			continue
 		}
 
-		support.Ends = latest(header, row, "eol", "eol-lts", "eol-server")
-		support.Extended = latest(header, row, "eol-esm", "eol-elts")
+		support.Ends, err = latest(header, row, "eol", "eol-lts", "eol-server")
+		if err != nil {
+			return Support{}, err
+		}
 
-		return support, nil
+		support.Extended, err = latest(header, row, "eol-esm", "eol-elts")
+
+		return support, err
 	}
 }
 
@@ -89,15 +93,24 @@ func column(header, row []string, name string) string {
 }
 
 // latest is the latest of the dates of the columns names in row, or zero when none has one.
-func latest(header, row []string, names ...string) time.Time {
+func latest(header, row []string, names ...string) (time.Time, error) {
 	var last time.Time
 
 	for _, name := range names {
-		date, err := time.Parse(time.DateOnly, column(header, row, name))
-		if err == nil && date.After(last) {
+		value := column(header, row, name)
+		if value == "" {
+			continue
+		}
+
+		date, err := time.Parse(time.DateOnly, value)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("read %s: %w", name, err)
+		}
+
+		if date.After(last) {
 			last = date
 		}
 	}
 
-	return last
+	return last, nil
 }

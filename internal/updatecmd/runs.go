@@ -94,6 +94,7 @@ var (
 // runRecord is a run in the log directory, as its directory and summary tell it.
 type runRecord struct {
 	started  time.Time
+	problem  error
 	dir      string
 	command  string
 	state    string
@@ -180,8 +181,23 @@ func runsNow(where *places) (int, []runRecord, error) {
 	}
 
 	runs, err := readRuns(where.logs, holder != 0)
+	if err != nil {
+		return holder, nil, err
+	}
 
-	return holder, runs, err
+	// With the lock held only the newest run can be active. Otherwise status
+	// looks back as far as the last completed run.
+	for _, run := range slices.Backward(runs) {
+		if run.problem != nil {
+			return holder, nil, run.problem
+		}
+
+		if holder != 0 || run.finished {
+			break
+		}
+	}
+
+	return holder, runs, nil
 }
 
 func showStatus(args, env []string, stdout, stderr io.Writer, sys *system) int {
@@ -230,7 +246,7 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 	}
 
 	if len(rest) == 0 {
-		return cli.Write(stdout, listRuns(runs), cli.ExitOK)
+		return listRuns(runs, stdout, stderr)
 	}
 
 	run, err := findRun(runs, rest[0])
@@ -240,6 +256,10 @@ func showLogs(args, env []string, stdout, stderr io.Writer, sys *system) int {
 
 	logs := readCommandLogs(run.dir)
 	if len(rest) == 1 {
+		if run.problem != nil {
+			return cli.Fail(stderr, logsCommand, run.problem, cli.ExitIncomplete)
+		}
+
 		return cli.Write(stdout, showRun(run, logs), cli.ExitOK)
 	}
 
@@ -444,7 +464,7 @@ func readRuns(dir string, locked bool) ([]runRecord, error) {
 		return cmp.Or(one.started.Compare(other.started), strings.Compare(one.dir, other.dir))
 	})
 
-	if last := len(runs) - 1; locked && last >= 0 && !runs[last].finished {
+	if last := len(runs) - 1; locked && last >= 0 && runs[last].state == stateUnfinished {
 		runs[last].state = stateRunning
 	}
 
@@ -484,10 +504,22 @@ func readRun(dir, command string, started time.Time) runRecord {
 
 	run := runRecord{
 		started: started, dir: dir, command: command, state: stateUnfinished, status: "-", duration: "-",
-		finished: false, partial: err == nil && string(kind) == partialRun,
+		finished: false, partial: string(kind) == partialRun, problem: err,
+	}
+	if err != nil {
+		run.state = stateUnknown
+
+		return run
 	}
 
 	content, err := os.ReadFile(filepath.Join(dir, summary)) //nolint:gosec // A summary of the run logs.
+	// The shell wrote the summary only at the end. Newer runs reserve an empty file.
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		run.state, run.problem = stateUnknown, err
+
+		return run
+	}
+
 	if err != nil || len(content) == 0 {
 		return run
 	}
@@ -718,9 +750,9 @@ func mountedBy(logs []commandLog) []string {
 	return mounted
 }
 
-func listRuns(runs []runRecord) string {
+func listRuns(runs []runRecord, stdout, stderr io.Writer) int {
 	if len(runs) == 0 {
-		return "No runs.\n"
+		return cli.Write(stdout, "No runs.\n", cli.ExitOK)
 	}
 
 	var text strings.Builder
@@ -730,7 +762,13 @@ func listRuns(runs []runRecord) string {
 	table := tabwriter.NewWriter(&text, 0, 0, gap, ' ', 0)
 	lines := []string{"STARTED\tCOMMAND\tSTATE\tEXIT\tDURATION\tLOGS"}
 
+	status := cli.ExitOK
+
 	for _, run := range runs {
+		if run.problem != nil {
+			status = cli.Fail(stderr, logsCommand, run.problem, cli.ExitIncomplete)
+		}
+
 		lines = append(lines, strings.Join([]string{
 			run.localTime(), run.name(), run.state, run.status, run.duration,
 			filepath.Base(run.dir),
@@ -743,10 +781,10 @@ func listRuns(runs []runRecord) string {
 	}
 
 	if err != nil {
-		return "Unable to list the runs: " + err.Error() + "\n"
+		return cli.Fail(stderr, logsCommand, err, cli.ExitIncomplete)
 	}
 
-	return text.String()
+	return cli.Write(stdout, text.String(), status)
 }
 
 // findRun is the run that ref names: last, a command for its newest run, or a part of the name of one run.
