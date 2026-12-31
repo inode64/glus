@@ -117,9 +117,12 @@ func runsOthers(program string) bool {
 // others of the list. systemd-cron passes over a table of /etc/cron.d when a timer is called as it, so those of kept
 // name none.
 func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
-	taken := map[string]bool{}
+	const firstSuffix = 2
+
+	// Once a name is taken, later jobs can skip all the suffixes already tried for it.
+	next := make(map[string]int, len(jobs)+len(kept))
 	for index := range kept {
-		taken[path.Base(kept[index].Table)] = true
+		next[path.Base(kept[index].Table)] = firstSuffix
 	}
 
 	list := make([]timer, 0, len(jobs))
@@ -129,11 +132,13 @@ func timers(root *fsroot.Root, cron string, jobs, kept []crontab.Job) []timer {
 		base := name(job)
 		item := timer{Job: job, name: base, cron: cron, hidden: hides(job)}
 
-		for number := 2; taken[item.name] || foreign(root, item.name); number++ {
+		for next[item.name] != 0 || foreign(root, item.name) {
+			number := max(firstSuffix, next[base])
+			next[base] = number + 1
 			item.name = base + "-" + strconv.Itoa(number)
 		}
 
-		taken[item.name] = true
+		next[item.name] = firstSuffix
 
 		list = append(list, item)
 	}

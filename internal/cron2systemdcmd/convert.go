@@ -290,9 +290,19 @@ func (c *conversion) notes(todo *plan, skipped map[string]bool) []migration.Rema
 
 // leftovers are the enabled timers of an earlier conversion that this one does not write.
 func (c *conversion) leftovers(todo *plan) []string {
-	return slices.DeleteFunc(unitfile.Enabled(c.root), func(name string) bool {
-		return !strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), crontab.Written) ||
-			slices.ContainsFunc(todo.timers, func(item timer) bool { return item.unit() == name })
+	enabled := unitfile.Enabled(c.root)
+	if len(enabled) == 0 {
+		return enabled
+	}
+
+	current := make(map[string]bool, len(todo.timers))
+	for _, item := range todo.timers {
+		current[item.unit()] = true
+	}
+
+	return slices.DeleteFunc(enabled, func(name string) bool {
+		return current[name] ||
+			!strings.HasPrefix(unitfile.Text(c.root, path.Join(initsys.Units, name)), crontab.Written)
 	})
 }
 
