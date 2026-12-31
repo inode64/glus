@@ -89,8 +89,8 @@ disables it on conversion without writing a table. A service setting such as
 `DynamicUser=yes` still blocks conversion. The shell only needs access to an
 `EnvironmentFile=` when a new line must read it.
 
-When run again for a timer, glus ignores its own table when looking for
-matches so it can regenerate the table from the current unit. To keep your
+When looking for matches, glus ignores its own tables for all timers in the
+conversion. Any of those tables may change during the same run. To keep your
 edits, remove the entire first line, for example
 `# Written by glus systemd2cron from backup.timer`. glus then treats the
 file as yours and refuses to overwrite it.

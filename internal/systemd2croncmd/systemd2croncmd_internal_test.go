@@ -1255,3 +1255,25 @@ func TestFilesInTheHomeOfTheUser(t *testing.T) {
 
 	fix.convert(t, cli.ExitOK)
 }
+
+func TestATableBeingRewrittenCannotCoverAnotherTimer(t *testing.T) {
+	t.Parallel()
+
+	const (
+		later = "OnCalendar=*-*-* 06:35:00"
+		other = crontab.Dir + "/other"
+		want  = head + paths + "10 2 * * * root -n cd / || exit; /opt/backup.sh\n" +
+			"35 6 * * * root -n cd / || exit; /opt/backup.sh\n"
+	)
+
+	fix := newFixture(t, crontab.Cronie, nightly+"\n"+later, plain)
+	fix.unit(t, "other", later, "ExecStart=/opt/other.sh")
+	vdbtest.File(t, fix.dir, other, heading("other.timer")+"\n10 2 * * * root /opt/backup.sh\n")
+
+	got := fix.convert(t, cli.ExitOK)
+	if text := fix.text(t, backup); text != want {
+		t.Errorf("table = %q, want %q\n%s", text, want, got)
+	}
+
+	contains(t, fix.text(t, other), "/opt/other.sh")
+}
