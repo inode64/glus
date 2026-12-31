@@ -17,14 +17,28 @@ run installs binary packages only; a run that pretends runs it with `-p`.
 
 ## What it does
 
-It asks `perl` its version, its `archname` and its `osname`; without `perl` in
-the `PATH`, there is nothing to clean, and it says so. Then it:
+Glus asks `perl` for its version, `archname` and `osname`. If `perl` is missing
+from `PATH`, glus reports that there is nothing to clean and exits with 0.
+Otherwise it reads the installed packages' file lists to plan the work.
 
-1. removes the installed `perl-core` packages from the world file with `emerge
-   --deselect`: only the Perl virtuals should pull them in;
-2. updates the installed Perl virtuals, `virtual/perl-*`, with `emerge
-   --keep-going --update --oneshot`;
-3. builds again from source, with `emerge --keep-going --oneshot --backtrack=200
+An unreadable, malformed or truncated `CONTENTS` record can hide a module
+that needs rebuilding. In that case the scan stops with status 3 before
+running emerge or removing leftovers. For example, the following message
+identifies the package whose file list needs checking.
+
+```text
+glus perl-cleaner: dev-perl/XML-Parser-2.47: malformed CONTENTS line
+```
+
+After checking the record in
+`/var/db/pkg/dev-perl/XML-Parser-2.47/CONTENTS`, use `glus perl-cleaner -p`
+to check the plan again. A complete run proceeds in this order.
+
+1. Glus removes the installed `perl-core` packages from the world file with `emerge
+   --deselect`: only the Perl virtuals should pull them in.
+2. It updates the installed Perl virtuals, `virtual/perl-*`, with `emerge
+   --keep-going --update --oneshot`.
+3. It rebuilds from source, with `emerge --keep-going --oneshot --backtrack=200
    --selective=n`, the slot of each package that installed a Perl module for
    another Perl, or a program or library that needs another `libperl`. A Perl
    module is a file below `/usr/share/perl5` or `/usr/lib*/perl5`; it is for
@@ -33,8 +47,8 @@ the `PATH`, there is nothing to clean, and it says so. Then it:
    files below the `bin`, `sbin` and `lib*` directories, but for the debug
    information of `/usr/lib/debug`. With a `perl-core` package, it builds its
    virtual too. Perl itself, `dev-lang/perl`, and `sys-devel/libperl` are left
-   out. A package without a slot is built again at its version;
-4. lists the files that remain in the directories of other Perls, two levels
+   out. A package without a slot is built again at its version.
+4. It lists the files that remain in the directories of other Perls, two levels
    below those of the modules, such as `vendor_perl/5.42`, and removes those
    that Perl and its tools are known to leave behind, such as the headers that
    `h2ph` converts (`sys/ioctl.ph`). Names match whole path components, so
@@ -42,7 +56,8 @@ the `PATH`, there is nothing to clean, and it says so. Then it:
    are marked `(known, removed)`. Interrupting the cleanup leaves the remaining
    files in place.
 
-Each `emerge` is a line before it runs:
+Glus prints each emerge command before it runs. The following example uses
+`glus perl-cleaner -- -v` to pass `-v` to all three calls.
 
 ```text
 emerge --ask=n -v --deselect -- perl-core/File-Temp
@@ -52,6 +67,11 @@ Files that remain of other Perls, installed by hand or edited:
   /usr/lib64/perl5/vendor_perl/5.42/Local.pm
   /usr/lib64/perl5/vendor_perl/5.42/asm/ioctl.ph (known, removed)
 ```
+
+With `-p`, the header is marked `(known, would be removed)` and stays on
+disk. The preview lists files before any rebuild. A successful rebuild can
+remove some of them, so glus scans again before cleaning up. If the rebuild
+fails, glus skips cleanup.
 
 The builds are from source: they leave out the options of binary packages,
 those of `EMERGE_DEFAULT_OPTS` and those after `--`. Those are the letters `g`,
@@ -71,9 +91,11 @@ If an emerge failed first, its status takes precedence.
 
 ## Differences from perl-cleaner
 
-* It always does what `perl-cleaner --all` does; the other modes, such as
-  `--allmodules`, `--reallyall`, `--force` and `--dont-delete-leftovers`, and
-  the package managers other than Portage are not offered.
+* Glus supports the `--all` workflow on Portage. It does not offer
+  `--allmodules`, `--reallyall`, `--force` or `--dont-delete-leftovers`.
+* Glus matches the entire `perl5` directory name and the versioned library
+  name, such as `libperl.so.5.44`. A file in `/usr/share/perl5-doc` or a
+  dependency on `libperl.so.1-helper` alone does not trigger a rebuild.
 * Without `perl`, it exits with 0, where `perl-cleaner` fails: glus does not
   need Perl, and a system without it has nothing to clean.
 * When the deselection or the update of the virtuals fails, it goes on as
