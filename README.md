@@ -119,21 +119,22 @@ their checksums in `SHA256SUMS`.
 
 glus works without settings. To change them, copy `glus.yml` and `lostfiles.yml` of the tar.gz to `/etc/portage`.
 
-To install it with Portage, use the live ebuild of the [inode64 overlay](https://github.com/inode64/inode64-overlay),
-which is in the official list of repositories. As root:
+To install it with Portage, use the [inode64 overlay](https://github.com/inode64/inode64-overlay), which is in the
+official list of repositories. As root (on arm64, write `~arm64`):
 
 ```sh
 emerge --ask --noreplace app-eselect/eselect-repository dev-vcs/git
 eselect repository enable inode64-overlay
 emaint sync -r inode64-overlay
-echo 'app-portage/glus **' >> /etc/portage/package.accept_keywords/glus
+echo 'app-portage/glus ~amd64' >> /etc/portage/package.accept_keywords/glus
 emerge --ask app-portage/glus
 ```
 
-It builds the current `main` branch, not a release. glus needs Go 1.27.5, which the overlay has while Gentoo keeps it in
-testing, so the first time Portage builds Go too. Both took under five minutes on one core of a recent processor, with
-about 1 GB of memory for each job. The same command brings glus up to date later. The defaults of the settings are then
-in `/usr/share/glus`.
+glus needs Go 1.27.5, which the overlay has while Gentoo keeps it in testing, so the first time Portage builds Go too.
+Both took under five minutes on one core of a recent processor, with about 1 GB of memory for each job. The defaults
+of the settings are then in `/usr/share/glus`, with the policy and the sudo rule of [MCP](docs/mcp.md#installation).
+
+That installs the latest release. To build the current `main` branch instead, accept `app-portage/glus **`.
 
 ### Debian and Ubuntu packages
 

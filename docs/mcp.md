@@ -306,6 +306,13 @@ make install-mcp-policy
 
 On Debian and Ubuntu, add `confdir=/etc/glus` to both.
 
+The Gentoo package leaves the default policy and the sudo rule in
+`/usr/share/glus`. Instead of the commands above, copy the policy:
+
+```sh
+install -o root -g root -m 0644 /usr/share/glus/glus-mcp.json /etc/portage/glus-mcp.json
+```
+
 Both installation targets accept `DESTDIR` for packaging. Existing policies
 are preserved. Elevated MCP always uses `/usr/sbin/glus` and
 `/etc/portage/glus-mcp.json`, or `/etc/glus/glus-mcp.json` on Debian and Ubuntu,
