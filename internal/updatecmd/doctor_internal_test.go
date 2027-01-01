@@ -87,6 +87,7 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         profile: "+portagetest.Profile+"\n",
 		"\n  ok         tree: gentoo synced ", ", 2 hours ago\n",
 		"\n  skipped    update: no run of glus update in "+filepath.Join(fix.dir, "logs")+"\n",
+		"\n  skipped    hooks: no update hooks configured\n",
 		"\n  ok         news: none unread\n",
 		"\n  ok         etc-update: no configuration updates pending\n",
 		"\n  ok         preserved-libs: none\n",
@@ -106,6 +107,76 @@ func TestDoctorFindsNothingOnAHealthySystem(t *testing.T) {
 		"\n  ok         modules: no package builds kernel modules\n",
 		"\n  ok         boot: 1.0T free\n",
 		"\n  ok         free-space: "+filepath.Join(fix.sys.root, "var")+" (PORTAGE_TMPDIR): 1024.0 GiB, ")
+}
+
+func TestDoctorReportsBrokenUpdateHooksWithoutRunningThem(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "hooks:\n  before_compile: prepare-build "+secret+"\n"+
+		"  after_compile: finish-build\n  client_prepare: remote-only\n")
+	fix.fake(t, "finish-build")
+
+	got := fix.doctor(t, "--json")
+	assertStatus(t, got, cli.ExitFound)
+	assertLacks(t, got.stdout+got.stderr, secret)
+
+	var report doctorReport
+
+	err := json.Unmarshal([]byte(got.stdout), &report)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := found(hooksKey, stateAttention, "glus update rejects 1 hook", "glus update --plan",
+		[]string{"before_compile"})
+
+	if report.Attention != 1 || !slices.ContainsFunc(report.Checks, func(check finding) bool {
+		return check.Name == want.Name && check.State == want.State && check.Summary == want.Summary &&
+			check.Hint == want.Hint && slices.Equal(check.Items, want.Items)
+	}) {
+		t.Errorf("report %+v", report)
+	}
+
+	fix.fake(t, "prepare-build")
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitOK)
+	assertContains(t, got.stdout, "\n  ok         hooks: update hooks passed validation\n")
+
+	if calls := fix.calls(t, "prepare-build", "finish-build"); len(calls) != 0 {
+		t.Errorf("ran hooks: %v", calls)
+	}
+}
+
+func TestDoctorAndUpdateRejectADirectoryAsAHook(t *testing.T) {
+	t.Parallel()
+
+	fix, _ := doctorFixture(t, "")
+	fix.setenv(beforeCompile, fix.dir)
+
+	got := fix.run(t, planFlag)
+	assertStatus(t, got, cli.ExitUsage)
+	assertContains(t, got.stderr, "Invalid GLUS_BEFORE_COMPILE: command not found: "+fix.dir)
+
+	got = fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(
+		t,
+		got.stdout,
+		"hooks: glus update rejects 1 hook; glus update --plan\n               before_compile\n",
+	)
+}
+
+func TestDebianDoctorChecksOnlyApplicableHooks(t *testing.T) {
+	t.Parallel()
+
+	fix := debianDoctorFixture(t)
+	fix.write(t, "etc/glus/"+confFile, "hooks:\n  before_sync: missing-sync\n  before_clients: missing-client\n")
+
+	got := fix.doctor(t)
+	assertStatus(t, got, cli.ExitFound)
+	assertContains(t, got.stdout, "\n  attention  hooks: glus update rejects 1 hook; glus update --plan\n"+
+		"               before_sync\n")
+	assertLacks(t, got.stdout, "before_clients")
 }
 
 func TestDoctorChecksEbuildsAsTheBuildUser(t *testing.T) {
@@ -398,12 +469,12 @@ func TestDoctorTellsWhatNeedsAttention(t *testing.T) {
 	}
 
 	want := []string{
-		"profile", "tree", "update", "news", "etc-update", "preserved-libs", "merges", "ebuild-permissions",
+		"profile", "tree", "update", hooksKey, "news", "etc-update", "preserved-libs", "merges", "ebuild-permissions",
 		"no-ebuild", "masked", "eapi", "old-slots", "binpkgs", "restart", "static-libc", "built-with", "postgresql",
 		"kernel", "modules", "boot", "free-space",
 	}
 	if report.Attention != 13 || report.Host == "" || !slices.Equal(names, want) ||
-		!slices.Equal(report.Checks[12].Items, []string{"=app-misc/gone-1"}) {
+		!slices.Equal(report.Checks[13].Items, []string{"=app-misc/gone-1"}) {
 		t.Errorf("report %+v", report)
 	}
 }

@@ -11,10 +11,12 @@ glus doctor --log-dir /srv/log # the runs of glus update kept elsewhere
 ```
 
 ```text
-GLUS doctor on host: 5 checks need attention
+GLUS doctor on host: 6 checks need attention
   ok         profile: default/linux/amd64/23.0
   ok         tree: gentoo synced 2026-12-05 09:31, 4 hours ago
   attention  update: the last one, started 2026-12-04 03:10:00 CET, ended failed (exit 1); glus logs update
+  attention  hooks: glus update rejects 1 hook; glus update --plan
+               before_compile
   attention  news: 2 unread; eselect news read
   ok         etc-update: no configuration updates pending
   ok         preserved-libs: none
@@ -59,6 +61,7 @@ restricted helper while the MCP server remains unprivileged.
 | `profile` | the profile, or one that it inherits from another repository, is deprecated; the hint names the new one |
 | `tree` | the main repository was synced more than 7 days ago, as its `metadata/timestamp.chk` says |
 | `update` | the last `glus update` did not succeed, or the last update that did started more than 7 days ago |
+| `hooks` | an update hook has invalid syntax or its local program is missing or not executable |
 | `news` | Gentoo news wait to be read |
 | `etc-update` | Portage set aside updates of configuration files |
 | `preserved-libs` | Portage keeps libraries for the programs that still link them |
@@ -88,6 +91,13 @@ count, as the log does not tell which of them ended well. If the summary of
 the latest relevant run cannot be read, `update` is `unknown`. Check the
 file named in the diagnostic and use [glus logs](update.md#reading-the-logs)
 to inspect the steps that are still readable.
+
+`hooks` checks the next update independently of the result of the last one.
+It uses the same command syntax and search path as `glus update --plan`.
+It never runs a hook and only checks syntax for commands that run on clients.
+The report names the settings and omits the command arguments. Run
+`glus update --plan` for the diagnostic. With no hooks configured, the check
+is `skipped`.
 
 A check is `skipped` when it does not apply: `update` without runs of
 `glus update` in the log directory nor updates in `emerge.log`, `tree` without `metadata/timestamp.chk`,
@@ -279,6 +289,7 @@ GLUS doctor on host: 4 checks need attention
   attention  release: Ubuntu 18.04.6 LTS, past its support since 2023-05-31, but for the paid one until 2028-04-26; …
   ok         lists: published 2026-12-09 06:25, 3 hours ago
   ok         update: the last one succeeded, started 2026-12-09 06:25:02 CET
+  skipped    hooks: no update hooks configured
   attention  upgrades: 1 package to upgrade or install; glus update
                openssl: 1.1.1-1ubuntu2.1~18.04.23 → 1.1.1-1ubuntu2.1~18.04.24
   attention  security: 1 security upgrade waits; glus update
@@ -300,7 +311,7 @@ GLUS doctor on host: 4 checks need attention
 | --- | --- |
 | `release` | the release is past its support, by the dates of `distro-info-data` in `/usr/share/distro-info` |
 | `lists` | the newest `Release` or `InRelease` file is more than 7 days old, or there is none |
-| `update` | as on Gentoo |
+| `update`, `hooks` | as on Gentoo, ignoring client hooks |
 | `upgrades` | `apt-get -s dist-upgrade` would upgrade, install or remove packages, or keeps back some not held |
 | `security` | some of those upgrades come from the security archive, such as `noble-security` |
 | `unfinished` | dpkg left packages between two states, as an interrupted upgrade does; `glus maintain` ends them |

@@ -45,6 +45,40 @@ func unknown(name string, err error) finding {
 	return found(name, stateUnknown, err.Error(), "", nil)
 }
 
+func (d *doctor) updateHooks() finding {
+	search := searchPath(d.env)
+	exists := func(name string) bool { return commandExists(name, search) }
+
+	var invalidHooks []string
+
+	configured := false
+
+	for _, hook := range d.set.hooks() {
+		value := d.set.vars[hook]
+		if value == "" || d.debian && slices.Contains(clientHooks(), hook) {
+			continue
+		}
+
+		configured = true
+
+		// A parse error can include the whole command, including private arguments.
+		if validHook(hook, value, exists) != "" {
+			invalidHooks = append(invalidHooks, hookKey(hook))
+		}
+	}
+
+	if !configured {
+		return found(hooksKey, stateSkipped, "no update hooks configured", "", nil)
+	}
+
+	if len(invalidHooks) != 0 {
+		return found(hooksKey, stateAttention, "glus update rejects "+cli.Plural(len(invalidHooks), "hook", "hooks"),
+			"glus update --plan", invalidHooks)
+	}
+
+	return found(hooksKey, stateOK, "update hooks passed validation", "", nil)
+}
+
 // foreignKernel is the finding of a check of the kernel in a container.
 func foreignKernel(name string) finding {
 	return found(name, stateSkipped, "a container runs the kernel of its host", "", nil)

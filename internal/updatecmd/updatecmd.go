@@ -315,7 +315,7 @@ func parseFailure(err error, set *settings, confFile string, stdout, stderr io.W
 // commandExists tells whether a hook names a program that runs: a path that is executable, or a name in PATH.
 func commandExists(name, search string) bool {
 	if strings.Contains(name, "/") {
-		return accessible(name, executable)
+		return isRegular(name) && accessible(name, executable)
 	}
 
 	_, err := lookPath(name, search)

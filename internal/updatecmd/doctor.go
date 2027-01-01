@@ -24,15 +24,15 @@ import (
 const doctorUsage = `usage: glus doctor [--json] [--log-dir DIR]
 
 Tells what the system needs, without changing anything: a deprecated profile, a repository or an update that is
-too old, unread news, pending configuration updates, preserved libraries, interrupted merges, ebuilds the
-build user cannot read, installed packages missing from the repositories, masked, built with a banned EAPI or
-without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run
+too old, invalid update hooks, unread news, pending configuration updates, preserved libraries, interrupted merges,
+ebuilds the build user cannot read, installed packages missing from the repositories, masked, built with a banned EAPI
+or without a binary package for clients, older slots of gcc, Python and LLVM that nothing needs, services that run
 replaced files, programs that hold an older glibc or need a rebuild after a library change,
 PostgreSQL databases that another version of glibc or ICU sorted, a newer kernel to boot, a /boot that is not
 mounted or has no room for another kernel, and too little free space for the builds. On Debian and Ubuntu, it
-reports a release past its support, outdated package lists, pending upgrades and security upgrades, packages that
-dpkg left unfinished, held or removed with their configuration files, whether unattended-upgrades runs, and the
-reboot that packages ask for.
+also checks update hooks and reports a release past its support, outdated package lists, pending upgrades and
+security upgrades, packages that dpkg left unfinished, held or removed with their configuration files, whether
+unattended-upgrades runs, and the reboot that packages ask for.
 
 Options:
   --json          write one JSON object: the host, how many checks need attention, and each check
@@ -306,8 +306,8 @@ func (d *doctor) checks(ctx context.Context, details bool) []finding {
 	}
 
 	return slices.Concat([]finding{
-		d.profile(), d.tree(), d.lastUpdate(), d.news(), d.etcUpdates(ctx), d.preservedLibs(), d.merges(ctx),
-		d.ebuildPermissions(ctx),
+		d.profile(), d.tree(), d.lastUpdate(), d.updateHooks(), d.news(), d.etcUpdates(ctx), d.preservedLibs(),
+		d.merges(ctx), d.ebuildPermissions(ctx),
 	}, d.packageChecks(ctx), []finding{
 		d.eapi(ctx), d.oldSlots(ctx), d.binaryPackages(), d.restart(), d.staticLibc(ctx), d.builtWith(ctx, details),
 		d.postgresql(ctx), d.kernel(), d.modules(ctx), d.boot(), d.freeSpace(),

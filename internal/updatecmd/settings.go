@@ -599,12 +599,7 @@ func (s *settings) hookProblems(found func(string) bool) []string {
 	var problems []string
 
 	for _, hook := range s.hooks() {
-		exists := found
-		if hook != beforeClients && slices.Contains(clientHooks(), hook) {
-			exists = func(string) bool { return true }
-		}
-
-		if problem := validHook(hook, s.vars[hook], exists); problem != "" {
+		if problem := validHook(hook, s.vars[hook], found); problem != "" {
 			problems = append(problems, problem)
 		}
 	}
@@ -737,7 +732,7 @@ func choice(name, value string, choices ...string) string {
 	return invalid(name, value+". Expected one of: "+strings.Join(choices, "|")+".")
 }
 
-// validHook checks that a hook splits into a command that exists.
+// Hooks on clients can only be checked for syntax here.
 func validHook(name, value string, found func(string) bool) string {
 	args, err := splitHook(value)
 
@@ -746,7 +741,7 @@ func validHook(name, value string, found func(string) bool) string {
 		return invalid(name, "shell operators are not supported. Use a wrapper script instead.")
 	case err != nil:
 		return invalid(name, "unbalanced quotes or unparseable value: "+value)
-	case len(args) == 0 || found(args[0]):
+	case len(args) == 0 || name != beforeClients && slices.Contains(clientHooks(), name) || found(args[0]):
 		return ""
 	default:
 		return invalid(name, "command not found: "+args[0])

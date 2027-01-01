@@ -30,7 +30,7 @@ func (d *doctor) debianChecks(ctx context.Context) []finding {
 	plan.KeptBack = slices.DeleteFunc(plan.KeptBack, d.isHeld)
 
 	return []finding{
-		d.support(), d.lists(), d.lastUpdate(), upgrades(plan, err), securityUpgrades(plan, err),
+		d.support(), d.lists(), d.lastUpdate(), d.updateHooks(), upgrades(plan, err), securityUpgrades(plan, err),
 		d.unfinished(), d.dpkgUpdates(ctx), d.held(), d.removedConfig(), d.unattended(ctx), d.restart(),
 		d.postgresql(ctx), d.kernel(), d.boot(), d.freeSpace(),
 	}
