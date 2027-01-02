@@ -71,6 +71,12 @@ leave out, `path-exclude` in `/etc/dpkg/dpkg.cfg.d`: the container images of
 Ubuntu leave out the manuals and most of `/usr/share/doc`, so the link of one
 manual to another leads nowhere by design.
 
+On Ubuntu, neither is a link to a translation that the language packs ship, such
+as those of `/usr/share/help/de` into `/usr/share/help-langpack`: Ubuntu takes
+the translations out of its packages, which keep the links, so those of a
+language without its pack lead nowhere. A link to a translation that a package
+records is still reported.
+
 `/dev`, `/proc`, `/run` and `/sys` hold what the running system creates, so in
 a tree that is not the running system, scanned with `--root`, a link into them
 that a package records or a rule or a policy expects, such as `/var/lock` to

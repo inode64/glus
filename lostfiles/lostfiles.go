@@ -252,8 +252,8 @@ type Scanner struct {
 	db       pkgdb.Source
 	// portage is the database of Portage, whose interrupted merges a scan reports, or nil for another one.
 	portage *vdb.DB
-	// excluded tells the paths that the filters of dpkg leave out, which packages record but do not install; nil
-	// for Portage.
+	// excluded tells the paths that the filters of dpkg leave out, which packages record but do not install, and the
+	// translations that Ubuntu leaves to the language packs; nil for Portage.
 	excluded func(name string) bool
 	index    *pkgdb.Index
 	set      *rules.Set
@@ -731,6 +731,10 @@ func (s *Scanner) compile(database installed.Database) error {
 		}
 
 		s.excluded = excluded
+
+		if database.Release.Is("ubuntu") {
+			s.excluded = func(name string) bool { return excluded(name) || s.inLanguagePack(name) }
+		}
 	}
 
 	s.set = rules.Compile(s.cfg.Rules, rules.Env{

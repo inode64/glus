@@ -1,6 +1,7 @@
 package lostfiles_test
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -67,6 +68,58 @@ func TestScanOnDebian(t *testing.T) {
 	}
 	if !slices.Equal(events.lost, want) {
 		t.Errorf("lost:\n%s\nwant:\n%s", strings.Join(events.lost, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Ubuntu takes the translations out of its packages and ships them in the language packs, so the links that its
+// packages keep to those of a language without its pack are not broken. One whose target a package records is, and so
+// is any of them on Debian.
+func TestScanOnUbuntuKnowsTheTranslationsOfTheLanguagePacks(t *testing.T) {
+	t.Parallel()
+
+	const (
+		help    = "broken /usr/share/help/de/foo/index.page [" + lostfiles.HintRecorded + "]"
+		times   = "broken /usr/share/locale/af/LC_TIME/foo.mo [" + lostfiles.HintRecorded + "]"
+		deleted = "broken /usr/share/locale/es/LC_TIME/foo.mo [" + lostfiles.HintRecorded + "]"
+		manual  = "broken /usr/share/locale/es/foo.txt [" + lostfiles.HintRecorded + "]"
+	)
+
+	for release, want := range map[string][]string{
+		"ID=ubuntu\nID_LIKE=debian\n":               {deleted, manual},
+		"ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n": {deleted, manual},
+		"ID=debian\n": {help, times, deleted, manual},
+	} {
+		dir := t.TempDir()
+		vdbtest.File(t, dir, "/etc/os-release", release)
+
+		links := map[string]string{
+			"/usr/share/help/de/foo/index.page":   "../../../help-langpack/de/foo/index.page",
+			"/usr/share/locale/af/LC_TIME/foo.mo": "../LC_MESSAGES/foo.mo",
+			"/usr/share/locale/es/LC_TIME/foo.mo": "../LC_MESSAGES/foo.mo",
+			"/usr/share/locale/es/foo.txt":        "gone.txt",
+		}
+		for name, target := range links {
+			vdbtest.Link(t, dir, name, target)
+		}
+
+		dpkgtest.Install(t, dir, dpkgtest.New("foo", "1.0-1"), slices.Concat(slices.Collect(maps.Keys(links)), []string{
+			"/usr", "/usr/share", "/usr/share/help", "/usr/share/help/de", "/usr/share/help/de/foo",
+			"/usr/share/locale", "/usr/share/locale/af", "/usr/share/locale/af/LC_TIME", "/usr/share/locale/es",
+			"/usr/share/locale/es/LC_TIME", "/usr/share/locale/es/LC_MESSAGES/foo.mo",
+		})...)
+
+		mountinfo := filepath.Join(t.TempDir(), "mountinfo")
+		vdbtest.File(t, filepath.Dir(mountinfo), "/mountinfo", "")
+
+		events, _ := scan(t, lostfiles.Config{
+			Root: vdbtest.Root(t, dir), Rules: nil, Init: "", MountInfo: mountinfo, Strict: false, NoStateDirs: false,
+			NoKeepDirs: false, NoKernels: false, NoTmpfiles: false, CrossMounts: false, Expand: false, DirSizes: false,
+			ReportPruned: false, Force: false, InUse: false, AcceptOpen: false,
+		}, "/usr")
+		if !slices.Equal(events.lost, want) {
+			t.Errorf("with %q, lost:\n%s\nwant:\n%s", release, strings.Join(events.lost, "\n"),
+				strings.Join(want, "\n"))
+		}
 	}
 }
 

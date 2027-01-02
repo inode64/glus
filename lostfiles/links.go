@@ -10,6 +10,7 @@ import (
 
 	"github.com/inode64/glus/fsroot"
 	"github.com/inode64/glus/lostfiles/rules"
+	"github.com/inode64/glus/pkgdb"
 )
 
 // linkDirs are where a scan looks for broken links in the directories that rules and policies hide: the
@@ -34,7 +35,7 @@ func SearchesLinks(dir string) bool {
 // broken, below a file system that fstab mounts on demand and that is not mounted, as a /usr/portage shared over NFS
 // that glus update mounts while it runs, and, in a tree that is not the running system, below runtimeDirs. A target
 // that the filters of dpkg leave out is missing by design, as the manual that a link of man1 leads to in a container
-// image of Ubuntu, so the link is not broken either.
+// image of Ubuntu, and so is a translation of a language whose pack is not installed: the link is not broken either.
 func (s *Scanner) brokenTarget(name string) (string, bool) {
 	target, err := s.cfg.Root.Readlink(name)
 	if err != nil {
@@ -64,6 +65,20 @@ func (s *Scanner) brokenTarget(name string) (string, bool) {
 	}
 
 	return target, true
+}
+
+// inLanguagePack tells whether name is a translation that Ubuntu takes out of its packages when it builds them, to
+// ship it in the language packs: the packages keep their links to it, which lead nowhere without the pack. One that a
+// package records is missing for another reason.
+func (s *Scanner) inLanguagePack(name string) bool {
+	if fsroot.WithinAny(name, "/usr/share/help-langpack") {
+		return true
+	}
+
+	// The index also holds what the links of the packages lead to, with FlagTarget alone.
+	owner, _ := s.index.Lookup(name)
+
+	return owner.Flags&pkgdb.FlagObj == 0 && path.Ext(name) == ".mo" && fsroot.WithinAny(name, "/usr/share/locale")
 }
 
 // brokenLink tells, for name as info describes it, the target of a link and whether it is broken.
